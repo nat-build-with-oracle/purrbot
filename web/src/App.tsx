@@ -356,7 +356,7 @@ export function App() {
 
   return (
     <ActionsProvider value={actions}>
-    <IdentityProvider sessions={sessions}>
+    <IdentityProvider sessions={sessions} extra={(ws?.bots ?? []).map((b) => ({ key: botKeyOf(b.cwd).key, folder: b.cwd }))}>
     <div className="flex h-full">
       {sideOpen && (
         <Sidebar

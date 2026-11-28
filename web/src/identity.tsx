@@ -9,19 +9,21 @@ type Ctx = { ids: Record<string, Identity>; folders: Record<string, string>; ref
 
 const IdentityContext = createContext<Ctx>({ ids: {}, folders: {}, refresh: () => {} });
 
-export function IdentityProvider({ sessions, children }: { sessions: SessionInfo[] | null; children: React.ReactNode }) {
+// extra: bots that have no session yet (a workspace bot) still need their icon
+export function IdentityProvider({ sessions, extra = [], children }: { sessions: SessionInfo[] | null; extra?: { key: string; folder: string }[]; children: React.ReactNode }) {
   const [ids, setIds] = useState<Record<string, Identity>>({});
   const [folders, setFolders] = useState<Record<string, string>>({});
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!sessions) return;
-    const groups = groupByBot(sessions).map((g) => ({ key: g.key, folder: g.folder }));
+    const seen = new Set<string>();
+    const groups = [...groupByBot(sessions).map((g) => ({ key: g.key, folder: g.folder })), ...extra].filter((g) => !seen.has(g.key) && seen.add(g.key));
     setFolders(Object.fromEntries(groups.map((g) => [g.key, g.folder])));
     fetch("/api/bots/identities", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(groups) })
       .then((r) => r.json())
       .then(setIds)
       .catch(() => {});
-  }, [sessions, tick]);
+  }, [sessions, tick, extra.map((e) => e.key).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = useCallback(() => setTick((t) => t + 1), []);
   return <IdentityContext.Provider value={{ ids, folders, refresh }}>{children}</IdentityContext.Provider>;
 }
