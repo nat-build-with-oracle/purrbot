@@ -4,12 +4,13 @@
 //  - one owner per terminal: a new attach takes over and the old view is told so (takeover);
 //  - the PTY outlives the view, so switching Chat -> Terminal -> Chat -> Terminal resumes the same process.
 import type { ServerWebSocket, Subprocess, Terminal } from "bun";
+import { readConfig } from "./config";
 import { dlog } from "./debug";
 
 const SCROLLBACK = 512 * 1024; // bytes kept for replay
 // A terminal nobody is looking at is ended after this long. A page reload reattaches within it;
 // switching back to Chat ends it at once (the page sends "end"), so no hidden claude keeps the session.
-const ORPHAN_MS = 30_000;
+const orphanMs = () => (readConfig().orphanSeconds ?? 30) * 1000;
 
 export type TermKey = string; // session id, or "new:<cwd>" for a fresh session
 
@@ -139,13 +140,13 @@ export const termHandlers = {
     const t = terms.get(ws.data.key);
     if (t?.owner !== ws) return;
     t.owner = null; // a reload reattaches and replays the buffer; nobody back in 30 s ends it
-    dlog("term.detach", (t.key.includes(":") ? null : t.key), { pid: t.proc.pid, orphanKillInMs: t.exitCode === null ? ORPHAN_MS : null });
+    dlog("term.detach", (t.key.includes(":") ? null : t.key), { pid: t.proc.pid, orphanKillInMs: t.exitCode === null ? orphanMs() : null });
     if (t.exitCode === null)
       t.orphanTimer = setTimeout(() => {
         if (t.owner !== null || t.exitCode !== null) return;
-        dlog("term.orphan-kill", (t.key.includes(":") ? null : t.key), { pid: t.proc.pid, idleMs: ORPHAN_MS });
+        dlog("term.orphan-kill", (t.key.includes(":") ? null : t.key), { pid: t.proc.pid, idleMs: orphanMs() });
         t.proc.kill();
-      }, ORPHAN_MS);
+      }, orphanMs());
   },
 };
 

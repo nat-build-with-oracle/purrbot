@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { getSessionMessages, listSessions, query, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { parseArgs } from "./cli";
+import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
@@ -27,10 +28,14 @@ const PORT = Number(process.env.PURRBOT_PORT ?? 4747);
 const PUBLIC = join(import.meta.dir, "dist");
 // One Claude Code for both views: PURRBOT_CLAUDE, else the `claude` installed on this computer
 // (the one the user signed in to). The SDK's bundled binary is only the last resort.
-const CLAUDE = process.env.PURRBOT_CLAUDE || Bun.which("claude") || undefined;
-const CLAUDE_VERSION = CLAUDE
-  ? Bun.spawnSync([CLAUDE, "--version"], { stdout: "pipe" }).stdout.toString().trim().split(" ")[0]
-  : null;
+// Settings > Claude Code path wins, then PURRBOT_CLAUDE, then `claude` on PATH. Read per use, so a change applies
+// to the next turn or terminal without a restart.
+let CLAUDE: string | undefined;
+let CLAUDE_VERSION: string | null = null;
+function refreshClaude() {
+  CLAUDE = readConfig().claudePath || process.env.PURRBOT_CLAUDE || Bun.which("claude") || undefined;
+  CLAUDE_VERSION = CLAUDE ? Bun.spawnSync([CLAUDE, "--version"], { stdout: "pipe" }).stdout.toString().trim().split(" ")[0] : null;
+}
 
 type Block = { type: string; text?: string; name?: string; input?: unknown; content?: unknown; thinking?: string; id?: string; tool_use_id?: string; is_error?: boolean };
 
@@ -312,6 +317,8 @@ async function sendToLive(id: string, text: string) {
   return json({ sent: true, to: `herdr ${w.pane}` });
 }
 
+refreshClaude();
+
 // Only pages served from this machine may drive the API. A WebSocket has no CORS, so without this
 // any website open in the browser could type into the Claude Code terminal.
 function sameOrigin(req: Request) {
@@ -411,6 +418,19 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       }
       if (url.pathname === "/api/workspaces" && req.method === "GET")
         return json([{ id: "local", name: "This computer", kind: "local" }, ...listWorkspaces()]);
+      if (url.pathname === "/api/config") {
+        if (req.method === "PUT") {
+          try {
+            const c = writeConfig(await req.json());
+            refreshClaude();
+            dlog("app.config", null, c);
+            return json(c);
+          } catch (e) {
+            return json({ error: (e as Error).message }, 400);
+          }
+        }
+        return json(readConfig());
+      }
       if (url.pathname === "/api/reset" && req.method === "POST") {
         const r = resetPurrbot((await req.json()) as never);
         dlog("app.reset", null, r);
@@ -457,7 +477,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(readPrefs());
       }
       if (url.pathname === "/api/info") {
-        return json({ host: HOST, port: PORT, claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
+        return json({ host: HOST, port: PORT, claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: CONFIG_FILE, charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
       }
       if (url.pathname === "/api/sessions" && req.method === "GET") return await sessions(url);
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);

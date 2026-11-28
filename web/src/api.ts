@@ -153,3 +153,16 @@ export const importWorkspace = (b: { type: "fleet" | "charter"; path: string; na
     asJson<Workspace>(r),
   );
 export const deleteWorkspace = (id: string) => fetch(`/api/workspaces/${id}`, { method: "DELETE" }).then((r) => asJson<{ ok: boolean }>(r));
+
+export type Config = {
+  claudePath?: string;
+  defaultModel?: string;
+  defaultAuth?: string;
+  defaultArgs?: string;
+  charterPath?: string;
+  teamFilePath?: string;
+  orphanSeconds?: number;
+};
+export const getConfig = () => fetch("/api/config").then((r) => asJson<Config>(r));
+export const putConfig = (c: Config) =>
+  fetch("/api/config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(c) }).then((r) => asJson<Config>(r));

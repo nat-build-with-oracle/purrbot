@@ -15,6 +15,8 @@ import { Composer, Transcript } from "./Chat";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { report } from "./telemetry";
 import { BotAvatar, IdentityProvider } from "./identity";
+import { SettingsPage } from "./SettingsPage";
+import { getConfig, type Config } from "./api";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
@@ -27,6 +29,7 @@ function readRoute(): Route {
   if (h.startsWith("/bot/")) return { page: "bot", key: decodeURIComponent(h.slice(5)) };
   if (h.startsWith("/wbot/")) return { page: "wbot", bot: decodeURIComponent(h.slice(6)) };
   if (h.startsWith("/workspaces")) return { page: "workspaces" };
+  if (h.startsWith("/settings")) return { page: "settings" };
   if (h.startsWith("/new")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
     return { page: "new", cwd: q.get("cwd") ?? "", auth: q.get("auth") ?? undefined, bot: q.get("bot") ?? undefined };
@@ -37,6 +40,10 @@ function readRoute(): Route {
 export function App() {
   const [route, setRoute] = useState<Route>(readRoute);
   const { id: wsId, ws } = useWorkspace();
+  const [config, setConfig] = useState<Config>({});
+  useEffect(() => {
+    getConfig().then(setConfig).catch(() => {});
+  }, [route]);
   const [view, setView] = useState<View>("chat");
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -174,13 +181,14 @@ export function App() {
   const auth =
     prefs.auth[cwd] ??
     (route.page === "new" ? route.auth : undefined) ?? // Team charter: the member's own token
+    config.defaultAuth ??
     (authOpts?.folder.status === "allowed" && authOpts.folder.hasClaudeAuth ? "folder" : "server");
   const setAuth = (a: string) => savePrefs({ ...prefs, auth: { ...prefs.auth, [cwd]: a } });
 
   // model and Claude Code arguments, remembered per bot (Heeler: kind + Arguments field)
   const botKey = cwd ? botKeyOf(cwd).key : "";
-  const modelChoice = prefs.model[botKey] ?? "";
-  const args = prefs.args[botKey] ?? "";
+  const modelChoice = prefs.model[botKey] ?? wsBot?.model ?? config.defaultModel ?? ""; // chosen here > the bot's own > Settings default
+  const args = prefs.args[botKey] ?? config.defaultArgs ?? "";
   const setModelChoice = (m: string) => savePrefs({ ...prefs, model: { ...prefs.model, [botKey]: m } });
   const setArgs = (a: string) => savePrefs({ ...prefs, args: { ...prefs.args, [botKey]: a } });
   useEffect(() => {
@@ -315,7 +323,9 @@ export function App() {
           <IconButton label={sideOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSideOpen(!sideOpen)}>
             <PanelLeft size={18} />
           </IconButton>
-          {route.page === "workspaces" ? (
+          {route.page === "settings" ? (
+            <h1 className="text-[15px] font-semibold">Settings</h1>
+          ) : route.page === "workspaces" ? (
             <h1 className="text-[15px] font-semibold">Workspaces</h1>
           ) : route.page === "wbot" && wsBot ? (
             <div className="flex min-w-0 items-center gap-3">
@@ -369,7 +379,9 @@ export function App() {
           </div>
         </header>
 
-        {route.page === "workspaces" ? (
+        {route.page === "settings" ? (
+          <SettingsPage dark={dark} setDark={setDark} />
+        ) : route.page === "workspaces" ? (
           <WorkspacesPage />
         ) : route.page === "wbot" ? (
           wsBot ? (

@@ -277,7 +277,10 @@ export function WorkspacesPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    setPath(type === "fleet" ? "~/.openmausbot-fleet/laris-full.yaml" : "/opt/Code/github.com/laris-co/laris-team");
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then((c) => setPath(type === "fleet" ? (c.teamFilePath ?? "~/.openmausbot-fleet/laris-full.yaml") : (c.charterPath ?? "/opt/Code/github.com/laris-co/laris-team")))
+      .catch(() => {});
     setPreview(null);
   }, [type]);
   const run = async (save: boolean) => {

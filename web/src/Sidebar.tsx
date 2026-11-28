@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen } from "lucide-react";
+import { ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, Settings } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { ago } from "./util";
@@ -70,6 +70,7 @@ export function Sidebar({
       <nav className="space-y-0.5 px-3">
         <NavItem icon={<SquarePen size={17} />} label="New session" onClick={() => go("/new")} />
         <NavItem icon={<MessagesSquare size={17} />} label="Bots" onClick={() => go("/")} />
+        <NavItem icon={<Settings size={17} />} label="Settings" onClick={() => go("/settings")} />
       </nav>
       <div className={`mt-2 flex items-center justify-between px-3 text-[12.5px] font-medium text-faint ${ws ? "hidden" : ""}`}>
         <Segmented
