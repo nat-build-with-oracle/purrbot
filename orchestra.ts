@@ -90,7 +90,7 @@ export async function botTree(wsId: string, bot: WsBot, writerOf: (id: string) =
   nodes.sort((a, b) => Number(b.main) - Number(a.main) || b.sessions[0].at - a.sessions[0].at);
   await Promise.all(nodes.filter((n) => !n.main).map(async (n) => (n.last = await lastWords(n.sessions[0].id, n.cwd))));
   const mainNode = nodes.find((n) => n.main);
-  const main = (bot as WsBot & { mainSession?: string }).mainSession ?? mainNode?.sessions[0]?.id ?? null;
+  const main = bot.mainSession && mine.some((x) => x.sessionId === bot.mainSession) ? bot.mainSession : mainNode?.sessions[0]?.id ?? null;
   return { bot: { id: bot.id, name: bot.name, cwd: home }, main, nodes };
 }
 
@@ -256,4 +256,29 @@ async function maybeDeliver(s: Sync, deps: SyncDeps, force = false) {
     s.delivered = { error: (e as Error).message };
   }
   delivering.delete(s.id);
+}
+
+// ── ⌘J: one line to main, to all (main + every worktree), or to one session ─────────────────────────────
+export type SendResult = { session: string; branch: string | null; how: "turn" | "live" | "busy" | "error"; note?: string };
+export async function sendTo(wsId: string, bot: WsBot, to: string, text: string, deps: SyncDeps) {
+  const tree = await botTree(wsId, bot, deps.writerOf);
+  const targets: { id: string; cwd: string; branch: string | null; main: boolean }[] = [];
+  for (const n of tree.nodes) {
+    const id = n.main && tree.main ? tree.main : n.sessions[0].id;
+    targets.push({ id, cwd: n.cwd, branch: n.branch, main: n.main });
+  }
+  const chosen = to === "all" ? targets : to === "main" ? targets.filter((t) => t.id === tree.main) : targets.filter((t) => t.id === to);
+  if (to === "main" && !chosen.length && tree.main) chosen.push({ id: tree.main, cwd: tree.bot.cwd, branch: null, main: true });
+  if (!chosen.length) throw new Error(to === "main" ? "this bot has no main session yet" : "no such session in this bot");
+  const label = to === "all" ? `all ${bot.name}` : to === "main" ? `${bot.name} main` : "you";
+  const line = `[⌘J from purrbot → ${label}] ${text}`;
+  return Promise.all(
+    chosen.map(async (t): Promise<SendResult> => {
+      const w = deps.writerOf(t.id);
+      if (w?.by === "chat") return { session: t.id, branch: t.branch, how: "busy", note: "answering now; send again when it is done" };
+      if (w) return (await deps.sendLive(t.id, line)) ? { session: t.id, branch: t.branch, how: "live", note: w.pane ?? w.by } : { session: t.id, branch: t.branch, how: "error", note: "could not type into its pane" };
+      deps.turn({ sessionId: t.id, cwd: t.cwd, prompt: line }).catch(() => {}); // one-shot turn, runs on in the background
+      return { session: t.id, branch: t.branch, how: "turn" };
+    }),
+  );
 }

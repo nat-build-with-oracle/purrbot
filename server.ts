@@ -16,7 +16,7 @@ import { brainBuild, brainGraph, brainSearch, brainStatus, type Recall, recallPr
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
-import { addReport, botTree, findBot, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
+import { addReport, botTree, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { herdrAgents, herdrArgs, moveFromHerdr, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
@@ -810,6 +810,20 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const s = await startSync(b.ws!, bot, { ask: b.ask, minutes: b.minutes }, syncDeps);
         dlog("orchestra.sync", s.main, { id: s.id, bot: bot.id, worktrees: s.reports.length });
         return json(s);
+      }
+      if (url.pathname === "/api/orchestra/send" && req.method === "POST") {
+        const b = (await req.json()) as { ws?: string; bot?: string; to?: string; text?: string };
+        const bot = findBot(b.ws ?? "", b.bot ?? "");
+        const text = String(b.text ?? "").trim();
+        if (!bot) return json({ error: "no such bot in that workspace" }, 404);
+        if (!text) return json({ error: "empty" }, 400);
+        try {
+          const sent = await sendTo(b.ws!, bot, String(b.to ?? "main"), text.slice(0, 8000), syncDeps);
+          dlog("orchestra.send", null, { bot: bot.id, to: b.to, sent: sent.map((x) => `${x.session.slice(0, 8)}:${x.how}`) });
+          return json({ sent });
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
       }
       const om = url.pathname.match(/^\/api\/orchestra\/sync\/([a-z0-9]{6})(\/report)?$/);
       if (om && !om[2]) return syncs.has(om[1]) ? json(syncs.get(om[1])) : json({ error: "no such sync" }, 404);

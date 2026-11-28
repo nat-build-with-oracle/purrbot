@@ -33,6 +33,10 @@ purrbot open [session-id]
 | GET | /api/sessions/:id | | messages |
 | POST | /api/sessions/:id/file | `{workspace}` | files the session under its team bot (tag) |
 | POST | /api/sessions/:id/fork | `{title?}` | copies the session to a new id (same tag); works while the original is locked |
+| GET | /api/orchestra/tree?ws=&bot= | | main + worktree sessions: branch, git, writer, last words; `report` text |
+| POST | /api/orchestra/send | `{ws, bot, to: main\|all\|<session>, text}` | ⌘J: idle sessions get a one-shot turn, live ones are typed into |
+| POST | /api/orchestra/sync | `{ws, bot, ask?, minutes?}` | ask every worktree, collect, hand to main; poll /api/orchestra/sync/:id |
+| POST | /api/orchestra/sync/:id/report | `{session, text}` | a live worktree answers a sync |
 | POST | /api/turn | `{prompt, cwd, sessionId?, model?, auth?, args?, workspace?, bot?, permissionMode?, turnId?}` | NDJSON: init, recall, phase, thinking_delta, delta, assistant, user, result, error |
 | POST | /api/turn/stop | `{turnId?, sessionId?}` | `{stopped}`; leaving a stream only detaches |
 | GET | /api/workspaces | | workspaces |

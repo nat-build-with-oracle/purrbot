@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, forkSessionApi, answerApproval, getApprovals, type Permission } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, forkSessionApi, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -19,10 +19,11 @@ import { SettingsPage } from "./SettingsPage";
 import { NewBotPage } from "./NewBot";
 import { Lightbox } from "./Lightbox";
 import { ActionsProvider, type MenuItem, useMenu } from "./ContextMenu";
-import { Copy as CopyIcon, EyeOff, GitFork, Lock, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
+import { Copy as CopyIcon, Crown, EyeOff, GitFork, Lock, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
 import { getConfig, type Config, type WsBot } from "./api";
 import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
+import { SendBar } from "./SendBar";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
@@ -108,7 +109,19 @@ function readRoute(): Route {
 
 export function App() {
   const [route, setRoute] = useState<Route>(readRoute);
-  const { id: wsId, ws } = useWorkspace();
+  const { id: wsId, ws, reload: reloadWs } = useWorkspace();
+  // ⌘J (Ctrl+J): send one line to a bot's main / all / one worktree (SendBar)
+  const [sendBar, setSendBar] = useState(false);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setSendBar((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
   const menu = useMenu();
   const [config, setConfig] = useState<Config>({});
   useEffect(() => {
@@ -496,6 +509,19 @@ export function App() {
               } as MenuItem,
             ]
           : []),
+        ...(() => {
+          const b = ws ? botOfSession(s, ws) : undefined;
+          if (!b || !ws) return [];
+          const isMain = b.mainSession === s.sessionId;
+          return [
+            {
+              label: isMain ? `Main of ${b.name} (unset)` : `Make main of ${b.name}`,
+              icon: <Crown size={14} />,
+              hint: isMain ? "back to automatic" : "⌘J and sync talk to it",
+              onSelect: () => setMainSession(ws.id, b.id, isMain ? null : s.sessionId).then(() => reloadWs()).catch((e) => alert((e as Error).message)),
+            } as MenuItem,
+          ];
+        })(),
         { label: pinned ? "Unpin" : "Pin", icon: <StarIcon size={14} />, onSelect: () => togglePin("pinnedSessions", s.sessionId) },
         {
           label: "Rename…",
@@ -736,6 +762,7 @@ export function App() {
       )}
     </div>
       <Lightbox />
+      {sendBar && ws && ws.bots.length > 0 && <SendBar ws={ws.id} bots={ws.bots} start={wsBot?.id} onClose={() => setSendBar(false)} />}
     </IdentityProvider>
     </ActionsProvider>
   );

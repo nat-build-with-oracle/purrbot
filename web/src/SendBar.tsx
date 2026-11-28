@@ -1,0 +1,133 @@
+// ⌘J: one line to a bot's main session, to all of it (main + every worktree), or to one session, from any page.
+// The web twin of herdr's ⌘J / ⌘L (herdr-ask, herdr-wtcast): ←/→ picks the target (main > all > each worktree),
+// ↑/↓ switches the bot, Enter sends, Esc closes. Idle sessions get a one-shot turn; live ones are typed into.
+import { Crown, Send, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getTree, type OrchNode, sendOrchestra, type WsBot } from "./api";
+import { BotAvatar } from "./identity";
+
+type Target = { key: string; label: string; sub: string; live?: boolean };
+type Result = Awaited<ReturnType<typeof sendOrchestra>>["sent"];
+
+export function SendBar({ ws, bots, start, onClose }: { ws: string; bots: WsBot[]; start?: string; onClose: () => void }) {
+  const [botIdx, setBotIdx] = useState(() => Math.max(0, bots.findIndex((b) => b.id === start)));
+  const bot = bots[botIdx];
+  const [tree, setTree] = useState<{ main: string | null; nodes: OrchNode[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pick, setPick] = useState(0);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<Result | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!bot) return;
+    setTree(null);
+    setError(null);
+    setPick(0);
+    getTree(ws, bot.id).then(setTree).catch((e) => setError((e as Error).message));
+  }, [ws, bot?.id]);
+  useEffect(() => input.current?.focus(), [botIdx]);
+
+  const worktrees = (tree?.nodes ?? []).filter((n) => !n.main);
+  const targets: Target[] = [
+    { key: "main", label: "main", sub: tree?.main ? tree.main.slice(0, 8) : "no main yet" },
+    { key: "all", label: `all ${1 + worktrees.length}`, sub: "main + every worktree" },
+    ...worktrees.map((n) => ({ key: n.sessions[0].id, label: n.branch ?? n.cwd.split("/").pop() ?? "?", sub: n.sessions[0].title, live: Boolean(n.sessions[0].writer) })),
+  ];
+  const cur = targets[Math.min(pick, targets.length - 1)];
+
+  const send = useCallback(async () => {
+    const t = text.trim();
+    if (!t || !bot || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      const r = await sendOrchestra({ ws, bot: bot.id, to: cur.key, text: t });
+      setResult(r.sent);
+      setText("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }, [text, bot, sending, ws, cur?.key]);
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") return e.preventDefault(), onClose();
+    if (e.key === "Enter" && !e.shiftKey) return e.preventDefault(), void send();
+    if (e.key === "ArrowRight" && !text) return e.preventDefault(), setPick((p) => (p + 1) % targets.length);
+    if (e.key === "ArrowLeft" && !text) return e.preventDefault(), setPick((p) => (p - 1 + targets.length) % targets.length);
+    if (e.key === "ArrowDown") return e.preventDefault(), setBotIdx((i) => (i + 1) % bots.length), setResult(null);
+    if (e.key === "ArrowUp") return e.preventDefault(), setBotIdx((i) => (i - 1 + bots.length) % bots.length), setResult(null);
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") return e.preventDefault(), e.stopPropagation(), setPick((p) => (p + 1) % targets.length);
+  };
+
+  if (!bot) return null;
+  return (
+    <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/25 pt-[14vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="w-[min(640px,92vw)] overflow-hidden rounded-2xl border border-line bg-bg shadow-[0_24px_60px_-20px_rgb(0_0_0/0.45)]">
+        <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
+          <BotAvatar of={bot.cwd} size={22} />
+          <span className="truncate text-[14px] font-semibold">{bot.name}</span>
+          {bots.length > 1 && <span className="text-[11.5px] text-faint">↑↓ bot</span>}
+          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto grid size-7 place-items-center rounded-md text-faint hover:bg-side hover:text-ink">
+            <X size={15} />
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1.5 px-4 pt-3">
+          {targets.map((t, i) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => (setPick(i), input.current?.focus())}
+              title={t.sub}
+              className={`flex max-w-[220px] items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] ${
+                i === pick ? "border-ginger-fill bg-ginger-fill text-ginger-ink" : "border-line text-soft hover:border-ink/30 hover:text-ink"
+              }`}
+            >
+              {t.key === "main" && <Crown size={12} className="shrink-0" />}
+              {t.live !== undefined && <span className={`size-1.5 shrink-0 rounded-full ${t.live ? "bg-[#3fae5f]" : "border border-current opacity-60"}`} />}
+              <span className="truncate">{t.label}</span>
+            </button>
+          ))}
+          {!tree && !error && <span className="py-1 text-[12.5px] text-faint">reading its sessions…</span>}
+        </div>
+        <p className="truncate px-4 pt-2 text-[12px] text-faint">→ {cur?.sub}</p>
+        <div className="flex items-center gap-2 px-4 pt-2 pb-3">
+          <input
+            ref={input}
+            value={text}
+            onChange={(e) => (setText(e.target.value), setResult(null))}
+            onKeyDown={onKey}
+            placeholder={`Tell ${cur?.key === "all" ? `all of ${bot.name}` : cur?.key === "main" ? `${bot.name}'s main` : cur?.label}…`}
+            className="min-w-0 flex-1 rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[14px] outline-none focus:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]"
+          />
+          <button
+            type="button"
+            onClick={() => void send()}
+            disabled={!text.trim() || sending || !tree}
+            className="grid size-10 shrink-0 place-items-center rounded-xl bg-ginger-fill text-ginger-ink hover:bg-[#f09a45] disabled:bg-raise disabled:text-faint"
+            aria-label="Send"
+          >
+            <Send size={16} />
+          </button>
+        </div>
+        {(result || error) && (
+          <div className="border-t border-line px-4 py-2.5 text-[12.5px]">
+            {error && <p className="text-danger">{error}</p>}
+            {result?.map((r) => (
+              <p key={r.session} className="flex gap-2 text-soft">
+                <span className={r.how === "busy" || r.how === "error" ? "text-danger" : "text-[#3fae5f]"}>{r.how === "busy" || r.how === "error" ? "✕" : "✓"}</span>
+                <span className="truncate">
+                  {r.branch ?? r.session.slice(0, 8)} · {r.how === "turn" ? "answering in a one-shot turn" : r.how === "live" ? `typed into ${r.note}` : r.note}
+                </span>
+              </p>
+            ))}
+          </div>
+        )}
+        <p className="border-t border-line bg-side/60 px-4 py-1.5 text-[11.5px] text-faint">←→ target · ↑↓ bot · Enter send · Esc close</p>
+      </div>
+    </div>
+  );
+}

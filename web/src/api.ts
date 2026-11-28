@@ -181,6 +181,7 @@ export type WsBot = {
   token?: string;
   machine?: string | null;
   aliases?: string[];
+  mainSession?: string;
 };
 export type Workspace = {
   id: string;
@@ -213,3 +214,14 @@ export type Config = {
 export const getConfig = () => fetch("/api/config").then((r) => asJson<Config>(r));
 export const putConfig = (c: Config) =>
   fetch("/api/config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(c) }).then((r) => asJson<Config>(r));
+
+// Orchestra: a bot's main + worktree sessions, ⌘J send, make main
+export type OrchNode = { cwd: string; main: boolean; branch: string | null; sessions: { id: string; title: string; at: number; writer: Writer }[] };
+export const getTree = (ws: string, bot: string) =>
+  fetch(`/api/orchestra/tree?ws=${encodeURIComponent(ws)}&bot=${encodeURIComponent(bot)}`).then((r) => asJson<{ main: string | null; nodes: OrchNode[] }>(r));
+export const sendOrchestra = (b: { ws: string; bot: string; to: string; text: string }) =>
+  fetch("/api/orchestra/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) =>
+    asJson<{ sent: { session: string; branch: string | null; how: "turn" | "live" | "busy" | "error"; note?: string }[] }>(r),
+  );
+export const setMainSession = (ws: string, bot: string, session: string | null) =>
+  fetch(`/api/workspaces/${ws}/bots/${bot}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ mainSession: session }) }).then((r) => asJson<unknown>(r));

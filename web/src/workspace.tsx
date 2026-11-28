@@ -183,6 +183,13 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
                 const owner = (b.cwd.split("/").pop() ?? "").replace(/-oracle$/, "");
                 const hasTree = checkouts.length > 1 || checkouts.some((c) => c.worktree);
                 const treeOpen = open[`${b.id}::tree`] ?? true;
+                // the host session (⌘J and sync talk to it): set with "Make main", else the newest in its own checkout
+                const mainId =
+                  (b.mainSession && mine.some((x) => x.sessionId === b.mainSession) ? b.mainSession : null) ??
+                  [...(checkouts.find((c) => c.worktree === null)?.sessions ?? [])].sort((x, y) => y.lastModified - x.lastModified)[0]?.sessionId ??
+                  null;
+                const crown = (id: string, on: boolean) =>
+                  id === mainId ? <Crown size={11} className={`shrink-0 ${on ? "text-bg" : "text-ginger"}`} aria-label="main session" /> : null;
                 return (
                   <div key={b.id}>
                   <a
@@ -230,6 +237,7 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
                               className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-2 text-[12.5px] ${on ? "bg-ink text-bg" : "hover:bg-raise"}`}
                             >
                               {dot}
+                              {crown(x.sessionId, on)}
                               <span className={`shrink-0 ${c.worktree === null ? "font-mono" : ""} ${on ? "" : "text-soft"}`}>{label}</span>
                               <span className={`min-w-0 flex-1 truncate ${on ? "text-bg/75" : "text-faint"}`}>· {titleOf(x)}</span>
                               <span className={`shrink-0 text-[11px] tabular ${on ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
@@ -238,6 +246,50 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
                         }
                         // several: the branch as a heading (click to fold), its sessions listed under it (open by default)
                         const cOpen = open[k] ?? true;
+                        // the main checkout: the heading IS the main session (crown, click opens it); the chevron shows the rest
+                        const head = c.worktree === null && mainId ? list.find((x) => x.sessionId === mainId) : undefined;
+                        if (head) {
+                          const on = head.sessionId === activeSession;
+                          const rest = list.filter((x) => x.sessionId !== head.sessionId);
+                          return (
+                            <div key={k}>
+                              <div className={`flex items-center rounded-md text-[12.5px] ${on ? "bg-ink text-bg" : "hover:bg-raise"}`}>
+                                <a
+                                  href={`#/s/${head.sessionId}`}
+                                  onContextMenu={(e) => menu.open(e, actions.forSession(head))}
+                                  title={`main session\n${titleOf(head)}\n${head.cwd ?? ""}`}
+                                  className="flex min-w-0 flex-1 items-center gap-2 py-1 pl-2"
+                                >
+                                  <Crown size={12} className={`shrink-0 ${on ? "text-bg" : "text-ginger"}`} aria-label="main session" />
+                                  <span className={`shrink-0 font-mono ${on ? "" : "text-soft"}`}>{label}</span>
+                                  <span className={`min-w-0 flex-1 truncate ${on ? "text-bg/75" : "text-faint"}`}>· {titleOf(head)}</span>
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => setOpen({ ...open, [k]: !cOpen })}
+                                  aria-expanded={cOpen}
+                                  aria-label={cOpen ? "Hide other sessions" : `Show ${rest.length} other sessions`}
+                                  className={`flex shrink-0 items-center gap-1 py-1 pr-2 pl-1 ${on ? "text-bg/75" : "text-faint hover:text-ink"}`}
+                                >
+                                  <span className="text-[11px] tabular">{rest.length}</span>
+                                  <ChevronDown size={12} className={`transition-transform duration-150 ${cOpen ? "" : "-rotate-90"}`} />
+                                </button>
+                              </div>
+                              {cOpen &&
+                                rest.map((x) => (
+                                  <a
+                                    key={x.sessionId}
+                                    href={`#/s/${x.sessionId}`}
+                                    onContextMenu={(e) => menu.open(e, actions.forSession(x))}
+                                    className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-5 text-[12.5px] ${x.sessionId === activeSession ? "bg-ink text-bg" : "text-soft hover:bg-raise hover:text-ink"}`}
+                                  >
+                                    <span className="min-w-0 flex-1 truncate">{titleOf(x)}</span>
+                                    <span className={`shrink-0 text-[11px] tabular ${x.sessionId === activeSession ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
+                                  </a>
+                                ))}
+                            </div>
+                          );
+                        }
                         return (
                           <div key={k}>
                             <button
