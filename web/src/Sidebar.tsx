@@ -295,7 +295,7 @@ export function BotTree({
         key={s.sessionId}
         href={`#/s/${s.sessionId}`}
         onContextMenu={(e) => menu.open(e, actions.forSession(s))}
-        className={`group flex items-center gap-2 rounded-md py-1 pr-2 font-sans text-[12.5px] ${indent} ${
+        className={`group flex items-center gap-2 rounded-md py-1 pr-2 text-[12.5px] ${indent} ${
           s.sessionId === activeId ? "bg-raise font-medium text-ink" : "text-soft hover:bg-raise hover:text-ink"
         }`}
       >
@@ -306,7 +306,7 @@ export function BotTree({
       </a>
     ));
   return (
-    <div className="font-mono text-[13px]">
+    <div className="text-[13px]">
       {groups.map((g, gi) => {
         const header = gi === 0 || groups[gi - 1].kind !== g.kind;
         const parts = byWorktree(g.sessions);
@@ -317,58 +317,76 @@ export function BotTree({
         const isOpen = open[k] ?? Boolean(filter || (root && root.sessions.some((s) => s.sessionId === activeId)));
         const rootHere = g.key === activeBot && activeId !== null && activeWt === null;
         const branch = root?.sessions[0]?.gitBranch; // the repo checkout's own branch; worktrees carry theirs
+        const odd = branch && !/^(main|master|HEAD)$/.test(branch) ? branch : null; // only say the branch when it is unusual
+        const name = g.kind === "oracle" ? g.name.replace(/ Oracle$/, "").toLowerCase().replace(/ /g, "-") + "-oracle" : g.name;
         return (
           <div key={g.key}>
             {header && (
-              <p className="px-2 pt-3 pb-1 font-sans text-[12px] font-medium text-faint">{g.kind === "oracle" ? "Oracles" : "Folders"}</p>
+              <p className={`px-2 pb-1.5 text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase ${gi === 0 ? "pt-1" : "pt-5"}`}>
+                {g.kind === "oracle" ? "Oracles" : "Folders"}
+              </p>
             )}
             <div
               ref={rootHere ? here : undefined}
-              className={`group flex cursor-pointer items-start gap-2 rounded-md px-2 py-1 ${rootHere ? HERE : "hover:bg-raise"}`}
+              className={`group flex cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-2 ${rootHere ? HERE : "hover:bg-raise"}`}
               onClick={() => setOpen({ ...open, [k]: !isOpen })}
-              title={`${g.folder} · ${st.label}`}
+              title={`${g.folder}${branch ? ` · ${branch}` : ""} · ${st.label}`}
             >
-              <span className={`w-3 shrink-0 text-center leading-5 ${st.cls}`}>{st.glyph}</span>
-              <span className="min-w-0 flex-1">
-                <a
-                  href={`#/bot/${encodeURIComponent(g.key)}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className={`block truncate leading-5 text-ink hover:underline ${g.key === activeBot ? "font-semibold" : ""}`}
-                >
-                  {g.kind === "oracle" ? g.name.replace(/ Oracle$/, "").toLowerCase().replace(/ /g, "-") + "-oracle" : g.name}
-                </a>
-                {branch && <span className="block truncate text-[12px] leading-4 text-faint">{branch}</span>}
-              </span>
+              <BotAvatar of={g.folder} size={20} live={st.label !== "not running"} />
+              <a
+                href={`#/bot/${encodeURIComponent(g.key)}`}
+                onClick={(e) => e.stopPropagation()}
+                className={`min-w-0 flex-1 truncate ${g.key === activeBot ? "font-semibold" : ""}`}
+              >
+                {name}
+                {odd && <span className="ml-1.5 font-mono text-[11px] font-normal text-faint">{odd}</span>}
+              </a>
               <PinButton on={prefs.pinnedFolders.includes(g.key)} label="bot" onClick={() => onPin("pinnedFolders", g.key)} />
+              {root && <span className={`text-[11px] tabular ${rootHere ? "" : "text-faint"}`}>{root.sessions.length}</span>}
             </div>
-            {isOpen && root && sessionRows(root.sessions, "pl-7")}
-            {trees.map((t, ti) => {
-              const tk = `${g.key}::${t.worktree}`;
-              const tOpen = open[tk] ?? Boolean(filter || t.sessions.some((s) => s.sessionId === activeId));
-              const ts = statusOf(t.sessions, herdr);
-              const last = ti === trees.length - 1;
-              const wtHere = g.key === activeBot && activeWt === t.worktree;
-              return (
-                <div key={tk}>
-                  <div
-                    ref={wtHere ? here : undefined}
-                    className={`flex cursor-pointer items-center gap-1.5 rounded-md py-0.5 pr-2 pl-4 ${wtHere ? HERE : "hover:bg-raise"}`}
-                    onClick={() => setOpen({ ...open, [tk]: !tOpen })}
-                    title={`${t.sessions[0].cwd} · ${ts.label}`}
-                  >
-                    <span className="shrink-0 text-faint">{last ? "└─" : "├─"}</span>
-                    <span className={`w-3 shrink-0 text-center ${ts.cls}`}>{ts.glyph}</span>
-                    <span className={`min-w-0 flex-1 truncate ${wtHere ? "text-ink" : "text-soft"}`}>{t.worktree}</span>
-                    <span className="text-[11px] text-faint tabular">{t.sessions.length}</span>
-                  </div>
-                  {tOpen && <div className="font-sans">{sessionRows(t.sessions, "pl-12")}</div>}
-                </div>
-              );
-            })}
+            {isOpen && root && sessionRows(root.sessions, "pl-9")}
+            {trees.length > 0 && (
+              // worktrees hang off a thin guide line under the avatar, the way a tree does without text art
+              <div className="ml-[17px] border-l border-line pl-1.5">
+                {trees.map((t) => {
+                  const tk = `${g.key}::${t.worktree}`;
+                  const tOpen = open[tk] ?? Boolean(filter || t.sessions.some((s) => s.sessionId === activeId));
+                  const ts = statusOf(t.sessions, herdr);
+                  const wtHere = g.key === activeBot && activeWt === t.worktree;
+                  return (
+                    <div key={tk}>
+                      <div
+                        ref={wtHere ? here : undefined}
+                        className={`flex cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-2 ${wtHere ? HERE : "hover:bg-raise"}`}
+                        onClick={() => setOpen({ ...open, [tk]: !tOpen })}
+                        title={`${t.worktree}\n${t.sessions[0].cwd} · ${ts.label}`}
+                      >
+                        <span className={`size-1.5 shrink-0 rounded-full ${ts.label === "not running" ? "bg-line" : "bg-[#4cae6a]"}`} />
+                        <span className={`min-w-0 flex-1 truncate text-[12.5px] ${wtHere ? "" : "text-soft"}`}>{shortWorktree(t.worktree ?? "", name.replace(/-oracle$/, ""))}</span>
+                        <span className={`text-[11px] tabular ${wtHere ? "" : "text-faint"}`}>{t.sessions.length}</span>
+                      </div>
+                      {tOpen && sessionRows(t.sessions, "pl-6")}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         );
       })}
     </div>
+  );
+}
+
+// "agy-quota-router-nexus-27nov-fri2026" -> "agy-quota-router": drop the oracle-and-date tail and a "worktree-" lead
+// that every worktree of one repo shares, so the part that differs is what fits.
+function shortWorktree(slug: string, owner = "") {
+  const cut = owner ? slug.replace(new RegExp(`-${owner.replace(/[^a-z0-9-]/g, "")}(-.*)?$`), "") : slug;
+  return (
+    cut
+      .replace(/^worktree-/, "")
+      .replace(/-[a-z]+-\d{1,2}[a-z]{3}(-[a-z]{3}\d{4})?$/, "")
+      .replace(/-\d{4}-?\d{2}-?\d{2}$/, "") || slug
   );
 }
 
