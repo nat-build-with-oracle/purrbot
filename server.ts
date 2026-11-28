@@ -514,11 +514,14 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
       if (!file.includes("..")) {
         const f = Bun.file(join(PUBLIC, file));
-        if (await f.exists()) return new Response(f);
+        // hashed assets never change; the shell must always be fresh so it names the current chunks
+        if (await f.exists()) return new Response(f, { headers: { "cache-control": file === "index.html" ? "no-cache" : "public, max-age=31536000, immutable" } });
       }
+      // a missing chunk is a 404, not the app shell (HTML as a module script is a confusing error)
+      if (url.pathname.startsWith("/assets/")) return new Response("not found", { status: 404 });
       // single-page app: unknown paths get the app shell
       const shell = Bun.file(join(PUBLIC, "index.html"));
-      if (await shell.exists()) return new Response(shell);
+      if (await shell.exists()) return new Response(shell, { headers: { "cache-control": "no-cache" } });
       return new Response("purrbot: run `bun run build` first", { status: 503 });
     } catch (err) {
       return json({ error: String((err as Error)?.message ?? err) }, 500);

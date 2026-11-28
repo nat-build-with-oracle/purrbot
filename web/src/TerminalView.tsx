@@ -12,6 +12,29 @@ type Status =
   | { s: "takenover" }
   | { s: "closed"; reason: string };
 
+// Claude Code's first-run question for a folder it has never opened interactively. Chat (the Agent SDK)
+// does not ask it, so a bot folder used only from Chat asks it the first time Terminal opens there.
+// We read the screen text and ask the same question in our own card; the answer is typed into the TUI.
+type Ask = { kind: "trust"; folder: string; yesFirst: boolean };
+// The TUI draws gaps with cursor moves, not spaces: turn "cursor forward N" into spaces, drop other escapes,
+// then match with all whitespace removed so layout never breaks the match.
+const strip = (t: string) =>
+  t
+    .replace(/\x1b\[(\d*)C/g, (_m, n) => " ".repeat(Math.min(Number(n || 1), 200)))
+    .replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "\n")
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "")
+    .replace(/\x1b[()][A-Za-z0-9]/g, "");
+const flat = (t: string) => t.replace(/\s+/g, "");
+function askIn(screen: string): Ask | null {
+  const f = flat(screen);
+  const yes = f.lastIndexOf("Yes,Itrustthisfolder");
+  if (yes < 0 || !f.slice(yes).includes("Entertoconfirm")) return null;
+  const no = f.lastIndexOf("No,exit", yes);
+  const m = screen.match(/Accessing workspace:[\s]*([^\n]+(?:\n\s*\/[^\n]+)?)/g)?.pop();
+  const folder = (m ?? "").replace(/Accessing workspace:/, "").replace(/\s+/g, " ").trim();
+  return { kind: "trust", folder, yesFirst: no < 0 };
+}
+
 let ready: Promise<void> | null = null;
 const ghostty = () => (ready ??= init());
 
@@ -48,6 +71,8 @@ export function TerminalView({
   const host = useRef<HTMLDivElement>(null);
   const sock = useRef<WebSocket | null>(null);
   const [status, setStatus] = useState<Status>({ s: "connecting" });
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const answered = useRef(false);
   const [generation, setGeneration] = useState(0);
   const [takeover, setTakeover] = useState(false);
 
@@ -86,8 +111,18 @@ export function TerminalView({
       ws.binaryType = "arraybuffer";
       sock.current = ws;
       setStatus({ s: "connecting" });
+      const dec = new TextDecoder();
+      let screen = "";
       ws.onmessage = (e) => {
-        if (typeof e.data !== "string") return void term?.write(new Uint8Array(e.data));
+        if (typeof e.data !== "string") {
+          const bytes = new Uint8Array(e.data);
+          term?.write(bytes);
+          screen = (screen + strip(dec.decode(bytes, { stream: true }))).slice(-6000);
+          const a = askIn(screen);
+          setAsk((cur) => (a ? (answered.current ? cur : a) : null));
+          if (!a) answered.current = false;
+          return;
+        }
         const m = JSON.parse(e.data);
         report(`ws.${m.type}`, m, sessionId);
         if (m.type === "attached") setStatus({ s: "live", fresh: m.fresh, command: String(m.command) });
@@ -127,6 +162,17 @@ export function TerminalView({
   }, [inject, onInjected]);
 
   const end = () => sock.current?.send(JSON.stringify({ type: "end" }));
+  const answer = (trust: boolean) => {
+    const ws = sock.current;
+    if (!ask || ws?.readyState !== WebSocket.OPEN) return;
+    answered.current = true;
+    // the TUI starts on its first option; move to the chosen one, then Enter
+    const down = trust !== ask.yesFirst;
+    ws.send(JSON.stringify({ type: "input", data: down ? "\x1b[B" : "" }));
+    setTimeout(() => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "input", data: "\r" })), 80);
+    report("term.ask", { kind: ask.kind, trust }, sessionId);
+    setAsk(null);
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-term">
@@ -167,7 +213,29 @@ export function TerminalView({
           )}
         </span>
       </div>
-      <div ref={host} className="min-h-0 flex-1 overflow-hidden px-3 pt-2" />
+      <div className="relative min-h-0 flex-1">
+        <div ref={host} className="absolute inset-0 overflow-hidden px-3 pt-2" />
+        {ask && (
+          <div className="absolute inset-0 grid place-items-center bg-[#121110]/70 backdrop-blur-[2px]">
+            <div className="w-[min(440px,90%)] animate-[pop_160ms_ease-out] rounded-3xl border border-white/10 bg-[#1d1b19] p-6 text-[#e8e6e3] shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]">
+              <p className="text-[12px] font-semibold tracking-[0.04em] text-[#e8892b] uppercase">Claude Code asks</p>
+              <p className="mt-2 text-[18px] leading-snug font-semibold">Trust this folder?</p>
+              <p className="mt-2 font-mono text-[12px] break-all text-[#b9b4ad]">{ask.folder || cwd}</p>
+              <p className="mt-3 text-[13px] leading-relaxed text-[#b9b4ad]">
+                First time the terminal opens here. Claude Code will be able to read, edit and run files in it. Chat sessions do not ask this.
+              </p>
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" onClick={() => answer(false)} className="rounded-full px-4 py-2 text-[13.5px] text-[#d8d3cc] hover:bg-white/10">
+                  No, exit
+                </button>
+                <button type="button" autoFocus onClick={() => answer(true)} className="rounded-full bg-[#e8892b] px-4 py-2 text-[13.5px] font-semibold text-[#1c1107] hover:bg-[#f09a45]">
+                  Yes, trust it
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

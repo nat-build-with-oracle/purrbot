@@ -1,4 +1,5 @@
-import { ChevronRight, Star } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Star } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { type HerdrAgent } from "./api";
 
 export function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
@@ -121,6 +122,121 @@ export function Segmented<T extends string>({
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+// Our own dropdown (the native <select> popup cannot be styled): a trigger chip and a card of options
+// that opens above or below, with a check on the current one, groups, a second line per option, and keys.
+export type PickOption = { value: string; label: string; hint?: string; note?: string; disabled?: boolean; group?: string };
+
+export function Picker({
+  value,
+  options,
+  onChange,
+  icon,
+  label,
+  ariaLabel,
+  title,
+  up = true,
+  width = 300,
+  className = "",
+}: {
+  value: string;
+  options: PickOption[];
+  onChange: (v: string) => void;
+  icon?: React.ReactNode;
+  label: string;
+  ariaLabel: string;
+  title?: string;
+  up?: boolean;
+  width?: number;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const enabled = options.filter((o) => !o.disabled);
+  useEffect(() => {
+    if (!open) return;
+    setHi(Math.max(0, enabled.findIndex((o) => o.value === value)));
+    const away = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    addEventListener("mousedown", away);
+    return () => removeEventListener("mousedown", away);
+  }, [open]);
+  const pick = (v: string) => {
+    onChange(v);
+    setOpen(false);
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if (["ArrowUp", "ArrowDown", "Enter", " "].includes(e.key)) (e.preventDefault(), setOpen(true));
+      return;
+    }
+    if (e.key === "Escape") (e.preventDefault(), setOpen(false));
+    else if (e.key === "ArrowDown") (e.preventDefault(), setHi((h) => (h + 1) % enabled.length));
+    else if (e.key === "ArrowUp") (e.preventDefault(), setHi((h) => (h - 1 + enabled.length) % enabled.length));
+    else if (e.key === "Enter" || e.key === " ") (e.preventDefault(), enabled[hi] && pick(enabled[hi].value));
+  };
+  let lastGroup: string | undefined;
+  return (
+    <div ref={root} className={`relative min-w-0 ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        onKeyDown={onKey}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        title={title}
+        className={`flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-[12.5px] text-soft hover:bg-side ${open ? "bg-side text-ink" : ""}`}
+      >
+        {icon && <span className="shrink-0">{icon}</span>}
+        <span className="min-w-0 truncate">{label}</span>
+        <ChevronDown size={12} className={`shrink-0 text-faint transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          aria-label={ariaLabel}
+          style={{ width }}
+          className={`absolute right-0 z-40 max-h-[min(420px,60vh)] overflow-y-auto rounded-2xl border border-line bg-bg p-1.5 shadow-[0_18px_44px_-14px_rgb(0_0_0/0.35)] ${
+            up ? "bottom-full mb-2 origin-bottom-right" : "top-full mt-2 origin-top-right"
+          } animate-[pop_140ms_ease-out]`}
+        >
+          {options.map((o) => {
+            const head = o.group && o.group !== lastGroup ? o.group : null;
+            lastGroup = o.group;
+            const on = o.value === value;
+            const isHi = enabled[hi]?.value === o.value;
+            return (
+              <div key={o.value}>
+                {head && <p className="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-[0.04em] text-faint uppercase">{head}</p>}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  disabled={o.disabled}
+                  onMouseEnter={() => !o.disabled && setHi(enabled.findIndex((x) => x.value === o.value))}
+                  onClick={() => pick(o.value)}
+                  className={`flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left disabled:opacity-45 ${isHi ? "bg-raise" : ""}`}
+                >
+                  <span className={`mt-[3px] grid size-4 shrink-0 place-items-center rounded-full ${on ? "bg-ginger-fill text-ginger-ink" : ""}`}>
+                    {on && <Check size={11} strokeWidth={3} />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline gap-2">
+                      <span className={`truncate text-[13.5px] ${on ? "font-semibold" : "font-medium"}`}>{o.label}</span>
+                      {o.hint && <span className="ml-auto shrink-0 font-mono text-[11px] text-faint">{o.hint}</span>}
+                    </span>
+                    {o.note && <span className="mt-0.5 block text-[12px] leading-snug text-faint">{o.note}</span>}
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

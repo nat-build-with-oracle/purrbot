@@ -3,6 +3,12 @@ import { type Attachment, type AuthOptions, type ModelOption, upload } from "./a
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "./transcript";
 import { markdown, shortPath } from "./util";
+import { Picker } from "./ui";
+
+const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
+  const m = (models ?? []).find((x) => x.value === v);
+  return m && m.displayName.toLowerCase() !== v.toLowerCase() ? `${v} · ${m.displayName}` : v;
+};
 
 export const Transcript = memo(function Transcript({
   items,
@@ -76,15 +82,31 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
   );
 }
 
-// Thinking: open and streaming while Claude writes it (the newest lines stay in view), folded when done.
+// Open/close by animating the row height instead of mounting, so boxes slide instead of popping.
+function Fold({ open, children }: { open: boolean; children: React.ReactNode }) {
+  return (
+    <div className="grid transition-[grid-template-rows,opacity] duration-300 ease-out" style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0 }}>
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
+
+// Keep a box scrolled to its newest line, gliding rather than jumping.
+function useFollow(dep: unknown, on: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (on && el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [dep, on]);
+  return ref;
+}
+
+// Thinking: while Claude writes it, a fixed-height window whose lines roll upward (the page does not grow);
+// folded when done, open on click.
 function Thinking({ text, live = false, latest = false }: { text: string; live?: boolean; latest?: boolean }) {
   const [manual, setManual] = useState<boolean | null>(null); // a click wins over the automatic open/fold
-  const box = useRef<HTMLDivElement>(null);
   const shown = live || (manual ?? latest);
-  const open = shown;
-  useEffect(() => {
-    if (live && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [text, live]);
+  const box = useFollow(text, live || manual === null);
   return (
     <div className="text-[13.5px]">
       <button
@@ -94,17 +116,19 @@ function Thinking({ text, live = false, latest = false }: { text: string; live?:
         aria-expanded={shown}
       >
         <Brain size={14} className={live ? "animate-pulse text-ginger" : ""} /> {live ? "Thinking…" : "Thinking"}
-        {!live && <ChevronRight size={13} className={`transition-transform duration-150 ${open ? "rotate-90" : ""}`} />}
+        <ChevronRight size={13} className={`transition-transform duration-200 ${shown ? "rotate-90" : ""}`} />
       </button>
-      {shown && (
+      <Fold open={shown}>
         <div
           ref={box}
-          className={`mt-2 pl-5 whitespace-pre-wrap text-soft ${live ? "max-h-48 overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,black_24px)]" : ""}`}
+          className={`mt-2 border-l-2 border-line pl-4 leading-[1.6] whitespace-pre-wrap text-soft ${
+            manual ? "max-h-[60vh] overflow-y-auto" : "h-[6.4em] overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_1.6em)]"
+          }`}
         >
           {text}
-          {live && <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-ginger-fill" />}
+          {live && <span className="ml-0.5 inline-block h-[1em] w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-ginger-fill" />}
         </div>
-      )}
+      </Fold>
     </div>
   );
 }
@@ -112,7 +136,10 @@ function Thinking({ text, live = false, latest = false }: { text: string; live?:
 function Tool({ item, latest = false }: { item: Extract<Item, { kind: "tool" }>; latest?: boolean }) {
   const [manual, setManual] = useState<boolean | null>(null); // a click wins over the automatic open/fold
   const open = manual ?? latest;
+  const peek = manual === null; // opened by the turn, not by a click: a fixed-height peek at the newest output
   const pending = item.result === undefined;
+  const peekText = pending ? toolSummary(item.name, item.input) : (item.result || "(no output)");
+  const peekRef = useFollow(peekText, peek && open);
   return (
     <div className="tool-row rounded-xl border border-line bg-bg text-[13px]">
       <button
@@ -128,7 +155,14 @@ function Tool({ item, latest = false }: { item: Extract<Item, { kind: "tool" }>;
         <span className="min-w-0 truncate font-mono text-[12px] text-faint">{toolSummary(item.name, item.input)}</span>
         <ChevronRight size={14} className={`ml-auto shrink-0 text-faint transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
       </button>
-      {open && (
+      <Fold open={open && peek}>
+        <div className="border-t border-line px-3 py-2">
+          <div ref={peekRef} className="h-[5.4em] overflow-hidden font-mono text-[12px] leading-[1.35] whitespace-pre-wrap text-soft [mask-image:linear-gradient(to_bottom,transparent,black_1.4em)]">
+            {peekText}
+          </div>
+        </div>
+      </Fold>
+      <Fold open={open && !peek}>
         <div className="space-y-2 border-t border-line px-3 py-2.5">
           <pre className="max-h-56 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap">
             {JSON.stringify(item.input, null, 2)}
@@ -148,7 +182,7 @@ function Tool({ item, latest = false }: { item: Extract<Item, { kind: "tool" }>;
             </pre>
           )}
         </div>
-      )}
+      </Fold>
     </div>
   );
 }
@@ -360,23 +394,28 @@ export function Composer({
           </span>
           {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} />}
           {onModel ? (
-            <label className="ml-auto flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-side" title={model ? `Last answer: ${model}` : "Model"}>
-              <Cpu size={13} className="shrink-0" />
-              <select
-                value={modelChoice ?? ""}
-                onChange={(e) => onModel(e.target.value)}
-                aria-label="Model"
-                className="max-w-[190px] min-w-0 truncate bg-transparent text-[12.5px] text-soft outline-none @max-2xl:max-w-[110px]"
-              >
-                <option value="">{model ? `Default (${model})` : "Default model"}</option>
-                {(models ?? []).filter((m) => m.value !== "default").map((m) => (
-                  <option key={m.value} value={m.value} title={m.description}>
-                    {m.displayName.toLowerCase() === m.value.toLowerCase() ? m.displayName : `${m.value} · ${m.displayName}`}
-                  </option>
-                ))}
-                {modelChoice && !(models ?? []).some((m) => m.value === modelChoice) && <option value={modelChoice}>{modelChoice}</option>}
-              </select>
-            </label>
+            <Picker
+              className="ml-auto"
+              ariaLabel="Model"
+              title={model ? `Last answer: ${model}` : "Model"}
+              icon={<Cpu size={13} />}
+              width={320}
+              value={modelChoice ?? ""}
+              onChange={onModel}
+              label={modelChoice ? modelLabel(modelChoice, models) : model ? `Default (${model})` : "Default model"}
+              options={[
+                { value: "", label: "Default", hint: model ?? undefined, note: "Whatever this bot, Settings or Claude Code picks" },
+                ...(models ?? [])
+                  .filter((m) => m.value !== "default")
+                  .map((m) => ({
+                    value: m.value,
+                    label: m.value,
+                    hint: m.displayName.toLowerCase() === m.value.toLowerCase() ? undefined : m.displayName,
+                    note: m.description,
+                  })),
+                ...(modelChoice && !(models ?? []).some((m) => m.value === modelChoice) ? [{ value: modelChoice, label: modelChoice, note: "Not in this account's list" }] : []),
+              ]}
+            />
           ) : (
             <span className="ml-auto truncate tabular">{model ?? "Claude Code default model"}</span>
           )}
@@ -431,30 +470,20 @@ function AuthPicker({ value, options, onChange }: { value: string; options: Auth
         ? "Folder .envrc (blocked)"
         : null;
   return (
-    <label className="flex min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-side" title={f.message ?? "Credentials for this folder"}>
-      <KeyRound size={13} className="shrink-0" />
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="max-w-[210px] min-w-0 cursor-pointer truncate bg-transparent text-[12.5px] text-soft outline-none @max-2xl:max-w-[120px]"
-        aria-label="Credentials"
-      >
-        <option value="server">{options.server.gateway ? `Server env (${options.server.gateway})` : "Server env"}</option>
-        {folderLabel && (
-          <option value="folder" disabled={f.status === "blocked"}>
-            {folderLabel}
-          </option>
-        )}
-        {options.tokens.length > 0 && (
-          <optgroup label="maw tokens">
-            {options.tokens.map((t) => (
-              <option key={t} value={`token:${t}`}>
-                {t}
-              </option>
-            ))}
-          </optgroup>
-        )}
-      </select>
-    </label>
+    <Picker
+      className="shrink"
+      ariaLabel="Credentials"
+      title={f.message ?? "Credentials for this folder"}
+      icon={<KeyRound size={13} />}
+      width={300}
+      value={value}
+      onChange={onChange}
+      label={value === "server" ? "Server env" : value === "folder" ? (folderLabel ?? "Folder .envrc") : `maw token ${value.slice(6)}`}
+      options={[
+        { value: "server", label: "Server env", hint: options.server.gateway ?? undefined, note: "The environment purrbot itself started with" },
+        ...(folderLabel ? [{ value: "folder", label: folderLabel, disabled: f.status === "blocked", note: f.status === "blocked" ? "Run direnv allow in the folder first" : "This folder's .envrc, through direnv" }] : []),
+        ...options.tokens.map((t) => ({ value: `token:${t}`, label: t, group: "maw tokens", note: "Read from pass when the session starts" })),
+      ]}
+    />
   );
 }
