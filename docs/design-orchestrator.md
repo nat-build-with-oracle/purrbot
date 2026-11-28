@@ -43,3 +43,52 @@ Bot (oracle)                     e.g. Viral Oracle
 3. `purrbot send` CLI + `/api/send` so main (and Nat's other agents) can fan out work.
 4. Main's prompt lists its worktrees; report-back convention.
 5. Remote machines (same folder on other machines), via the agent on that machine.
+
+## Sequence: purrbot as the hub (2026-11-28)
+
+```
+╔══════════════════════════════════════════════════════════════════════════════╗
+║  PURRBOT AS THE HUB - every bot sends with one call, every answer comes back ║
+║  1 hub :4747 · 2 ways in (one-shot / live) · 3 ways out · 1 piece not built  ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+  Nat / any bot          purrbot :4747              bot B (asked)
+  ─────────────          ─────────────              ─────────────
+
+ 1 ─ ASK  (one call, from anywhere)
+   ⌘J popup      ──┐
+   maw purr ask  ──┼──► POST /api/orchestra/send
+   purrbot send  ──┘    {bot, to, text, replyTo}
+                              │
+ 2 ─ ROUTE  (purrbot looks at who writes B now)
+                              ├─ idle ───────────► one-shot SDK turn
+                              │                    resume B, 1 turn, exit
+                              │                    no pane, no RAM kept
+                              ├─ live in herdr ──► herdr agent prompt
+                              │                    typed into B's pane
+                              └─ answering ──────► busy, try later
+
+ 3 ─ ANSWER BACK  (B never needs to know where the asker is)
+                              ┌─ one-shot: purrbot holds B's reply
+                              │  and delivers it itself
+                              ├─ live: B runs the line it was given
+   ◄──────────────────────────┘  herdr agent prompt <asker pane> "[reply]"
+
+ 4 ─ DELIVER  (where the asker lives decides the door)
+   asker in a herdr pane  ◄── herdr agent prompt         OK  tested: Calliope
+   asker = purrbot main   ◄── one-shot turn on main      OK  tested: sync jyfg54
+   asker = one-shot bot   ◄── replyTo:{session}          - - not built
+                              reply lands as B's turn       (bot to bot, no
+                              in A's own session             panes at all)
+
+ 5 ─ THE LOOP  (Nat's idea: everyone calls the same door)
+   A ──ask──► hub ──turn──► B ──reply──► hub ──turn──► A ──ask──► C ...
+   every hop is one call to /api/orchestra/send · hub logs every hop
+   one writer per session at a time: busy sessions wait, never fork
+
+ LEGEND  OK = ran in this session · - - = named, not built · one-shot = SDK
+         resume for one turn · live = a herdr pane or the Terminal view
+ orchestra.ts · docs/design-orchestrator.md · maw-purr-plugin
+```
+
+Every bot sends with the same call; purrbot routes by who writes the target now and brings the answer back. Missing piece: `replyTo: {session}`, so a one-shot asker gets the reply as a turn in its own session (bot to bot, no panes).
