@@ -150,7 +150,7 @@ export function DebugPanel({
   }, [shown]);
 
   return (
-    <aside className="flex w-[460px] shrink-0 flex-col border-l border-line bg-bg">
+    <aside className="flex w-[400px] shrink-0 flex-col border-l border-line bg-bg">
       <div className="flex h-[60px] shrink-0 items-center gap-2 border-b border-line px-4">
         <Bug size={16} className="text-ginger" />
         <span className="font-semibold">Debug</span>
@@ -239,7 +239,7 @@ export function DebugPanel({
               >
                 <span className="shrink-0 text-faint tabular">{time(e.t)}</span>
                 <span className={`shrink-0 rounded px-1.5 ${TONE[g] ?? TONE.claude}`}>{e.kind}</span>
-                <span className="min-w-0 flex-1 break-words text-soft">{summary(e)}</span>
+                <span className="line-clamp-2 min-w-0 flex-1 break-all text-soft">{summary(e)}</span>
                 <ChevronRight size={12} className={`mt-0.5 shrink-0 text-faint ${open[e.seq] ? "rotate-90" : ""}`} />
               </button>
               {open[e.seq] && (

@@ -1,0 +1,71 @@
+import { type HerdrAgent, type SessionInfo } from "./api";
+import { ago, baseName } from "./util";
+import { type Group, botKeyOf, groupByBot, prettyOracle } from "./bots";
+
+export type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string } | { page: "bot"; key: string };
+
+export type View = "chat" | "terminal";
+
+export type Info = { gateway: string | null; terminals: { key: string; running: boolean }[] };
+
+export const go = (hash: string) => {
+  location.hash = hash;
+};
+
+export const titleOf = (s?: SessionInfo) => s?.customTitle || s?.summary || s?.firstPrompt || "Untitled session";
+
+// Folders mode: the plain list, one group per folder exactly as Claude Code recorded it.
+export function plainFolders(list: SessionInfo[]): Group[] {
+  const map = new Map<string, Group>();
+  for (const s of list) {
+    const f = s.cwd ?? "";
+    const g = map.get(f) ?? { key: f, name: baseName(f), kind: "folder" as const, folder: f, sessions: [], last: 0, worktrees: 0 };
+    g.sessions.push(s);
+    g.last = Math.max(g.last, s.lastModified);
+    map.set(f, g);
+  }
+  return [...map.values()].sort((a, b) => b.last - a.last);
+}
+
+export const botName = (key: string) => (key.startsWith("oracle:") ? prettyOracle(key.slice(7)) : baseName(key));
+
+export type Bot = Group & { live: HerdrAgent[] };
+
+export function botsFrom(sessions: SessionInfo[], herdr: HerdrAgent[]): Map<string, Bot> {
+  const map = new Map<string, Bot>();
+  for (const g of groupByBot(sessions)) map.set(g.key, { ...g, live: [] });
+  for (const a of herdr) {
+    const s = sessions.find((x) => x.sessionId === a.sessionId);
+    const k = s?.cwd ? botKeyOf(s.cwd).key : null;
+    if (k && map.has(k)) map.get(k)!.live.push(a);
+  }
+  return map;
+}
+
+export const needsYou = (a: HerdrAgent) => a.status === "blocked";
+
+export function botState(b: Bot): { label: string; tone: "need" | "work" | "idle" | "rest" } {
+  if (b.live.some(needsYou)) return { label: "needs you", tone: "need" };
+  if (b.live.some((a) => a.status === "working")) return { label: "working", tone: "work" };
+  if (b.live.length) return { label: "idle in herdr", tone: "idle" };
+  return { label: `last ${ago(b.last)}`, tone: "rest" };
+}
+
+export const TONE = {
+  need: "text-ginger",
+  work: "text-[#2f8a4c] dark:text-[#8fd3a0]",
+  idle: "text-soft",
+  rest: "text-faint",
+};
+
+export const DOT = { need: "bg-ginger-fill", work: "bg-[#4cae6a]", idle: "bg-soft", rest: "bg-line" };
+
+// Bots mode, drawn like the herdr sidebar: a status ring and the repo, its branch underneath,
+// worktrees hanging off it on tree lines. A row opens its sessions; the name of a repo opens the bot page.
+export function statusOf(sessions: SessionInfo[], herdr: HerdrAgent[]) {
+  const live = herdr.filter((a) => sessions.some((s) => s.sessionId === a.sessionId));
+  if (live.some((a) => a.status === "blocked")) return { glyph: "●", cls: "text-ginger-fill", label: "needs you" };
+  if (live.some((a) => a.status === "working")) return { glyph: "◐", cls: "text-[#d9a400]", label: "working" };
+  if (live.length) return { glyph: "○", cls: "text-[#4cae6a]", label: "idle in herdr" };
+  return { glyph: "○", cls: "text-faint", label: "not running" };
+}

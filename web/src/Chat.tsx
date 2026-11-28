@@ -22,7 +22,7 @@ export const Transcript = memo(function Transcript({ items, busy }: { items: Ite
       }}
       className="min-h-0 flex-1 overflow-y-auto"
     >
-      <div className="mx-auto flex max-w-[760px] flex-col gap-5 px-6 pt-8 pb-10">
+      <div className="mx-auto flex max-w-[808px] flex-col gap-5 px-6 pt-8 pb-10 [&>.tool-row+.tool-row]:-mt-3">
         {items.map((it) => (
           <Row key={it.id} item={it} />
         ))}
@@ -82,7 +82,7 @@ function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
   const [open, setOpen] = useState(false);
   const pending = item.result === undefined;
   return (
-    <div className="rounded-xl border border-line bg-bg text-[13px]">
+    <div className="tool-row rounded-xl border border-line bg-bg text-[13px]">
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -212,7 +212,7 @@ export function Composer({
   };
 
   return (
-    <div className="shrink-0 px-6 pb-5">
+    <div className="@container shrink-0 px-6 pb-5">
       <div className="mx-auto max-w-[760px] rounded-2xl border border-line bg-bg shadow-[0_6px_24px_-12px_rgb(0_0_0/0.18)] focus-within:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]">
         <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px] text-soft">
           <FolderOpen size={14} className="shrink-0" />
@@ -295,7 +295,7 @@ export function Composer({
           disabled={Boolean(disabledReason)}
           className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none placeholder:text-faint disabled:cursor-not-allowed"
         />
-        <div className="flex items-center gap-3 px-3 pb-3 text-[12.5px] text-soft">
+        <div className="flex min-w-0 items-center gap-2 px-3 pb-3 text-[12.5px] text-soft">
           <input
             ref={picker}
             type="file"
@@ -316,7 +316,7 @@ export function Composer({
             <Paperclip size={15} />
           </button>
           <span className="flex items-center gap-1.5 pl-1" title="Tools that need permission are denied for now">
-            <Lock size={13} /> Default permissions
+            <Lock size={13} /> <span className="@max-2xl:hidden">Default permissions</span>
           </span>
           {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} />}
           {onModel ? (
@@ -326,7 +326,7 @@ export function Composer({
                 value={modelChoice ?? ""}
                 onChange={(e) => onModel(e.target.value)}
                 aria-label="Model"
-                className="max-w-[190px] truncate bg-transparent text-[12.5px] text-soft outline-none"
+                className="max-w-[190px] min-w-0 truncate bg-transparent text-[12.5px] text-soft outline-none @max-2xl:max-w-[110px]"
               >
                 <option value="">{model ? `Default (${model})` : "Default model"}</option>
                 {(models ?? []).filter((m) => m.value !== "default").map((m) => (
@@ -373,7 +373,7 @@ export function Composer({
           )}
         </div>
       </div>
-      <p className="mx-auto mt-2 max-w-[760px] text-center text-[12px] text-faint">
+      <p className="mx-auto mt-2 max-w-[760px] text-center text-[12px] text-faint @max-2xl:hidden">
         Claude Code · runs on this computer · Shift + Enter for a new line
       </p>
     </div>
@@ -391,12 +391,12 @@ function AuthPicker({ value, options, onChange }: { value: string; options: Auth
         ? "Folder .envrc (blocked)"
         : null;
   return (
-    <label className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-side" title={f.message ?? "Credentials for this folder"}>
+    <label className="flex min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-side" title={f.message ?? "Credentials for this folder"}>
       <KeyRound size={13} className="shrink-0" />
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="max-w-[210px] cursor-pointer truncate bg-transparent text-[12.5px] text-soft outline-none"
+        className="max-w-[210px] min-w-0 cursor-pointer truncate bg-transparent text-[12.5px] text-soft outline-none @max-2xl:max-w-[120px]"
         aria-label="Credentials"
       >
         <option value="server">{options.server.gateway ? `Server env (${options.server.gateway})` : "Server env"}</option>

@@ -9,10 +9,10 @@ function hash(s: string) {
 
 export const coatFor = (folder: string) => COATS[hash(folder || "~") % COATS.length];
 
-export function Cat({ folder, size = 40, live = false }: { folder: string; size?: number; live?: boolean }) {
+export function Cat({ folder, size = 40, live = false, className = "" }: { folder: string; size?: number; live?: boolean; className?: string }) {
   const coat = coatFor(folder);
   return (
-    <span className="relative inline-flex shrink-0" style={{ width: size, height: size }} aria-hidden="true">
+    <span className={`relative inline-flex shrink-0 ${className}`} style={{ width: size, height: size }} aria-hidden="true">
       <svg viewBox="0 0 40 40" width={size} height={size}>
         <path
           d="M6 35V13.5L4.5 4.5l9 6h13l9-6L34 13.5V35a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3Z"

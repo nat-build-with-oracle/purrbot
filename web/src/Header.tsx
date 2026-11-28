@@ -1,0 +1,83 @@
+import { Segmented } from "./ui";
+import { useState } from "react";
+import { Copy, MessagesSquare, Star, TerminalSquare } from "lucide-react";
+import { type HerdrAgent, type SessionInfo } from "./api";
+import { Cat } from "./cat";
+import { copyText, resumeCommand, shortPath } from "./util";
+import { type Route, type View, titleOf } from "./lib";
+import { HerdrBadge } from "./ui";
+
+export function ViewSwitch({ view, onChange, canTerminal }: { view: View; onChange: (v: View) => void; canTerminal: boolean }) {
+  return (
+    <Segmented
+      label="View"
+      value={view}
+      onChange={onChange}
+      options={[
+        { value: "chat", label: "Chat", icon: <MessagesSquare size={14} /> },
+        { value: "terminal", label: "Terminal", icon: <TerminalSquare size={14} />, disabled: !canTerminal },
+      ]}
+    />
+  );
+}
+
+export function SessionHeading({
+  route,
+  session,
+  cwd,
+  live,
+  pinned,
+  onPin,
+}: {
+  route: Route;
+  session?: SessionInfo;
+  cwd: string;
+  live?: HerdrAgent;
+  pinned: boolean;
+  onPin: () => void;
+}) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = async (what: string, text: string) => {
+    if (await copyText(text)) {
+      setCopied(what);
+      setTimeout(() => setCopied(null), 1400);
+    }
+  };
+  if (route.page === "new")
+    return (
+      <div className="min-w-0">
+        <h1 className="truncate text-[15px] font-semibold">New session</h1>
+        <p className="truncate text-[12px] text-faint">{cwd ? shortPath(cwd) : "Pick a folder below"}</p>
+      </div>
+    );
+  const id = route.page === "session" ? route.id : "";
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <Cat folder={cwd} size={30} className="shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-[15px] leading-tight font-semibold">{titleOf(session)}</h1>
+          <button type="button" onClick={onPin} aria-label={pinned ? "Unpin session" : "Pin session"} title={pinned ? "Unpin" : "Pin"}>
+            <Star size={14} className={pinned ? "fill-ginger-fill text-ginger-fill" : "text-faint hover:text-ink"} />
+          </button>
+          {live && <span className="@max-2xl:hidden"><HerdrBadge agent={live} /></span>}
+        </div>
+        <div className="flex min-w-0 items-center gap-3 text-[12px] text-faint">
+          <button type="button" onClick={() => copy("id", id)} className="flex items-center gap-1 font-mono hover:text-ink">
+            {copied === "id" ? "copied" : id.slice(0, 8)} <Copy size={11} />
+          </button>
+          <button
+            type="button"
+            onClick={() => copy("cmd", resumeCommand(cwd, id))}
+            className="flex min-w-0 items-center gap-1 truncate font-mono hover:text-ink @max-3xl:hidden"
+            title={resumeCommand(cwd, id)}
+          >
+            <span className="truncate">{copied === "cmd" ? "copied" : `claude --resume ${id.slice(0, 8)}…`}</span>
+            <Copy size={11} className="shrink-0" />
+          </button>
+          <span className="truncate @max-4xl:hidden">{shortPath(cwd)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
