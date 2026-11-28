@@ -16,14 +16,15 @@ export function IconButton({ label, onClick, children }: { label: string; onClic
   );
 }
 
-export function NavItem({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+export function NavItem({ icon, label, onClick, active = false }: { icon: React.ReactNode; label: string; onClick: () => void; active?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-[14.5px] font-medium hover:bg-raise"
+      aria-current={active ? "page" : undefined}
+      className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-[14.5px] font-medium ${active ? "bg-raise text-ink" : "hover:bg-raise"}`}
     >
-      <span className="text-soft">{icon}</span>
+      <span className={active ? "text-ginger" : "text-soft"}>{icon}</span>
       {label}
     </button>
   );

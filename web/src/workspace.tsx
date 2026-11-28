@@ -262,7 +262,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                             >
                               {dot}
                               {crown(x.sessionId, on)}
-                              <span className={`shrink-0 ${c.worktree === null ? "font-mono" : ""} ${on ? "" : "text-soft"}`}>{label}</span>
+                              <span className={`max-w-[55%] shrink-0 truncate ${c.worktree === null ? "font-mono" : ""} ${on ? "" : "text-soft"}`}>{label}</span>
                               <span className={`min-w-0 flex-1 truncate ${on ? "text-bg/75" : "text-faint"}`}>· {titleOf(x)}</span>
                               <span className={`shrink-0 text-[11px] tabular ${on ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
                             </a>
@@ -285,7 +285,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                                   className="flex min-w-0 flex-1 items-center gap-2 py-1 pl-2"
                                 >
                                   <Crown size={12} className={`shrink-0 ${on ? "text-bg" : "text-ginger"}`} aria-label="main session" />
-                                  <span className={`shrink-0 font-mono ${on ? "" : "text-soft"}`}>{label}</span>
+                                  <span className={`max-w-[55%] shrink-0 truncate font-mono ${on ? "" : "text-soft"}`}>{label}</span>
                                   <span className={`min-w-0 flex-1 truncate ${on ? "text-bg/75" : "text-faint"}`}>· {titleOf(head)}</span>
                                 </a>
                                 <button

@@ -34,6 +34,13 @@ export function Sidebar({
 }) {
   const menu = useMenu();
   const actions = useActions();
+  // which page is open, for the active menu item (#/new, #/newbot, #/workspaces, #/wbot/…, home)
+  const [page, setPage] = useState(() => location.hash.replace(/^#\/?/, "").split(/[/?]/)[0]);
+  useEffect(() => {
+    const f = () => setPage(location.hash.replace(/^#\/?/, "").split(/[/?]/)[0]);
+    window.addEventListener("hashchange", f);
+    return () => window.removeEventListener("hashchange", f);
+  }, []);
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // Bots: oracles and repos with their worktrees. Folders: one row per folder, newest first, nothing merged.
@@ -72,10 +79,10 @@ export function Sidebar({
     <aside className="flex w-[280px] shrink-0 flex-col border-r border-line bg-side">
       <WorkspaceSwitcher />
       <nav className="space-y-0.5 px-3">
-        <NavItem icon={<SquarePen size={17} />} label="New session" onClick={() => go("/new")} />
-        <NavItem icon={<BotMessageSquare size={17} />} label="New bot" onClick={() => go("/newbot")} />
-        <NavItem icon={<MessagesSquare size={17} />} label="Bots" onClick={() => go("/")} />
-        <NavItem icon={<LayoutGrid size={17} />} label="Workspaces" onClick={() => go("/workspaces")} />
+        <NavItem icon={<SquarePen size={17} />} label="New session" active={page === "new"} onClick={() => go("/new")} />
+        <NavItem icon={<BotMessageSquare size={17} />} label="New bot" active={page === "newbot"} onClick={() => go("/newbot")} />
+        <NavItem icon={<MessagesSquare size={17} />} label="Bots" active={page === "" || page === "bot" || page === "wbot"} onClick={() => go("/")} />
+        <NavItem icon={<LayoutGrid size={17} />} label="Workspaces" active={page === "workspaces"} onClick={() => go("/workspaces")} />
       </nav>
       <div className={`mt-2 flex items-center justify-between px-3 text-[12.5px] font-medium text-faint ${ws ? "hidden" : ""}`}>
         <Segmented
