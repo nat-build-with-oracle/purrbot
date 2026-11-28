@@ -284,7 +284,7 @@ export async function deliverToSession(session: string, text: string, deps: Sync
   return true;
 }
 
-export async function sendTo(wsId: string, bot: WsBot, to: string, text: string, deps: SyncDeps, replyTo?: ReplyTo) {
+export async function sendTo(wsId: string, bot: WsBot, to: string, text: string, deps: SyncDeps, replyTo?: ReplyTo, sender?: string) {
   const tree = await botTree(wsId, bot, deps.writerOf);
   const targets: { id: string; cwd: string; branch: string | null; main: boolean }[] = [];
   for (const n of tree.nodes) {
@@ -297,23 +297,38 @@ export async function sendTo(wsId: string, bot: WsBot, to: string, text: string,
   if ((to === "main" || to === "all") && !chosen.length) chosen.push({ id: "", cwd: tree.bot.cwd, branch: null, main: true });
   if (!chosen.length) throw new Error("no such session in this bot");
   const label = to === "all" ? `all ${bot.name}` : to === "main" ? `${bot.name} main` : "you";
-  const from = !replyTo ? "purrbot" : "session" in replyTo ? `session ${replyTo.session.slice(0, 8)}` : `herdr ${replyTo.hsession ?? ""} ${replyTo.pane}`.replace(/\s+/g, " ");
+  // who sent it, from which machine, and where an answer goes: the agent reading the line must know all three
+  const host = hostname().replace(/\.local$/, "");
+  const who = (sender ?? "").replace(/[\[\]\n]/g, "").slice(0, 40);
+  const from = !replyTo
+    ? `${who || "Nat"} via purrbot ⌘J on ${host}`
+    : "session" in replyTo
+      ? `${who ? `${who}, ` : ""}session ${replyTo.session.slice(0, 8)} via purrbot on ${host}`
+      : `${who ? `${who}, ` : ""}herdr ${replyTo.hsession ?? ""} ${replyTo.pane} on ${host}`.replace(/\s+/g, " ");
   // where an answer goes: a pane (typed in) or a session (a new turn there, once it is free)
   const answer = (t: string) =>
     !replyTo ? undefined : "session" in replyTo ? void deliverToSession(replyTo.session, t, deps) : deps.herdrPrompt?.(replyTo, t);
-  const line = `[⌘J from ${from} → ${label}] ${text}`;
+  const count = chosen.length > 1 ? ` · ${chosen.length} sessions` : "";
+  const where = !replyTo ? "\n(Answer here in this session: Nat reads your reply in purrbot.)" : "";
+  const line = `[⌘J from ${from} → ${label}${count}] ${text}${where}`;
   return Promise.all(
     chosen.map(async (t): Promise<SendResult> => {
       const w = t.id ? deps.writerOf(t.id) : null;
       if (w?.by === "chat") return { session: t.id, branch: t.branch, how: "busy", note: "answering now; send again when it is done" };
       const liveLine = !replyTo
-        ? line
+        ? `${line}\n(How: typed into your ${w?.by === "herdr" ? `herdr pane ${w.pane}` : "Terminal view"} by purrbot.)`
         : "session" in replyTo
           ? `${line}\nAnswer back with: purrbot reply ${replyTo.session} "[reply from ${bot.name}] <your answer>"`
           : `${line}\nAnswer back with: herdr${replyTo.hsession ? ` --session ${replyTo.hsession}` : ""} agent prompt ${replyTo.pane} "[reply from ${bot.name}] <your answer>"`;
       if (w) return (await deps.sendLive(t.id, liveLine)) ? { session: t.id, branch: t.branch, how: "live", note: w.pane ?? w.by } : { session: t.id, branch: t.branch, how: "error", note: "could not type into its pane" };
       deps
-        .turn({ sessionId: t.id, cwd: t.cwd, prompt: replyTo ? `${line}\n(Just answer here, in plain text: purrbot types your reply back to the asker. Do not send it yourself.)` : line })
+        .turn({
+          sessionId: t.id,
+          cwd: t.cwd,
+          prompt: replyTo
+            ? `${line}\n(How: purrbot runs this as one turn in your session${t.id ? "" : " (your first)"}. Just answer here in plain text: purrbot hands your reply to the asker. Do not send it yourself.)`
+            : `${line}\n(How: purrbot runs this as one turn in your session${t.id ? "" : " (your first)"}.)`,
+        })
         .then((a) => answer(`[reply from ${bot.name}${chosen.length > 1 ? ` · ${t.branch ?? t.id.slice(0, 8)}` : ""}] ${a || "(no answer)"}`))
         .catch((e) => answer(`[reply from ${bot.name}] failed: ${(e as Error).message}`)); // one-shot turn in the background
       return { session: t.id, branch: t.branch, how: "turn" };

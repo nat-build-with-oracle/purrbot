@@ -187,7 +187,7 @@ async function turn(
   if (debugOn) Object.assign(env, otelEnv(PORT));
   // the hub: a bot that runs `purrbot send` inside this turn is named by its turn (its session id is known
   // once the turn starts), so a reply can come back to its own session as a new turn
-  Object.assign(env, { PURRBOT_URL: `http://127.0.0.1:${PORT}`, PURRBOT_TURN: turnIdOf(body) }, body.sessionId ? { PURRBOT_SESSION: body.sessionId } : {});
+  Object.assign(env, { PURRBOT_URL: `http://127.0.0.1:${PORT}`, PURRBOT_TURN: turnIdOf(body) }, body.sessionId ? { PURRBOT_SESSION: body.sessionId } : {}, wsBot ? { PURRBOT_BOT_NAME: wsBot.name } : {});
   const debugFile = debugOn ? join(tmpdir(), `purrbot-claude-debug-${started}-${Math.random().toString(36).slice(2, 8)}.log`) : null;
   let debugPos = 0;
   let debugRest = "";
@@ -839,7 +839,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(s);
       }
       if (url.pathname === "/api/orchestra/send" && req.method === "POST") {
-        const b = (await req.json()) as { ws?: string; bot?: string; to?: string; text?: string; replyTo?: unknown };
+        const b = (await req.json()) as { ws?: string; bot?: string; to?: string; text?: string; replyTo?: unknown; from?: string };
         const bot = findBot(b.ws ?? "", b.bot ?? "");
         const rt = b.replyTo as { hsession?: string; pane?: string; session?: string; turn?: string } | undefined;
         const rtSession = rt?.session && /^[0-9a-f-]{36}$/.test(rt.session) ? rt.session : rt?.turn ? turnSession.get(String(rt.turn)) : undefined;
@@ -853,7 +853,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (!bot) return json({ error: "no such bot in that workspace" }, 404);
         if (!text) return json({ error: "empty" }, 400);
         try {
-          const sent = await sendTo(b.ws!, bot, String(b.to ?? "main"), text.slice(0, 8000), syncDeps, replyTo);
+          const sent = await sendTo(b.ws!, bot, String(b.to ?? "main"), text.slice(0, 8000), syncDeps, replyTo, typeof b.from === "string" ? b.from : undefined);
           dlog("orchestra.send", null, { bot: bot.id, to: b.to, sent: sent.map((x) => `${x.session.slice(0, 8)}:${x.how}`) });
           return json({ sent });
         } catch (e) {

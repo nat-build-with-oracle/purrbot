@@ -277,6 +277,7 @@ if (cmd === "help" || flags.help) {
     to: typeof flags.to === "string" ? flags.to : "main",
     text: pos.slice(2).join(" "),
     replyTo,
+    from: process.env.PURRBOT_BOT_NAME || undefined,
   });
   out(r, () => {
     console.log(`sent to ${pos[1]}${replyTo ? ` · the answer comes back ${"turn" in replyTo ? "to this session as a new turn, after this turn ends" : `into pane ${replyTo.pane}`}` : " · no reply address (not in a purrbot turn or a herdr pane)"}`);
