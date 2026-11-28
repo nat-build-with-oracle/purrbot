@@ -5,7 +5,7 @@
 //   GET  /api/info              -> server facts for the footer
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
-import { existsSync, openSync, readSync, closeSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Server } from "bun";
 import { homedir } from "node:os";
@@ -399,7 +399,45 @@ async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
 
 // One writer per session. A chat turn (query with resume) and a terminal (claude --resume) on the same
 // session would both append to its JSONL from their own memory and fork the conversation.
-const chatBusy = new Set<string>();
+// chatBusy is also mirrored to a lock file per session (~/.config/purrbot/locks/<id> = "<pid> <port>"), so two
+// purrbot servers on one machine (e.g. a test instance on another port) never write the same session at once.
+const LOCKS = join(homedir(), ".config", "purrbot", "locks");
+mkdirSync(LOCKS, { recursive: true });
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const chatBusy = {
+  local: new Set<string>(),
+  has(id: string) {
+    if (this.local.has(id)) return true;
+    try {
+      const [pid] = readFileSync(join(LOCKS, id), "utf8").split(" ").map(Number);
+      return pid !== process.pid && alive(pid);
+    } catch {
+      return false;
+    }
+  },
+  add(id: string) {
+    this.local.add(id);
+    try {
+      writeFileSync(join(LOCKS, id), `${process.pid} ${PORT}`);
+    } catch {}
+  },
+  delete(id: string) {
+    this.local.delete(id);
+    try {
+      if (readFileSync(join(LOCKS, id), "utf8").startsWith(`${process.pid} `)) renameSync(join(LOCKS, id), join(LOCKS, `.done-${id}`));
+    } catch {}
+  },
+  [Symbol.iterator]() {
+    return this.local[Symbol.iterator]();
+  },
+};
 function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: string; hsession?: string } | null {
   if (chatBusy.has(id)) return { by: "chat" };
   if (termRunning(id)) return { by: "terminal" };
@@ -552,7 +590,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
       // sessions a purrbot chat turn is writing right now (the sidebar spins their dot)
-      if (url.pathname === "/api/working") return json([...chatBusy]);
+      if (url.pathname === "/api/working")
+        // this server's turns, and any other purrbot server's (from the lock files)
+        return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
       // Fork: copy the transcript into a new session id. Works while the original is locked by another writer
       // (a herdr pane, a terminal, a running chat turn): the copy has no writer, so it can continue here at once.
