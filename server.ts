@@ -180,7 +180,19 @@ async function turn(
       dlog("app.brain.error", body.sessionId ?? null, { error: (e as Error).message });
     }
   }
-  const append = [wsBot?.soul, recall ? recallPrompt(recall.hits) : ""].filter(Boolean).join("\n\n");
+  // every workspace bot learns the hub exists (Nat: main tried 'purrbot ask <folder>' because nobody told it)
+  const team = body.workspace ? getWorkspace(body.workspace)?.bots.filter((b) => b.id !== wsBot?.id).map((b) => b.id) ?? [] : [];
+  const hubNote = wsBot
+    ? [
+        `You run inside purrbot (workspace "${body.workspace}", you are bot "${wsBot.id}"). To talk to other sessions use the hub, not panes:`,
+        `- purrbot send <bot> "<text>" --ws ${body.workspace}            ask a bot's main session${team.length ? ` (bots: ${team.join(", ")})` : ""}`,
+        `- purrbot send ${wsBot.id} "<text>" --to all --ws ${body.workspace}   your own main + every worktree session`,
+        `- purrbot tree ${wsBot.id} --ws ${body.workspace}                  your sessions: branch, git, who is writing`,
+        `- purrbot sync ${wsBot.id} --ws ${body.workspace}                  ask every worktree for a report, delivered to main`,
+        "Answers to what you send come back to this session as a new turn after your turn ends; do not wait or poll. Do not use `purrbot ask` for this.",
+      ].join("\n")
+    : "";
+  const append = [wsBot?.soul, recall ? recallPrompt(recall.hits) : "", hubNote].filter(Boolean).join("\n\n");
   const abort = new AbortController();
   const started = Date.now();
   const debugOn = Boolean(body.debug);
