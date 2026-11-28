@@ -44,6 +44,11 @@ Claude Code itself must be installed and signed in (or pointed at a gateway) on 
 - v0.1 API (keep): `GET /api/sessions?dir=&limit=`, `GET /api/sessions/:id`, `POST /api/turn` streaming NDJSON events
   `init`, `delta`, `assistant`, `user`, `result`, `error`.
 - Plain by design for now: one `query()` per turn; no background sessions.
+- Bots: a repo with all its worktrees (`<repo>/wt/<slug>`, `~/.herdr/worktrees/<repo>/<slug>`, `.claude/worktrees/<slug>`).
+  A path with a `<name>-oracle` segment is an Oracle ("Nexus Oracle") and gets its own section.
+- One Claude Code for both views: the installed `claude` (or `PURRBOT_CLAUDE`). Model picker from
+  `supportedModels()` plus a Claude Code arguments field (Heeler's "Arguments"); both go to `query()` and `claude`.
+- Credentials per folder: server env, the folder's `.envrc` (direnv), or a `maw token` name.
 - Tool approvals are not built yet: tools that need permission are denied and the result names them.
 - Terminal view is planned (needs a PTY on the server and a terminal renderer in the page); undecided how it is built.
 - Serve on 127.0.0.1 (or a tailnet address); never a public listener.

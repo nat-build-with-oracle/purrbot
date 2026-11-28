@@ -27,12 +27,16 @@ export function TerminalView({
   onInjected,
   pane,
   auth,
+  model,
+  args,
 }: {
   sessionId: string | null;
   cwd: string;
   dark: boolean;
   pane?: string | null; // live in herdr: attach to that pane instead of starting a new claude
   auth?: string;
+  model?: string; // applied when a new claude starts here; an attached or running one keeps its own
+  args?: string;
   inject: string | null; // text from the composer, sent once (Heeler's Composer -> Send)
   onInjected: () => void;
 }) {
@@ -65,6 +69,8 @@ export function TerminalView({
       if (pane) q.set("pane", pane);
       if (pane && takeover) q.set("takeover", "1");
       if (auth) q.set("auth", auth);
+      if (model) q.set("model", model);
+      if (args) q.set("args", args);
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const ws = new WebSocket(`${proto}://${location.host}/api/term?${q}`);
       ws.binaryType = "arraybuffer";
@@ -91,7 +97,7 @@ export function TerminalView({
       fit?.dispose();
       term?.dispose();
     };
-  }, [sessionId, cwd, dark, generation, pane, auth, takeover]);
+  }, [sessionId, cwd, dark, generation, pane, auth, takeover]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!inject) return;

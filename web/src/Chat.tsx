@@ -1,5 +1,5 @@
-import { ArrowUp, Brain, ChevronRight, CircleAlert, FolderOpen, KeyRound, Lock, Square } from "lucide-react";
-import type { AuthOptions } from "./api";
+import { ArrowUp, Brain, ChevronRight, CircleAlert, Cpu, FolderOpen, KeyRound, Lock, SlidersHorizontal, Square } from "lucide-react";
+import type { AuthOptions, ModelOption } from "./api";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "./transcript";
 import { markdown, shortPath } from "./util";
@@ -132,6 +132,11 @@ export function Composer({
   auth,
   authOptions,
   onAuth,
+  models,
+  modelChoice,
+  onModel,
+  args,
+  onArgs,
 }: {
   folder: string;
   folderEditable: boolean;
@@ -145,7 +150,13 @@ export function Composer({
   auth?: string;
   authOptions?: AuthOptions | null;
   onAuth?: (a: string) => void;
+  models?: ModelOption[] | null;
+  modelChoice?: string;
+  onModel?: (m: string) => void;
+  args?: string;
+  onArgs?: (a: string) => void;
 }) {
+  const [showArgs, setShowArgs] = useState(Boolean(args));
   const [text, setText] = useState("");
   const ta = useRef<HTMLTextAreaElement>(null);
 
@@ -183,6 +194,18 @@ export function Composer({
           )}
           <span className="ml-auto shrink-0 text-faint">{folderEditable ? "New session folder" : "Session folder"}</span>
         </div>
+        {onArgs && showArgs && (
+          <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px] text-soft">
+            <span className="shrink-0">Arguments</span>
+            <input
+              value={args ?? ""}
+              onChange={(e) => onArgs(e.target.value)}
+              placeholder='e.g. --effort high --permission-mode plan'
+              aria-label="Claude Code arguments"
+              className="min-w-0 flex-1 bg-transparent font-mono text-[12px] text-ink outline-none placeholder:text-faint"
+            />
+          </div>
+        )}
         <textarea
           ref={ta}
           value={text}
@@ -203,7 +226,38 @@ export function Composer({
             <Lock size={13} /> Default permissions
           </span>
           {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} />}
-          <span className="ml-auto truncate tabular">{model ?? "Claude Code default model"}</span>
+          {onModel ? (
+            <label className="ml-auto flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-side" title={model ? `Last answer: ${model}` : "Model"}>
+              <Cpu size={13} className="shrink-0" />
+              <select
+                value={modelChoice ?? ""}
+                onChange={(e) => onModel(e.target.value)}
+                aria-label="Model"
+                className="max-w-[190px] truncate bg-transparent text-[12.5px] text-soft outline-none"
+              >
+                <option value="">{model ? `Default (${model})` : "Default model"}</option>
+                {(models ?? []).filter((m) => m.value !== "default").map((m) => (
+                  <option key={m.value} value={m.value} title={m.description}>
+                    {m.displayName.toLowerCase() === m.value.toLowerCase() ? m.displayName : `${m.value} · ${m.displayName}`}
+                  </option>
+                ))}
+                {modelChoice && !(models ?? []).some((m) => m.value === modelChoice) && <option value={modelChoice}>{modelChoice}</option>}
+              </select>
+            </label>
+          ) : (
+            <span className="ml-auto truncate tabular">{model ?? "Claude Code default model"}</span>
+          )}
+          {onArgs && (
+            <button
+              type="button"
+              onClick={() => setShowArgs(!showArgs)}
+              aria-pressed={showArgs}
+              title="Claude Code arguments"
+              className={`grid size-8 shrink-0 place-items-center rounded-md hover:bg-side ${args ? "text-ginger" : ""}`}
+            >
+              <SlidersHorizontal size={14} />
+            </button>
+          )}
           {busy ? (
             <button
               type="button"

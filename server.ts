@@ -9,6 +9,7 @@ import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getSessionMessages, listSessions, query } from "@anthropic-ai/claude-agent-sdk";
+import { parseArgs } from "./cli";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
 import { readPrefs, writePrefs } from "./prefs";
@@ -17,8 +18,12 @@ import { endAll, type TermSocketData, termHandlers, termStatus } from "./termina
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PURRBOT_PORT ?? 4747);
 const PUBLIC = join(import.meta.dir, "dist");
-// Which claude binary runs the turns: PURRBOT_CLAUDE, else the SDK's bundled one.
-const CLAUDE = process.env.PURRBOT_CLAUDE || undefined;
+// One Claude Code for both views: PURRBOT_CLAUDE, else the `claude` installed on this computer
+// (the one the user signed in to). The SDK's bundled binary is only the last resort.
+const CLAUDE = process.env.PURRBOT_CLAUDE || Bun.which("claude") || undefined;
+const CLAUDE_VERSION = CLAUDE
+  ? Bun.spawnSync([CLAUDE, "--version"], { stdout: "pipe" }).stdout.toString().trim().split(" ")[0]
+  : null;
 
 type Block = { type: string; text?: string; name?: string; input?: unknown; content?: unknown; thinking?: string; id?: string; tool_use_id?: string; is_error?: boolean };
 
@@ -61,18 +66,21 @@ async function history(id: string) {
   return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })));
 }
 
-function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: string; model?: string; auth?: string }) {
+function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: string; model?: string; auth?: string; args?: string }) {
   const prompt = (body.prompt ?? "").trim();
   if (!prompt) return json({ error: "empty prompt" }, 400);
   const cwd = expandDir(body.cwd);
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return json({ error: `no such folder: ${cwd}` }, 400);
 
   let env: Record<string, string>;
+  let args: ReturnType<typeof parseArgs>;
   try {
     env = envFor(cwd, parseAuth(body.auth));
+    args = parseArgs(body.args);
   } catch (e) {
     return json({ error: (e as Error).message }, 400);
   }
+  const model = body.model || args.model;
   const abort = new AbortController();
   req.signal.addEventListener("abort", () => abort.abort());
   const q = query({
@@ -85,7 +93,8 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
       permissionMode: "default",
       ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}),
       ...(body.sessionId ? { resume: body.sessionId } : {}),
-      ...(body.model ? { model: body.model } : {}),
+      ...(model ? { model } : {}),
+      ...(Object.keys(args.extraArgs).length ? { extraArgs: args.extraArgs } : {}),
     },
   });
 
@@ -127,6 +136,38 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
   return new Response(stream, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
 }
 
+// The models this Claude Code offers for these credentials (OpenBot's probe: a throwaway query that
+// sends nothing and saves nothing, asked supportedModels(), then closed). Cached per folder+auth.
+const modelCache = new Map<string, { at: number; list: unknown[] }>();
+async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
+  const key = `${auth}|${auth === "folder" ? cwd : ""}`;
+  const hit = modelCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.list;
+  const idle = (async function* () {
+    await new Promise(() => {});
+  })() as AsyncIterable<never>;
+  const q = query({
+    prompt: idle,
+    options: {
+      cwd: existsSync(cwd) ? cwd : homedir(),
+      env: envFor(cwd, auth),
+      persistSession: false,
+      ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}),
+    },
+  });
+  try {
+    const list = await Promise.race([
+      q.supportedModels(),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error("Claude Code did not answer the model list in 20 s")), 20_000)),
+    ]);
+    const slim = list.map((m) => ({ value: m.value, displayName: m.displayName, description: m.description }));
+    modelCache.set(key, { at: Date.now(), list: slim });
+    return slim;
+  } finally {
+    q.close();
+  }
+}
+
 // Only pages served from this machine may drive the API. A WebSocket has no CORS, so without this
 // any website open in the browser could type into the Claude Code terminal.
 function sameOrigin(req: Request) {
@@ -165,8 +206,17 @@ const server = Bun.serve<TermSocketData>({
           } catch (e) {
             return json({ error: (e as Error).message }, 400);
           }
-          const bin = process.env.PURRBOT_CLAUDE || "claude";
-          const argv = sessionId ? [bin, "--resume", sessionId] : [bin];
+          let extra: string[];
+          try {
+            const parsed = parseArgs(url.searchParams.get("args"));
+            extra = parsed.argv;
+            const m = url.searchParams.get("model");
+            if (m && !parsed.model) extra = ["--model", m, ...extra];
+          } catch (e) {
+            return json({ error: (e as Error).message }, 400);
+          }
+          const bin = CLAUDE ?? "claude";
+          const argv = [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
           data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
         }
         return srv.upgrade(req, { data }) ? undefined : json({ error: "upgrade failed" }, 400);
@@ -176,12 +226,20 @@ const server = Bun.serve<TermSocketData>({
         return json(authOptions(dir ? expandDir(dir) : null));
       }
       if (url.pathname === "/api/herdr") return json(herdrAgents());
+      if (url.pathname === "/api/models") {
+        const dir = expandDir(url.searchParams.get("cwd") ?? undefined);
+        try {
+          return json(await models(dir, parseAuth(url.searchParams.get("auth"))));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 502);
+        }
+      }
       if (url.pathname === "/api/prefs") {
         if (req.method === "PUT") return json(writePrefs(await req.json()));
         return json(readPrefs());
       }
       if (url.pathname === "/api/info") {
-        return json({ host: HOST, port: PORT, claude: CLAUDE ?? "bundled", gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
+        return json({ host: HOST, port: PORT, claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
       }
       if (url.pathname === "/api/sessions" && req.method === "GET") return await sessions(url);
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);

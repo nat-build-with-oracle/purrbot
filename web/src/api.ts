@@ -38,7 +38,7 @@ export const listSessions = (limit = 200) => fetch(`/api/sessions?limit=${limit}
 export const loadSession = (id: string) => fetch(`/api/sessions/${id}`).then((r) => asJson<HistoryMessage[]>(r));
 
 export async function runTurn(
-  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string },
+  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string },
   onEvent: (e: TurnEvent) => void,
   signal: AbortSignal,
 ) {
@@ -68,7 +68,17 @@ export async function runTurn(
   }
 }
 
-export type Prefs = { pinnedSessions: string[]; pinnedFolders: string[]; auth: Record<string, string> };
+export type Prefs = {
+  pinnedSessions: string[];
+  pinnedFolders: string[];
+  auth: Record<string, string>;
+  model: Record<string, string>;
+  args: Record<string, string>;
+};
+
+export type ModelOption = { value: string; displayName: string; description: string };
+export const getModels = (cwd: string, auth: string) =>
+  fetch(`/api/models?cwd=${encodeURIComponent(cwd)}&auth=${encodeURIComponent(auth)}`).then((r) => asJson<ModelOption[]>(r));
 export const getPrefs = () => fetch("/api/prefs").then((r) => asJson<Prefs>(r));
 export const putPrefs = (p: Prefs) =>
   fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(p) }).then((r) =>

@@ -2,6 +2,7 @@ import {
   ChevronRight,
   Copy,
   Folder,
+  GitBranch,
   MessagesSquare,
   Moon,
   PanelLeft,
@@ -18,7 +19,9 @@ import {
   type AuthOptions,
   getAuth,
   getHerdr,
+  getModels,
   getPrefs,
+  type ModelOption,
   type HerdrAgent,
   listSessions,
   loadSession,
@@ -32,11 +35,12 @@ import { Cat } from "./cat";
 import { Composer, Transcript } from "./Chat";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { ago, baseName, copyText, resumeCommand, shortPath } from "./util";
+import { botKeyOf, byWorktree, type Group, groupByBot, pinKey, prettyOracle, worktreeOf } from "./bots";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 const TerminalView = lazy(() => import("./TerminalView").then((m) => ({ default: m.TerminalView })));
 
-type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string } | { page: "bot"; folder: string };
+type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string } | { page: "bot"; key: string };
 type View = "chat" | "terminal";
 type Info = { gateway: string | null; terminals: { key: string; running: boolean }[] };
 
@@ -44,7 +48,7 @@ function readRoute(): Route {
   const h = location.hash.slice(1);
   const m = h.match(/^\/s\/([0-9a-f-]{36})/);
   if (m) return { page: "session", id: m[1] };
-  if (h.startsWith("/bot/")) return { page: "bot", folder: decodeURIComponent(h.slice(5)) };
+  if (h.startsWith("/bot/")) return { page: "bot", key: decodeURIComponent(h.slice(5)) };
   if (h.startsWith("/new")) return { page: "new", cwd: new URLSearchParams(h.split("?")[1] ?? "").get("cwd") ?? "" };
   return { page: "home" };
 }
@@ -68,9 +72,10 @@ export function App() {
   const [dark, setDark] = useState(() => localStorage.getItem("purrbot-theme") === "dark");
   const [sideOpen, setSideOpen] = useState(true);
   const [inject, setInject] = useState<string | null>(null);
-  const [prefs, setPrefs] = useState<Prefs>({ pinnedSessions: [], pinnedFolders: [], auth: {} });
+  const [prefs, setPrefs] = useState<Prefs>({ pinnedSessions: [], pinnedFolders: [], auth: {}, model: {}, args: {} });
   const [herdr, setHerdr] = useState<HerdrAgent[]>([]);
   const [authOpts, setAuthOpts] = useState<AuthOptions | null>(null);
+  const [models, setModels] = useState<ModelOption[] | null>(null);
   const abort = useRef<AbortController | null>(null);
   const clearInject = useCallbackStable(() => setInject(null));
 
@@ -103,7 +108,9 @@ export function App() {
   useEffect(() => {
     refreshList();
     refreshInfo();
-    getPrefs().then(setPrefs).catch(() => {});
+    getPrefs()
+      .then((p) => setPrefs({ ...p, model: p.model ?? {}, args: p.args ?? {}, pinnedFolders: [...new Set(p.pinnedFolders.map(pinKey))] }))
+      .catch(() => {});
   }, [refreshList, refreshInfo]);
 
   // which sessions are live in herdr panes (Heeler's Console idea): refresh every 5 s
@@ -147,6 +154,23 @@ export function App() {
     prefs.auth[cwd] ??
     (authOpts?.folder.status === "allowed" && authOpts.folder.hasClaudeAuth ? "folder" : "server");
   const setAuth = (a: string) => savePrefs({ ...prefs, auth: { ...prefs.auth, [cwd]: a } });
+
+  // model and Claude Code arguments, remembered per bot (Heeler: kind + Arguments field)
+  const botKey = cwd ? botKeyOf(cwd).key : "";
+  const modelChoice = prefs.model[botKey] ?? "";
+  const args = prefs.args[botKey] ?? "";
+  const setModelChoice = (m: string) => savePrefs({ ...prefs, model: { ...prefs.model, [botKey]: m } });
+  const setArgs = (a: string) => savePrefs({ ...prefs, args: { ...prefs.args, [botKey]: a } });
+  useEffect(() => {
+    if (!cwd) return setModels(null);
+    let stop = false;
+    getModels(cwd, auth)
+      .then((m) => !stop && setModels(m))
+      .catch(() => !stop && setModels(null));
+    return () => {
+      stop = true;
+    };
+  }, [cwd, auth]);
 
   const loadHistory = useCallback(async (id: string) => {
     setLoading(true);
@@ -214,7 +238,7 @@ export function App() {
         }
       };
       try {
-        await runTurn({ prompt, cwd, sessionId, auth }, onEvent, ctrl.signal);
+        await runTurn({ prompt, cwd, sessionId, auth, model: modelChoice || undefined, args }, onEvent, ctrl.signal);
       } catch (err) {
         if ((err as Error).name !== "AbortError")
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
@@ -225,7 +249,7 @@ export function App() {
         refreshList();
       }
     },
-    [view, route, cwd, sessionId, auth, refreshList],
+    [view, route, cwd, sessionId, auth, modelChoice, args, refreshList],
   );
 
   return (
@@ -252,17 +276,17 @@ export function App() {
           ) : route.page === "bot" ? (
             <div className="flex min-w-0 items-center gap-3">
               <Crumb href="#/" label="Bots" />
-              <Cat folder={route.folder} size={30} />
+              <Cat folder={route.key} size={30} />
               <div className="min-w-0">
-                <h1 className="truncate text-[15px] leading-tight font-semibold">{baseName(route.folder)}</h1>
-                <p className="truncate text-[12px] text-faint">{shortPath(route.folder)}</p>
+                <h1 className="truncate text-[15px] leading-tight font-semibold">{botName(route.key)}</h1>
+                <p className="truncate text-[12px] text-faint">{route.key.startsWith("oracle:") ? "Oracle" : shortPath(route.key)}</p>
               </div>
             </div>
           ) : (
             <>
             <Crumb
-              href={current?.cwd ? `#/bot/${encodeURIComponent(current.cwd)}` : "#/"}
-              label={current?.cwd ? baseName(current.cwd) : "Bots"}
+              href={current?.cwd ? `#/bot/${encodeURIComponent(botKeyOf(current.cwd).key)}` : "#/"}
+              label={current?.cwd ? botKeyOf(current.cwd).name : "Bots"}
             />
             <SessionHeading
               route={route}
@@ -285,7 +309,7 @@ export function App() {
         {route.page === "home" ? (
           <Home sessions={sessions} error={listError} prefs={prefs} herdr={herdr} onPin={togglePin} />
         ) : route.page === "bot" ? (
-          <BotPage folder={route.folder} sessions={sessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
+          <BotPage botKey={route.key} sessions={sessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
         ) : view === "terminal" ? (
           <>
             <Suspense fallback={<div className="flex-1 bg-term" />}>
@@ -298,6 +322,8 @@ export function App() {
               onInjected={clearInject}
               pane={live?.pane ?? null}
               auth={auth}
+              model={modelChoice}
+              args={args}
             />
             </Suspense>
             <div className="bg-bg pt-4">
@@ -338,6 +364,11 @@ export function App() {
               auth={auth}
               authOptions={authOpts}
               onAuth={setAuth}
+              models={models}
+              modelChoice={modelChoice}
+              onModel={setModelChoice}
+              args={args}
+              onArgs={setArgs}
               placeholder={route.page === "new" ? "Start a new session" : "Reply to this session"}
               onSend={send}
               onStop={() => abort.current?.abort()}
@@ -455,18 +486,7 @@ function SessionHeading({
   );
 }
 
-type Group = { folder: string; sessions: SessionInfo[]; last: number };
-function groupByFolder(list: SessionInfo[]): Group[] {
-  const map = new Map<string, Group>();
-  for (const s of list) {
-    const f = s.cwd ?? "";
-    const g = map.get(f) ?? { folder: f, sessions: [], last: 0 };
-    g.sessions.push(s);
-    g.last = Math.max(g.last, s.lastModified);
-    map.set(f, g);
-  }
-  return [...map.values()].sort((a, b) => b.last - a.last);
-}
+const botName = (key: string) => (key.startsWith("oracle:") ? prettyOracle(key.slice(7)) : baseName(key));
 
 function Sidebar({
   sessions,
@@ -494,15 +514,19 @@ function Sidebar({
     const list = (sessions ?? []).filter(
       (s) => !q || titleOf(s).toLowerCase().includes(q) || (s.cwd ?? "").toLowerCase().includes(q),
     );
-    const groups = groupByFolder(list);
+    const groups = groupByBot(list);
     const pinned = new Set(prefs.pinnedFolders);
-    return [...groups.filter((g) => pinned.has(g.folder)), ...groups.filter((g) => !pinned.has(g.folder))];
+    const first = (gs: Group[]) => [...gs.filter((g) => pinned.has(g.key)), ...gs.filter((g) => !pinned.has(g.key))];
+    return [
+      ...first(groups.filter((g) => g.kind === "oracle")),
+      ...first(groups.filter((g) => g.kind === "folder")),
+    ];
   }, [sessions, filter, prefs.pinnedFolders]);
   const liveIds = new Set(herdr.map((a) => a.sessionId));
   const pinnedSessions = prefs.pinnedSessions
     .map((id) => sessions?.find((s) => s.sessionId === id))
     .filter((s): s is SessionInfo => Boolean(s));
-  const activeFolder = sessions?.find((s) => s.sessionId === activeId)?.cwd;
+  const activeBot = botKeyOf(sessions?.find((s) => s.sessionId === activeId)?.cwd).key;
 
   return (
     <aside className="flex w-[280px] shrink-0 flex-col border-r border-line bg-side">
@@ -553,26 +577,40 @@ function Sidebar({
         {error && <p className="px-3 py-2 text-[13px] text-danger">Could not list sessions: {error}</p>}
         {!sessions && !error && <p className="px-3 py-2 text-[13px] text-faint">Loading sessions…</p>}
         {sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
-        {groups.map((g) => {
-          const isOpen = open[g.folder] ?? (g.folder === activeFolder || Boolean(filter));
+        {groups.map((g, i) => {
+          const isOpen = open[g.key] ?? (g.key === activeBot || Boolean(filter));
+          const header = i === 0 || groups[i - 1].kind !== g.kind;
           return (
-            <div key={g.folder} className="mt-0.5">
+            <div key={g.key} className="mt-0.5">
+              {header && (
+                <p className="px-2 pt-3 pb-1 text-[12px] font-medium text-faint">
+                  {g.kind === "oracle" ? "Oracles" : "Folders"}
+                </p>
+              )}
               <button
                 type="button"
-                onClick={() => setOpen({ ...open, [g.folder]: !isOpen })}
+                onClick={() => setOpen({ ...open, [g.key]: !isOpen })}
                 aria-expanded={isOpen}
                 className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13.5px] hover:bg-raise"
                 title={g.folder}
               >
                 <ChevronRight size={13} className={`shrink-0 text-faint transition-transform duration-150 ${isOpen ? "rotate-90" : ""}`} />
-                <Folder size={15} className="shrink-0 text-soft" />
-                <span className="min-w-0 flex-1 truncate font-medium">{baseName(g.folder)}</span>
-                <PinButton on={prefs.pinnedFolders.includes(g.folder)} label="bot" onClick={() => onPin("pinnedFolders", g.folder)} />
+                {g.kind === "oracle" ? <Cat folder={g.key} size={16} /> : <Folder size={15} className="shrink-0 text-soft" />}
+                <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
+                <PinButton on={prefs.pinnedFolders.includes(g.key)} label="bot" onClick={() => onPin("pinnedFolders", g.key)} />
                 <span className="w-5 text-right text-[12px] text-faint tabular">{g.sessions.length}</span>
               </button>
               {isOpen && (
                 <div className="pb-1 pl-6">
-                  {g.sessions.slice(0, 12).map((s) => (
+                  {byWorktree(g.sessions.slice(0, 16)).map((w) => (
+                    <div key={w.worktree ?? "(root)"}>
+                      {(w.worktree || g.worktrees > 0) && (
+                        <p className="flex items-center gap-1.5 truncate px-2 pt-1.5 pb-0.5 text-[11.5px] text-faint" title={w.worktree ?? "repo"}>
+                          <GitBranch size={11} className="shrink-0" />
+                          <span className="truncate">{w.worktree ?? "main checkout"}</span>
+                        </p>
+                      )}
+                  {w.sessions.map((s) => (
                     <a
                       key={s.sessionId}
                       href={`#/s/${s.sessionId}`}
@@ -592,11 +630,13 @@ function Sidebar({
                       <span className="shrink-0 text-[11.5px] text-faint tabular">{ago(s.lastModified)}</span>
                     </a>
                   ))}
-                  {g.sessions.length > 12 && (
-                    <p className="px-2 py-1 text-[12px] text-faint">+ {g.sessions.length - 12} more in All sessions</p>
+                    </div>
+                  ))}
+                  {g.sessions.length > 16 && (
+                    <p className="px-2 py-1 text-[12px] text-faint">+ {g.sessions.length - 16} more on the bot page</p>
                   )}
                   <a
-                    href={`#/bot/${encodeURIComponent(g.folder)}`}
+                    href={`#/bot/${encodeURIComponent(g.key)}`}
                     className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12.5px] text-faint hover:bg-raise hover:text-ink"
                   >
                     <ChevronRight size={13} /> Open bot page
@@ -637,14 +677,15 @@ function NavItem({ icon, label, onClick }: { icon: React.ReactNode; label: strin
   );
 }
 
-type Bot = { folder: string; sessions: SessionInfo[]; last: number; live: HerdrAgent[] };
+type Bot = Group & { live: HerdrAgent[] };
 
 function botsFrom(sessions: SessionInfo[], herdr: HerdrAgent[]): Map<string, Bot> {
   const map = new Map<string, Bot>();
-  for (const g of groupByFolder(sessions)) map.set(g.folder, { ...g, live: [] });
+  for (const g of groupByBot(sessions)) map.set(g.key, { ...g, live: [] });
   for (const a of herdr) {
     const s = sessions.find((x) => x.sessionId === a.sessionId);
-    if (s?.cwd && map.has(s.cwd)) map.get(s.cwd)!.live.push(a);
+    const k = s?.cwd ? botKeyOf(s.cwd).key : null;
+    if (k && map.has(k)) map.get(k)!.live.push(a);
   }
   return map;
 }
@@ -670,13 +711,13 @@ function BotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onPin: () 
   const st = botState(bot);
   return (
     <a
-      href={`#/bot/${encodeURIComponent(bot.folder)}`}
+      href={`#/bot/${encodeURIComponent(bot.key)}`}
       className="group flex flex-col gap-3 rounded-2xl border border-line bg-bg p-4 transition-shadow duration-150 hover:shadow-[0_8px_28px_-16px_rgb(0_0_0/0.35)]"
     >
       <div className="flex items-start gap-3">
-        <Cat folder={bot.folder} size={40} live={bot.live.length > 0} />
+        <Cat folder={bot.key} size={40} live={bot.live.length > 0} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15.5px] font-semibold">{baseName(bot.folder)}</p>
+          <p className="truncate text-[15.5px] font-semibold">{bot.name}</p>
           <p className={`flex items-center gap-1.5 text-[12.5px] font-medium ${TONE[st.tone]}`}>
             <span className={`size-1.5 rounded-full ${DOT[st.tone]}`} />
             {st.label}
@@ -684,7 +725,9 @@ function BotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onPin: () 
         </div>
         <PinButton on={pinned} label="bot" onClick={onPin} />
       </div>
-      <p className="truncate font-mono text-[11.5px] text-faint">{shortPath(bot.folder)}</p>
+      <p className="truncate font-mono text-[11.5px] text-faint">
+        {bot.worktrees ? `${shortPath(bot.folder)} · ${bot.worktrees} worktree${bot.worktrees === 1 ? "" : "s"}` : shortPath(bot.folder)}
+      </p>
       <p className="text-[12.5px] text-soft tabular">
         {bot.sessions.length} session{bot.sessions.length === 1 ? "" : "s"} · {bot.live.length} live
       </p>
@@ -707,11 +750,11 @@ function Home({
 }) {
   const [q, setQ] = useState("");
   const bots = useMemo(() => botsFrom(sessions ?? [], herdr), [sessions, herdr]);
-  const pinnedBots = prefs.pinnedFolders.map((f) => bots.get(f) ?? { folder: f, sessions: [], last: 0, live: [] });
-  const liveBots = [...bots.values()].filter((b) => b.live.length && !prefs.pinnedFolders.includes(b.folder));
-  const suggested = pinnedBots.length
-    ? []
-    : [...bots.values()].filter((b) => !b.live.length).slice(0, 8);
+  const pinned = new Set(prefs.pinnedFolders);
+  const all = [...bots.values()];
+  const oracles = [...all.filter((b) => b.kind === "oracle" && pinned.has(b.key)), ...all.filter((b) => b.kind === "oracle" && !pinned.has(b.key))];
+  const pinnedBots = all.filter((b) => b.kind === "folder" && pinned.has(b.key));
+  const liveBots = all.filter((b) => b.kind === "folder" && b.live.length && !pinned.has(b.key));
   const need = herdr.filter(needsYou).length;
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -736,7 +779,7 @@ function Home({
             </h2>
             <p className="mt-3 text-[15px] text-soft tabular">
               {sessions
-                ? `${herdr.length} live in herdr · ${bots.size} bots · ${sessions.length} sessions on this computer`
+                ? `${herdr.length} live in herdr · ${oracles.length} oracles · ${bots.size - oracles.length} folders · ${sessions.length} sessions`
                 : "Reading the sessions on this computer…"}
             </p>
           </div>
@@ -748,21 +791,24 @@ function Home({
           </a>
         </div>
 
-        <Section title="Pinned bots" note={pinnedBots.length ? undefined : "Pin a folder with the star to keep it here."}>
-          {(pinnedBots.length ? pinnedBots : suggested).map((b) => (
-            <BotCard
-              key={b.folder}
-              bot={b}
-              pinned={prefs.pinnedFolders.includes(b.folder)}
-              onPin={() => onPin("pinnedFolders", b.folder)}
-            />
+        {oracles.length > 0 && (
+          <Section title="Oracles" note="folders with a -oracle repo in their path, worktrees included">
+            {oracles.map((b) => (
+              <BotCard key={b.key} bot={b} pinned={pinned.has(b.key)} onPin={() => onPin("pinnedFolders", b.key)} />
+            ))}
+          </Section>
+        )}
+
+        <Section title="Pinned folders" note={pinnedBots.length ? undefined : "Pin a folder with the star to keep it here."}>
+          {pinnedBots.map((b) => (
+            <BotCard key={b.key} bot={b} pinned onPin={() => onPin("pinnedFolders", b.key)} />
           ))}
         </Section>
 
         {liveBots.length > 0 && (
           <Section title="Live in herdr">
             {liveBots.map((b) => (
-              <BotCard key={b.folder} bot={b} pinned={false} onPin={() => onPin("pinnedFolders", b.folder)} />
+              <BotCard key={b.key} bot={b} pinned={false} onPin={() => onPin("pinnedFolders", b.key)} />
             ))}
           </Section>
         )}
@@ -823,7 +869,7 @@ function SessionList({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-medium">{titleOf(s)}</span>
                 <span className="block truncate text-[12.5px] text-faint">
-                  {shortPath(s.cwd)}
+                  {botKeyOf(s.cwd).kind === "oracle" ? `${botKeyOf(s.cwd).name}${worktreeOf(s.cwd) ? ` · ${worktreeOf(s.cwd)}` : ""}` : shortPath(s.cwd)}
                   {s.gitBranch ? ` · ${s.gitBranch}` : ""}
                 </span>
               </span>
@@ -844,72 +890,93 @@ function SessionList({
 }
 
 function BotPage({
-  folder,
+  botKey,
   sessions,
   prefs,
   herdr,
   onPin,
 }: {
-  folder: string;
+  botKey: string;
   sessions: SessionInfo[] | null;
   prefs: Prefs;
   herdr: HerdrAgent[];
   onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 }) {
-  const mine = (sessions ?? []).filter((s) => s.cwd === folder);
-  const bot: Bot = botsFrom(mine, herdr).get(folder) ?? { folder, sessions: [], last: 0, live: [] };
+  const mine = (sessions ?? []).filter((s) => botKeyOf(s.cwd).key === botKey);
+  const bot: Bot = botsFrom(mine, herdr).get(botKey) ?? {
+    ...botKeyOf(botKey.startsWith("oracle:") ? `/${botKey.slice(7)}` : botKey),
+    key: botKey,
+    folder: botKey.startsWith("oracle:") ? "" : botKey,
+    sessions: [],
+    last: 0,
+    worktrees: 0,
+    live: [],
+  };
   const st = botState(bot);
-  const pinned = prefs.pinnedFolders.includes(folder);
+  const pinned = prefs.pinnedFolders.includes(botKey);
+  const ordered = (list: SessionInfo[]) =>
+    [...list].sort(
+      (a, b) =>
+        Number(prefs.pinnedSessions.includes(b.sessionId)) - Number(prefs.pinnedSessions.includes(a.sessionId)) ||
+        b.lastModified - a.lastModified,
+    );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[880px] px-8 pt-12 pb-16">
         <div className="flex flex-wrap items-center gap-5">
-          <Cat folder={folder} size={72} live={bot.live.length > 0} />
+          <Cat folder={botKey} size={72} live={bot.live.length > 0} />
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[38px] leading-[1.1] font-bold tracking-[-0.03em]">{baseName(folder)}</h2>
+            <h2 className="truncate text-[38px] leading-[1.1] font-bold tracking-[-0.03em]">{bot.name}</h2>
             <p className={`mt-1 flex items-center gap-2 text-[14px] font-medium ${TONE[st.tone]}`}>
               <span className={`size-2 rounded-full ${DOT[st.tone]}`} />
               {st.label}
               <span className="font-normal text-faint tabular">
-                · {mine.length} session{mine.length === 1 ? "" : "s"} · {bot.live.length} live
+                · {mine.length} session{mine.length === 1 ? "" : "s"} · {bot.worktrees} worktree{bot.worktrees === 1 ? "" : "s"} ·{" "}
+                {bot.live.length} live
               </span>
             </p>
-            <p className="mt-1 truncate font-mono text-[12px] text-faint">{shortPath(folder)}</p>
+            <p className="mt-1 truncate font-mono text-[12px] text-faint">{shortPath(bot.folder)}</p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => onPin("pinnedFolders", folder)}
+              onClick={() => onPin("pinnedFolders", botKey)}
               className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side"
             >
               <Star size={15} className={pinned ? "fill-ginger-fill text-ginger-fill" : "text-soft"} />
               {pinned ? "Pinned" : "Pin bot"}
             </button>
-            <a
-              href={`#/new?cwd=${encodeURIComponent(folder)}`}
-              className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]"
-            >
-              <Plus size={16} strokeWidth={2.4} /> New session
-            </a>
+            {bot.folder && (
+              <a
+                href={`#/new?cwd=${encodeURIComponent(bot.folder)}`}
+                className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]"
+              >
+                <Plus size={16} strokeWidth={2.4} /> New session
+              </a>
+            )}
           </div>
         </div>
-        <h3 className="mt-10 text-[13px] font-semibold text-soft">Sessions</h3>
-        <SessionList
-          sessions={[...mine].sort(
-            (a, b) =>
-              Number(prefs.pinnedSessions.includes(b.sessionId)) - Number(prefs.pinnedSessions.includes(a.sessionId)) ||
-              b.lastModified - a.lastModified,
-          )}
-          prefs={prefs}
-          herdr={herdr}
-          onPin={onPin}
-        />
-        {sessions && !mine.length && <p className="mt-8 text-soft">No sessions in this folder yet. Start one with New session.</p>}
+        {byWorktree(mine).map((w) => (
+          <section key={w.worktree ?? "(root)"} className="mt-9">
+            <h3 className="flex items-center gap-2 text-[13px] font-semibold text-soft" title={w.sessions[0].cwd}>
+              <GitBranch size={14} className="shrink-0" />
+              <span className="min-w-0 truncate">{w.worktree ?? "Main checkout"}</span>
+              <span className="shrink-0 font-normal text-faint tabular">{w.sessions.length}</span>
+              <a
+                href={`#/new?cwd=${encodeURIComponent(w.sessions[0].cwd ?? "")}`}
+                className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium text-faint hover:bg-side hover:text-ink"
+              >
+                <Plus size={13} /> New here
+              </a>
+            </h3>
+            <SessionList sessions={ordered(w.sessions)} prefs={prefs} herdr={herdr} onPin={onPin} />
+          </section>
+        ))}
+        {sessions && !mine.length && <p className="mt-8 text-soft">No sessions for this bot yet. Start one with New session.</p>}
       </div>
     </div>
   );
 }
-
 function Empty({ route }: { route: Route }) {
   return (
     <div className="grid min-h-0 flex-1 place-items-center px-6">

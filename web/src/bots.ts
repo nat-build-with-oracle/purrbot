@@ -1,0 +1,77 @@
+// A bot is where sessions belong: a repo with all of its worktrees.
+//  - a path with a `<name>-oracle` segment belongs to that Oracle ("Nexus Oracle");
+//  - worktrees join their repo: <repo>/wt/<slug> (herdr-wt), ~/.herdr/worktrees/<repo>/<slug> (herdr),
+//    <repo>/.claude/worktrees/<slug> (Claude Code);
+//  - any other folder is a bot of its own.
+import type { SessionInfo } from "./api";
+import { baseName } from "./util";
+
+const ORACLE = /^[A-Za-z0-9._-]+-oracle$/; // sai-samorn-oracle counts too
+
+export type BotKey = { key: string; name: string; kind: "oracle" | "folder" };
+export type Place = { repo: string; worktree: string | null };
+
+// Split a session folder into the repo it belongs to and the worktree inside it.
+export function placeOf(cwd = ""): Place {
+  const herdr = cwd.match(/^(.*\/\.herdr\/worktrees\/[^/]+)\/([^/]+)/);
+  if (herdr) return { repo: herdr[1], worktree: herdr[2] };
+  const wt = cwd.match(/^(.*?)\/(?:wt|\.claude\/worktrees)\/([^/]+)/);
+  if (wt) return { repo: wt[1], worktree: wt[2] };
+  return { repo: cwd, worktree: null };
+}
+
+export function prettyOracle(seg: string) {
+  return seg
+    .replace(/-oracle$/, "")
+    .split(/[-_.]/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .concat("Oracle")
+    .join(" ");
+}
+
+export function botKeyOf(cwd = ""): BotKey {
+  const seg = cwd.split("/").find((s) => ORACLE.test(s));
+  if (seg) return { key: `oracle:${seg}`, name: prettyOracle(seg), kind: "oracle" };
+  const { repo } = placeOf(cwd);
+  return { key: repo, name: baseName(repo), kind: "folder" };
+}
+
+export type Group = BotKey & { folder: string; sessions: SessionInfo[]; last: number; worktrees: number };
+
+export function groupByBot(list: SessionInfo[]): Group[] {
+  const map = new Map<string, Group>();
+  for (const s of list) {
+    const k = botKeyOf(s.cwd);
+    const g = map.get(k.key) ?? { ...k, folder: "", sessions: [], last: 0, worktrees: 0 };
+    g.sessions.push(s);
+    g.last = Math.max(g.last, s.lastModified);
+    map.set(k.key, g);
+  }
+  for (const g of map.values()) {
+    g.sessions.sort((a, b) => b.lastModified - a.lastModified);
+    // a new session starts in the repo itself when we have seen it, else where the newest session ran
+    const root = g.sessions.find((s) => !placeOf(s.cwd).worktree);
+    g.folder = root?.cwd ?? placeOf(g.sessions[0]?.cwd).repo;
+    g.worktrees = new Set(g.sessions.map((s) => placeOf(s.cwd).worktree).filter(Boolean)).size;
+  }
+  return [...map.values()].sort((a, b) => b.last - a.last);
+}
+
+// The worktree a session ran in, for labels: "quiet-valley-49ed-…", or null at the repo root.
+export const worktreeOf = (cwd = "") => placeOf(cwd).worktree;
+
+// Sessions of one bot, grouped by worktree (repo root first), each group newest first.
+export function byWorktree(sessions: SessionInfo[]): { worktree: string | null; sessions: SessionInfo[] }[] {
+  const map = new Map<string | null, SessionInfo[]>();
+  for (const s of sessions) {
+    const w = worktreeOf(s.cwd);
+    map.set(w, [...(map.get(w) ?? []), s]);
+  }
+  return [...map.entries()]
+    .map(([worktree, list]) => ({ worktree, sessions: list }))
+    .sort((a, b) => (a.worktree === null ? -1 : b.worktree === null ? 1 : b.sessions[0].lastModified - a.sessions[0].lastModified));
+}
+
+// Pins written before bots existed hold folder paths; read them as bot keys.
+export const pinKey = (v: string) => (v.startsWith("oracle:") ? v : botKeyOf(v).key);
