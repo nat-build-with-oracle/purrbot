@@ -157,7 +157,7 @@ const DEFAULT_ASK = "Report in 3 short lines: what you are doing, what is done, 
 // how a one-shot (purrbot turn) worktree answers: its reply IS the report, so no tools and no sending anywhere
 const TURN_RULE = "Answer from what you already know, in plain text. Do not use any tools and do not message anyone: your reply is the report, and purrbot hands it to main.";
 
-export async function startSync(wsId: string, bot: WsBot, opts: { ask?: string; minutes?: number }, deps: SyncDeps) {
+export async function startSync(wsId: string, bot: WsBot, opts: { ask?: string; minutes?: number; from?: string }, deps: SyncDeps) {
   const tree = await botTree(wsId, bot, deps.writerOf);
   const id = Math.random().toString(36).slice(2, 8);
   const ask = (opts.ask ?? "").trim() || DEFAULT_ASK;
@@ -174,7 +174,9 @@ export async function startSync(wsId: string, bot: WsBot, opts: { ask?: string; 
   };
   syncs.set(id, s);
   const wts = tree.nodes.filter((n) => !n.main);
-  const header = (sid: string) => `[purrbot sync ${id} from ${bot.name} main → all worktrees] ${ask}`;
+  const host = hostname().replace(/\.local$/, "");
+  const header = (sid: string) =>
+    `[purrbot sync ${id} · from ${opts.from ? `${opts.from} via purrbot ⌘J` : `${bot.name} main`} on ${host} → all ${bot.name} worktrees] ${ask}\n(Your answer is collected by purrbot and handed to ${bot.name}'s main session with the others; main sums up for Nat and sends next steps.)`;
   // the asks go out in the background: the caller gets the sync id at once and polls /api/orchestra/sync/<id>
   void Promise.all(
     wts.map(async (n) => {
@@ -239,7 +241,9 @@ async function maybeDeliver(s: Sync, deps: SyncDeps, force = false) {
     lines.push(`   ${r.text ? r.text.replace(/\s+/g, " ").slice(0, 700) : "(no report before the deadline)"}`);
     lines.push("");
   });
-  lines.push("You are main. Sum this up for Nat in a few lines: who is done, who is stuck, what you would send each one next. Answer from these reports, without tools.");
+  lines.push(
+    `You are main. Sum this up for Nat in a few lines: who is done, who is stuck, what each one should do next. Then act: for each worktree that has a clear next step that does not need Nat, send it with: purrbot send ${s.bot.id} "<step>" --to <session id> --ws ${s.bot.ws}. List what you sent and what waits for Nat.`,
+  );
   const text = lines.join("\n");
   try {
     if (!s.main) throw new Error("this bot has no main session yet");

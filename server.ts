@@ -904,6 +904,12 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const text = String(b.text ?? "").trim();
         if (!bot) return json({ error: "no such bot in that workspace" }, 404);
         if (!text) return json({ error: "empty" }, 400);
+        // ⌘J to "all" from Nat: like sync - every worktree answers, purrbot collects the answers and hands them to
+        // main, and main sums up and sends next steps (Nat: "no one make action" when each only answered in place)
+        if (String(b.to) === "all" && !replyTo) {
+          const sy = await startSync(b.ws!, bot, { ask: text.slice(0, 4000), from: typeof b.from === "string" ? b.from : "Nat" }, syncDeps);
+          return json({ sync: sy.id, main: sy.main, sent: sy.reports.map((r) => ({ session: r.session, branch: r.branch, how: r.via === "busy" ? "busy" : r.via === "live" ? "live" : "turn", note: r.via === "busy" ? "answering now" : undefined })) });
+        }
         try {
           const sent = await sendTo(b.ws!, bot, String(b.to ?? "main"), text.slice(0, 8000), syncDeps, replyTo, typeof b.from === "string" ? b.from : undefined);
           dlog("orchestra.send", null, { bot: bot.id, to: b.to, sent: sent.map((x) => `${x.session.slice(0, 8)}:${x.how}`) });
