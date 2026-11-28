@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, answerApproval, getApprovals, type Permission } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, forkSessionApi, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -19,7 +19,7 @@ import { SettingsPage } from "./SettingsPage";
 import { NewBotPage } from "./NewBot";
 import { Lightbox } from "./Lightbox";
 import { ActionsProvider, type MenuItem, useMenu } from "./ContextMenu";
-import { Copy as CopyIcon, EyeOff, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
+import { Copy as CopyIcon, EyeOff, GitFork, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
 import { getConfig, type Config, type WsBot } from "./api";
 import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
@@ -248,6 +248,10 @@ export function App() {
     };
   }, [sessionId, view, busy]);
   const liveWriter = writer && writer.by !== "chat" ? writer : null;
+  const forkHere = (id: string) =>
+    forkSessionApi(id)
+      .then((r) => (refreshList(), (location.hash = `#/s/${r.sessionId}`)))
+      .catch((e) => alert((e as Error).message));
   useEffect(() => {
     if (busy || !queue.length) return;
     const [next, ...rest] = queue;
@@ -467,6 +471,15 @@ export function App() {
           : []),
         { label: "Open", icon: <Play size={14} />, onSelect: () => (location.hash = `#/s/${s.sessionId}`) },
         { label: "Open in Terminal", icon: <SquareTerminal size={14} />, onSelect: () => (location.hash = `#/s/${s.sessionId}?view=terminal`) },
+        {
+          label: "Fork session",
+          icon: <GitFork size={14} />,
+          hint: "copy, new id",
+          onSelect: () =>
+            forkSessionApi(s.sessionId)
+              .then((r) => (refreshList(), (location.hash = `#/s/${r.sessionId}`)))
+              .catch((e) => alert((e as Error).message)),
+        },
         "sep",
         { label: "Copy resume command", icon: <CopyIcon size={14} />, onSelect: () => copyText(resumeCommand(s.cwd, s.sessionId)) },
         { label: "Copy session ID", icon: <CopyIcon size={14} />, hint: s.sessionId.slice(0, 8), onSelect: () => copyText(s.sessionId) },
@@ -577,6 +590,7 @@ export function App() {
               live={live}
               pinned={Boolean(sessionId && prefs.pinnedSessions.includes(sessionId))}
               onPin={() => sessionId && togglePin("pinnedSessions", sessionId)}
+              onFork={sessionId ? () => forkHere(sessionId) : undefined}
             />
             </>
           )}
@@ -661,6 +675,16 @@ export function App() {
               <Transcript items={items} busy={busy || remoteTurn} phase={remoteTurn ? { label: "Still answering (it kept going while you were away)", since: remoteSince.current } : phase} />
             ) : (
               <Empty route={route} />
+            )}
+            {sessionId && (remoteTurn || liveWriter) && (
+              <div className="mx-auto mb-2 flex w-full max-w-[880px] items-center gap-3 rounded-xl border border-line bg-panel px-4 py-2 text-[13px] text-soft">
+                <span className="min-w-0 flex-1 truncate">
+                  {remoteTurn ? "Locked: a turn is still writing this session" : `Locked: ${liveWriter?.by === "herdr" ? `herdr pane ${liveWriter.pane}` : "the Terminal view"} is writing this session`}
+                </span>
+                <button type="button" onClick={() => forkHere(sessionId)} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-ink px-3 py-1 text-[12.5px] font-medium text-bg hover:opacity-90">
+                  <GitFork size={13} /> Fork and continue here
+                </button>
+              </div>
             )}
             <Composer
               folder={cwd}

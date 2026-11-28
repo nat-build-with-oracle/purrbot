@@ -135,6 +135,11 @@ export const fileSession = (id: string) =>
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ workspace: localStorage.getItem("purrbot-workspace") ?? undefined }),
   }).then((r) => asJson<{ workspace: string; bot: string; name: string }>(r));
+// Fork a session: a copy with a new id that continues here, even when the original is locked elsewhere
+export const forkSessionApi = (id: string) =>
+  fetch(`/api/sessions/${id}/fork`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) =>
+    asJson<{ sessionId: string; cwd: string | null }>(r),
+  );
 export const getHerdr = () => fetch("/api/herdr").then((r) => asJson<HerdrAgent[]>(r));
 
 export type Writer = { by: "chat" | "terminal" | "herdr"; pane?: string } | null;

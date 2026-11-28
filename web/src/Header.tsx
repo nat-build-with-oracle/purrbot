@@ -1,6 +1,6 @@
 import { Segmented } from "./ui";
 import { useState } from "react";
-import { Copy, MessagesSquare, Star, TerminalSquare } from "lucide-react";
+import { Copy, GitFork, MessagesSquare, Star, TerminalSquare } from "lucide-react";
 import { type HerdrAgent, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { copyText, resumeCommand, shortPath } from "./util";
@@ -29,6 +29,7 @@ export function SessionHeading({
   live,
   pinned,
   onPin,
+  onFork,
 }: {
   route: Route;
   session?: SessionInfo;
@@ -36,6 +37,7 @@ export function SessionHeading({
   live?: HerdrAgent;
   pinned: boolean;
   onPin: () => void;
+  onFork?: () => void;
 }) {
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (what: string, text: string) => {
@@ -61,6 +63,16 @@ export function SessionHeading({
           <button type="button" onClick={onPin} aria-label={pinned ? "Unpin session" : "Pin session"} title={pinned ? "Unpin" : "Pin"}>
             <Star size={14} className={pinned ? "fill-ginger-fill text-ginger-fill" : "text-faint hover:text-ink"} />
           </button>
+          {onFork && (
+            <button
+              type="button"
+              onClick={onFork}
+              className="flex shrink-0 items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11.5px] text-soft hover:border-ink/30 hover:text-ink"
+              title="Fork: copy this conversation into a new session that continues here (works even when this one is locked elsewhere)"
+            >
+              <GitFork size={12} /> Fork
+            </button>
+          )}
           {live && <span className="@max-2xl:hidden"><HerdrBadge agent={live} /></span>}
         </div>
         <div className="flex min-w-0 items-center gap-3 text-[12px] text-faint">

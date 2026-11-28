@@ -9,6 +9,7 @@ import { SessionList } from "./SessionList";
 import { BotAvatar, useIdentities } from "./identity";
 import { BotIconEditor } from "./BotIconEditor";
 import { BrainCard } from "./Brain";
+import { AwakenAgain } from "./AwakenAgain";
 
 export function BotPage({
   botKey,
@@ -80,6 +81,16 @@ export function BotPage({
             )}
           </div>
         </div>
+        {bot.folder && (
+          <div className="mt-6 flex items-center gap-4">
+            <AwakenAgain
+              bot={{ name: ids[botKey]?.name ?? bot.name, folder: bot.folder }}
+              folderName={bot.folder.split("/").pop() ?? bot.name}
+              fallback={`/new?cwd=${encodeURIComponent(bot.folder)}`}
+            />
+            <p className="text-[13px] text-faint">Reads its soul, asks what changed, adds a Growth section and rebuilds its brain. Nothing is rewritten.</p>
+          </div>
+        )}
         {bot.folder && <BrainCard cwd={bot.folder} name={ids[botKey]?.name ?? bot.name} />}
         {byWorktree(mine).map((w) => (
           <section key={w.worktree ?? "(root)"} className="mt-10 first-of-type:mt-8">

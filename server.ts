@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import type { Server } from "bun";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { getSessionMessages, listSessions, query, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
+import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainSearch, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
@@ -493,6 +493,23 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      // Fork: copy the transcript into a new session id. Works while the original is locked by another writer
+      // (a herdr pane, a terminal, a running chat turn): the copy has no writer, so it can continue here at once.
+      const fk = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/fork$/);
+      if (fk && req.method === "POST") {
+        const b = (await req.json().catch(() => ({}))) as { title?: string };
+        const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === fk[1]);
+        if (!info) return json({ error: "no such session" }, 404);
+        try {
+          const r = await forkSession(fk[1], { ...(info.cwd ? { dir: info.cwd } : {}), ...(b.title ? { title: b.title.slice(0, 120) } : {}) });
+          // keep it in the same workspace / bot as the original
+          if (info.tag) await tagSession(r.sessionId, info.tag).catch((e) => dlog("session.fork.tag-failed", r.sessionId, String(e)));
+          dlog("session.fork", fk[1], { to: r.sessionId, writer: sessionWriter(fk[1]), tag: info.tag ?? null });
+          return json({ sessionId: r.sessionId, cwd: info.cwd ?? null });
+        } catch (e) {
+          return json({ error: (e as Error).message }, 500);
+        }
+      }
       const fm = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/file$/);
       if (fm && req.method === "POST") {
         // file a session under its team bot (by the oracle in its path), so the team workspace lists it

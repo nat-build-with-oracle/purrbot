@@ -22,6 +22,7 @@ import { byWorktree, checkoutLabel } from "./bots";
 import { SessionList } from "./SessionList";
 import { Cat } from "./cat";
 import { Section } from "./ui";
+import { AwakenAgain } from "./AwakenAgain";
 import { BrainCard } from "./Brain";
 import { ago, shortPath } from "./util";
 import type { Prefs } from "./api";
@@ -427,6 +428,14 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
           <a href={newHref} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
             <Plus size={16} strokeWidth={2.4} /> New session
           </a>
+        </div>
+        <div className="mt-6 flex items-center gap-4">
+          <AwakenAgain
+            bot={{ name: bot.name, title: bot.title, soul: bot.soul, folder: bot.cwd, workspace: ws?.id, botId: bot.id, model: bot.model, token: bot.token }}
+            folderName={bot.cwd.split("/").pop() ?? bot.id}
+            fallback={`/wbot/${bot.id}`}
+          />
+          <p className="text-[13px] text-faint">Reads its soul, asks what changed, adds a Growth section and rebuilds its brain. Nothing is rewritten.</p>
         </div>
         <BrainCard cwd={bot.cwd} name={bot.name} title={bot.title} model={bot.model} workspace={ws?.id} />
         {bot.soul && (
