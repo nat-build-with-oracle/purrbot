@@ -174,6 +174,14 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
       !
     </span>
   );
+  // asleep: idle and untouched for 2+ days (stale, stuck or done) - a faint "z", not an empty ring
+  const SLEEP_MS = 2 * 86400000;
+  const asleep = (t: number) => Date.now() - t > SLEEP_MS;
+  const zzz = (on = false) => (
+    <span title="asleep: no activity for 2+ days" aria-label="asleep" className={`w-2.5 shrink-0 text-center text-[10px] leading-none font-bold italic ${on ? "text-bg/70" : "text-faint/80"}`}>
+      z
+    </span>
+  );
   const spin = (on = false) => (
     <span
       title="working"
@@ -271,7 +279,8 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                         const asking = c.sessions.some((x) => wait.has(x.sessionId));
                         const label = c.worktree === null ? (c.sessions[0]?.gitBranch || "main") : checkoutLabel(c.worktree, c.sessions, owner);
                         const list = [...c.sessions].sort((x, y) => y.lastModified - x.lastModified);
-                        const dot = asking ? alert(c.sessions.some((x) => x.sessionId === activeSession)) : working ? spin(c.sessions.some((x) => x.sessionId === activeSession && work.has(x.sessionId))) : <span title={busy ? "running" : "idle"} className={busy ? "size-2 shrink-0 rounded-full bg-[#3fae5f]" : "size-2 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklab,var(--ink)_38%,transparent)]"} />;
+                        const newest = Math.max(...c.sessions.map((x) => x.lastModified));
+                        const dot = asking ? alert(c.sessions.some((x) => x.sessionId === activeSession)) : !working && !busy && asleep(newest) ? zzz(c.sessions.some((x) => x.sessionId === activeSession)) : working ? spin(c.sessions.some((x) => x.sessionId === activeSession && work.has(x.sessionId))) : <span title={busy ? "running" : "idle"} className={busy ? "size-2 shrink-0 rounded-full bg-[#3fae5f]" : "size-2 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklab,var(--ink)_38%,transparent)]"} />;
                         // one session: the checkout row IS the session (branch · title), no extra level
                         if (list.length === 1) {
                           const x = list[0];

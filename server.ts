@@ -433,10 +433,15 @@ const syncDeps: SyncDeps = {
   sendLive: async (id, text) => (await sendToLive(id, text)).ok,
   turn: async ({ sessionId, cwd, prompt }) => {
     const hit = botForPath(cwd || "/");
+    // the folder's own choices (what Nat picked in its composer): permission, credentials. Was hard-coded to
+    // "default" (ask), so a folder set to Skip all still got approval cards from ⌘J / sync turns.
+    const pr = readPrefs();
+    const permissionMode = pr.perm?.[cwd] ?? readConfig().defaultPermission ?? "default";
+    const auth = pr.auth?.[cwd] ?? (hit?.bot.token ? `token:${hit.bot.token}` : undefined);
     const r = await fetch(`http://127.0.0.1:${PORT}/api/turn`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt, cwd, sessionId, permissionMode: "default", ...(hit ? { workspace: hit.workspace, bot: hit.bot.id, ...(hit.bot.token ? { auth: `token:${hit.bot.token}` } : {}) } : {}) }),
+      body: JSON.stringify({ prompt, cwd, sessionId, permissionMode, ...(auth ? { auth } : {}), ...(hit ? { workspace: hit.workspace, bot: hit.bot.id } : {}) }),
     });
     if (!r.ok || !r.body) throw new Error(`turn failed: HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
     let words = "", rest = "", err = "";

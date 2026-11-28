@@ -12,6 +12,7 @@ export type Prefs = {
   bots?: Record<string, { name?: string; icon?: string; color?: string }>;
   hiddenSessions?: string[];
   archivedSessions?: string[]; // folded away in the sidebar until the eye shows them; nothing is deleted
+  perm?: Record<string, string>; // permission per folder: default | acceptEdits | bypassPermissions (hub turns use it too)
 };
 
 const FILE = process.env.PURRBOT_PREFS || join(homedir(), ".config", "purrbot", "prefs.json");
@@ -51,6 +52,7 @@ export function writePrefs(input: unknown): Prefs {
     bots: bots(p.bots),
     hiddenSessions: strs(p.hiddenSessions),
     archivedSessions: strs(p.archivedSessions).slice(-2000),
+    perm: Object.fromEntries(Object.entries(map(p.perm)).filter(([, v]) => ["default", "acceptEdits", "bypassPermissions"].includes(v))),
   };
   if (!existsSync(dirname(FILE))) mkdirSync(dirname(FILE), { recursive: true });
   writeFileSync(`${FILE}.tmp`, JSON.stringify(next, null, 2));

@@ -318,10 +318,21 @@ export function App() {
   const botKey = cwd ? botKeyOf(cwd).key : "";
   const modelChoice = prefs.model[botKey] ?? wsBot?.model ?? config.defaultModel ?? ""; // chosen here > the bot's own > Settings default
   const args = prefs.args[botKey] ?? config.defaultArgs ?? "";
-  // permissions, remembered per folder in this browser: ask (approval cards) / accept edits / skip all
+  // permissions, remembered per folder on the server (prefs.perm), so turns started by ⌘J, sync or another bot
+  // use the same choice; an older choice kept only in this browser still counts until it is saved there
   const [permTick, setPermTick] = useState(0);
-  const permission = ((cwd && localStorage.getItem(`purrbot-perm:${cwd}`)) || config.defaultPermission || "default") as Permission;
-  const setPermission = (p: Permission) => (cwd && localStorage.setItem(`purrbot-perm:${cwd}`, p), setPermTick(permTick + 1));
+  const permission = ((cwd && (prefs.perm?.[cwd] || localStorage.getItem(`purrbot-perm:${cwd}`))) || config.defaultPermission || "default") as Permission;
+  // a choice made before it was kept on the server: copy it up once, so hub turns see it too
+  useEffect(() => {
+    const local = cwd ? localStorage.getItem(`purrbot-perm:${cwd}`) : null;
+    if (cwd && local && !prefs.perm?.[cwd] && prefs.pinnedSessions) savePrefs({ ...prefs, perm: { ...(prefs.perm ?? {}), [cwd]: local } });
+  }, [cwd, prefs.perm?.[cwd ?? ""]]);
+  const setPermission = (p: Permission) => {
+    if (!cwd) return;
+    localStorage.setItem(`purrbot-perm:${cwd}`, p);
+    savePrefs({ ...prefs, perm: { ...(prefs.perm ?? {}), [cwd]: p } });
+    setPermTick(permTick + 1);
+  };
 
   const setModelChoice = (m: string) => savePrefs({ ...prefs, model: { ...prefs.model, [botKey]: m } });
   const setArgs = (a: string) => savePrefs({ ...prefs, args: { ...prefs.args, [botKey]: a } });
