@@ -1,5 +1,5 @@
 // Pins (sessions and folders) and per-folder auth choice, kept in ~/.config/purrbot/prefs.json.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -26,8 +26,21 @@ export function readPrefs(): Prefs {
   }
 }
 
+// A write MERGES into what is saved: a field the caller did not send keeps its saved value (a PUT with only
+// { perm } once wiped every pin and archive). Every write first copies the old file to backups/ (last 30 kept).
 export function writePrefs(input: unknown): Prefs {
-  const p = (input ?? {}) as Partial<Prefs>;
+  const saved = readPrefs();
+  const sent = (input ?? {}) as Partial<Prefs>;
+  const p = { ...saved, ...Object.fromEntries(Object.entries(sent).filter(([, v]) => v !== undefined)) } as Partial<Prefs>;
+  try {
+    if (existsSync(FILE)) {
+      const dir = join(dirname(FILE), "backups", "prefs");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `prefs-${new Date().toISOString().replace(/[:.]/g, "-")}.json`), readFileSync(FILE));
+      const old = readdirSync(dir).filter((f) => f.startsWith("prefs-")).sort();
+      for (const f of old.slice(0, Math.max(0, old.length - 30))) renameSync(join(dir, f), join(dir, `.old-${f}`)); // set aside, not deleted
+    }
+  } catch {}
   const strs = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === "string").slice(-2000) : []);
   const map = (o: unknown) => {
     const out: Record<string, string> = {};
