@@ -57,14 +57,14 @@ export function useAwakening() {
             `You are ${b.name}, an Oracle that purrbot created a moment ago in this folder. This is your awakening, and your human is watching it happen.`,
             who,
             "",
-            "Before you set yourself up, talk to your human: greet them in one line, then ask up to 3 short numbered questions whose answers you need to become useful (for example who they are, what they want from you first, how they like their answers). Use the language of your soul. Do not use any tools in this message, and stop after the questions.",
+            "Before you set yourself up, talk to your human: greet them in one line, then ask up to 3 short numbered questions whose answers you need to become useful (for example who they are, what they want from you first, how they like their answers). Speak your human's language (the one they write to you in; your notes show it), not the language of this instruction. Do not use any tools in this message, and stop after the questions.",
           ]
         : [
             `You are ${b.name}. You are being awakened again, and your human is watching.`,
             who,
             "",
             "First read who you are now: CLAUDE.md, ψ/memory/resonance/ (soul.md and the newest awaken_* record, if any) and the newest few notes in ψ/memory/learnings/. Read only; change nothing yet.",
-            "Then greet your human in one line, say in one line who you are today, and ask up to 3 short numbered questions about what has changed since your last awakening (new work, new people, new rules, what they want you to do differently). Use the language of your soul. Stop after the questions.",
+            "Then greet your human in one line, say in one line who you are today, and ask up to 3 short numbered questions about what has changed since your last awakening (new work, new people, new rules, what they want you to do differently). Speak your human's language (the one they write to you in; your notes show it), not the language of this instruction. Stop after the questions.",
           ];
     let question = "";
     try {
@@ -93,7 +93,7 @@ export function useAwakening() {
             `3. Write ψ/memory/resonance/soul.md in your own words, using my answers, with a "## " heading for each part: who I am, what I am for, how I answer, what I never do, who I work with.`,
             `4. Write ψ/outbox/awaken_${date}.md: a short birth note (your name, your purpose, one line to your team). Never include secrets.`,
             "5. If CLAUDE.md is missing, write one: your name, purpose, and the rule that you are an AI and never pretend to be human.",
-            `Then introduce yourself in two short lines, in the language of your soul, and sign "— ${b.name} (AI)".`,
+            `Then introduce yourself in two short lines, in your human's language, and sign "— ${b.name} (AI)".`,
           ]
         : [
             answer ? `My answers:\n${answer}` : "Decide yourself what has changed, from your recent notes and sessions.",
@@ -103,7 +103,7 @@ export function useAwakening() {
             `2. Write ψ/memory/resonance/awaken_${date}_again-${stamp}.md: a growth record (frontmatter mode: again, date, name), then what you were, what changed, what you are now.`,
             `3. Write ψ/memory/learnings/${date}_reawaken.md with one transferable lesson from this awakening.`,
             "4. If CLAUDE.md lacks something my answers made important, append it under a dated heading.",
-            `Then say in two short lines who you are now, in the language of your soul, and sign "— ${b.name} (AI)".`,
+            `Then say in two short lines who you are now, in your human's language, and sign "— ${b.name} (AI)".`,
           ];
     // a conversation, not one question: while the bot ends a turn with questions and has written nothing,
     // the question panel opens again (Nat 2026-11-28: "it can only shown once?"), up to 3 more rounds
