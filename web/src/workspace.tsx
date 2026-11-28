@@ -204,7 +204,8 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                 const st = statusOf(mine, herdr);
                 const checkouts = byWorktree(mine);
                 const owner = (b.cwd.split("/").pop() ?? "").replace(/-oracle$/, "");
-                const hasTree = checkouts.length > 1 || checkouts.some((c) => c.worktree);
+                // every bot with sessions gets its tree: its own checkout (main, crowned) first, then each worktree
+                const hasTree = mine.length > 0;
                 const treeOpen = open[`${b.id}::tree`] ?? true;
                 // the host session (⌘J and sync talk to it): set with "Make main", else the newest in its own checkout
                 const mainId =
