@@ -16,7 +16,7 @@ import { brainBuild, brainGraph, brainSearch, brainStatus, type Recall, recallPr
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
-import { addReport, botTree, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
+import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { herdrAgents, herdrArgs, moveFromHerdr, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
@@ -117,6 +117,16 @@ function waitApproval(ap: Approval, signal: AbortSignal) {
 // running chat turns, by turn id and by session id: what Stop aborts
 const turns = new Map<string, AbortController>();
 
+// one id per turn, fixed before the turn starts (so it can go into the turn's env)
+const turnIds = new WeakMap<object, string>();
+function turnIdOf(body: { turnId?: string }) {
+  let t = turnIds.get(body);
+  if (!t) turnIds.set(body, (t = typeof body.turnId === "string" && body.turnId ? body.turnId.slice(0, 64) : crypto.randomUUID()));
+  return t;
+}
+// turn id -> session id, once the turn has started (for replyTo: {turn})
+export const turnSession = new Map<string, string>();
+
 async function turn(
   req: Request,
   body: {
@@ -175,6 +185,9 @@ async function turn(
   const started = Date.now();
   const debugOn = Boolean(body.debug);
   if (debugOn) Object.assign(env, otelEnv(PORT));
+  // the hub: a bot that runs `purrbot send` inside this turn is named by its turn (its session id is known
+  // once the turn starts), so a reply can come back to its own session as a new turn
+  Object.assign(env, { PURRBOT_URL: `http://127.0.0.1:${PORT}`, PURRBOT_TURN: turnIdOf(body) }, body.sessionId ? { PURRBOT_SESSION: body.sessionId } : {});
   const debugFile = debugOn ? join(tmpdir(), `purrbot-claude-debug-${started}-${Math.random().toString(36).slice(2, 8)}.log`) : null;
   let debugPos = 0;
   let debugRest = "";
@@ -210,7 +223,7 @@ async function turn(
   });
   // Leaving the page (or closing the tab) only detaches the browser: the turn keeps running to the end and
   // lands in the session's JSONL. Only Stop (POST /api/turn/stop) ends it.
-  const turnId = typeof body.turnId === "string" && body.turnId ? body.turnId.slice(0, 64) : crypto.randomUUID();
+  const turnId = turnIdOf(body);
   turns.set(turnId, abort);
   if (body.sessionId) turns.set(body.sessionId, abort);
   let detached = false;
@@ -291,6 +304,8 @@ async function turn(
           if (m.type === "system" && m.subtype === "init") {
             if (!id) chatBusy.add((id = m.session_id));
             turns.set(m.session_id, abort);
+            turnSession.set(turnId, m.session_id);
+            if (turnSession.size > 500) turnSession.delete(turnSession.keys().next().value!);
             send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version });
           } else if (m.type === "stream_event") {
             const e = m.event as {
@@ -819,9 +834,16 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(s);
       }
       if (url.pathname === "/api/orchestra/send" && req.method === "POST") {
-        const b = (await req.json()) as { ws?: string; bot?: string; to?: string; text?: string; replyTo?: { hsession?: string; pane?: string } };
+        const b = (await req.json()) as { ws?: string; bot?: string; to?: string; text?: string; replyTo?: unknown };
         const bot = findBot(b.ws ?? "", b.bot ?? "");
-        const replyTo = b.replyTo?.pane && /^[\w:]+$/.test(b.replyTo.pane) ? { pane: b.replyTo.pane, hsession: b.replyTo.hsession && /^[\w.-]+$/.test(b.replyTo.hsession) ? b.replyTo.hsession : undefined } : undefined;
+        const rt = b.replyTo as { hsession?: string; pane?: string; session?: string; turn?: string } | undefined;
+        const rtSession = rt?.session && /^[0-9a-f-]{36}$/.test(rt.session) ? rt.session : rt?.turn ? turnSession.get(String(rt.turn)) : undefined;
+        if (rt?.turn && !rtSession) return json({ error: "replyTo turn is not known (has that turn started?)" }, 400);
+        const replyTo = rtSession
+          ? { session: rtSession }
+          : rt?.pane && /^[\w:]+$/.test(rt.pane)
+            ? { pane: rt.pane, hsession: rt.hsession && /^[\w.-]+$/.test(rt.hsession) ? rt.hsession : undefined }
+            : undefined;
         const text = String(b.text ?? "").trim();
         if (!bot) return json({ error: "no such bot in that workspace" }, 404);
         if (!text) return json({ error: "empty" }, 400);
@@ -832,6 +854,12 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         } catch (e) {
           return json({ error: (e as Error).message }, 400);
         }
+      }
+      if (url.pathname === "/api/orchestra/reply" && req.method === "POST") {
+        const b = (await req.json()) as { session?: string; text?: string };
+        if (!b.session || !/^[0-9a-f-]{36}$/.test(b.session) || !String(b.text ?? "").trim()) return json({ error: "reply needs {session, text}" }, 400);
+        void deliverToSession(b.session, String(b.text).slice(0, 12000), syncDeps);
+        return json({ ok: true, queued: true });
       }
       const om = url.pathname.match(/^\/api\/orchestra\/sync\/([a-z0-9]{6})(\/report)?$/);
       if (om && !om[2]) return syncs.has(om[1]) ? json(syncs.get(om[1])) : json({ error: "no such sync" }, 404);

@@ -21,6 +21,7 @@ export function Sidebar({
   prefs,
   herdr,
   working = [],
+  waiting = [],
   onPin,
 }: {
   wsActiveBot?: string | null;
@@ -32,6 +33,7 @@ export function Sidebar({
   prefs: Prefs;
   herdr: HerdrAgent[];
   working?: string[];
+  waiting?: string[];
   onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 }) {
   const menu = useMenu();
@@ -137,7 +139,7 @@ export function Sidebar({
         {!sessions && !error && <p className="px-3 py-2 text-[13px] text-faint">Loading sessions…</p>}
         {!ws && sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
         {ws ? (
-          <WorkspaceTree sessions={sessions ?? []} herdr={herdr} filter={filter} activeBot={wsActiveBot} activeSession={activeId} archived={prefs.archivedSessions ?? []} working={working} />
+          <WorkspaceTree sessions={sessions ?? []} herdr={herdr} filter={filter} activeBot={wsActiveBot} activeSession={activeId} archived={prefs.archivedSessions ?? []} working={working} waiting={waiting} />
         ) : mode === "sessions" ? (
           <SessionFlat
             sessions={(sessions ?? []).filter(

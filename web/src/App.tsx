@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWorking, forkSessionApi, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWorking, forkSessionApi, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -24,6 +24,7 @@ import { getConfig, type Config, type WsBot } from "./api";
 import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
 import { SendBar } from "./SendBar";
+import { chime } from "./chime";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
@@ -194,8 +195,22 @@ export function App() {
 
   // which sessions are live in herdr panes (Heeler's Console idea) and which a purrbot turn is writing: every 5 s
   const [working, setWorking] = useState<string[]>([]);
+  // sessions waiting for the human (an approval card): their dot becomes "!" and a short chime plays once
+  const [waiting, setWaiting] = useState<string[]>([]);
+  const heard = useRef(new Set<string>());
   useEffect(() => {
-    const tick = () => (getHerdr().then(setHerdr).catch(() => {}), getWorking().then(setWorking).catch(() => {}));
+    const tick = () => (
+      getHerdr().then(setHerdr).catch(() => {}),
+      getWorking().then(setWorking).catch(() => {}),
+      getWaiting()
+        .then((w) => {
+          const fresh = w.filter((x) => !heard.current.has(x));
+          heard.current = new Set(w);
+          if (fresh.length) chime();
+          setWaiting(w);
+        })
+        .catch(() => {})
+    );
     tick();
     const t = setInterval(tick, 5000);
     return () => clearInterval(t);
@@ -597,6 +612,7 @@ export function App() {
           prefs={prefs}
           herdr={herdr}
           working={working}
+          waiting={waiting}
           onPin={togglePin}
         />
       )}

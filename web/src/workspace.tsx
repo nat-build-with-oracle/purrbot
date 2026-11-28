@@ -130,10 +130,11 @@ export function WorkspaceSwitcher() {
 }
 
 // Sidebar of a team workspace: its teams and bots (chief first).
-export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot, activeSession = null, archived = [], working = [] }: {
+export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot, activeSession = null, archived = [], working = [], waiting = [] }: {
   sessions: SessionInfo[];
   archived?: string[];
   working?: string[];
+  waiting?: string[];
   herdr: HerdrAgent[];
   filter: string;
   activeBot: string | null;
@@ -162,6 +163,17 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
   const live = new Set(herdr.map((h) => h.sessionId).filter(Boolean));
   // working now: a herdr agent that says "working", or a purrbot chat turn writing it (spins, like herdr)
   const work = new Set([...working, ...herdr.filter((h) => h.status === "working").map((h) => h.sessionId)]);
+  const wait = new Set(waiting);
+  // waiting for the human (approval): an amber "!" that pulses
+  const alert = (on = false) => (
+    <span
+      title="waiting for you"
+      aria-label="waiting for you"
+      className={`grid size-3.5 shrink-0 animate-pulse place-items-center rounded-full text-[9px] leading-none font-black ${on ? "bg-bg text-ink" : "bg-[#f5a524] text-[#2a1600]"}`}
+    >
+      !
+    </span>
+  );
   const spin = (on = false) => (
     <span
       title="working"
@@ -256,9 +268,10 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                         const k = `${b.id}::${c.worktree ?? "(main)"}`;
                         const busy = c.sessions.some((x) => live.has(x.sessionId));
                         const working = c.sessions.some((x) => work.has(x.sessionId));
+                        const asking = c.sessions.some((x) => wait.has(x.sessionId));
                         const label = c.worktree === null ? (c.sessions[0]?.gitBranch || "main") : checkoutLabel(c.worktree, c.sessions, owner);
                         const list = [...c.sessions].sort((x, y) => y.lastModified - x.lastModified);
-                        const dot = working ? spin(c.sessions.some((x) => x.sessionId === activeSession && work.has(x.sessionId))) : <span title={busy ? "running" : "idle"} className={busy ? "size-2 shrink-0 rounded-full bg-[#3fae5f]" : "size-2 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklab,var(--ink)_38%,transparent)]"} />;
+                        const dot = asking ? alert(c.sessions.some((x) => x.sessionId === activeSession)) : working ? spin(c.sessions.some((x) => x.sessionId === activeSession && work.has(x.sessionId))) : <span title={busy ? "running" : "idle"} className={busy ? "size-2 shrink-0 rounded-full bg-[#3fae5f]" : "size-2 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklab,var(--ink)_38%,transparent)]"} />;
                         // one session: the checkout row IS the session (branch · title), no extra level
                         if (list.length === 1) {
                           const x = list[0];
@@ -295,7 +308,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                                   title={`main session\n${titleOf(head)}\n${head.cwd ?? ""}`}
                                   className="flex min-w-0 flex-1 items-center gap-2 py-1 pl-2"
                                 >
-                                  {work.has(head.sessionId) && spin(on)}
+                                  {wait.has(head.sessionId) ? alert(on) : work.has(head.sessionId) && spin(on)}
                                   <Crown size={12} className={`shrink-0 ${on ? "text-bg" : "text-ginger"}`} aria-label="main session" />
                                   <span className={`max-w-[55%] shrink-0 truncate font-mono ${on ? "" : "text-soft"}`}>{label}</span>
                                   <span className={`min-w-0 flex-1 truncate ${on ? "text-bg/75" : "text-faint"}`}>· {titleOf(head)}</span>
@@ -319,8 +332,8 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                                     onContextMenu={(e) => menu.open(e, actions.forSession(x))}
                                     className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-5 text-[12.5px] ${x.sessionId === activeSession ? "bg-ink text-bg" : "text-soft hover:bg-raise hover:text-ink"}${dim(x.sessionId)}`}
                                   >
-                                    {work.has(x.sessionId) && spin(x.sessionId === activeSession)}
-                                    {work.has(x.sessionId) && spin(x.sessionId === activeSession)}
+                                    {wait.has(x.sessionId) ? alert(x.sessionId === activeSession) : work.has(x.sessionId) && spin(x.sessionId === activeSession)}
+                                    {wait.has(x.sessionId) ? alert(x.sessionId === activeSession) : work.has(x.sessionId) && spin(x.sessionId === activeSession)}
                                 <span className="min-w-0 flex-1 truncate">{titleOf(x)}</span>
                                     <span className={`shrink-0 text-[11px] tabular ${x.sessionId === activeSession ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
                                   </a>
@@ -349,7 +362,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                                 onContextMenu={(e) => menu.open(e, actions.forSession(x))}
                                 className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-5 text-[12.5px] ${x.sessionId === activeSession ? "bg-ink text-bg" : "text-soft hover:bg-raise hover:text-ink"}${dim(x.sessionId)}`}
                               >
-                                {work.has(x.sessionId) && spin(x.sessionId === activeSession)}
+                                {wait.has(x.sessionId) ? alert(x.sessionId === activeSession) : work.has(x.sessionId) && spin(x.sessionId === activeSession)}
                                 <span className="min-w-0 flex-1 truncate">{titleOf(x)}</span>
                                 <span className={`shrink-0 text-[11px] tabular ${x.sessionId === activeSession ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
                               </a>

@@ -20,6 +20,11 @@
 //   purrbot sync <bot> [--ask "..."] [--minutes 6] [--no-wait]
 //                                       ask every worktree session, collect the reports, hand them to main
 //   purrbot report <sync-id> <session> "<text>"        a live worktree agent answers a sync (it is told to)
+//   purrbot send <bot> "<text>" [--to main|all|<session>] [--ws <id>]
+//                                       ask another bot through the hub; the answer comes back to whoever ran this:
+//                                       inside a purrbot turn ($PURRBOT_TURN) as a new turn in that session,
+//                                       inside a herdr pane ($HERDR_PANE_ID) typed into the pane
+//   purrbot reply <session> "<text>"   a live bot answers a session that asked it
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json),
 // else "local" (This computer).
@@ -257,6 +262,30 @@ if (cmd === "help" || flags.help) {
     show();
   }
   out(s, () => console.log(s.delivered ? `\n→ ${"to" in s.delivered && s.delivered.to ? `delivered to ${s.delivered.to}` : `not delivered: ${s.delivered.error}`}` : `\n(not waiting) purrbot sync status: ${BASE}/api/orchestra/sync/${s.id}`));
+} else if (cmd === "send") {
+  if (!pos[1] || !pos[2]) die('send <bot> "<text>" [--to main|all|<session>] [--ws <id>]');
+  const ws = wsId();
+  // who am I: a purrbot turn (reply comes back to my session) or a herdr pane (typed into it)
+  const replyTo = process.env.PURRBOT_TURN
+    ? { turn: process.env.PURRBOT_TURN }
+    : process.env.HERDR_PANE_ID
+      ? { pane: process.env.HERDR_PANE_ID, hsession: process.env.HERDR_SESSION || undefined }
+      : undefined;
+  const r = await api<{ sent: { session: string; branch: string | null; how: string; note?: string }[] }>("/api/orchestra/send", {
+    ws,
+    bot: pos[1],
+    to: typeof flags.to === "string" ? flags.to : "main",
+    text: pos.slice(2).join(" "),
+    replyTo,
+  });
+  out(r, () => {
+    console.log(`sent to ${pos[1]}${replyTo ? ` · the answer comes back ${"turn" in replyTo ? "to this session as a new turn, after this turn ends" : `into pane ${replyTo.pane}`}` : " · no reply address (not in a purrbot turn or a herdr pane)"}`);
+    for (const x of r.sent) console.log(`  ${x.how === "busy" || x.how === "error" ? "✕" : "✓"} ${x.branch ?? x.session.slice(0, 8)} · ${x.how}${x.note ? ` · ${x.note}` : ""}`);
+  });
+} else if (cmd === "reply") {
+  if (!pos[1] || !pos[2]) die('reply <session> "<text>"');
+  await api("/api/orchestra/reply", { session: pos[1], text: pos.slice(2).join(" ") });
+  out({ ok: true }, () => console.log("reply queued: it lands in that session as soon as it is free"));
 } else if (cmd === "report") {
   if (!pos[1] || !pos[2] || !pos[3]) die('report <sync-id> <session> "<text>"');
   const r = await api<{ waiting: number; delivered: unknown }>(`/api/orchestra/sync/${pos[1]}/report`, { session: pos[2], text: pos.slice(3).join(" ") });

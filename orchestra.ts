@@ -267,7 +267,24 @@ async function maybeDeliver(s: Sync, deps: SyncDeps, force = false) {
 export type SendResult = { session: string; branch: string | null; how: "turn" | "live" | "busy" | "error"; note?: string };
 // replyTo: a herdr pane (the asker, e.g. an agent that ran `maw purr ask`). A one-shot turn's answer is typed back
 // there by purrbot itself, so the asked bot needs no tools; a live bot is told how to answer there.
-export async function sendTo(wsId: string, bot: WsBot, to: string, text: string, deps: SyncDeps, replyTo?: { hsession?: string; pane: string }) {
+export type ReplyTo = { hsession?: string; pane: string } | { session: string };
+
+// A reply for a session: wait while a turn is writing it (the asker's own turn, usually), then type it in if the
+// session is live in herdr / Terminal, else give it one more turn. Up to 15 minutes.
+export async function deliverToSession(session: string, text: string, deps: SyncDeps) {
+  const until = Date.now() + 15 * 60000;
+  while (deps.writerOf(session)?.by === "chat") {
+    if (Date.now() > until) return false;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  if (deps.writerOf(session)) return deps.sendLive(session, text);
+  const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === session);
+  if (!info) return false;
+  await deps.turn({ sessionId: session, cwd: info.cwd ?? "", prompt: text });
+  return true;
+}
+
+export async function sendTo(wsId: string, bot: WsBot, to: string, text: string, deps: SyncDeps, replyTo?: ReplyTo) {
   const tree = await botTree(wsId, bot, deps.writerOf);
   const targets: { id: string; cwd: string; branch: string | null; main: boolean }[] = [];
   for (const n of tree.nodes) {
@@ -278,18 +295,25 @@ export async function sendTo(wsId: string, bot: WsBot, to: string, text: string,
   if (to === "main" && !chosen.length && tree.main) chosen.push({ id: tree.main, cwd: tree.bot.cwd, branch: null, main: true });
   if (!chosen.length) throw new Error(to === "main" ? "this bot has no main session yet" : "no such session in this bot");
   const label = to === "all" ? `all ${bot.name}` : to === "main" ? `${bot.name} main` : "you";
-  const from = replyTo ? `herdr ${replyTo.hsession ?? ""} ${replyTo.pane}`.replace(/\s+/g, " ") : "purrbot";
+  const from = !replyTo ? "purrbot" : "session" in replyTo ? `session ${replyTo.session.slice(0, 8)}` : `herdr ${replyTo.hsession ?? ""} ${replyTo.pane}`.replace(/\s+/g, " ");
+  // where an answer goes: a pane (typed in) or a session (a new turn there, once it is free)
+  const answer = (t: string) =>
+    !replyTo ? undefined : "session" in replyTo ? void deliverToSession(replyTo.session, t, deps) : deps.herdrPrompt?.(replyTo, t);
   const line = `[⌘J from ${from} → ${label}] ${text}`;
   return Promise.all(
     chosen.map(async (t): Promise<SendResult> => {
       const w = deps.writerOf(t.id);
       if (w?.by === "chat") return { session: t.id, branch: t.branch, how: "busy", note: "answering now; send again when it is done" };
-      const liveLine = replyTo ? `${line}\nAnswer back with: herdr${replyTo.hsession ? ` --session ${replyTo.hsession}` : ""} agent prompt ${replyTo.pane} "[reply from ${bot.name}] <your answer>"` : line;
+      const liveLine = !replyTo
+        ? line
+        : "session" in replyTo
+          ? `${line}\nAnswer back with: purrbot reply ${replyTo.session} "[reply from ${bot.name}] <your answer>"`
+          : `${line}\nAnswer back with: herdr${replyTo.hsession ? ` --session ${replyTo.hsession}` : ""} agent prompt ${replyTo.pane} "[reply from ${bot.name}] <your answer>"`;
       if (w) return (await deps.sendLive(t.id, liveLine)) ? { session: t.id, branch: t.branch, how: "live", note: w.pane ?? w.by } : { session: t.id, branch: t.branch, how: "error", note: "could not type into its pane" };
       deps
         .turn({ sessionId: t.id, cwd: t.cwd, prompt: replyTo ? `${line}\n(Just answer here, in plain text: purrbot types your reply back to the asker. Do not send it yourself.)` : line })
-        .then((answer) => replyTo && deps.herdrPrompt?.(replyTo, `[reply from ${bot.name}${chosen.length > 1 ? ` · ${t.branch ?? t.id.slice(0, 8)}` : ""}] ${answer || "(no answer)"}`))
-        .catch((e) => replyTo && deps.herdrPrompt?.(replyTo, `[reply from ${bot.name}] failed: ${(e as Error).message}`)); // one-shot turn in the background
+        .then((a) => answer(`[reply from ${bot.name}${chosen.length > 1 ? ` · ${t.branch ?? t.id.slice(0, 8)}` : ""}] ${a || "(no answer)"}`))
+        .catch((e) => answer(`[reply from ${bot.name}] failed: ${(e as Error).message}`)); // one-shot turn in the background
       return { session: t.id, branch: t.branch, how: "turn" };
     }),
   );
