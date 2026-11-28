@@ -1,0 +1,108 @@
+// The environment each Claude Code process gets: clean base + the folder's .envrc (direnv) + the chosen token.
+// Token values are read from `pass` at spawn time and never leave the server.
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export type Auth = "server" | "folder" | `token:${string}`;
+
+// Variables that tie a process to the terminal purrbot was started from. A child that inherits them
+// reports itself as that pane (herdr) or as a child of that Claude Code session.
+const DROP = [
+  /^HERDR_/,
+  /^TMUX/,
+  /^DIRENV_/,
+  /^CLAUDECODE$/,
+  /^CLAUDE_CODE_(CHILD_|MESSAGING_|SESSION_)/,
+  /^CLAUDE_CODE_(ENTRYPOINT|EXECPATH|FORCE_SESSION_PERSISTENCE)$/,
+];
+// Variables that point Claude Code at a model gateway; dropped when a Claude token is chosen.
+const GATEWAY = /^ANTHROPIC_(BASE_URL|AUTH_TOKEN|API_KEY|MODEL|DEFAULT_\w+_MODEL)$|^CLAUDE_CODE_MAX_CONTEXT_TOKENS$|^API_TIMEOUT_MS$/;
+
+export function baseEnv(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.some((r) => r.test(k))) out[k] = v;
+  return out;
+}
+
+// herdr's own CLI still needs its socket
+export function herdrEnv(): Record<string, string> {
+  const env = baseEnv();
+  for (const k of ["HERDR_SOCKET_PATH", "HERDR_BIN_PATH"]) if (process.env[k]) env[k] = process.env[k]!;
+  return env;
+}
+
+const STORE = process.env.PASSWORD_STORE_DIR || join(homedir(), ".password-store");
+const NAME = /^[\w.-]{1,64}$/;
+
+export function tokenNames(): string[] {
+  const dir = join(STORE, "claude");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".gpg"))
+    .map((f) => f.slice(0, -4).replace(/^token-/, "")) // maw token stores claude/token-<name>
+    .filter((n) => NAME.test(n))
+    .sort();
+}
+
+type Direnv = { status: "none" | "allowed" | "blocked" | "error"; vars: Record<string, string | null>; message?: string };
+
+export function direnvFor(cwd: string): Direnv {
+  if (!Bun.which("direnv")) return { status: "none", vars: {} };
+  const r = Bun.spawnSync(["direnv", "export", "json"], { cwd, env: baseEnv(), stdout: "pipe", stderr: "pipe" });
+  const err = r.stderr.toString();
+  if (/is blocked/.test(err)) return { status: "blocked", vars: {}, message: "The folder's .envrc is not allowed yet (run `direnv allow`)." };
+  const out = r.stdout.toString().trim();
+  if (!out) return { status: /loading/.test(err) ? "allowed" : "none", vars: {} };
+  try {
+    return { status: "allowed", vars: JSON.parse(out) };
+  } catch {
+    return { status: "error", vars: {}, message: "direnv returned something that is not JSON." };
+  }
+}
+
+function readToken(name: string): string {
+  if (!NAME.test(name)) throw new Error("bad token name");
+  for (const entry of [`claude/token-${name}`, `claude/${name}`]) {
+    const r = Bun.spawnSync(["pass", "show", entry], { stdout: "pipe", stderr: "pipe" });
+    const value = r.stdout.toString().split("\n")[0].trim();
+    if (r.exitCode === 0 && value) return value;
+  }
+  throw new Error(`could not read token "${name}" from pass`);
+}
+
+export function envFor(cwd: string, auth: Auth): Record<string, string> {
+  const env = baseEnv();
+  if (auth === "server") return env;
+  const d = direnvFor(cwd);
+  for (const [k, v] of Object.entries(d.vars)) {
+    if (k.startsWith("DIRENV_")) continue;
+    if (v === null) delete env[k];
+    else env[k] = v;
+  }
+  if (auth.startsWith("token:")) {
+    const name = auth.slice(6);
+    for (const k of Object.keys(env)) if (GATEWAY.test(k)) delete env[k];
+    env.CLAUDE_CODE_OAUTH_TOKEN = readToken(name);
+    env.CLAUDE_TOKEN_NAME = name;
+  }
+  return env;
+}
+
+export function parseAuth(v: unknown): Auth {
+  if (v === "server" || v === "folder") return v;
+  if (typeof v === "string" && v.startsWith("token:") && NAME.test(v.slice(6))) return v as Auth;
+  return "server";
+}
+
+// What the composer shows: which sources exist for this folder. Names only, never values.
+export function authOptions(cwd: string | null) {
+  const d = cwd ? direnvFor(cwd) : { status: "none" as const, vars: {} as Record<string, string | null> };
+  const folderToken = typeof d.vars.CLAUDE_TOKEN_NAME === "string" ? d.vars.CLAUDE_TOKEN_NAME : null;
+  const folderHasClaude = "CLAUDE_CODE_OAUTH_TOKEN" in d.vars || "ANTHROPIC_API_KEY" in d.vars || "ANTHROPIC_AUTH_TOKEN" in d.vars;
+  return {
+    tokens: tokenNames(),
+    folder: { status: d.status, token: folderToken, hasClaudeAuth: folderHasClaude, message: "message" in d ? d.message : undefined },
+    server: { gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null },
+  };
+}

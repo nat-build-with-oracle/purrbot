@@ -25,10 +25,14 @@ export function TerminalView({
   dark,
   inject,
   onInjected,
+  pane,
+  auth,
 }: {
   sessionId: string | null;
   cwd: string;
   dark: boolean;
+  pane?: string | null; // live in herdr: attach to that pane instead of starting a new claude
+  auth?: string;
   inject: string | null; // text from the composer, sent once (Heeler's Composer -> Send)
   onInjected: () => void;
 }) {
@@ -36,6 +40,7 @@ export function TerminalView({
   const sock = useRef<WebSocket | null>(null);
   const [status, setStatus] = useState<Status>({ s: "connecting" });
   const [generation, setGeneration] = useState(0);
+  const [takeover, setTakeover] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -57,6 +62,9 @@ export function TerminalView({
       fit.observeResize();
       const q = new URLSearchParams({ cwd, cols: String(term.cols), rows: String(term.rows) });
       if (sessionId) q.set("session", sessionId);
+      if (pane) q.set("pane", pane);
+      if (pane && takeover) q.set("takeover", "1");
+      if (auth) q.set("auth", auth);
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const ws = new WebSocket(`${proto}://${location.host}/api/term?${q}`);
       ws.binaryType = "arraybuffer";
@@ -83,7 +91,7 @@ export function TerminalView({
       fit?.dispose();
       term?.dispose();
     };
-  }, [sessionId, cwd, dark, generation]);
+  }, [sessionId, cwd, dark, generation, pane, auth, takeover]);
 
   useEffect(() => {
     if (!inject) return;
@@ -103,7 +111,7 @@ export function TerminalView({
       <div className="flex h-10 shrink-0 items-center gap-3 border-b border-white/10 px-4 text-[13px] text-[#b9b4ad]">
         <TerminalSquare size={15} className="text-[#e8892b]" />
         <span className="truncate font-mono text-[12px]">
-          {status.s === "live" ? status.command : sessionId ? `claude --resume ${sessionId}` : "claude"}
+          {status.s === "live" ? status.command : pane ? `herdr agent attach ${pane}` : sessionId ? `claude --resume ${sessionId}` : "claude"}
         </span>
         <span className="ml-auto flex items-center gap-2">
           <StatusPill status={status} />
@@ -113,7 +121,17 @@ export function TerminalView({
               onClick={end}
               className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-[#d8d3cc] hover:bg-white/10"
             >
-              <Power size={13} /> End
+              <Power size={13} /> {pane ? "Detach" : "End"}
+            </button>
+          )}
+          {pane && status.s === "exited" && !takeover && (
+            <button
+              type="button"
+              onClick={() => setTakeover(true)}
+              title="herdr gives the terminal to one viewer at a time; take it from the other one"
+              className="rounded-md px-2 py-1 text-[12px] text-[#f3c48e] hover:bg-white/10"
+            >
+              Take over
             </button>
           )}
           {status.s !== "live" && status.s !== "connecting" && (

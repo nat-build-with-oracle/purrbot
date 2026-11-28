@@ -1,4 +1,5 @@
-import { ArrowUp, Brain, ChevronRight, CircleAlert, FolderOpen, Lock, Square } from "lucide-react";
+import { ArrowUp, Brain, ChevronRight, CircleAlert, FolderOpen, KeyRound, Lock, Square } from "lucide-react";
+import type { AuthOptions } from "./api";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "./transcript";
 import { markdown, shortPath } from "./util";
@@ -128,6 +129,9 @@ export function Composer({
   placeholder,
   onSend,
   onStop,
+  auth,
+  authOptions,
+  onAuth,
 }: {
   folder: string;
   folderEditable: boolean;
@@ -138,6 +142,9 @@ export function Composer({
   placeholder: string;
   onSend: (text: string) => void;
   onStop: () => void;
+  auth?: string;
+  authOptions?: AuthOptions | null;
+  onAuth?: (a: string) => void;
 }) {
   const [text, setText] = useState("");
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -195,6 +202,7 @@ export function Composer({
           <span className="flex items-center gap-1.5 pl-1" title="Tools that need permission are denied for now">
             <Lock size={13} /> Default permissions
           </span>
+          {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} />}
           <span className="ml-auto truncate tabular">{model ?? "Claude Code default model"}</span>
           {busy ? (
             <button
@@ -222,5 +230,44 @@ export function Composer({
         Claude Code · runs on this computer · Shift + Enter for a new line
       </p>
     </div>
+  );
+}
+
+// Which credentials the Claude Code process gets: the server's own env, the folder's .envrc (direnv),
+// or one of the `maw token` names kept in pass under claude/. Values never reach the browser.
+function AuthPicker({ value, options, onChange }: { value: string; options: AuthOptions; onChange: (a: string) => void }) {
+  const f = options.folder;
+  const folderLabel =
+    f.status === "allowed"
+      ? `Folder .envrc${f.token ? ` (${f.token})` : f.hasClaudeAuth ? "" : " (no token)"}`
+      : f.status === "blocked"
+        ? "Folder .envrc (blocked)"
+        : null;
+  return (
+    <label className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-side" title={f.message ?? "Credentials for this folder"}>
+      <KeyRound size={13} className="shrink-0" />
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="max-w-[210px] cursor-pointer truncate bg-transparent text-[12.5px] text-soft outline-none"
+        aria-label="Credentials"
+      >
+        <option value="server">{options.server.gateway ? `Server env (${options.server.gateway})` : "Server env"}</option>
+        {folderLabel && (
+          <option value="folder" disabled={f.status === "blocked"}>
+            {folderLabel}
+          </option>
+        )}
+        {options.tokens.length > 0 && (
+          <optgroup label="maw tokens">
+            {options.tokens.map((t) => (
+              <option key={t} value={`token:${t}`}>
+                {t}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+    </label>
   );
 }

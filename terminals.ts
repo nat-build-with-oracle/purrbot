@@ -9,7 +9,17 @@ const SCROLLBACK = 512 * 1024; // bytes kept for replay
 
 export type TermKey = string; // session id, or "new:<cwd>" for a fresh session
 
-export type TermSocketData = { key: TermKey; cwd: string; sessionId: string | null; cols: number; rows: number };
+// argv/env are built by the server (env.ts): a fresh `claude [--resume id]`, or `herdr agent attach <pane>`
+// for a session already live in a herdr pane (Heeler's Attach).
+export type TermSocketData = {
+  key: TermKey;
+  cwd: string;
+  argv: string[];
+  env: Record<string, string>;
+  label: string;
+  cols: number;
+  rows: number;
+};
 
 type Term = {
   key: TermKey;
@@ -24,11 +34,6 @@ type Term = {
 
 const terms = new Map<TermKey, Term>();
 
-function claudeCommand(sessionId: string | null): string[] {
-  const bin = process.env.PURRBOT_CLAUDE || "claude";
-  return sessionId ? [bin, "--resume", sessionId] : [bin];
-}
-
 function keep(t: Term, chunk: Uint8Array) {
   t.buffer.push(chunk);
   t.size += chunk.byteLength;
@@ -37,9 +42,9 @@ function keep(t: Term, chunk: Uint8Array) {
 
 function start(d: TermSocketData): Term {
   const t = { key: d.key, buffer: [], size: 0, owner: null, exitCode: null, startedAt: Date.now() } as unknown as Term;
-  t.proc = Bun.spawn(claudeCommand(d.sessionId), {
+  t.proc = Bun.spawn(d.argv, {
     cwd: d.cwd,
-    env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+    env: { ...d.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
     terminal: {
       cols: d.cols,
       rows: d.rows,
@@ -83,7 +88,7 @@ export const termHandlers = {
       t.owner.close(4000, "taken over");
     }
     t.owner = ws;
-    ws.send(JSON.stringify({ type: "attached", fresh, pid: t.proc.pid, command: claudeCommand(ws.data.sessionId) }));
+    ws.send(JSON.stringify({ type: "attached", fresh, pid: t.proc.pid, command: ws.data.label }));
     for (const chunk of t.buffer) ws.sendBinary(chunk);
     t.terminal.resize(ws.data.cols, ws.data.rows);
   },

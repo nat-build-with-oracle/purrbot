@@ -32,7 +32,7 @@ export function Cat({ folder, size = 40, live = false }: { folder: string; size?
         </defs>
       </svg>
       {live && (
-        <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-shell bg-ginger" />
+        <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-bg bg-[#4cae6a]" />
       )}
     </span>
   );

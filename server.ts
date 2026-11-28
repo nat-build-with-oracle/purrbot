@@ -9,6 +9,9 @@ import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getSessionMessages, listSessions, query } from "@anthropic-ai/claude-agent-sdk";
+import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
+import { herdrAgents, PANE } from "./herdr";
+import { readPrefs, writePrefs } from "./prefs";
 import { endAll, type TermSocketData, termHandlers, termStatus } from "./terminals";
 
 const HOST = "127.0.0.1";
@@ -58,18 +61,25 @@ async function history(id: string) {
   return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })));
 }
 
-function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: string; model?: string }) {
+function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: string; model?: string; auth?: string }) {
   const prompt = (body.prompt ?? "").trim();
   if (!prompt) return json({ error: "empty prompt" }, 400);
   const cwd = expandDir(body.cwd);
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return json({ error: `no such folder: ${cwd}` }, 400);
 
+  let env: Record<string, string>;
+  try {
+    env = envFor(cwd, parseAuth(body.auth));
+  } catch (e) {
+    return json({ error: (e as Error).message }, 400);
+  }
   const abort = new AbortController();
   req.signal.addEventListener("abort", () => abort.abort());
   const q = query({
     prompt,
     options: {
       cwd,
+      env,
       abortController: abort,
       includePartialMessages: true,
       permissionMode: "default",
@@ -142,8 +152,33 @@ const server = Bun.serve<TermSocketData>({
         if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return json({ error: `no such folder: ${cwd}` }, 400);
         const cols = Number(url.searchParams.get("cols") ?? 100);
         const rows = Number(url.searchParams.get("rows") ?? 30);
-        const data: TermSocketData = { key: sessionId ?? `new:${cwd}`, cwd, sessionId, cols, rows };
+        const pane = url.searchParams.get("pane");
+        let data: TermSocketData;
+        if (pane) {
+          if (!PANE.test(pane)) return json({ error: "bad pane id" }, 400);
+          const argv = ["herdr", "agent", "attach", pane, ...(url.searchParams.get("takeover") ? ["--takeover"] : [])];
+          data = { key: `herdr:${pane}`, cwd, argv, env: herdrEnv(), label: argv.join(" "), cols, rows };
+        } else {
+          let env: Record<string, string>;
+          try {
+            env = envFor(cwd, parseAuth(url.searchParams.get("auth")));
+          } catch (e) {
+            return json({ error: (e as Error).message }, 400);
+          }
+          const bin = process.env.PURRBOT_CLAUDE || "claude";
+          const argv = sessionId ? [bin, "--resume", sessionId] : [bin];
+          data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
+        }
         return srv.upgrade(req, { data }) ? undefined : json({ error: "upgrade failed" }, 400);
+      }
+      if (url.pathname === "/api/auth") {
+        const dir = url.searchParams.get("cwd");
+        return json(authOptions(dir ? expandDir(dir) : null));
+      }
+      if (url.pathname === "/api/herdr") return json(herdrAgents());
+      if (url.pathname === "/api/prefs") {
+        if (req.method === "PUT") return json(writePrefs(await req.json()));
+        return json(readPrefs());
       }
       if (url.pathname === "/api/info") {
         return json({ host: HOST, port: PORT, claude: CLAUDE ?? "bundled", gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });

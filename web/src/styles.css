@@ -195,3 +195,19 @@ input {
     transition: none !important;
   }
 }
+
+/* Tailwind v4 resets buttons to the default cursor; everything clickable gets the hand */
+button:not(:disabled),
+[role="button"],
+[role="tab"]:not(:disabled),
+a[href],
+select,
+summary,
+label:has(> select) {
+  cursor: pointer;
+}
+button:disabled,
+[role="tab"]:disabled,
+select:disabled {
+  cursor: not-allowed;
+}

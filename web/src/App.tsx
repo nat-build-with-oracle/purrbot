@@ -9,11 +9,25 @@ import {
   RefreshCw,
   Search,
   SquarePen,
+  Star,
   Sun,
   TerminalSquare,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { listSessions, loadSession, runTurn, type SessionInfo, type TurnEvent } from "./api";
+import {
+  type AuthOptions,
+  getAuth,
+  getHerdr,
+  getPrefs,
+  type HerdrAgent,
+  listSessions,
+  loadSession,
+  type Prefs,
+  putPrefs,
+  runTurn,
+  type SessionInfo,
+  type TurnEvent,
+} from "./api";
 import { Cat } from "./cat";
 import { Composer, Transcript } from "./Chat";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
@@ -22,7 +36,7 @@ import { ago, baseName, copyText, resumeCommand, shortPath } from "./util";
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 const TerminalView = lazy(() => import("./TerminalView").then((m) => ({ default: m.TerminalView })));
 
-type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string };
+type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string } | { page: "bot"; folder: string };
 type View = "chat" | "terminal";
 type Info = { gateway: string | null; terminals: { key: string; running: boolean }[] };
 
@@ -30,6 +44,7 @@ function readRoute(): Route {
   const h = location.hash.slice(1);
   const m = h.match(/^\/s\/([0-9a-f-]{36})/);
   if (m) return { page: "session", id: m[1] };
+  if (h.startsWith("/bot/")) return { page: "bot", folder: decodeURIComponent(h.slice(5)) };
   if (h.startsWith("/new")) return { page: "new", cwd: new URLSearchParams(h.split("?")[1] ?? "").get("cwd") ?? "" };
   return { page: "home" };
 }
@@ -53,6 +68,9 @@ export function App() {
   const [dark, setDark] = useState(() => localStorage.getItem("purrbot-theme") === "dark");
   const [sideOpen, setSideOpen] = useState(true);
   const [inject, setInject] = useState<string | null>(null);
+  const [prefs, setPrefs] = useState<Prefs>({ pinnedSessions: [], pinnedFolders: [], auth: {} });
+  const [herdr, setHerdr] = useState<HerdrAgent[]>([]);
+  const [authOpts, setAuthOpts] = useState<AuthOptions | null>(null);
   const abort = useRef<AbortController | null>(null);
   const clearInject = useCallbackStable(() => setInject(null));
 
@@ -85,12 +103,50 @@ export function App() {
   useEffect(() => {
     refreshList();
     refreshInfo();
+    getPrefs().then(setPrefs).catch(() => {});
   }, [refreshList, refreshInfo]);
+
+  // which sessions are live in herdr panes (Heeler's Console idea): refresh every 5 s
+  useEffect(() => {
+    const tick = () => getHerdr().then(setHerdr).catch(() => {});
+    tick();
+    const t = setInterval(tick, 5000);
+    return () => clearInterval(t);
+  }, []);
+
+  const savePrefs = useCallback((next: Prefs) => {
+    setPrefs(next);
+    putPrefs(next).catch(() => {});
+  }, []);
+  const togglePin = useCallback(
+    (kind: "pinnedSessions" | "pinnedFolders", value: string) => {
+      const list = prefs[kind];
+      savePrefs({ ...prefs, [kind]: list.includes(value) ? list.filter((x) => x !== value) : [value, ...list] });
+    },
+    [prefs, savePrefs],
+  );
 
   const current = route.page === "session" ? sessions?.find((s) => s.sessionId === route.id) : undefined;
   const sessionId = route.page === "session" ? route.id : null;
   const cwd = route.page === "session" ? (current?.cwd ?? "") : route.page === "new" ? newCwd : "";
   const termLive = Boolean(sessionId && info?.terminals.some((t) => t.key === sessionId && t.running));
+  const live = sessionId ? herdr.find((a) => a.sessionId === sessionId) : undefined;
+
+  // credentials: remembered per folder; default = the folder's .envrc when it carries Claude auth, else the server env
+  useEffect(() => {
+    if (!cwd) return setAuthOpts(null);
+    let stop = false;
+    getAuth(cwd)
+      .then((o) => !stop && setAuthOpts(o))
+      .catch(() => !stop && setAuthOpts(null));
+    return () => {
+      stop = true;
+    };
+  }, [cwd]);
+  const auth =
+    prefs.auth[cwd] ??
+    (authOpts?.folder.status === "allowed" && authOpts.folder.hasClaudeAuth ? "folder" : "server");
+  const setAuth = (a: string) => savePrefs({ ...prefs, auth: { ...prefs.auth, [cwd]: a } });
 
   const loadHistory = useCallback(async (id: string) => {
     setLoading(true);
@@ -115,7 +171,7 @@ export function App() {
       setModel(undefined);
     }
     if (route.page === "new") setNewCwd(route.cwd || "");
-    if (route.page === "home") setView("chat");
+    if (route.page === "home" || route.page === "bot") setView("chat");
   }, [route, loadHistory]);
 
   // coming back from the terminal: the TUI may have added turns
@@ -158,7 +214,7 @@ export function App() {
         }
       };
       try {
-        await runTurn({ prompt, cwd, sessionId }, onEvent, ctrl.signal);
+        await runTurn({ prompt, cwd, sessionId, auth }, onEvent, ctrl.signal);
       } catch (err) {
         if ((err as Error).name !== "AbortError")
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
@@ -169,7 +225,7 @@ export function App() {
         refreshList();
       }
     },
-    [view, route, cwd, sessionId, refreshList],
+    [view, route, cwd, sessionId, auth, refreshList],
   );
 
   return (
@@ -181,6 +237,9 @@ export function App() {
           activeId={sessionId}
           onRefresh={refreshList}
           gateway={info?.gateway ?? null}
+          prefs={prefs}
+          herdr={herdr}
+          onPin={togglePin}
         />
       )}
       <main className="flex min-w-0 flex-1 flex-col">
@@ -189,12 +248,34 @@ export function App() {
             <PanelLeft size={18} />
           </IconButton>
           {route.page === "home" ? (
-            <h1 className="text-[15px] font-semibold">All sessions</h1>
+            <h1 className="text-[15px] font-semibold">Bots</h1>
+          ) : route.page === "bot" ? (
+            <div className="flex min-w-0 items-center gap-3">
+              <Crumb href="#/" label="Bots" />
+              <Cat folder={route.folder} size={30} />
+              <div className="min-w-0">
+                <h1 className="truncate text-[15px] leading-tight font-semibold">{baseName(route.folder)}</h1>
+                <p className="truncate text-[12px] text-faint">{shortPath(route.folder)}</p>
+              </div>
+            </div>
           ) : (
-            <SessionHeading route={route} session={current} cwd={cwd} />
+            <>
+            <Crumb
+              href={current?.cwd ? `#/bot/${encodeURIComponent(current.cwd)}` : "#/"}
+              label={current?.cwd ? baseName(current.cwd) : "Bots"}
+            />
+            <SessionHeading
+              route={route}
+              session={current}
+              cwd={cwd}
+              live={live}
+              pinned={Boolean(sessionId && prefs.pinnedSessions.includes(sessionId))}
+              onPin={() => sessionId && togglePin("pinnedSessions", sessionId)}
+            />
+            </>
           )}
           <div className="ml-auto flex items-center gap-2">
-            {route.page !== "home" && <ViewSwitch view={view} onChange={setView} canTerminal={Boolean(sessionId || cwd)} />}
+            {route.page !== "home" && route.page !== "bot" && <ViewSwitch view={view} onChange={setView} canTerminal={Boolean(sessionId || cwd)} />}
             <IconButton label={dark ? "Light theme" : "Dark theme"} onClick={() => setDark(!dark)}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </IconButton>
@@ -202,7 +283,9 @@ export function App() {
         </header>
 
         {route.page === "home" ? (
-          <Home sessions={sessions} error={listError} />
+          <Home sessions={sessions} error={listError} prefs={prefs} herdr={herdr} onPin={togglePin} />
+        ) : route.page === "bot" ? (
+          <BotPage folder={route.folder} sessions={sessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
         ) : view === "terminal" ? (
           <>
             <Suspense fallback={<div className="flex-1 bg-term" />}>
@@ -213,6 +296,8 @@ export function App() {
               dark={dark}
               inject={inject}
               onInjected={clearInject}
+              pane={live?.pane ?? null}
+              auth={auth}
             />
             </Suspense>
             <div className="bg-bg pt-4">
@@ -243,7 +328,16 @@ export function App() {
               onFolder={setNewCwd}
               model={model}
               busy={busy}
-              disabledReason={termLive ? "This session is open in the Terminal view. End it there to chat here." : undefined}
+              disabledReason={
+                live
+                  ? `Live in herdr pane ${live.pane} (${live.status}). Use the Terminal view to talk to it.`
+                  : termLive
+                    ? "This session is open in the Terminal view. End it there to chat here."
+                    : undefined
+              }
+              auth={auth}
+              authOptions={authOpts}
+              onAuth={setAuth}
               placeholder={route.page === "new" ? "Start a new session" : "Reply to this session"}
               onSend={send}
               onStop={() => abort.current?.abort()}
@@ -300,7 +394,21 @@ function ViewSwitch({ view, onChange, canTerminal }: { view: View; onChange: (v:
   );
 }
 
-function SessionHeading({ route, session, cwd }: { route: Route; session?: SessionInfo; cwd: string }) {
+function SessionHeading({
+  route,
+  session,
+  cwd,
+  live,
+  pinned,
+  onPin,
+}: {
+  route: Route;
+  session?: SessionInfo;
+  cwd: string;
+  live?: HerdrAgent;
+  pinned: boolean;
+  onPin: () => void;
+}) {
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (what: string, text: string) => {
     if (await copyText(text)) {
@@ -320,7 +428,13 @@ function SessionHeading({ route, session, cwd }: { route: Route; session?: Sessi
     <div className="flex min-w-0 items-center gap-3">
       <Cat folder={cwd} size={30} />
       <div className="min-w-0">
-        <h1 className="truncate text-[15px] leading-tight font-semibold">{titleOf(session)}</h1>
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-[15px] leading-tight font-semibold">{titleOf(session)}</h1>
+          <button type="button" onClick={onPin} aria-label={pinned ? "Unpin session" : "Pin session"} title={pinned ? "Unpin" : "Pin"}>
+            <Star size={14} className={pinned ? "fill-ginger-fill text-ginger-fill" : "text-faint hover:text-ink"} />
+          </button>
+          {live && <HerdrBadge agent={live} />}
+        </div>
         <div className="flex min-w-0 items-center gap-3 text-[12px] text-faint">
           <button type="button" onClick={() => copy("id", id)} className="flex items-center gap-1 font-mono hover:text-ink">
             {copied === "id" ? "copied" : id.slice(0, 8)} <Copy size={11} />
@@ -360,12 +474,18 @@ function Sidebar({
   activeId,
   onRefresh,
   gateway,
+  prefs,
+  herdr,
+  onPin,
 }: {
   sessions: SessionInfo[] | null;
   error: string | null;
   activeId: string | null;
   onRefresh: () => void;
   gateway: string | null;
+  prefs: Prefs;
+  herdr: HerdrAgent[];
+  onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 }) {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -374,19 +494,25 @@ function Sidebar({
     const list = (sessions ?? []).filter(
       (s) => !q || titleOf(s).toLowerCase().includes(q) || (s.cwd ?? "").toLowerCase().includes(q),
     );
-    return groupByFolder(list);
-  }, [sessions, filter]);
+    const groups = groupByFolder(list);
+    const pinned = new Set(prefs.pinnedFolders);
+    return [...groups.filter((g) => pinned.has(g.folder)), ...groups.filter((g) => !pinned.has(g.folder))];
+  }, [sessions, filter, prefs.pinnedFolders]);
+  const liveIds = new Set(herdr.map((a) => a.sessionId));
+  const pinnedSessions = prefs.pinnedSessions
+    .map((id) => sessions?.find((s) => s.sessionId === id))
+    .filter((s): s is SessionInfo => Boolean(s));
   const activeFolder = sessions?.find((s) => s.sessionId === activeId)?.cwd;
 
   return (
     <aside className="flex w-[280px] shrink-0 flex-col border-r border-line bg-side">
-      <div className="flex h-[60px] shrink-0 items-center gap-2.5 px-5">
+      <a href="#/" className="flex h-[60px] shrink-0 items-center gap-2.5 px-5" title="Bots home">
         <Cat folder="purrbot" size={26} />
         <span className="text-[17px] font-semibold tracking-[-0.01em]">purrbot</span>
-      </div>
+      </a>
       <nav className="space-y-0.5 px-3">
         <NavItem icon={<SquarePen size={17} />} label="New session" onClick={() => go("/new")} />
-        <NavItem icon={<MessagesSquare size={17} />} label="All sessions" onClick={() => go("/")} />
+        <NavItem icon={<MessagesSquare size={17} />} label="Bots" onClick={() => go("/")} />
       </nav>
       <div className="mt-5 flex items-center justify-between px-5 text-[12.5px] font-medium text-faint">
         <span>Projects</span>
@@ -406,6 +532,24 @@ function Sidebar({
         </label>
       </div>
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {pinnedSessions.length > 0 && !filter && (
+          <div className="mb-2 border-b border-line pb-2">
+            <p className="px-2 pt-1 pb-1 text-[12px] font-medium text-faint">Pinned</p>
+            {pinnedSessions.map((s) => (
+              <a
+                key={s.sessionId}
+                href={`#/s/${s.sessionId}`}
+                className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] ${
+                  s.sessionId === activeId ? "bg-ginger-wash text-ink" : "text-soft hover:bg-raise hover:text-ink"
+                }`}
+              >
+                <Cat folder={s.cwd ?? ""} size={18} live={liveIds.has(s.sessionId)} />
+                <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>
+                <PinButton on label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />
+              </a>
+            ))}
+          </div>
+        )}
         {error && <p className="px-3 py-2 text-[13px] text-danger">Could not list sessions: {error}</p>}
         {!sessions && !error && <p className="px-3 py-2 text-[13px] text-faint">Loading sessions…</p>}
         {sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
@@ -423,7 +567,8 @@ function Sidebar({
                 <ChevronRight size={13} className={`shrink-0 text-faint transition-transform duration-150 ${isOpen ? "rotate-90" : ""}`} />
                 <Folder size={15} className="shrink-0 text-soft" />
                 <span className="min-w-0 flex-1 truncate font-medium">{baseName(g.folder)}</span>
-                <span className="text-[12px] text-faint tabular">{g.sessions.length}</span>
+                <PinButton on={prefs.pinnedFolders.includes(g.folder)} label="bot" onClick={() => onPin("pinnedFolders", g.folder)} />
+                <span className="w-5 text-right text-[12px] text-faint tabular">{g.sessions.length}</span>
               </button>
               {isOpen && (
                 <div className="pb-1 pl-6">
@@ -431,17 +576,31 @@ function Sidebar({
                     <a
                       key={s.sessionId}
                       href={`#/s/${s.sessionId}`}
-                      className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] ${
+                      className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] ${
                         s.sessionId === activeId ? "bg-ginger-wash text-ink" : "text-soft hover:bg-raise hover:text-ink"
                       }`}
                     >
+                      {liveIds.has(s.sessionId) && (
+                        <span className="size-1.5 shrink-0 rounded-full bg-[#4cae6a]" title="Live in a herdr pane" />
+                      )}
                       <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>
+                      <PinButton
+                        on={prefs.pinnedSessions.includes(s.sessionId)}
+                        label="session"
+                        onClick={() => onPin("pinnedSessions", s.sessionId)}
+                      />
                       <span className="shrink-0 text-[11.5px] text-faint tabular">{ago(s.lastModified)}</span>
                     </a>
                   ))}
                   {g.sessions.length > 12 && (
                     <p className="px-2 py-1 text-[12px] text-faint">+ {g.sessions.length - 12} more in All sessions</p>
                   )}
+                  <a
+                    href={`#/bot/${encodeURIComponent(g.folder)}`}
+                    className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12.5px] text-faint hover:bg-raise hover:text-ink"
+                  >
+                    <ChevronRight size={13} /> Open bot page
+                  </a>
                   <a
                     href={`#/new?cwd=${encodeURIComponent(g.folder)}`}
                     className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12.5px] text-faint hover:bg-raise hover:text-ink"
@@ -478,30 +637,107 @@ function NavItem({ icon, label, onClick }: { icon: React.ReactNode; label: strin
   );
 }
 
-function Home({ sessions, error }: { sessions: SessionInfo[] | null; error: string | null }) {
+type Bot = { folder: string; sessions: SessionInfo[]; last: number; live: HerdrAgent[] };
+
+function botsFrom(sessions: SessionInfo[], herdr: HerdrAgent[]): Map<string, Bot> {
+  const map = new Map<string, Bot>();
+  for (const g of groupByFolder(sessions)) map.set(g.folder, { ...g, live: [] });
+  for (const a of herdr) {
+    const s = sessions.find((x) => x.sessionId === a.sessionId);
+    if (s?.cwd && map.has(s.cwd)) map.get(s.cwd)!.live.push(a);
+  }
+  return map;
+}
+
+const needsYou = (a: HerdrAgent) => a.status === "blocked";
+
+function botState(b: Bot): { label: string; tone: "need" | "work" | "idle" | "rest" } {
+  if (b.live.some(needsYou)) return { label: "needs you", tone: "need" };
+  if (b.live.some((a) => a.status === "working")) return { label: "working", tone: "work" };
+  if (b.live.length) return { label: "idle in herdr", tone: "idle" };
+  return { label: `last ${ago(b.last)}`, tone: "rest" };
+}
+
+const TONE = {
+  need: "text-ginger",
+  work: "text-[#2f8a4c] dark:text-[#8fd3a0]",
+  idle: "text-soft",
+  rest: "text-faint",
+};
+const DOT = { need: "bg-ginger-fill", work: "bg-[#4cae6a]", idle: "bg-soft", rest: "bg-line" };
+
+function BotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onPin: () => void }) {
+  const st = botState(bot);
+  return (
+    <a
+      href={`#/bot/${encodeURIComponent(bot.folder)}`}
+      className="group flex flex-col gap-3 rounded-2xl border border-line bg-bg p-4 transition-shadow duration-150 hover:shadow-[0_8px_28px_-16px_rgb(0_0_0/0.35)]"
+    >
+      <div className="flex items-start gap-3">
+        <Cat folder={bot.folder} size={40} live={bot.live.length > 0} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15.5px] font-semibold">{baseName(bot.folder)}</p>
+          <p className={`flex items-center gap-1.5 text-[12.5px] font-medium ${TONE[st.tone]}`}>
+            <span className={`size-1.5 rounded-full ${DOT[st.tone]}`} />
+            {st.label}
+          </p>
+        </div>
+        <PinButton on={pinned} label="bot" onClick={onPin} />
+      </div>
+      <p className="truncate font-mono text-[11.5px] text-faint">{shortPath(bot.folder)}</p>
+      <p className="text-[12.5px] text-soft tabular">
+        {bot.sessions.length} session{bot.sessions.length === 1 ? "" : "s"} · {bot.live.length} live
+      </p>
+    </a>
+  );
+}
+
+function Home({
+  sessions,
+  error,
+  prefs,
+  herdr,
+  onPin,
+}: {
+  sessions: SessionInfo[] | null;
+  error: string | null;
+  prefs: Prefs;
+  herdr: HerdrAgent[];
+  onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
+}) {
   const [q, setQ] = useState("");
+  const bots = useMemo(() => botsFrom(sessions ?? [], herdr), [sessions, herdr]);
+  const pinnedBots = prefs.pinnedFolders.map((f) => bots.get(f) ?? { folder: f, sessions: [], last: 0, live: [] });
+  const liveBots = [...bots.values()].filter((b) => b.live.length && !prefs.pinnedFolders.includes(b.folder));
+  const suggested = pinnedBots.length
+    ? []
+    : [...bots.values()].filter((b) => !b.live.length).slice(0, 8);
+  const need = herdr.filter(needsYou).length;
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
     return (sessions ?? []).filter((s) => !t || titleOf(s).toLowerCase().includes(t) || (s.cwd ?? "").toLowerCase().includes(t));
   }, [sessions, q]);
-  const folders = new Set((sessions ?? []).map((s) => s.cwd)).size;
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-[880px] px-8 pt-14 pb-16">
+      <div className="mx-auto max-w-[1080px] px-8 pt-12 pb-16">
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div>
             <h2 className="text-[44px] leading-[1.05] font-bold tracking-[-0.03em] text-balance">
-              Pick up <span className="text-ginger">a thread.</span>
-            </h2>
-            <p className="mt-3 text-[15px] text-soft">
-              {sessions ? (
+              {need ? (
                 <>
-                  <b className="font-semibold text-ink tabular">{sessions.length}</b> Claude Code sessions in{" "}
-                  <b className="font-semibold text-ink tabular">{folders}</b> folders on this computer.
+                  <span className="text-ginger tabular">{need}</span> need{need === 1 ? "s" : ""} you
                 </>
               ) : (
-                "Reading the sessions on this computer…"
+                <>
+                  Pick up <span className="text-ginger">a thread.</span>
+                </>
               )}
+            </h2>
+            <p className="mt-3 text-[15px] text-soft tabular">
+              {sessions
+                ? `${herdr.length} live in herdr · ${bots.size} bots · ${sessions.length} sessions on this computer`
+                : "Reading the sessions on this computer…"}
             </p>
           </div>
           <a
@@ -511,7 +747,28 @@ function Home({ sessions, error }: { sessions: SessionInfo[] | null; error: stri
             <Plus size={17} strokeWidth={2.4} /> New session
           </a>
         </div>
-        <label className="mt-8 flex items-center gap-3 rounded-xl border border-line bg-bg px-4 py-3 shadow-[0_4px_18px_-12px_rgb(0_0_0/0.2)]">
+
+        <Section title="Pinned bots" note={pinnedBots.length ? undefined : "Pin a folder with the star to keep it here."}>
+          {(pinnedBots.length ? pinnedBots : suggested).map((b) => (
+            <BotCard
+              key={b.folder}
+              bot={b}
+              pinned={prefs.pinnedFolders.includes(b.folder)}
+              onPin={() => onPin("pinnedFolders", b.folder)}
+            />
+          ))}
+        </Section>
+
+        {liveBots.length > 0 && (
+          <Section title="Live in herdr">
+            {liveBots.map((b) => (
+              <BotCard key={b.folder} bot={b} pinned={false} onPin={() => onPin("pinnedFolders", b.folder)} />
+            ))}
+          </Section>
+        )}
+
+        <h3 className="mt-12 text-[13px] font-semibold text-soft">All sessions</h3>
+        <label className="mt-3 flex items-center gap-3 rounded-xl border border-line bg-bg px-4 py-3">
           <Search size={17} className="text-faint" />
           <input
             value={q}
@@ -521,29 +778,133 @@ function Home({ sessions, error }: { sessions: SessionInfo[] | null; error: stri
           />
         </label>
         {error && <p className="mt-6 text-danger">Could not list sessions: {error}</p>}
-        <ul className="mt-6 divide-y divide-line">
-          {list.slice(0, 120).map((s) => (
-            <li key={s.sessionId}>
-              <a href={`#/s/${s.sessionId}`} className="group flex items-center gap-4 rounded-xl px-2 py-3 hover:bg-side">
-                <Cat folder={s.cwd ?? ""} size={36} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-medium">{titleOf(s)}</span>
-                  <span className="block truncate text-[12.5px] text-faint">
-                    {shortPath(s.cwd)}
-                    {s.gitBranch ? ` · ${s.gitBranch}` : ""}
-                  </span>
-                </span>
-                <span className="shrink-0 text-[12.5px] text-faint tabular">{ago(s.lastModified)}</span>
-                <ChevronRight size={16} className="shrink-0 text-faint group-hover:text-ink" />
-              </a>
-            </li>
-          ))}
-        </ul>
+        <SessionList sessions={list.slice(0, 120)} prefs={prefs} herdr={herdr} onPin={onPin} />
         {sessions && !list.length && (
           <p className="mt-10 text-center text-soft">
             {sessions.length ? `No session matches “${q}”.` : "No Claude Code sessions yet. Start one with New session."}
           </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <section className="mt-10">
+      <div className="flex items-baseline gap-3">
+        <h3 className="text-[13px] font-semibold text-soft">{title}</h3>
+        {note && <span className="text-[12.5px] text-faint">{note}</span>}
+      </div>
+      <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">{children}</div>
+    </section>
+  );
+}
+
+function SessionList({
+  sessions,
+  prefs,
+  herdr,
+  onPin,
+}: {
+  sessions: SessionInfo[];
+  prefs: Prefs;
+  herdr: HerdrAgent[];
+  onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
+}) {
+  return (
+    <ul className="mt-4 divide-y divide-line">
+      {sessions.map((s) => {
+        const a = herdr.find((x) => x.sessionId === s.sessionId);
+        return (
+          <li key={s.sessionId}>
+            <a href={`#/s/${s.sessionId}`} className="group flex items-center gap-4 rounded-xl px-2 py-3 hover:bg-side">
+              <Cat folder={s.cwd ?? ""} size={34} live={Boolean(a)} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-medium">{titleOf(s)}</span>
+                <span className="block truncate text-[12.5px] text-faint">
+                  {shortPath(s.cwd)}
+                  {s.gitBranch ? ` · ${s.gitBranch}` : ""}
+                </span>
+              </span>
+              {a && <HerdrBadge agent={a} />}
+              <PinButton
+                on={prefs.pinnedSessions.includes(s.sessionId)}
+                label="session"
+                onClick={() => onPin("pinnedSessions", s.sessionId)}
+              />
+              <span className="w-10 shrink-0 text-right text-[12.5px] text-faint tabular">{ago(s.lastModified)}</span>
+              <ChevronRight size={16} className="shrink-0 text-faint group-hover:text-ink" />
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function BotPage({
+  folder,
+  sessions,
+  prefs,
+  herdr,
+  onPin,
+}: {
+  folder: string;
+  sessions: SessionInfo[] | null;
+  prefs: Prefs;
+  herdr: HerdrAgent[];
+  onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
+}) {
+  const mine = (sessions ?? []).filter((s) => s.cwd === folder);
+  const bot: Bot = botsFrom(mine, herdr).get(folder) ?? { folder, sessions: [], last: 0, live: [] };
+  const st = botState(bot);
+  const pinned = prefs.pinnedFolders.includes(folder);
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-[880px] px-8 pt-12 pb-16">
+        <div className="flex flex-wrap items-center gap-5">
+          <Cat folder={folder} size={72} live={bot.live.length > 0} />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-[38px] leading-[1.1] font-bold tracking-[-0.03em]">{baseName(folder)}</h2>
+            <p className={`mt-1 flex items-center gap-2 text-[14px] font-medium ${TONE[st.tone]}`}>
+              <span className={`size-2 rounded-full ${DOT[st.tone]}`} />
+              {st.label}
+              <span className="font-normal text-faint tabular">
+                · {mine.length} session{mine.length === 1 ? "" : "s"} · {bot.live.length} live
+              </span>
+            </p>
+            <p className="mt-1 truncate font-mono text-[12px] text-faint">{shortPath(folder)}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onPin("pinnedFolders", folder)}
+              className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side"
+            >
+              <Star size={15} className={pinned ? "fill-ginger-fill text-ginger-fill" : "text-soft"} />
+              {pinned ? "Pinned" : "Pin bot"}
+            </button>
+            <a
+              href={`#/new?cwd=${encodeURIComponent(folder)}`}
+              className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]"
+            >
+              <Plus size={16} strokeWidth={2.4} /> New session
+            </a>
+          </div>
+        </div>
+        <h3 className="mt-10 text-[13px] font-semibold text-soft">Sessions</h3>
+        <SessionList
+          sessions={[...mine].sort(
+            (a, b) =>
+              Number(prefs.pinnedSessions.includes(b.sessionId)) - Number(prefs.pinnedSessions.includes(a.sessionId)) ||
+              b.lastModified - a.lastModified,
+          )}
+          prefs={prefs}
+          herdr={herdr}
+          onPin={onPin}
+        />
+        {sessions && !mine.length && <p className="mt-8 text-soft">No sessions in this folder yet. Start one with New session.</p>}
       </div>
     </div>
   );
@@ -574,5 +935,53 @@ function Skeleton() {
         <div key={i} className={`h-4 animate-pulse rounded bg-side ${i % 2 ? "" : "ml-auto"}`} style={{ width: `${w}%` }} />
       ))}
     </div>
+  );
+}
+
+function HerdrBadge({ agent }: { agent: HerdrAgent }) {
+  const tone =
+    agent.status === "working"
+      ? "bg-[#e8f3ea] text-[#24683a] dark:bg-[#1f3424] dark:text-[#9ad7a8]"
+      : agent.status === "blocked"
+        ? "bg-ginger-wash text-ginger"
+        : "bg-side text-soft";
+  return (
+    <span
+      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium tabular ${tone}`}
+      title={`Live in herdr pane ${agent.pane}${agent.name ? ` (${agent.name})` : ""}`}
+    >
+      herdr {agent.pane} · {agent.status}
+    </span>
+  );
+}
+
+function PinButton({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={on ? `Unpin ${label}` : `Pin ${label}`}
+      title={on ? "Unpin" : "Pin"}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick();
+      }}
+      className={`grid size-6 shrink-0 place-items-center rounded-md hover:bg-raise ${on ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
+    >
+      <Star size={13} className={on ? "fill-ginger-fill text-ginger-fill" : "text-faint"} />
+    </button>
+  );
+}
+
+function Crumb({ href, label }: { href: string; label: string }) {
+  return (
+    <a
+      href={href}
+      className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-soft hover:bg-side hover:text-ink"
+      title={`Back to ${label}`}
+    >
+      <ChevronRight size={14} className="rotate-180" />
+      <span className="max-w-[140px] truncate">{label}</span>
+    </a>
   );
 }

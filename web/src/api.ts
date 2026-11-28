@@ -38,7 +38,7 @@ export const listSessions = (limit = 200) => fetch(`/api/sessions?limit=${limit}
 export const loadSession = (id: string) => fetch(`/api/sessions/${id}`).then((r) => asJson<HistoryMessage[]>(r));
 
 export async function runTurn(
-  body: { prompt: string; cwd: string; sessionId?: string | null },
+  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string },
   onEvent: (e: TurnEvent) => void,
   signal: AbortSignal,
 ) {
@@ -67,3 +67,20 @@ export async function runTurn(
     }
   }
 }
+
+export type Prefs = { pinnedSessions: string[]; pinnedFolders: string[]; auth: Record<string, string> };
+export const getPrefs = () => fetch("/api/prefs").then((r) => asJson<Prefs>(r));
+export const putPrefs = (p: Prefs) =>
+  fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(p) }).then((r) =>
+    asJson<Prefs>(r),
+  );
+
+export type AuthOptions = {
+  tokens: string[];
+  folder: { status: "none" | "allowed" | "blocked" | "error"; token: string | null; hasClaudeAuth: boolean; message?: string };
+  server: { gateway: string | null };
+};
+export const getAuth = (cwd: string) => fetch(`/api/auth?cwd=${encodeURIComponent(cwd)}`).then((r) => asJson<AuthOptions>(r));
+
+export type HerdrAgent = { sessionId: string; pane: string; status: string; title: string; name?: string };
+export const getHerdr = () => fetch("/api/herdr").then((r) => asJson<HerdrAgent[]>(r));
