@@ -10,7 +10,8 @@ import { tmpdir } from "node:os";
 import type { Server } from "bun";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
+import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainSearch, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
@@ -255,41 +256,56 @@ async function turn(
       })()
     : prompt;
   if (attachments.length) dlog("turn.attachments", body.sessionId ?? null, attachments.map((a) => ({ path: a.path, mediaType: a.mediaType })));
-  const q = traced("sdk.query()", { resume: body.sessionId ?? null, model: model ?? "(default)", attachments: attachments.length }, () => query({
-    prompt: input as never,
-    options: {
-      cwd,
-      env,
-      abortController: abort,
-      includePartialMessages: true,
-      permissionMode,
-      ...(permissionMode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
-      canUseTool: async (toolName: string, input: Record<string, unknown>, opts: { signal: AbortSignal; suggestions?: unknown[]; toolUseID?: string }) => {
-        if (alwaysAllow.has(toolName)) return { behavior: "allow" as const, updatedInput: input };
-        const ap = newApproval(id ?? body.sessionId ?? null, toolName, input);
-        sendLive?.({ type: "approval", id: ap.id, tool: toolName, input, toolUseId: opts.toolUseID });
-        dlog("approval.ask", id, { approval: ap.id, tool: toolName });
-        const answer = await waitApproval(ap, opts.signal);
-        dlog("approval.answer", id, { approval: ap.id, tool: toolName, answer });
-        sendLive?.({ type: "approval_done", id: ap.id, allow: answer.allow });
-        if (answer.allow) {
-          if (answer.always) alwaysAllow.add(toolName);
-          return { behavior: "allow" as const, updatedInput: input, ...(answer.always && opts.suggestions ? { updatedPermissions: opts.suggestions as never } : {}) };
-        }
-        return { behavior: "deny" as const, message: answer.reason ?? "The human said no." };
-      },
-      ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}),
-      ...(body.sessionId ? { resume: body.sessionId } : {}),
-      ...(model ? { model } : {}),
-      ...(append ? { systemPrompt: { type: "preset" as const, preset: "claude_code" as const, append } } : {}),
-      ...(Object.keys(args.extraArgs).length ? { extraArgs: args.extraArgs } : {}),
-      // claude --debug writes its own log to a file; we tail that file into the Debug panel
-      ...(debugFile ? { debugFile } : {}),
-      stderr: (data: string) => {
-        for (const line of data.split("\n")) if (line.trim()) dlog("claude.stderr", id, line.slice(0, 2000));
-      },
-    },
-  }));
+  const canUse = async (toolName: string, input: Record<string, unknown>, opts: { signal: AbortSignal; suggestions?: unknown[]; toolUseID?: string }) => {
+    if (alwaysAllow.has(toolName)) return { behavior: "allow" as const, updatedInput: input };
+    const ap = newApproval(id ?? body.sessionId ?? null, toolName, input);
+    sendLive?.({ type: "approval", id: ap.id, tool: toolName, input, toolUseId: opts.toolUseID });
+    dlog("approval.ask", id, { approval: ap.id, tool: toolName });
+    const answer = await waitApproval(ap, opts.signal);
+    dlog("approval.answer", id, { approval: ap.id, tool: toolName, answer });
+    sendLive?.({ type: "approval_done", id: ap.id, allow: answer.allow });
+    if (answer.allow) {
+      if (answer.always) alwaysAllow.add(toolName);
+      return { behavior: "allow" as const, updatedInput: input, ...(answer.always && opts.suggestions ? { updatedPermissions: opts.suggestions as never } : {}) };
+    }
+    return { behavior: "deny" as const, message: answer.reason ?? "The human said no." };
+  };
+  const onStderr = (data: string) => {
+    for (const line of data.split("\n")) if (line.trim()) dlog("claude.stderr", id, line.slice(0, 2000));
+  };
+  const baseOptions = {
+    cwd,
+    env,
+    includePartialMessages: true,
+    permissionMode,
+    ...(permissionMode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
+    ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}),
+    ...(body.sessionId ? { resume: body.sessionId } : {}),
+    ...(model ? { model } : {}),
+    ...(append ? { systemPrompt: { type: "preset" as const, preset: "claude_code" as const, append } } : {}),
+    ...(Object.keys(args.extraArgs).length ? { extraArgs: args.extraArgs } : {}),
+    // claude --debug writes its own log to a file; we tail that file into the Debug panel
+    ...(debugFile ? { debugFile } : {}),
+  };
+  // engine: "pool" (default) keeps this session's process warm for 5 min after the turn; "oneshot" = one per turn.
+  // A debug turn always runs one-shot (its debug file belongs to one process).
+  const engine = (readConfig().engine ?? "pool") === "oneshot" || debugOn ? "oneshot" : "pool";
+  const warmKey = JSON.stringify({ cwd, model: model ?? "", permissionMode, auth: body.auth ?? "", append, extra: args.extraArgs, bot: wsBot?.id ?? "" });
+  let warm: Warm | null = null;
+  let q: AsyncIterable<SDKMessage>;
+  if (engine === "pool") {
+    warm = takeWarm(body.sessionId, warmKey);
+    const reused = Boolean(warm);
+    warm ??= openWarm(warmKey, baseOptions as never);
+    warm.hooks = { canUseTool: canUse as never, stderr: onStderr };
+    const w = warm;
+    abort.signal.addEventListener("abort", () => void w.q.interrupt().catch(() => {})); // Stop interrupts the turn, the process stays
+    dlog("pool.turn", body.sessionId ?? null, { reused, turnsBefore: w.turns });
+    q = warmTurn(w, { type: "user", message: { role: "user", content: (attachments.length ? contentFor(prompt, attachments) : prompt) as never }, parent_tool_use_id: null });
+  } else
+    q = traced("sdk.query()", { resume: body.sessionId ?? null, model: model ?? "(default)", attachments: attachments.length }, () =>
+      query({ prompt: input as never, options: { ...(baseOptions as never as object), abortController: abort, canUseTool: canUse, stderr: onStderr } as never }),
+    );
 
   let id = body.sessionId ?? null;
   if (id) chatBusy.add(id);
@@ -305,6 +321,7 @@ async function turn(
         }
       };
       sendLive = send;
+      let turnFailed = false;
       if (recall) send({ type: "recall", ms: recall.ms, hits: recall.hits.map((h) => ({ where: h.where, score: h.score, text: h.text.slice(0, 400) })) });
       try {
         for await (const m of q) {
@@ -347,6 +364,7 @@ async function turn(
           }
         }
       } catch (err) {
+        turnFailed = true;
         dlog("turn.error", id, { message: String((err as Error)?.message ?? err), stack: (err as Error)?.stack?.split("\n").slice(0, 6) });
         send({ type: "error", message: String((err as Error)?.message ?? err) });
       } finally {
@@ -359,6 +377,7 @@ async function turn(
         // a new session started for a workspace bot is tagged, so that workspace lists it (after the turn: one writer)
         if (wsBot && id && !body.sessionId)
           await tagSession(id, sessionTag(body.workspace!, wsBot.id)).catch((e) => dlog("turn.tag-failed", id, String(e)));
+        if (warm) (turnFailed ? closeWarm(warm, "turn failed") : parkWarm(warm));
         if (id) chatBusy.delete(id);
         turns.delete(turnId);
         if (id && turns.get(id) === abort) turns.delete(id);
@@ -454,6 +473,7 @@ function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: 
   if (chatBusy.has(id)) return { by: "chat" };
   if (termRunning(id)) return { by: "terminal" };
   const live = herdrAgents().find((a) => a.sessionId === id);
+  if (live) releaseWarm(id, "live in herdr"); // a parked process must not continue from a stale copy
   return live ? { by: "herdr", pane: live.pane, hsession: live.hsession } : null;
 }
 
@@ -489,6 +509,8 @@ const syncDeps: SyncDeps = {
     const permissionMode = pr.perm?.[cwd] ?? readConfig().defaultPermission ?? "default";
     const auth = pr.auth?.[cwd] ?? (hit?.bot.token ? `token:${hit.bot.token}` : undefined);
     const r = await fetch(`http://127.0.0.1:${PORT}/api/turn`, {
+      // Bun cuts a fetch at ~5 min by default; a hub turn can run longer ("[reply from …] failed: The operation timed out")
+      timeout: false,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ prompt, cwd, ...(sessionId ? { sessionId } : {}), permissionMode, ...(auth ? { auth } : {}), ...(hit ? { workspace: hit.workspace, bot: hit.bot.id } : {}) }),
@@ -515,6 +537,7 @@ const syncDeps: SyncDeps = {
 };
 
 refreshClaude();
+poolLog((kind, session, data) => dlog(kind, session, data));
 
 // Only pages served from this machine may drive the API. A WebSocket has no CORS, so without this
 // any website open in the browser could type into the Claude Code terminal.
@@ -562,6 +585,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (sessionId && chatBusy.has(sessionId)) dlog("lock.refused", sessionId, { want: "terminal", writer: { by: "chat" } });
         if (sessionId && chatBusy.has(sessionId))
           return json({ error: "a chat turn is running on this session; open the terminal when it ends" }, 409);
+        if (sessionId) releaseWarm(sessionId, "the Terminal view opened it"); // one writer: the warm process lets go
         let data: TermSocketData;
         if (pane) {
           if (!PANE.test(pane)) return json({ error: "bad pane id" }, 400);
@@ -602,6 +626,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
       // sessions a purrbot chat turn is writing right now (the sidebar spins their dot)
+      if (url.pathname === "/api/pool") return json({ engine: readConfig().engine ?? "pool", warm: poolStatus() });
       if (url.pathname === "/api/working")
         // this server's turns, and any other purrbot server's (from the lock files)
         return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);

@@ -83,6 +83,15 @@ export function SettingsPage({ dark, setDark }: { dark: boolean; setDark: (v: bo
             <input className={`${input} font-mono`} value={cfg.claudePath ?? ""} placeholder={info?.claude} onChange={(e) => set("claudePath", e.target.value)} />
             <p className="mt-1.5 text-[12.5px] text-faint">Now: {info ? `${info.claude} · ${info.claudeVersion ?? "unknown version"}` : "…"}</p>
           </Row>
+          <Row
+            label="Engine"
+            note="How a chat turn runs Claude Code. Warm pool: the session's process stays up 5 minutes after a turn, so the next message skips the start (at most 3 kept idle). One-shot: a new process every turn, nothing kept."
+          >
+            <select className={input} value={cfg.engine ?? "pool"} onChange={(e) => set("engine", e.target.value as "pool" | "oneshot")}>
+              <option value="pool">Warm pool · 5 min (default)</option>
+              <option value="oneshot">One-shot · one process per turn</option>
+            </select>
+          </Row>
           <Row label="Default model" note="For a folder or bot with no model chosen.">
             <select className={input} value={cfg.defaultModel ?? ""} onChange={(e) => set("defaultModel", e.target.value)}>
               <option value="">Claude Code's own default</option>
