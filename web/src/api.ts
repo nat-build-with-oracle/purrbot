@@ -141,6 +141,7 @@ export const forkSessionApi = (id: string) =>
   fetch(`/api/sessions/${id}/fork`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) =>
     asJson<{ sessionId: string; cwd: string | null }>(r),
   );
+export const getWorking = () => fetch("/api/working").then((r) => asJson<string[]>(r));
 export const getHerdr = () => fetch("/api/herdr").then((r) => asJson<HerdrAgent[]>(r));
 
 export type Writer = { by: "chat" | "terminal" | "herdr"; pane?: string } | null;

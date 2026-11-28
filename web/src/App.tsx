@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, forkSessionApi, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWorking, forkSessionApi, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -192,9 +192,10 @@ export function App() {
       .catch(() => {});
   }, [refreshList, refreshInfo]);
 
-  // which sessions are live in herdr panes (Heeler's Console idea): refresh every 5 s
+  // which sessions are live in herdr panes (Heeler's Console idea) and which a purrbot turn is writing: every 5 s
+  const [working, setWorking] = useState<string[]>([]);
   useEffect(() => {
-    const tick = () => getHerdr().then(setHerdr).catch(() => {});
+    const tick = () => (getHerdr().then(setHerdr).catch(() => {}), getWorking().then(setWorking).catch(() => {}));
     tick();
     const t = setInterval(tick, 5000);
     return () => clearInterval(t);
@@ -595,6 +596,7 @@ export function App() {
           gateway={info?.gateway ?? null}
           prefs={prefs}
           herdr={herdr}
+          working={working}
           onPin={togglePin}
         />
       )}

@@ -410,6 +410,11 @@ async function sendToLive(id: string, text: string) {
 // typing for the ones that stay up (long runs: a main in herdr, a Discord body)
 const syncDeps: SyncDeps = {
   writerOf: (id) => sessionWriter(id),
+  herdrPrompt: (to, text) => {
+    const r = Bun.spawnSync(["herdr", ...herdrArgs(to.hsession ?? ""), "agent", "prompt", to.pane, text.slice(0, 12000)], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
+    dlog("herdr.reply", null, { pane: to.pane, hsession: to.hsession, ok: r.exitCode === 0 });
+    return r.exitCode === 0;
+  },
   sendLive: async (id, text) => (await sendToLive(id, text)).ok,
   turn: async ({ sessionId, cwd, prompt }) => {
     const hit = botForPath(cwd || "/");
@@ -526,6 +531,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const dir = url.searchParams.get("cwd");
         return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
+      // sessions a purrbot chat turn is writing right now (the sidebar spins their dot)
+      if (url.pathname === "/api/working") return json([...chatBusy]);
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
       // Fork: copy the transcript into a new session id. Works while the original is locked by another writer
       // (a herdr pane, a terminal, a running chat turn): the copy has no writer, so it can continue here at once.
@@ -812,13 +819,14 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(s);
       }
       if (url.pathname === "/api/orchestra/send" && req.method === "POST") {
-        const b = (await req.json()) as { ws?: string; bot?: string; to?: string; text?: string };
+        const b = (await req.json()) as { ws?: string; bot?: string; to?: string; text?: string; replyTo?: { hsession?: string; pane?: string } };
         const bot = findBot(b.ws ?? "", b.bot ?? "");
+        const replyTo = b.replyTo?.pane && /^[\w:]+$/.test(b.replyTo.pane) ? { pane: b.replyTo.pane, hsession: b.replyTo.hsession && /^[\w.-]+$/.test(b.replyTo.hsession) ? b.replyTo.hsession : undefined } : undefined;
         const text = String(b.text ?? "").trim();
         if (!bot) return json({ error: "no such bot in that workspace" }, 404);
         if (!text) return json({ error: "empty" }, 400);
         try {
-          const sent = await sendTo(b.ws!, bot, String(b.to ?? "main"), text.slice(0, 8000), syncDeps);
+          const sent = await sendTo(b.ws!, bot, String(b.to ?? "main"), text.slice(0, 8000), syncDeps, replyTo);
           dlog("orchestra.send", null, { bot: bot.id, to: b.to, sent: sent.map((x) => `${x.session.slice(0, 8)}:${x.how}`) });
           return json({ sent });
         } catch (e) {
