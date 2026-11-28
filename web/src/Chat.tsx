@@ -1,5 +1,5 @@
-import { ArrowUp, Brain, ChevronRight, CircleAlert, Cpu, FolderOpen, KeyRound, Lock, SlidersHorizontal, Square } from "lucide-react";
-import type { AuthOptions, ModelOption } from "./api";
+import { ArrowUp, Brain, ChevronRight, CircleAlert, Cpu, FileText, FolderOpen, KeyRound, Lock, Paperclip, SlidersHorizontal, Square, X } from "lucide-react";
+import { type Attachment, type AuthOptions, type ModelOption, upload } from "./api";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "./transcript";
 import { markdown, shortPath } from "./util";
@@ -43,6 +43,14 @@ function Row({ item }: { item: Item }) {
   if (item.kind === "assistant")
     return <div className="md [overflow-wrap:anywhere]" dangerouslySetInnerHTML={{ __html: markdown(item.text) }} />;
   if (item.kind === "thinking") return <Thinking text={item.text} />;
+  if (item.kind === "image")
+    return item.src ? (
+      <a href={item.src} target="_blank" rel="noreferrer" className={item.mine ? "ml-auto" : ""}>
+        <img src={item.src} alt="" className="max-h-80 max-w-[min(480px,85%)] rounded-xl border border-line object-contain" />
+      </a>
+    ) : (
+      <div className={`text-[12.5px] text-faint ${item.mine ? "ml-auto" : ""}`}>[{item.note ?? "image"}]</div>
+    );
   if (item.kind === "tool") return <Tool item={item} />;
   return (
     <div className={`flex items-center gap-2 text-[12.5px] tabular ${item.tone === "error" ? "text-danger" : "text-faint"}`}>
@@ -93,6 +101,13 @@ function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
           <pre className="max-h-56 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap">
             {JSON.stringify(item.input, null, 2)}
           </pre>
+          {item.images && item.images.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {item.images.map((src, i) => (
+                <img key={i} src={src} alt="" className="max-h-56 rounded-lg border border-line object-contain" />
+              ))}
+            </div>
+          )}
           {!pending && (
             <pre
               className={`max-h-72 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap ${item.isError ? "text-danger" : ""}`}
@@ -137,6 +152,7 @@ export function Composer({
   onModel,
   args,
   onArgs,
+  attach = "blocks",
 }: {
   folder: string;
   folderEditable: boolean;
@@ -145,7 +161,7 @@ export function Composer({
   busy: boolean;
   disabledReason?: string;
   placeholder: string;
-  onSend: (text: string) => void;
+  onSend: (text: string, attachments?: { path: string; mediaType: string }[]) => void;
   onStop: () => void;
   auth?: string;
   authOptions?: AuthOptions | null;
@@ -155,9 +171,29 @@ export function Composer({
   onModel?: (m: string) => void;
   args?: string;
   onArgs?: (a: string) => void;
+  attach?: "blocks" | "path"; // chat: images as content blocks; terminal: the staged path typed into the draft (Heeler)
 }) {
   const [showArgs, setShowArgs] = useState(Boolean(args));
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<(Attachment & { preview?: string })[]>([]);
+  const [uploading, setUploading] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const addFiles = async (list: File[]) => {
+    for (const f of list) {
+      setUploading((n) => n + 1);
+      setUploadError(null);
+      try {
+        const a = await upload(f);
+        if (attach === "path") setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${a.path} `);
+        else setFiles((xs) => [...xs, { ...a, preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined }]);
+      } catch (e) {
+        setUploadError(`${f.name}: ${(e as Error).message}`);
+      } finally {
+        setUploading((n) => n - 1);
+      }
+    }
+  };
   const ta = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -169,9 +205,10 @@ export function Composer({
 
   const send = () => {
     const t = text.trim();
-    if (!t || busy || disabledReason) return;
-    onSend(t);
+    if ((!t && !files.length) || busy || disabledReason || uploading) return;
+    onSend(t || "(see attachment)", files.map((f) => ({ path: f.path, mediaType: f.mediaType })));
     setText("");
+    setFiles([]);
   };
 
   return (
@@ -206,8 +243,45 @@ export function Composer({
             />
           </div>
         )}
+        {(files.length > 0 || uploading > 0 || uploadError) && (
+          <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+            {files.map((f, i) => (
+              <span key={f.path} className="group relative flex items-center gap-2 rounded-lg border border-line bg-side p-1 pr-2 text-[12px]" title={f.path}>
+                {f.preview ? (
+                  <img src={f.preview} alt="" className="size-10 rounded object-cover" />
+                ) : (
+                  <FileText size={18} className="m-2 text-soft" />
+                )}
+                <span className="max-w-[140px] truncate">{f.name}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${f.name}`}
+                  onClick={() => setFiles((xs) => xs.filter((_, j) => j !== i))}
+                  className="grid size-5 place-items-center rounded-full text-faint hover:bg-raise hover:text-ink"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+            {uploading > 0 && <span className="text-[12px] text-faint">Uploading {uploading}…</span>}
+            {uploadError && <span className="text-[12px] text-danger">{uploadError}</span>}
+          </div>
+        )}
         <textarea
           ref={ta}
+          onPaste={(e) => {
+            const imgs = [...e.clipboardData.files];
+            if (imgs.length) {
+              e.preventDefault();
+              addFiles(imgs);
+            }
+          }}
+          onDrop={(e) => {
+            if (e.dataTransfer.files.length) {
+              e.preventDefault();
+              addFiles([...e.dataTransfer.files]);
+            }
+          }}
           value={text}
           rows={2}
           onChange={(e) => setText(e.target.value)}
@@ -222,6 +296,25 @@ export function Composer({
           className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none placeholder:text-faint disabled:cursor-not-allowed"
         />
         <div className="flex items-center gap-3 px-3 pb-3 text-[12.5px] text-soft">
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              addFiles([...(e.target.files ?? [])]);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => picker.current?.click()}
+            disabled={Boolean(disabledReason)}
+            title={attach === "path" ? "Attach a file: its path goes into the draft" : "Attach images or files (or paste / drop them)"}
+            className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-side disabled:opacity-40"
+          >
+            <Paperclip size={15} />
+          </button>
           <span className="flex items-center gap-1.5 pl-1" title="Tools that need permission are denied for now">
             <Lock size={13} /> Default permissions
           </span>
@@ -271,7 +364,7 @@ export function Composer({
             <button
               type="button"
               onClick={send}
-              disabled={!text.trim() || Boolean(disabledReason)}
+              disabled={(!text.trim() && !files.length) || Boolean(disabledReason) || uploading > 0}
               aria-label="Send"
               className="grid size-9 shrink-0 place-items-center rounded-full bg-ginger-fill text-ginger-ink transition-colors hover:bg-[#f09a45] disabled:bg-raise disabled:text-faint"
             >

@@ -245,7 +245,7 @@ export function App() {
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = useCallback(
-    async (prompt: string) => {
+    async (prompt: string, attachments: { path: string; mediaType: string }[] = []) => {
       if (view === "terminal") return setInject(prompt);
       if (sessionId && liveWriter) {
         setItems((it) => [...it, { kind: "user", id: `u${Date.now()}`, text: prompt }]);
@@ -260,7 +260,13 @@ export function App() {
       const ctrl = new AbortController();
       abort.current = ctrl;
       setBusy(true);
-      setItems((it) => [...it, { kind: "user", id: `u${Date.now()}`, text: prompt }]);
+      setItems((it) => [
+        ...it,
+        ...attachments
+          .filter((a) => a.mediaType.startsWith("image/"))
+          .map((a, i) => ({ kind: "meta" as const, id: `a${Date.now()}${i}`, text: `Attached image ${a.path.split("/").pop()}` })),
+        { kind: "user", id: `u${Date.now()}`, text: prompt },
+      ]);
       let live = "";
       const onEvent = (e: TurnEvent) => {
         if (e.type === "init") {
@@ -288,7 +294,7 @@ export function App() {
         }
       };
       try {
-        await runTurn({ prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug }, onEvent, ctrl.signal);
+        await runTurn({ prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments }, onEvent, ctrl.signal);
       } catch (err) {
         if ((err as Error).name !== "AbortError")
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
@@ -393,6 +399,7 @@ export function App() {
                 model={model}
                 busy={false}
                 placeholder="Draft here, then send it into the terminal"
+                attach="path"
                 onSend={send}
                 onStop={() => {}}
               />

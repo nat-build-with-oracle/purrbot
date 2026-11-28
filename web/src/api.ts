@@ -15,7 +15,8 @@ export type Block =
   | { type: "text"; text?: string }
   | { type: "thinking"; text?: string }
   | { type: "tool_use"; id?: string; name?: string; input?: unknown }
-  | { type: "tool_result"; toolUseId?: string; isError?: boolean; text?: string }
+  | { type: "tool_result"; toolUseId?: string; isError?: boolean; text?: string; images?: { src: string | null }[] }
+  | { type: "image"; src: string | null; note?: string }
   | { type: string };
 
 export type HistoryMessage = { role: "user" | "assistant" | "system"; uuid: string; model?: string; blocks: Block[] };
@@ -38,7 +39,7 @@ export const listSessions = (limit = 200) => fetch(`/api/sessions?limit=${limit}
 export const loadSession = (id: string) => fetch(`/api/sessions/${id}`).then((r) => asJson<HistoryMessage[]>(r));
 
 export async function runTurn(
-  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string; debug?: boolean },
+  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string; debug?: boolean; attachments?: { path: string; mediaType: string }[] },
   onEvent: (e: TurnEvent) => void,
   signal: AbortSignal,
 ) {
@@ -101,3 +102,10 @@ export const sendToLive = (id: string, text: string) =>
   fetch(`/api/sessions/${id}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }).then(
     (r) => asJson<{ sent: boolean; to: string }>(r),
   );
+
+export type Attachment = { path: string; mediaType: string; name: string; size: number };
+export const upload = (file: File) =>
+  fetch(`/api/upload?name=${encodeURIComponent(file.name || "pasted.png")}&type=${encodeURIComponent(file.type || "application/octet-stream")}`, {
+    method: "POST",
+    body: file,
+  }).then((r) => asJson<Attachment>(r));

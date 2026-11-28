@@ -5,7 +5,8 @@ export type Item =
   | { kind: "user"; id: string; text: string }
   | { kind: "assistant"; id: string; text: string; live?: boolean }
   | { kind: "thinking"; id: string; text: string }
-  | { kind: "tool"; id: string; name: string; input: unknown; result?: string; isError?: boolean }
+  | { kind: "tool"; id: string; name: string; input: unknown; result?: string; isError?: boolean; images?: string[] }
+  | { kind: "image"; id: string; src: string | null; note?: string; mine: boolean }
   | { kind: "meta"; id: string; text: string; tone?: "error" };
 
 let seq = 0;
@@ -36,9 +37,12 @@ export function addBlocks(items: Item[], role: string, blocks: Block[]): Item[] 
       out.push({ kind: "thinking", id: nid(), text: b.text });
     } else if (b.type === "tool_use" && "name" in b) {
       out.push({ kind: "tool", id: ("id" in b && b.id) || nid(), name: b.name ?? "tool", input: "input" in b ? b.input : undefined });
+    } else if (b.type === "image" && "src" in b) {
+      out.push({ kind: "image", id: nid(), src: b.src, note: "note" in b ? b.note : undefined, mine: role === "user" });
     } else if (b.type === "tool_result" && "toolUseId" in b) {
       const i = out.findIndex((x) => x.kind === "tool" && x.id === b.toolUseId);
-      if (i >= 0) out[i] = { ...(out[i] as Extract<Item, { kind: "tool" }>), result: b.text ?? "", isError: b.isError };
+      const images = ("images" in b ? (b.images ?? []) : []).map((x) => x.src).filter((x): x is string => Boolean(x));
+      if (i >= 0) out[i] = { ...(out[i] as Extract<Item, { kind: "tool" }>), result: b.text ?? "", isError: b.isError, images };
     }
   }
   return out;

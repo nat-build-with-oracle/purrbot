@@ -16,6 +16,7 @@ import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debu
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
 import { readPrefs, writePrefs } from "./prefs";
+import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
 
 const HOST = "127.0.0.1";
@@ -39,13 +40,23 @@ function blocks(message: unknown): Block[] {
     if (b.type === "text") return { type: "text", text: b.text };
     if (b.type === "thinking") return { type: "thinking", text: b.thinking };
     if (b.type === "tool_use") return { type: "tool_use", id: b.id, name: b.name, input: b.input };
+    if (b.type === "image") return imageBlock(b as unknown as { source?: { type?: string; media_type?: string; data?: string } });
     if (b.type === "tool_result") {
       const c = b.content;
+      const images = Array.isArray(c) ? c.filter((x: Block) => x.type === "image").map((x) => imageBlock(x as never)).filter((x) => x.src) : [];
       const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((x: Block) => x.text ?? "").join("\n") : "";
-      return { type: "tool_result", toolUseId: b.tool_use_id, isError: Boolean(b.is_error), text: text.slice(0, 4000) };
+      return { type: "tool_result", toolUseId: b.tool_use_id, isError: Boolean(b.is_error), text: text.slice(0, 4000), images };
     }
     return { type: b.type };
   });
+}
+
+// An image block for the page: a data URL when small enough to inline (4 MB of base64), else a note.
+function imageBlock(b: { source?: { type?: string; media_type?: string; data?: string } }) {
+  const src = b.source;
+  if (src?.type === "base64" && src.data && src.data.length < 4 * 1024 * 1024)
+    return { type: "image", src: `data:${src.media_type ?? "image/png"};base64,${src.data}` };
+  return { type: "image", src: null, note: src?.type === "base64" ? "image too large to show" : "image" };
 }
 
 function json(body: unknown, status = 200) {
@@ -74,7 +85,16 @@ async function history(id: string) {
 
 function turn(
   req: Request,
-  body: { prompt?: string; cwd?: string; sessionId?: string; model?: string; auth?: string; args?: string; debug?: boolean },
+  body: {
+    prompt?: string;
+    cwd?: string;
+    sessionId?: string;
+    model?: string;
+    auth?: string;
+    args?: string;
+    debug?: boolean;
+    attachments?: { path: string; mediaType: string }[];
+  },
 ) {
   const prompt = (body.prompt ?? "").trim();
   if (!prompt) return json({ error: "empty prompt" }, 400);
@@ -136,8 +156,20 @@ function turn(
     dlog("turn.abort", body.sessionId ?? null, { by: "browser (Stop or tab closed)", afterMs: Date.now() - started });
     abort.abort();
   });
-  const q = traced("sdk.query()", { resume: body.sessionId ?? null, model: model ?? "(default)" }, () => query({
-    prompt,
+  // with attachments the turn goes in as one streamed user message carrying image/document blocks
+  const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+  const input = attachments.length
+    ? (async function* () {
+        yield {
+          type: "user" as const,
+          message: { role: "user" as const, content: contentFor(prompt, attachments) as never },
+          parent_tool_use_id: null,
+        };
+      })()
+    : prompt;
+  if (attachments.length) dlog("turn.attachments", body.sessionId ?? null, attachments.map((a) => ({ path: a.path, mediaType: a.mediaType })));
+  const q = traced("sdk.query()", { resume: body.sessionId ?? null, model: model ?? "(default)", attachments: attachments.length }, () => query({
+    prompt: input as never,
     options: {
       cwd,
       env,
@@ -349,6 +381,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      if (url.pathname === "/api/upload" && req.method === "POST") return json(await saveUpload(req, url));
       if (url.pathname === "/api/debug") return debugStream(req, url.searchParams.get("session"));
       if (url.pathname === "/api/debug/client" && req.method === "POST") {
         // the page's own telemetry: errors, websocket states, slow fetches
