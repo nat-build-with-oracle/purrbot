@@ -10,13 +10,14 @@ import { tmpdir } from "node:os";
 import type { Server } from "bun";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { getSessionMessages, listSessions, query } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages, listSessions, query, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { parseArgs } from "./cli";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
+import { deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, sessionTag } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
@@ -96,6 +97,8 @@ function turn(
     args?: string;
     debug?: boolean;
     attachments?: { path: string; mediaType: string }[];
+    workspace?: string;
+    bot?: string;
   },
 ) {
   const prompt = (body.prompt ?? "").trim();
@@ -111,7 +114,9 @@ function turn(
   } catch (e) {
     return json({ error: (e as Error).message }, 400);
   }
-  const model = body.model || args.model;
+  // a workspace bot brings its soul (appended to the system prompt) and its default model
+  const wsBot = body.workspace && body.bot ? getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot) : undefined;
+  const model = body.model || args.model || wsBot?.model;
   if (body.sessionId) {
     const w = traced("sessionWriter()", { id: body.sessionId }, () => sessionWriter(body.sessionId!));
     if (w) dlog("lock.refused", body.sessionId, { want: "chat turn", writer: w });
@@ -181,6 +186,7 @@ function turn(
       ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}),
       ...(body.sessionId ? { resume: body.sessionId } : {}),
       ...(model ? { model } : {}),
+      ...(wsBot?.soul ? { systemPrompt: { type: "preset" as const, preset: "claude_code" as const, append: wsBot.soul } } : {}),
       ...(Object.keys(args.extraArgs).length ? { extraArgs: args.extraArgs } : {}),
       // claude --debug writes its own log to a file; we tail that file into the Debug panel
       ...(debugFile ? { debugFile } : {}),
@@ -233,6 +239,9 @@ function turn(
           if (debugRest.trim()) dlog("claude.debug", id, debugRest);
         }
         dlog("turn.end", id, { ms: Date.now() - started, debugFile });
+        // a new session started for a workspace bot is tagged, so that workspace lists it (after the turn: one writer)
+        if (wsBot && id && !body.sessionId)
+          await tagSession(id, sessionTag(body.workspace!, wsBot.id)).catch((e) => dlog("turn.tag-failed", id, String(e)));
         if (id) chatBusy.delete(id);
         ctrl.close();
       }
@@ -372,6 +381,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           }
           if (url.searchParams.get("debug")) Object.assign(env, otelEnv(PORT));
           const bin = CLAUDE ?? "claude";
+          const tb = url.searchParams.get("workspace") && url.searchParams.get("bot")
+            ? getWorkspace(url.searchParams.get("workspace")!)?.bots.find((b) => b.id === url.searchParams.get("bot"))
+            : undefined;
+          if (tb?.soul && !sessionId) extra = ["--append-system-prompt", tb.soul, ...extra];
+          if (tb?.model && !extra.includes("--model")) extra = ["--model", tb.model, ...extra];
           const argv = [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
           data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
         }
@@ -394,6 +408,21 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (url.pathname === "/api/bots/icon" && req.method === "GET") return serveIcon(key, folder);
         if (url.pathname === "/api/bots/icon" && req.method === "PUT") return json(await setIcon(req, key, folder, scope));
         if (url.pathname === "/api/bots/icon" && req.method === "DELETE") return json(clearIcon(key, folder, scope));
+      }
+      if (url.pathname === "/api/workspaces" && req.method === "GET")
+        return json([{ id: "local", name: "This computer", kind: "local" }, ...listWorkspaces()]);
+      if (url.pathname === "/api/workspaces/import" && req.method === "POST") {
+        try {
+          return json(importWorkspace((await req.json()) as never));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      const wsm = url.pathname.match(/^\/api\/workspaces\/([\w-]+)$/);
+      if (wsm && req.method === "GET") return json(getWorkspace(wsm[1]) ?? { error: "no such workspace" }, getWorkspace(wsm[1]) ? 200 : 404);
+      if (wsm && req.method === "DELETE") {
+        deleteWorkspace(wsm[1]);
+        return json({ ok: true });
       }
       if (url.pathname === "/api/teams") return json(traced("readTeams()", {}, () => readTeams()));
       if (url.pathname === "/api/upload" && req.method === "POST") return json(await saveUpload(req, url));

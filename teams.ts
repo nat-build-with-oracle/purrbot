@@ -47,16 +47,16 @@ function bodyOf(m: Record<string, unknown>, cfg: Record<string, unknown> | null,
   return g(kind) ?? null;
 }
 
-export function readTeams(): { charter: string; host: string; teams: Team[]; error?: string } {
-  const dir = join(CHARTER, "teams");
-  if (!existsSync(dir)) return { charter: CHARTER, host: HOST, teams: [], error: `no charter repo at ${CHARTER}` };
+export function readTeams(charter = CHARTER): { charter: string; host: string; teams: Team[]; error?: string } {
+  const dir = join(charter, "teams");
+  if (!existsSync(dir)) return { charter, host: HOST, teams: [], error: `no charter repo at ${charter}` };
   const teams: Team[] = [];
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".yaml")).sort()) {
     const t = yaml(join(dir, f));
     if (!t || !Array.isArray(t.members)) continue;
     const members: Member[] = (t.members as Record<string, unknown>[]).map((m) => {
       const name = String(m.name);
-      const cfgPath = join(CHARTER, "oracles", name, "config.yaml");
+      const cfgPath = join(charter, "oracles", name, "config.yaml");
       const cfg = existsSync(cfgPath) ? yaml(cfgPath) : null;
       const body = bodyOf(m, cfg, t);
       const machine = (cfg?.machine as string) ?? (m.machine as string) ?? null;
@@ -74,5 +74,5 @@ export function readTeams(): { charter: string; host: string; teams: Team[]; err
     });
     teams.push({ name: String(t.name ?? f.replace(/\.yaml$/, "")), file: f, purpose: t.purpose as string, repo: t.repo as string, lead: t.lead as string, members });
   }
-  return { charter: CHARTER, host: HOST, teams };
+  return { charter, host: HOST, teams };
 }

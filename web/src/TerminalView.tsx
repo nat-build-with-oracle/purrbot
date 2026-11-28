@@ -30,6 +30,8 @@ export function TerminalView({
   auth,
   model,
   args,
+  workspace,
+  bot,
 }: {
   sessionId: string | null;
   cwd: string;
@@ -38,6 +40,8 @@ export function TerminalView({
   auth?: string;
   model?: string; // applied when a new claude starts here; an attached or running one keeps its own
   args?: string;
+  workspace?: string; // a team-workspace bot: its soul and model go to the new claude
+  bot?: string;
   inject: string | null; // text from the composer, sent once (Heeler's Composer -> Send)
   onInjected: () => void;
 }) {
@@ -73,6 +77,10 @@ export function TerminalView({
       if (auth) q.set("auth", auth);
       if (model) q.set("model", model);
       if (args) q.set("args", args);
+      if (workspace && bot) {
+        q.set("workspace", workspace);
+        q.set("bot", bot);
+      }
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const ws = new WebSocket(`${proto}://${location.host}/api/term?${q}`);
       ws.binaryType = "arraybuffer";

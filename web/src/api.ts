@@ -8,6 +8,7 @@ export type SessionInfo = {
   firstPrompt?: string;
   gitBranch?: string;
   cwd?: string;
+  tag?: string;
   createdAt?: number;
 };
 
@@ -39,7 +40,7 @@ export const listSessions = (limit = 200) => fetch(`/api/sessions?limit=${limit}
 export const loadSession = (id: string) => fetch(`/api/sessions/${id}`).then((r) => asJson<HistoryMessage[]>(r));
 
 export async function runTurn(
-  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string; debug?: boolean; attachments?: { path: string; mediaType: string }[] },
+  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string; debug?: boolean; attachments?: { path: string; mediaType: string }[]; workspace?: string; bot?: string },
   onEvent: (e: TurnEvent) => void,
   signal: AbortSignal,
 ) {
@@ -122,3 +123,33 @@ export type TeamMember = {
 };
 export type Team = { name: string; file: string; purpose?: string; repo?: string; lead?: string; members: TeamMember[] };
 export const getTeams = () => fetch("/api/teams").then((r) => asJson<{ charter: string; host: string; teams: Team[]; error?: string }>(r));
+
+export type WsBot = {
+  id: string;
+  name: string;
+  title?: string;
+  team?: string;
+  chief?: boolean;
+  soul?: string;
+  model?: string;
+  cwd: string;
+  token?: string;
+  machine?: string | null;
+};
+export type Workspace = {
+  id: string;
+  name: string;
+  kind: "team";
+  source: { type: "fleet" | "charter"; path: string };
+  importedAt: string;
+  teams: { name: string; brief?: string }[];
+  bots: WsBot[];
+};
+export type WorkspaceItem = { id: string; name: string; kind: "local" | "team"; source?: { type: string; path: string }; bots?: number };
+export const getWorkspaces = () => fetch("/api/workspaces").then((r) => asJson<WorkspaceItem[]>(r));
+export const getWorkspace = (id: string) => fetch(`/api/workspaces/${id}`).then((r) => asJson<Workspace>(r));
+export const importWorkspace = (b: { type: "fleet" | "charter"; path: string; name?: string; save: boolean }) =>
+  fetch("/api/workspaces/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) =>
+    asJson<Workspace>(r),
+  );
+export const deleteWorkspace = (id: string) => fetch(`/api/workspaces/${id}`, { method: "DELETE" }).then((r) => asJson<{ ok: boolean }>(r));

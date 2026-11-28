@@ -15,6 +15,7 @@ import { Composer, Transcript } from "./Chat";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { report } from "./telemetry";
 import { BotAvatar, IdentityProvider } from "./identity";
+import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 const TerminalView = lazy(() => import("./TerminalView").then((m) => ({ default: m.TerminalView })));
@@ -24,15 +25,18 @@ function readRoute(): Route {
   const m = h.match(/^\/s\/([0-9a-f-]{36})/);
   if (m) return { page: "session", id: m[1] };
   if (h.startsWith("/bot/")) return { page: "bot", key: decodeURIComponent(h.slice(5)) };
+  if (h.startsWith("/wbot/")) return { page: "wbot", bot: decodeURIComponent(h.slice(6)) };
+  if (h.startsWith("/workspaces")) return { page: "workspaces" };
   if (h.startsWith("/new")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
-    return { page: "new", cwd: q.get("cwd") ?? "", auth: q.get("auth") ?? undefined };
+    return { page: "new", cwd: q.get("cwd") ?? "", auth: q.get("auth") ?? undefined, bot: q.get("bot") ?? undefined };
   }
   return { page: "home" };
 }
 
 export function App() {
   const [route, setRoute] = useState<Route>(readRoute);
+  const { id: wsId, ws } = useWorkspace();
   const [view, setView] = useState<View>("chat");
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -112,6 +116,15 @@ export function App() {
   );
 
   const current = route.page === "session" ? sessions?.find((s) => s.sessionId === route.id) : undefined;
+  // the workspace this page belongs to: on a team workspace only its tagged sessions exist, and a turn carries its bot
+  const wsSessions = sessionsOf(sessions, wsId);
+  const wsBot = ws
+    ? route.page === "new" && route.bot
+      ? ws.bots.find((b) => b.id === route.bot)
+      : route.page === "wbot"
+        ? ws.bots.find((b) => b.id === route.bot)
+        : botOfSession(current, ws)
+    : undefined;
   const sessionId = route.page === "session" ? route.id : null;
   const cwd = route.page === "session" ? (current?.cwd ?? "") : route.page === "new" ? newCwd : "";
   const termLive = Boolean(sessionId && info?.terminals.some((t) => t.key === sessionId && t.running));
@@ -204,7 +217,7 @@ export function App() {
       setModel(undefined);
     }
     if (route.page === "new") setNewCwd(route.cwd || "");
-    if (route.page === "home" || route.page === "bot") setView("chat");
+    if (route.page !== "session" && route.page !== "new") setView("chat");
   }, [route, loadHistory]);
 
   // coming back from the terminal: the TUI may have added turns
@@ -263,7 +276,11 @@ export function App() {
         }
       };
       try {
-        await runTurn({ prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments }, onEvent, ctrl.signal);
+        await runTurn(
+          { prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments, workspace: wsBot ? wsId : undefined, bot: wsBot?.id },
+          onEvent,
+          ctrl.signal,
+        );
       } catch (err) {
         if ((err as Error).name !== "AbortError")
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
@@ -282,7 +299,8 @@ export function App() {
     <div className="flex h-full">
       {sideOpen && (
         <Sidebar
-          sessions={sessions}
+          sessions={wsSessions}
+          wsActiveBot={wsBot?.id ?? null}
           error={listError}
           activeId={sessionId}
           onRefresh={refreshList}
@@ -297,8 +315,18 @@ export function App() {
           <IconButton label={sideOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSideOpen(!sideOpen)}>
             <PanelLeft size={18} />
           </IconButton>
-          {route.page === "home" ? (
-            <h1 className="text-[15px] font-semibold">Bots</h1>
+          {route.page === "workspaces" ? (
+            <h1 className="text-[15px] font-semibold">Workspaces</h1>
+          ) : route.page === "wbot" && wsBot ? (
+            <div className="flex min-w-0 items-center gap-3">
+              <BotAvatar of={wsBot.cwd} size={30} />
+              <div className="min-w-0">
+                <h1 className="truncate text-[15px] leading-tight font-semibold">{wsBot.name}</h1>
+                <p className="truncate text-[12px] text-faint">{ws?.name}</p>
+              </div>
+            </div>
+          ) : route.page === "home" ? (
+            <h1 className="text-[15px] font-semibold">{ws ? ws.name : "Bots"}</h1>
           ) : route.page === "bot" ? (
             <div className="flex min-w-0 items-center gap-3">
               <Crumb href="#/" label="Bots" />
@@ -325,7 +353,7 @@ export function App() {
             </>
           )}
           <div className="ml-auto flex items-center gap-2">
-            {route.page !== "home" && route.page !== "bot" && <ViewSwitch view={view} onChange={setView} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
+            {(route.page === "session" || route.page === "new") && <ViewSwitch view={view} onChange={setView} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
             <button
               type="button"
               aria-pressed={debugOpen}
@@ -341,8 +369,20 @@ export function App() {
           </div>
         </header>
 
-        {route.page === "home" ? (
-          <Home sessions={sessions} error={listError} prefs={prefs} herdr={herdr} onPin={togglePin} />
+        {route.page === "workspaces" ? (
+          <WorkspacesPage />
+        ) : route.page === "wbot" ? (
+          wsBot ? (
+            <WsBotPage bot={wsBot} sessions={wsSessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
+          ) : (
+            <div className="grid flex-1 place-items-center text-soft">This bot is not in the current workspace.</div>
+          )
+        ) : route.page === "home" ? (
+          ws ? (
+            <WorkspaceHome sessions={wsSessions} />
+          ) : (
+            <Home sessions={sessions} error={listError} prefs={prefs} herdr={herdr} onPin={togglePin} />
+          )
         ) : route.page === "bot" ? (
           <BotPage botKey={route.key} sessions={sessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
         ) : view === "terminal" ? (
@@ -356,6 +396,8 @@ export function App() {
               inject={inject}
               onInjected={clearInject}
               pane={live?.pane ?? null}
+              workspace={wsBot ? wsId : undefined}
+              bot={wsBot?.id}
               auth={auth}
               model={modelChoice}
               args={args}

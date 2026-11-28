@@ -6,10 +6,11 @@ import { ago } from "./util";
 import { type Group, botKeyOf, byWorktree, groupByBot, worktreeOf } from "./bots";
 import { go, plainFolders, statusOf, titleOf } from "./lib";
 import { NavItem, PinButton, Segmented } from "./ui";
-import { TeamTree } from "./TeamTree";
+import { useWorkspace, WorkspaceSwitcher, WorkspaceTree } from "./workspace";
 import { BotAvatar } from "./identity";
 
 export function Sidebar({
+  wsActiveBot = null,
   sessions,
   error,
   activeId,
@@ -19,6 +20,7 @@ export function Sidebar({
   herdr,
   onPin,
 }: {
+  wsActiveBot?: string | null;
   sessions: SessionInfo[] | null;
   error: string | null;
   activeId: string | null;
@@ -39,9 +41,7 @@ export function Sidebar({
     localStorage.getItem("purrbot-session-order") === "created" ? "created" : "updated",
   );
   useEffect(() => localStorage.setItem("purrbot-session-order", order), [order]);
-  // two sources: the sessions this server has (resume), or the team charters (start fresh)
-  const [source, setSource] = useState<"server" | "charter">(() => (localStorage.getItem("purrbot-source") === "charter" ? "charter" : "server"));
-  useEffect(() => localStorage.setItem("purrbot-source", source), [source]);
+  const { ws } = useWorkspace();
   useEffect(() => localStorage.setItem("purrbot-sidebar", mode), [mode]);
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -66,27 +66,12 @@ export function Sidebar({
 
   return (
     <aside className="flex w-[280px] shrink-0 flex-col border-r border-line bg-side">
-      <a href="#/" className="flex h-[60px] shrink-0 items-center gap-2.5 px-5" title="Bots home">
-        <Cat folder="purrbot" size={26} />
-        <span className="text-[17px] font-semibold tracking-[-0.01em]">purrbot</span>
-      </a>
+      <WorkspaceSwitcher />
       <nav className="space-y-0.5 px-3">
         <NavItem icon={<SquarePen size={17} />} label="New session" onClick={() => go("/new")} />
         <NavItem icon={<MessagesSquare size={17} />} label="Bots" onClick={() => go("/")} />
       </nav>
-      <div className="mt-5 px-3">
-        <Segmented
-          size="sm"
-          label="Source"
-          value={source}
-          onChange={setSource}
-          options={[
-            { value: "server", label: "Server sessions" },
-            { value: "charter", label: "Team charter" },
-          ]}
-        />
-      </div>
-      <div className={`mt-2 flex items-center justify-between px-3 text-[12.5px] font-medium text-faint ${source === "charter" ? "hidden" : ""}`}>
+      <div className={`mt-2 flex items-center justify-between px-3 text-[12.5px] font-medium text-faint ${ws ? "hidden" : ""}`}>
         <Segmented
           size="sm"
           label="Group sessions by"
@@ -135,8 +120,8 @@ export function Sidebar({
         {error && <p className="px-3 py-2 text-[13px] text-danger">Could not list sessions: {error}</p>}
         {!sessions && !error && <p className="px-3 py-2 text-[13px] text-faint">Loading sessions…</p>}
         {sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
-        {source === "charter" ? (
-          <TeamTree sessions={sessions ?? []} herdr={herdr} filter={filter} activeCwd={activeCwd ?? ""} />
+        {ws ? (
+          <WorkspaceTree sessions={sessions ?? []} herdr={herdr} filter={filter} activeBot={wsActiveBot} />
         ) : mode === "sessions" ? (
           <SessionFlat
             sessions={(sessions ?? []).filter(
