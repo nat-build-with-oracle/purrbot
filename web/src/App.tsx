@@ -17,6 +17,7 @@ import { report } from "./telemetry";
 import { BotAvatar, IdentityProvider, useIdentity } from "./identity";
 import { SettingsPage } from "./SettingsPage";
 import { NewBotPage } from "./NewBot";
+import { Lightbox } from "./Lightbox";
 import { ActionsProvider, type MenuItem, useMenu } from "./ContextMenu";
 import { Copy as CopyIcon, EyeOff, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
 import { getConfig, type Config, type WsBot } from "./api";
@@ -701,6 +702,7 @@ export function App() {
         <DebugPanel sessionId={sessionId} claudeDebug={claudeDebug} onClaudeDebug={setClaudeDebug} onClose={() => setDebugOpen(false)} />
       )}
     </div>
+      <Lightbox />
     </IdentityProvider>
     </ActionsProvider>
   );

@@ -3,6 +3,7 @@ import { answerApproval, type Attachment, type AuthOptions, type ModelOption, ty
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "./transcript";
 import { markdown, shortPath } from "./util";
+import { zoom } from "./Lightbox";
 import { Picker } from "./ui";
 
 const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
@@ -72,7 +73,7 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
   if (item.kind === "thinking") return <Thinking text={item.text} live={item.live} latest={latest} />;
   if (item.kind === "image")
     return item.src ? (
-      <a href={item.src} target="_blank" rel="noreferrer" className={item.mine ? "ml-auto" : ""}>
+      <a href={item.src} onClick={(e) => (e.preventDefault(), zoom(item.src!, item.note))} className={`cursor-zoom-in ${item.mine ? "ml-auto" : ""}`}>
         <img src={item.src} alt="" className="max-h-80 max-w-[min(480px,85%)] rounded-xl border border-line object-contain" />
       </a>
     ) : (
@@ -100,7 +101,7 @@ function LocalImages({ text }: { text: string }) {
       {shown.map((p) => {
         const src = `/api/file?path=${encodeURIComponent(p)}`;
         return (
-          <a key={p} href={src} target="_blank" rel="noreferrer" title={p} className="group block overflow-hidden rounded-xl border border-line bg-side">
+          <a key={p} href={src} onClick={(e) => (e.preventDefault(), zoom(src, p))} title={p} className="group block cursor-zoom-in overflow-hidden rounded-xl border border-line bg-side">
             <img src={src} alt={p} onError={() => setBroken((b) => new Set(b).add(p))} className="max-h-56 max-w-[min(360px,80vw)] object-contain transition-transform duration-200 group-hover:scale-[1.02]" />
             <span className="block truncate px-2 py-1 font-mono text-[11px] text-faint">{p}</span>
           </a>
@@ -275,7 +276,7 @@ function Tool({ item, latest = false }: { item: Extract<Item, { kind: "tool" }>;
           {item.images && item.images.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {item.images.map((src, i) => (
-                <img key={i} src={src} alt="" className="max-h-56 rounded-lg border border-line object-contain" />
+                <img key={i} src={src} alt="" onClick={() => zoom(src)} className="max-h-56 cursor-zoom-in rounded-lg border border-line object-contain" />
               ))}
             </div>
           )}
