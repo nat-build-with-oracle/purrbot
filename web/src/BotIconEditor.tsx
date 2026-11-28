@@ -1,8 +1,9 @@
 // "Change icon" on a bot page: pick an image, then keep it in the repo (.purrbot/, travels with git)
 // or on this computer only. Remove clears it from where it is kept.
-import { ImagePlus, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { ImagePlus, Trash2, X } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 import { useIdentities } from "./identity";
+import { useDismiss } from "./ui";
 
 export function BotIconEditor({ botKey, folder }: { botKey: string; folder: string }) {
   const { ids, refresh } = useIdentities();
@@ -12,6 +13,9 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(box, open, close);
   const q = (sc: string) => `key=${encodeURIComponent(botKey)}&folder=${encodeURIComponent(folder)}&scope=${sc}`;
 
   const save = async (file: File) => {
@@ -36,7 +40,7 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
   };
 
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -47,7 +51,12 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
       </button>
       {open && (
         <div className="absolute right-0 z-20 mt-2 w-[300px] rounded-xl border border-line bg-bg p-4 text-[13px] shadow-[0_12px_32px_-12px_rgb(0_0_0/0.3)]">
-          <p className="font-semibold">Bot icon</p>
+          <div className="flex items-center">
+            <p className="font-semibold">Bot icon</p>
+            <button type="button" onClick={close} aria-label="Close" className="ml-auto -mr-1.5 grid size-7 place-items-center rounded-md text-faint hover:bg-side hover:text-ink">
+              <X size={15} />
+            </button>
+          </div>
           <p className="mt-0.5 text-faint">
             {id?.iconUrl ? `Now from ${id.source === "repo" ? "the repo (.purrbot/)" : "this computer"}.` : "Now the automatic cat."}
           </p>

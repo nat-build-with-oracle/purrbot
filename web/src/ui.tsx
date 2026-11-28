@@ -240,3 +240,18 @@ export function Picker({
     </div>
   );
 }
+
+// A popover closes on Esc and on a click outside it (box = the element holding the button and the popover)
+export function useDismiss(box: React.RefObject<HTMLElement | null>, open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), close());
+    const down = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && close();
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("mousedown", down);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("mousedown", down);
+    };
+  }, [open, close, box]);
+}
