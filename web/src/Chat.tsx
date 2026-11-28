@@ -111,7 +111,7 @@ function Purring() {
     <div className="flex items-center gap-2 text-[13px] text-faint">
       <span className="flex gap-1">
         {[0, 1, 2].map((i) => (
-          <span key={i} className="size-1.5 animate-bounce rounded-full bg-ginger-fill" style={{ animationDelay: `${i * 120}ms` }} />
+          <span key={i} className="size-1.5 animate-pulse rounded-full bg-ginger-fill" style={{ animationDelay: `${i * 120}ms` }} />
         ))}
       </span>
       Working
