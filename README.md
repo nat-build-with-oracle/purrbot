@@ -1,2 +1,47 @@
-# idea-28nov-sat2026-cc-chat-ui
-Chat UI for Claude Code built on the Claude Agent SDK query() loop (OpenBot-style host: in-process MCP tools, canUseTool approvals, sessions)
+# purrbot
+
+A web chat for Claude Code, built on the Claude Agent SDK. Web first; a desktop shell can come later.
+
+purrbot drives the full `query()` loop of `@anthropic-ai/claude-agent-sdk`, the same way OpenBot does: one long-lived
+query per session fed by a streaming input queue, host tools as in-process MCP servers, and tool approvals that wait
+for a click in the browser. The older cc-chat-ui ran each turn through `claude -p`; purrbot does not.
+
+## First screens
+
+| screen | what it does | SDK call |
+|---|---|---|
+| Cats (session list) | every Claude Code session on this machine, newest first: title, folder, last message, live or asleep | `listSessions()`, `getSessionInfo()` |
+| New kitten | pick a folder and a model, start a session | `query({ prompt: queue, options: { cwd, model, sessionId } })` |
+| Chat | streamed text and thinking, tool calls, results, cost | `includePartialMessages: true`, `SDKMessage` stream |
+| Approve | Allow once / Always / Deny when a tool needs a yes | `canUseTool` resolves when the browser answers |
+| Resume | open an asleep session and keep talking | `options.resume = sessionId`, `getSessionMessages()` for history |
+| Stop | stop the turn in flight | `query.interrupt()` |
+
+## Shape
+
+```
+ browser (React)  <-- WebSocket -->  purrbot server (Bun)  <-- stdio stream-json -->  claude (Claude Code CLI)
+   Cats / Chat / Approve               one Query per open session                       spawned by the Agent SDK
+                                       AsyncQueue<SDKUserMessage> in
+                                       SDKMessage out -> ws events
+                                       canUseTool -> ws "approve?" -> wait
+                                       createSdkMcpServer("purrbot") host tools
+```
+
+## Rules
+
+- Serve on 127.0.0.1 (or a tailscale address). No public listener.
+- Pin the SDK version (`0.3.309` today) and the `claude` binary it runs; show both in the UI.
+- `env` passed to `query()` replaces the child environment; build it on purpose, never pass secrets to the browser.
+- Model access: your own Claude Code login on your own machine, an API key, or a gateway such as Z.ai GLM
+  (`ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`).
+
+## Study notes
+
+The design follows a read of OpenBot 0.80.0 `src/backend/claude-client.ts` and the SDK 0.3.309 type declarations.
+The notes live in the nexus-oracle vault (`ψ/learn/anthropics/claude-agent-sdk-typescript/2026-11-28/`).
+
+## License
+
+The Claude Agent SDK is proprietary (© Anthropic PBC, used under Anthropic's legal agreements); purrbot depends on it
+and does not copy its code.
