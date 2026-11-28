@@ -24,7 +24,17 @@ import { titleOf } from "./lib";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
-const TerminalView = lazy(() => import("./TerminalView").then((m) => ({ default: m.TerminalView })));
+// If this tab's build is gone (rebuilt and pruned), load the current build once rather than show a blank view.
+const TerminalView = lazy(() =>
+  import("./TerminalView")
+    .then((m) => ({ default: m.TerminalView }))
+    .catch((err) => {
+      if (sessionStorage.getItem("purrbot-reloaded") === location.href) throw err;
+      sessionStorage.setItem("purrbot-reloaded", location.href);
+      location.reload();
+      return new Promise<never>(() => {});
+    }),
+);
 
 function readRoute(): Route {
   const h = location.hash.slice(1);

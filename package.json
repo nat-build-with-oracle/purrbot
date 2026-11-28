@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bun --watch server.ts",
     "dev:web": "vite",
-    "build": "vite build",
+    "build": "vite build && bun scripts/prune-assets.ts",
     "start": "bun server.ts"
   },
   "dependencies": {
