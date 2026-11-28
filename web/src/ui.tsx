@@ -71,9 +71,10 @@ export function HerdrBadge({ agent }: { agent: HerdrAgent }) {
   return (
     <span
       className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium tabular ${tone}`}
-      title={`Live in herdr pane ${agent.pane}${agent.name ? ` (${agent.name})` : ""}`}
+      // for people: herdr session › workspace; for agents (hover): the exact ids to address it
+      title={`herdr session ${agent.hsession ?? "default"} · workspace ${agent.workspace ?? "?"}${agent.branch ? ` (${agent.branch})` : ""} · pane ${agent.pane}${agent.name ? ` · ${agent.name}` : ""}\nherdr --session ${agent.hsession ?? "default"} agent prompt ${agent.pane} "…"`}
     >
-      herdr {agent.pane} · {agent.status}
+      {agent.hsession ?? "herdr"} › {agent.workspace ?? agent.pane} · {agent.status}
     </span>
   );
 }

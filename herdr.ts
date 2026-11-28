@@ -4,7 +4,7 @@
 import { dlog, traced } from "./debug";
 import { herdrEnv } from "./env";
 
-export type HerdrAgent = { sessionId: string; pane: string; hsession: string; status: string; title: string; name?: string; cwd?: string };
+export type HerdrAgent = { sessionId: string; pane: string; hsession: string; status: string; title: string; name?: string; cwd?: string; workspace?: string; branch?: string };
 
 let cache: { at: number; agents: HerdrAgent[] } = { at: 0, agents: [] };
 
@@ -27,10 +27,17 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
   const agents: HerdrAgent[] = [];
   for (const hs of traced("herdrSessions()", {}, () => herdrSessions())) {
     const r = Bun.spawnSync(["herdr", ...herdrArgs(hs), "agent", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
+    // workspace names, so a pane reads like a person would say it: "laris-co › viral-oracle", not "wPZ:p1"
+    const wl = Bun.spawnSync(["herdr", ...herdrArgs(hs), "workspace", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
+    const wsName = new Map<string, { label: string; branch?: string }>();
+    try {
+      for (const w of JSON.parse(wl.stdout.toString())?.result?.workspaces ?? []) wsName.set(w.workspace_id, { label: w.label, branch: w.worktree?.branch });
+    } catch {}
     try {
       for (const a of JSON.parse(r.stdout.toString())?.result?.agents ?? []) {
         if (a.agent !== "claude" || a.agent_session?.kind !== "id") continue;
-        agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd });
+        const w = wsName.get(String(a.pane_id).split(":")[0]);
+        agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace: w?.label, branch: w?.branch });
       }
     } catch {
       /* that herdr session did not answer */
@@ -104,4 +111,94 @@ export function showInWezterm(hs: string, workspace?: string) {
   p.unref();
   dlog("herdr.wezterm", null, { hsession: hs, workspace });
   return { hsession: hs, workspace };
+}
+
+// ── where a session could run: every herdr session on this machine (with what is in it) and the remote ones ──
+export type HerdrTarget = {
+  name: string;
+  status: "running" | "stopped";
+  workspaces: string[]; // labels
+  agents: number;
+  botHere: number; // agents of the same oracle repo
+  originalHere: boolean; // the session itself is live there
+};
+export function herdrTargets(repo: string | undefined, session: string | undefined) {
+  const list = Bun.spawnSync(["herdr", "session", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 })
+    .stdout.toString()
+    .split("\n")
+    .slice(1)
+    .map((l) => l.trim().split(/\s+/))
+    .filter((c) => c[0] && (c[1] === "running" || c[1] === "stopped"));
+  const agents = herdrAgents(true);
+  const local: HerdrTarget[] = list.map(([name, status]) => {
+    let workspaces: string[] = [];
+    if (status === "running")
+      try {
+        workspaces = (herdrJson(name, ["workspace", "list"]).result?.workspaces ?? []).map((w: { label?: string }) => w.label ?? "?");
+      } catch {}
+    const mine = agents.filter((a) => (a.hsession || "default") === name);
+    return {
+      name,
+      status: status as HerdrTarget["status"],
+      workspaces,
+      agents: mine.length,
+      botHere: repo ? mine.filter((a) => a.cwd?.includes(repo)).length : 0,
+      originalHere: Boolean(session && mine.some((a) => a.sessionId === session)),
+    };
+  });
+  const remote = Bun.spawnSync(["herdr", "machine", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 })
+    .stdout.toString()
+    .split("\n")
+    .map((l) => l.split("\t"))
+    .filter((c) => c.length >= 4 && c[4]?.trim() === "enabled")
+    .map((c) => ({ label: c[1], host: c[2], session: c[3] }));
+  const pick = local.find((t) => t.originalHere) ?? local.filter((t) => t.status === "running").sort((a, b) => b.botHere - a.botHere)[0];
+  return { machine: Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim(), local, remote, suggested: pick?.name ?? null };
+}
+
+// ── where a session can run, read straight from herdr (what the herdr board reads, without its server):
+// local sessions from `herdr session list --json`, other machines from `herdr machine list --json`, and what is
+// inside each from `herdr [--session s | --machine label] workspace list` / `agent list`, all asked at once.
+const hjsonA = async (args: string[], timeout = 5000) => {
+  const p = Bun.spawn(["herdr", ...args], { env: herdrEnv(), stdout: "pipe", stderr: "ignore" });
+  const t = setTimeout(() => p.kill(), timeout);
+  const out = await new Response(p.stdout).text();
+  const code = await p.exited;
+  clearTimeout(t);
+  try {
+    return code === 0 ? JSON.parse(out) : null;
+  } catch {
+    return null;
+  }
+};
+type Target = { ref: string; machine: string; name: string; local: boolean; ok: boolean; error?: string; spaces: number; agents: number; botSpaces: string[]; originalHere: boolean };
+export async function nativeTargets(repo: string | undefined, session: string | undefined) {
+  const here = Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim();
+  const [sl, ml] = await Promise.all([hjsonA(["session", "list", "--json"]), hjsonA(["machine", "list", "--json"])]);
+  const live = herdrAgents();
+  const inside = async (via: string[]) => {
+    const [w, a] = await Promise.all([hjsonA([...via, "workspace", "list"]), hjsonA([...via, "agent", "list"])]);
+    if (!w) return null;
+    const ws = (w.result?.workspaces ?? []) as { label: string; worktree?: { checkout_path?: string; repo_name?: string } }[];
+    return {
+      spaces: ws.length,
+      agents: (a?.result?.agents ?? []).length as number,
+      botSpaces: repo ? ws.filter((x) => x.label === repo || x.worktree?.repo_name === repo || x.worktree?.checkout_path?.includes(repo)).map((x) => x.label) : [],
+    };
+  };
+  const none = { spaces: 0, agents: 0, botSpaces: [] as string[] };
+  const locals = ((sl?.sessions ?? []) as { name: string; running: boolean }[]).map(async (x): Promise<Target> => {
+    const info = x.running ? await inside(herdrArgs(x.name)) : null;
+    return { ref: `${here}:${x.name}`, machine: here, name: x.name, local: true, ok: x.running && Boolean(info), error: x.running ? undefined : "stopped", ...(info ?? none), originalHere: Boolean(session && live.some((a) => a.sessionId === session && (a.hsession || "default") === x.name)) };
+  });
+  const remotes = ((ml ?? []) as { label: string; target: string; session?: string; enabled: boolean }[])
+    .filter((m) => m.enabled)
+    .map(async (m): Promise<Target> => {
+      const info = await inside(["--machine", m.label]);
+      return { ref: m.label, machine: m.target.split("@").pop()!.split(".")[0], name: m.session || "default", local: false, ok: Boolean(info), error: info ? undefined : "not answering", ...(info ?? none), originalHere: false };
+    });
+  const out = await Promise.all([...locals, ...remotes]);
+  const order = (t: Target) => (t.originalHere ? 0 : t.local && t.ok && t.botSpaces.length ? 1 : t.local && t.ok ? 2 : t.ok ? 3 : 4);
+  out.sort((a, b) => order(a) - order(b) || b.botSpaces.length - a.botSpaces.length || a.name.localeCompare(b.name));
+  return { board: false, machine: here, sessions: out, suggested: out.find((t) => t.ok && t.local)?.ref ?? null };
 }

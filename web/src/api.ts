@@ -116,7 +116,7 @@ export const getApprovals = (session: string) =>
   fetch(`/api/approvals?session=${session}`).then((r) => asJson<{ id: string; tool: string; input: unknown }[]>(r));
 export const getAuth = (cwd: string) => fetch(`/api/auth?cwd=${encodeURIComponent(cwd)}`).then((r) => asJson<AuthOptions>(r));
 
-export type HerdrAgent = { sessionId: string; pane: string; hsession?: string; status: string; title: string; name?: string; cwd?: string };
+export type HerdrAgent = { sessionId: string; pane: string; hsession?: string; status: string; title: string; name?: string; cwd?: string; workspace?: string; branch?: string };
 // Close these sessions' herdr panes so they continue here (panes still working are skipped)
 export const moveFromHerdr = (sessionIds: string[]) =>
   fetch("/api/herdr/move", {

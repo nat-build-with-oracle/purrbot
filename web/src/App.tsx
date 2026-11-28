@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWorking, forkSessionApi, openInHerdr, forkToHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWorking, forkSessionApi, openInHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -24,6 +24,7 @@ import { getConfig, type Config, type WsBot } from "./api";
 import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
 import { SendBar } from "./SendBar";
+import { HerdrPicker } from "./HerdrPicker";
 import { chime } from "./chime";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
@@ -113,6 +114,7 @@ export function App() {
   const { id: wsId, ws, reload: reloadWs } = useWorkspace();
   // ⌘J (Ctrl+J): send one line to a bot's main / all / one worktree (SendBar)
   const [sendBar, setSendBar] = useState(false);
+  const [herdrPick, setHerdrPick] = useState<{ id: string; title: string } | null>(null);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "j") {
@@ -525,10 +527,7 @@ export function App() {
           label: "Fork → run in herdr",
           icon: <GitFork size={14} />,
           hint: "new id · long run · WezTerm",
-          onSelect: () =>
-            forkToHerdr(s.sessionId)
-              .then((r) => (refreshList(), getHerdr().then(setHerdr).catch(() => {}), alert(`Running in herdr ${r.hsession} ${r.pane} as ${r.sessionId.slice(0, 8)}. WezTerm opened.`)))
-              .catch((e) => alert((e as Error).message)),
+          onSelect: () => setHerdrPick({ id: s.sessionId, title: titleOf(s) }),
         } as MenuItem,
         {
           label: "Fork session",
@@ -693,9 +692,9 @@ export function App() {
               onHerdr={
                 sessionId
                   ? () =>
-                      (live ? openInHerdr(sessionId) : forkToHerdr(sessionId).then((r) => (refreshList(), r)))
-                        .then(() => getHerdr().then(setHerdr).catch(() => {}))
-                        .catch((e) => alert((e as Error).message))
+                      live
+                        ? openInHerdr(sessionId).catch((e) => alert((e as Error).message))
+                        : setHerdrPick({ id: sessionId, title: current ? titleOf(current) : sessionId.slice(0, 8) })
                   : undefined
               }
               herdrLive={Boolean(live)}
@@ -844,6 +843,14 @@ export function App() {
       )}
     </div>
       <Lightbox />
+      {herdrPick && (
+        <HerdrPicker
+          sessionId={herdrPick.id}
+          title={herdrPick.title}
+          onClose={() => setHerdrPick(null)}
+          onDone={() => (refreshList(), getHerdr().then(setHerdr).catch(() => {}))}
+        />
+      )}
       {sendBar && ws && ws.bots.length > 0 && <SendBar ws={ws.id} bots={ws.bots} start={wsBot?.id} onClose={() => setSendBar(false)} />}
     </IdentityProvider>
     </ActionsProvider>

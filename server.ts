@@ -18,7 +18,7 @@ import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
-import { herdrAgents, herdrArgs, herdrSessions, moveFromHerdr, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { herdrAgents, herdrArgs, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
 import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
@@ -644,6 +644,13 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         // this server's turns, and any other purrbot server's (from the lock files)
         return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      // where Fork → run in herdr can go: herdr sessions on this machine (and what is in them), remote machines
+      if (url.pathname === "/api/herdr/targets") {
+        const sid = url.searchParams.get("session") ?? undefined;
+        const cwd = sid ? (await listSessions({ limit: 3000 })).find((x) => x.sessionId === sid)?.cwd : undefined;
+        const repo = cwd?.split("/").find((x) => x.endsWith("-oracle"));
+        return json(await nativeTargets(repo, sid));
+      }
       // Open in herdr: a session live in a herdr pane -> focus its workspace and open WezTerm attached to it
       const oh = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/open-herdr$/);
       if (oh && req.method === "POST") {
@@ -659,7 +666,14 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       // of the bot's herdr session (where its other agents live), then shown in WezTerm. The original stays here.
       const fh = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/fork-herdr$/);
       if (fh && req.method === "POST") {
-        const b = (await req.json().catch(() => ({}))) as { hsession?: string; show?: boolean };
+        const b = (await req.json().catch(() => ({}))) as { hsession?: string; target?: string; show?: boolean };
+        const here = Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim();
+        const tSession = b.target?.startsWith(`${here}:`) ? b.target.slice(here.length + 1) : b.hsession;
+        // another machine: its claude cannot resume a session whose transcript lives here; the transcript (and
+        // the repo state) must travel first, which the herdr board's move/fork does. Not done from purrbot yet.
+        if (b.target && !b.target.startsWith(`${here}:`))
+          return json({ error: `another machine (${b.target}): the session's transcript must travel there first. Not built in purrbot yet; for now ask that machine's agent or use the herdr board's fork.` }, 409);
+        if (tSession) b.hsession = tSession;
         const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === fh[1]);
         if (!info?.cwd) return json({ error: "no such session" }, 404);
         try {
@@ -668,7 +682,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const running = herdrSessions();
           const repo = info.cwd.split("/").find((x) => x.endsWith("-oracle"));
           const near = herdrAgents(true).find((a) => a.cwd && repo && a.cwd.includes(repo));
-          const hs = (b.hsession && running.includes(b.hsession) ? b.hsession : near?.hsession) ?? running[0];
+          if (b.hsession && !running.includes(b.hsession)) return json({ error: `herdr session "${b.hsession}" is not running: start it in herdr first` }, 409);
+          const hs = b.hsession ?? near?.hsession ?? running[0];
           if (!hs) return json({ error: "no herdr session is running" }, 409);
           const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
           const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "fork").slice(0, 40), `${CLAUDE ?? "claude"} --resume ${r.sessionId}${skip}`);
