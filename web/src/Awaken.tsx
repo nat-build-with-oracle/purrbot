@@ -60,6 +60,15 @@ function playScore() {
   const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!AC) return () => {};
   const ac = new AC();
+  const out = score(ac);
+  return () => {
+    out.gain.setTargetAtTime(0, ac.currentTime, 0.15);
+    setTimeout(() => ac.close().catch(() => {}), 600);
+  };
+}
+
+// The score itself, on any audio context (live, or offline to render it to a file for a video).
+function score(ac: BaseAudioContext) {
   const out = ac.createGain();
   out.gain.value = 0.32;
   out.connect(ac.destination);
@@ -138,10 +147,27 @@ function playScore() {
     o.start(t0);
     o.stop(t0 + 1.9);
   }
-  return () => {
-    out.gain.setTargetAtTime(0, ac.currentTime, 0.15);
-    setTimeout(() => ac.close().catch(() => {}), 600);
-  };
+  return out;
+}
+
+// For recording a video of the scene: the score rendered offline as a 16-bit mono WAV, base64.
+export async function scoreWav(seconds = 9): Promise<string> {
+  const rate = 44100;
+  const ac = new OfflineAudioContext(1, rate * seconds, rate);
+  score(ac);
+  const buf = await ac.startRendering();
+  const pcm = buf.getChannelData(0);
+  const bytes = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const str = (o: number, s: string) => [...s].forEach((c, i) => bytes.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); bytes.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
+  bytes.setUint32(24, rate, true); bytes.setUint32(28, rate * 2, true); bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true);
+  str(36, "data"); bytes.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) bytes.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  let bin = "";
+  const u8 = new Uint8Array(bytes.buffer);
+  for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 export function AwakenScene({
@@ -182,7 +208,7 @@ export function AwakenScene({
     const coat = new THREE.Color(coatFor(folder));
     let disposed = false;
     let raf = 0;
-    const stopScore = reduced ? () => {} : playScore();
+    const stopScore = at !== undefined || location.hash.includes("rec=1") ? () => {} : playScore();
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -402,8 +428,9 @@ export function AwakenScene({
     let last = start, lastStrike = 0, flashed = false;
     const tick = (now: number) => {
       if (disposed) return;
-      const t = at ?? (now - start) / 1000;
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const rec = (window as unknown as { __awakenT?: number }).__awakenT; // set by a recorder, frame by frame
+      const t = rec ?? at ?? (now - start) / 1000;
+      const dt = rec !== undefined ? 1 / 30 : Math.min(0.05, (now - last) / 1000);
       last = now;
 
       // camera: starts low looking up at the falling light, cranes up and pushes in for the reveal

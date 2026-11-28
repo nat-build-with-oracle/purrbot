@@ -26,7 +26,12 @@ import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, 
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 // If this tab's build is gone (rebuilt and pruned), load the current build once rather than show a blank view.
-const AwakenScene = lazy(() => import("./Awaken").then((m) => ({ default: m.AwakenScene })));
+const AwakenScene = lazy(() =>
+  import("./Awaken").then((m) => {
+    if (location.hash.includes("rec=1")) (window as unknown as { __awakenWav: typeof m.scoreWav }).__awakenWav = m.scoreWav;
+    return { default: m.AwakenScene };
+  }),
+);
 const TerminalView = lazy(() =>
   import("./TerminalView")
     .then((m) => ({ default: m.TerminalView }))
