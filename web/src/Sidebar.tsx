@@ -1,5 +1,6 @@
+import { useActions, useMenu } from "./ContextMenu";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, Settings } from "lucide-react";
+import { ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, LayoutGrid, Settings } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { ago } from "./util";
@@ -30,6 +31,8 @@ export function Sidebar({
   herdr: HerdrAgent[];
   onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 }) {
+  const menu = useMenu();
+  const actions = useActions();
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // Bots: oracles and repos with their worktrees. Folders: one row per folder, newest first, nothing merged.
@@ -70,7 +73,7 @@ export function Sidebar({
       <nav className="space-y-0.5 px-3">
         <NavItem icon={<SquarePen size={17} />} label="New session" onClick={() => go("/new")} />
         <NavItem icon={<MessagesSquare size={17} />} label="Bots" onClick={() => go("/")} />
-        <NavItem icon={<Settings size={17} />} label="Settings" onClick={() => go("/settings")} />
+        <NavItem icon={<LayoutGrid size={17} />} label="Workspaces" onClick={() => go("/workspaces")} />
       </nav>
       <div className={`mt-2 flex items-center justify-between px-3 text-[12.5px] font-medium text-faint ${ws ? "hidden" : ""}`}>
         <Segmented
@@ -107,6 +110,7 @@ export function Sidebar({
               <a
                 key={s.sessionId}
                 href={`#/s/${s.sessionId}`}
+        onContextMenu={(e) => menu.open(e, actions.forSession(s))}
                 className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] ${
                   s.sessionId === activeId ? "bg-raise font-medium text-ink" : "text-soft hover:bg-raise hover:text-ink"
                 }`}
@@ -120,7 +124,7 @@ export function Sidebar({
         )}
         {error && <p className="px-3 py-2 text-[13px] text-danger">Could not list sessions: {error}</p>}
         {!sessions && !error && <p className="px-3 py-2 text-[13px] text-faint">Loading sessions…</p>}
-        {sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
+        {!ws && sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
         {ws ? (
           <WorkspaceTree sessions={sessions ?? []} herdr={herdr} filter={filter} activeBot={wsActiveBot} />
         ) : mode === "sessions" ? (
@@ -187,6 +191,7 @@ export function Sidebar({
                     <a
                       key={s.sessionId}
                       href={`#/s/${s.sessionId}`}
+        onContextMenu={(e) => menu.open(e, actions.forSession(s))}
                       className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] ${
                         s.sessionId === activeId ? "bg-raise font-medium text-ink" : "text-soft hover:bg-raise hover:text-ink"
                       }`}
@@ -227,12 +232,24 @@ export function Sidebar({
         })
         )}
       </div>
-      <footer className="shrink-0 border-t border-line px-5 py-3 text-[12px] text-faint">
-        <p className="flex items-center gap-2 font-medium text-soft">
-          <span className="size-2 rounded-full bg-[#4cae6a]" /> Local on this computer
-        </p>
-        <p className="mt-1 truncate font-mono">{location.host}</p>
-        <p className="mt-0.5 truncate">{gateway ? `Model gateway: ${gateway}` : "Claude Code login on this computer"}</p>
+      <footer className="flex shrink-0 items-center gap-2 border-t border-line py-2.5 pr-3 pl-5 text-[12px] text-faint">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-2 font-medium text-soft">
+            <span className="size-2 rounded-full bg-[#4cae6a]" /> Local on this computer
+          </p>
+          <p className="mt-0.5 truncate font-mono" title={gateway ? `Model gateway: ${gateway}` : "Claude Code login on this computer"}>
+            {location.host}
+            {gateway ? ` · ${gateway}` : ""}
+          </p>
+        </div>
+        <a
+          href="#/settings"
+          aria-label="Settings"
+          title="Settings"
+          className="grid size-9 shrink-0 place-items-center rounded-lg text-soft hover:bg-raise hover:text-ink"
+        >
+          <Settings size={18} />
+        </a>
       </footer>
     </aside>
   );
@@ -261,6 +278,8 @@ export function BotTree({
   prefs: Prefs;
   onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 }) {
+  const menu = useMenu();
+  const actions = useActions();
   const liveIds = new Set(herdr.map((a) => a.sessionId));
   // the row (repo checkout or worktree) the open session belongs to: marked strongly and scrolled into view
   const activeWt = activeId ? worktreeOf(activeCwd) : undefined;
@@ -275,6 +294,7 @@ export function BotTree({
       <a
         key={s.sessionId}
         href={`#/s/${s.sessionId}`}
+        onContextMenu={(e) => menu.open(e, actions.forSession(s))}
         className={`group flex items-center gap-2 rounded-md py-1 pr-2 font-sans text-[12.5px] ${indent} ${
           s.sessionId === activeId ? "bg-raise font-medium text-ink" : "text-soft hover:bg-raise hover:text-ink"
         }`}
@@ -370,6 +390,8 @@ export function SessionFlat({
   prefs: Prefs;
   onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 }) {
+  const menu = useMenu();
+  const actions = useActions();
   const created = (s: SessionInfo) => s.createdAt ?? s.lastModified;
   const list = [...sessions].sort((a, b) => (order === "updated" ? b.lastModified - a.lastModified : created(b) - created(a)));
   return (
@@ -396,6 +418,7 @@ export function SessionFlat({
           <a
             key={s.sessionId}
             href={`#/s/${s.sessionId}`}
+        onContextMenu={(e) => menu.open(e, actions.forSession(s))}
             className={`group block rounded-md px-2 py-1.5 ${s.sessionId === activeId ? "bg-ink text-bg" : "hover:bg-raise"}`}
           >
             <span className="flex items-center gap-2">

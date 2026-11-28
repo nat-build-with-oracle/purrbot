@@ -1,9 +1,12 @@
+import { useActions, useMenu } from "./ContextMenu";
+import { BotSettings } from "./BotSettings";
 // The signed-in workspace, like an account: "This computer" (every session here) or an imported team.
 // Switching reloads the app into that workspace; nothing from the other one shows.
 import { Check, ChevronDown, Crown, Download, Plus, Settings2, Trash2 } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   deleteWorkspace,
+  upload,
   getWorkspace,
   getWorkspaces,
   importWorkspace,
@@ -104,7 +107,7 @@ export function WorkspaceSwitcher() {
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{w.name}</span>
                 <span className="block truncate text-[11.5px] text-faint">
-                  {w.kind === "local" ? "every Claude Code session on this computer" : `${w.bots} bots · ${w.source?.type === "charter" ? "team charter" : "team file"}`}
+                  {w.kind === "local" ? "every Claude Code session on this computer" : `${w.bots} bots · ${w.source?.type === "charter" ? "team charter" : w.source?.type === "openbot" ? "OpenBot import" : "team file"}`}
                 </span>
               </span>
               {w.id === id && <Check size={15} className="shrink-0 text-ginger" />}
@@ -125,6 +128,8 @@ export function WorkspaceSwitcher() {
 
 // Sidebar of a team workspace: its teams and bots (chief first).
 export function WorkspaceTree({ sessions, herdr, filter, activeBot }: { sessions: SessionInfo[]; herdr: HerdrAgent[]; filter: string; activeBot: string | null }) {
+  const menu = useMenu();
+  const actions = useActions();
   const { ws } = useWorkspace();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   if (!ws) return <p className="px-2 py-2 text-[13px] text-faint">Loading workspace…</p>;
@@ -160,6 +165,7 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot }: { sessions
                   <a
                     key={b.id}
                     href={`#/wbot/${b.id}`}
+                    onContextMenu={(e) => menu.open(e, actions.forBot(b))}
                     title={[b.title, b.cwd, b.model, b.token ? `token ${b.token}` : null].filter(Boolean).join("\n")}
                     className={`flex items-center gap-2 rounded-md py-1 pr-2 ${teams.length > 1 ? "pl-6" : "pl-2"} ${b.id === activeBot ? "bg-ink text-bg" : "hover:bg-raise"}`}
                   >
@@ -179,6 +185,8 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot }: { sessions
 
 // Home of a team workspace: every bot as a card, by team.
 export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) {
+  const menu = useMenu();
+  const actions = useActions();
   const { ws } = useWorkspace();
   if (!ws) return <div className="flex-1" />;
   const teams = [...new Set(ws.bots.map((b) => b.team ?? ws.name))];
@@ -188,14 +196,14 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
         <h2 className="text-[44px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
         <p className="mt-3 text-[15px] text-soft tabular">
           {ws.bots.length} bots · {teams.length} {teams.length === 1 ? "team" : "teams"} · {(sessions ?? []).length} sessions started here ·
-          imported from {ws.source.type === "charter" ? "the team charter" : "a team file"} <span className="font-mono text-[13px]">{shortPath(ws.source.path)}</span>
+          imported from {ws.source.type === "charter" ? "the team charter" : ws.source.type === "openbot" ? "an OpenBot import" : "a team file"} <span className="font-mono text-[13px]">{shortPath(ws.source.path)}</span>
         </p>
         {teams.map((t) => (
           <Section key={t} title={t}>
             {ws.bots
               .filter((b) => (b.team ?? ws.name) === t)
               .map((b) => (
-                <a key={b.id} href={`#/wbot/${b.id}`} className="flex flex-col gap-2 rounded-2xl border border-line bg-bg p-4 hover:shadow-[0_8px_28px_-16px_rgb(0_0_0/0.35)]">
+                <a key={b.id} href={`#/wbot/${b.id}`} onContextMenu={(e) => menu.open(e, actions.forBot(b))} className="flex flex-col gap-2 rounded-2xl border border-line bg-bg p-4 hover:shadow-[0_8px_28px_-16px_rgb(0_0_0/0.35)]">
                   <span className="flex items-center gap-3">
                     <BotAvatar of={b.cwd} size={36} />
                     <span className="min-w-0 flex-1">
@@ -230,14 +238,17 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
 }) {
   const { ws } = useWorkspace();
   const [soulOpen, setSoulOpen] = useState(false);
+  const [settings, setSettings] = useState(() => location.hash.includes("settings=1"));
+  useEffect(() => setSettings(location.hash.includes("settings=1")), [bot.id]);
   const mine = (sessions ?? []).filter((s) => ws && s.tag === `${tagPrefix(ws.id)}${bot.id}`).sort((a, b) => b.lastModified - a.lastModified);
   const newHref = `#/new?cwd=${encodeURIComponent(bot.cwd)}&bot=${bot.id}${bot.token ? `&auth=${encodeURIComponent(`token:${bot.token}`)}` : ""}`;
   return (
+    <div className="flex min-h-0 flex-1">
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[880px] px-8 pt-12 pb-16">
         <div className="flex flex-wrap items-center gap-5">
           <BotAvatar of={bot.cwd} size={72} />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[260px] flex-1">
             <h2 className="flex items-center gap-2 truncate text-[38px] leading-[1.1] font-bold tracking-[-0.03em]">
               {bot.name} {bot.chief && <Crown size={22} className="text-ginger" />}
             </h2>
@@ -247,6 +258,14 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
               {bot.token ? ` · token ${bot.token}` : ""}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setSettings(!settings)}
+            aria-pressed={settings}
+            className={`flex items-center gap-2 rounded-full border px-4 py-2 text-[14px] font-medium ${settings ? "border-ink bg-ink text-bg" : "border-line hover:bg-side"}`}
+          >
+            <Settings2 size={15} /> Bot settings
+          </button>
           <a href={newHref} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
             <Plus size={16} strokeWidth={2.4} /> New session
           </a>
@@ -264,13 +283,16 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
         {!mine.length && <p className="mt-6 text-soft">No session yet. New session starts one with this bot's soul.</p>}
       </div>
     </div>
+    {settings && <BotSettings bot={bot} onClose={() => setSettings(false)} />}
+    </div>
   );
 }
 
 // Workspaces page: switch, import a team (team file or team charter), delete.
 export function WorkspacesPage() {
   const { id, list, switchTo, reload } = useWorkspace();
-  const [type, setType] = useState<"fleet" | "charter">("fleet");
+  const [type, setType] = useState<"fleet" | "charter" | "openbot">("openbot");
+  const filePick = useRef<HTMLInputElement>(null);
   const [path, setPath] = useState("~/.openmausbot-fleet/laris-full.yaml");
   const [name, setName] = useState("");
   const [preview, setPreview] = useState<Workspace | null>(null);
@@ -279,7 +301,15 @@ export function WorkspacesPage() {
   useEffect(() => {
     fetch("/api/config")
       .then((r) => r.json())
-      .then((c) => setPath(type === "fleet" ? (c.teamFilePath ?? "~/.openmausbot-fleet/laris-full.yaml") : (c.charterPath ?? "/opt/Code/github.com/laris-co/laris-team")))
+      .then((c) =>
+        setPath(
+          type === "fleet"
+            ? (c.teamFilePath ?? "~/.openmausbot-fleet/laris-full.yaml")
+            : type === "charter"
+              ? (c.charterPath ?? "/opt/Code/github.com/laris-co/laris-team")
+              : "~/Downloads/openbot-export-2026-11-27.zip",
+        ),
+      )
       .catch(() => {});
     setPreview(null);
   }, [type]);
@@ -304,54 +334,113 @@ export function WorkspacesPage() {
       <div className="mx-auto max-w-[760px] px-8 pt-12 pb-16">
         <h2 className="text-[36px] leading-[1.1] font-bold tracking-[-0.03em]">Workspaces</h2>
         <p className="mt-2 text-soft">Like accounts: pick one and purrbot shows only its bots and sessions.</p>
-        <ul className="mt-6 divide-y divide-line rounded-xl border border-line">
-          {list.map((w) => (
-            <li key={w.id} className="flex items-center gap-3 px-4 py-3">
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium">{w.name}</span>
-                <span className="block truncate text-[12.5px] text-faint">
-                  {w.kind === "local" ? "every Claude Code session on this computer" : `${w.bots} bots · ${shortPath(w.source?.path)}`}
+        <div className="mt-6 grid gap-3">
+          {list.map((w) => {
+            const current = w.id === id;
+            return (
+              <div
+                key={w.id}
+                role="button"
+                tabIndex={0}
+                aria-pressed={current}
+                onClick={() => !current && switchTo(w.id)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && !current && switchTo(w.id)}
+                className={`group flex items-center gap-4 rounded-2xl border px-5 py-4 transition-colors duration-150 ${
+                  current ? "border-ink bg-ink text-bg" : "border-line hover:border-[color-mix(in_oklab,var(--ink)_35%,var(--line))] hover:bg-side"
+                }`}
+              >
+                <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${current ? "bg-bg/15" : "bg-raise"}`}>
+                  {w.kind === "local" ? <Cat folder="purrbot" size={26} /> : <span className="text-[15px] font-bold">{w.bots}</span>}
                 </span>
-              </span>
-              {w.id === id ? (
-                <span className="text-[12.5px] font-medium text-ginger">current</span>
-              ) : (
-                <button type="button" onClick={() => switchTo(w.id)} className="rounded-full border border-line px-3 py-1 text-[13px] font-medium hover:bg-side">
-                  Switch
-                </button>
-              )}
-              {w.kind !== "local" && (
-                <button
-                  type="button"
-                  aria-label={`Delete ${w.name}`}
-                  title="Delete this workspace (its sessions stay on disk)"
-                  onClick={async () => {
-                    await deleteWorkspace(w.id);
-                    if (w.id === id) switchTo("local");
-                    reload();
-                  }}
-                  className="grid size-8 place-items-center rounded-md text-faint hover:bg-side hover:text-danger"
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15.5px] font-semibold">{w.name}</span>
+                  <span className={`block truncate text-[12.5px] ${current ? "text-bg/75" : "text-faint"}`}>
+                    {w.kind === "local"
+                      ? "every Claude Code session on this computer"
+                      : `${w.bots} bots · ${w.source?.type === "charter" ? "team charter" : w.source?.type === "openbot" ? "OpenBot import" : "team file"} · ${shortPath(w.source?.path)}`}
+                  </span>
+                </span>
+                {current ? (
+                  <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-semibold">
+                    <Check size={16} /> Signed in
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-[13px] font-medium text-soft opacity-0 transition-opacity group-hover:opacity-100">Switch →</span>
+                )}
+                {w.kind !== "local" && (
+                  <button
+                    type="button"
+                    aria-label={`Delete ${w.name}`}
+                    title="Delete this workspace (its sessions stay on disk)"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      await deleteWorkspace(w.id);
+                      if (current) switchTo("local");
+                      reload();
+                    }}
+                    className={`grid size-8 shrink-0 place-items-center rounded-md ${current ? "text-bg/70 hover:bg-bg/15 hover:text-bg" : "text-faint hover:bg-raise hover:text-danger"}`}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
 
         <h3 className="mt-12 text-[18px] font-semibold">Import a team</h3>
         <div className="mt-3 space-y-3 rounded-xl border border-line p-4 text-[14px]">
-          <div className="flex gap-4">
-            {(["fleet", "charter"] as const).map((t) => (
-              <label key={t} className="flex items-center gap-2">
-                <input type="radio" checked={type === t} onChange={() => setType(t)} className="accent-[#e8892b]" />
-                {t === "fleet" ? "Team file (fleet YAML: bots with soul, model, folder)" : "Team charter repo (teams/ + oracles/)"}
+          <div className="space-y-1.5">
+            {(
+              [
+                ["openbot", "OpenBot import (.zip or openbot-import.json)", "the file we made for OpenBot: agents with instructions, channels with a lead"],
+                ["fleet", "Team file (fleet YAML)", "bots with soul, model and folder, like laris-full.yaml"],
+                ["charter", "Team charter repo", "teams/ + oracles/ of laris-team; each bot runs in its real body"],
+              ] as const
+            ).map(([t, label, note]) => (
+              <label key={t} className="flex items-start gap-2">
+                <input type="radio" checked={type === t} onChange={() => setType(t)} className="mt-1 accent-[#e8892b]" />
+                <span>
+                  {label}
+                  <span className="block text-[12px] text-faint">{note}</span>
+                </span>
               </label>
             ))}
           </div>
           <label className="block">
-            <span className="text-[12.5px] text-faint">{type === "fleet" ? "Team file" : "Charter repo folder"}</span>
-            <input value={path} onChange={(e) => setPath(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-[13px] outline-none" />
+            <span className="text-[12.5px] text-faint">{type === "charter" ? "Charter repo folder" : "File (path, Choose file…, or drop it here)"}</span>
+            <span className="mt-1 flex gap-2">
+              <input
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+                onDrop={async (e) => {
+                  const f = e.dataTransfer.files[0];
+                  if (!f) return;
+                  e.preventDefault();
+                  const a = await upload(f);
+                  setPath(a.path);
+                }}
+                className="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-[13px] outline-none"
+              />
+              {type !== "charter" && (
+                <>
+                  <input
+                    ref={filePick}
+                    type="file"
+                    hidden
+                    accept={type === "openbot" ? ".zip,.json" : ".yaml,.yml"}
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (f) setPath((await upload(f)).path);
+                      e.target.value = "";
+                    }}
+                  />
+                  <button type="button" onClick={() => filePick.current?.click()} className="shrink-0 rounded-lg border border-line px-3 text-[13px] font-medium hover:bg-side">
+                    Choose file…
+                  </button>
+                </>
+              )}
+            </span>
           </label>
           <label className="block">
             <span className="text-[12.5px] text-faint">Workspace name (optional)</span>

@@ -25,7 +25,7 @@ export type Workspace = {
   id: string;
   name: string;
   kind: "team";
-  source: { type: "fleet" | "charter"; path: string };
+  source: { type: "fleet" | "charter" | "openbot"; path: string };
   importedAt: string;
   teams: { name: string; brief?: string }[];
   bots: WsBot[];
@@ -33,15 +33,16 @@ export type Workspace = {
 
 const DIR = join(homedir(), ".config", "purrbot", "workspaces");
 const SOUL_MAX = 2000; // OpenBot's limit for instructions; a soul longer than this is cut
-const slug = (s: string) =>
+const slug = (s: string, fallback = "bot") =>
   s
     .toLowerCase()
     .replace(/[^\w]+/g, "-")
     .replace(/^-|-$/g, "")
-    .slice(0, 48) || "bot";
+    .slice(0, 48) || fallback;
 
 // "claude/claude-sonnet-5" (fleet file) -> "sonnet": Claude Code's alias picks the current model of that family
 function modelAlias(m?: string) {
+  if (m && m.includes("/") && !m.startsWith("claude/")) return undefined; // purrbot runs Claude Code only (codex/... -> default)
   const id = m?.replace(/^claude\//, "");
   const fam = id?.match(/^claude-(opus|sonnet|haiku|fable)/)?.[1];
   return fam ?? id;
@@ -79,7 +80,8 @@ function fromFleet(path: string): Omit<Workspace, "id" | "name" | "importedAt"> 
   };
   const seen = new Set<string>();
   const bots: WsBot[] = (d.bots ?? []).map((b) => {
-    let id = slug(b.name);
+    // ids stay ASCII (URLs, tags, file names): the folder name first, like convert.ts did for OpenBot
+    let id = slug(b.cwd ? (b.cwd.split("/").pop() ?? "") : b.name, slug(b.name));
     while (seen.has(id)) id += "-2";
     seen.add(id);
     return {
@@ -94,6 +96,53 @@ function fromFleet(path: string): Omit<Workspace, "id" | "name" | "importedAt"> 
     };
   });
   return { kind: "team", source: { type: "fleet", path }, teams: d.teams ?? [], bots };
+}
+
+// The OpenBot agent import (format "openbot-agent-import", version 1): a zip holding openbot-import.json, or that
+// JSON itself. The same file we built for OpenBot (convert.ts, 27 Nov) imports here unchanged:
+// agents[].description is the soul, channels[] are teams with a lead and members.
+function fromOpenBot(path: string): Omit<Workspace, "id" | "name" | "importedAt"> {
+  const text = path.endsWith(".zip")
+    ? Bun.spawnSync(["unzip", "-p", path, "openbot-import.json"], { stdout: "pipe", stderr: "pipe" }).stdout.toString()
+    : readFileSync(path, "utf8");
+  let m: {
+    format?: string;
+    version?: number;
+    agents?: { key: string; name: string; title?: string; description?: string; memories?: string[] }[];
+    channels?: { key?: string; name: string; instructions?: string; members?: string[]; lead?: string }[];
+  };
+  try {
+    m = JSON.parse(text);
+  } catch {
+    throw new Error("no openbot-import.json in that file");
+  }
+  if (m.format !== "openbot-agent-import") throw new Error(`not an OpenBot agent import (format ${m.format ?? "missing"})`);
+  const teamOf = new Map<string, string>();
+  const leads = new Set<string>();
+  for (const c of m.channels ?? []) {
+    for (const k of c.members ?? []) if (!teamOf.has(k)) teamOf.set(k, c.name);
+    if (c.lead) leads.add(c.lead);
+  }
+  const bots: WsBot[] = (m.agents ?? []).map((a) => {
+    // our converter wrote the fleet model as a memory line: "... runs on claude/claude-sonnet-5."
+    const model = a.memories?.map((x) => x.match(/runs on ([\w./-]+?)\.?$/)?.[1]).find(Boolean);
+    return {
+      id: slug(a.key),
+      name: a.name,
+      title: a.title,
+      team: teamOf.get(a.key),
+      chief: leads.has(a.key),
+      soul: a.description?.slice(0, SOUL_MAX),
+      model: modelAlias(model),
+      cwd: join(homedir(), ".purrbot-bots", slug(a.key)), // like OpenBot: each agent gets its own workspace folder
+    };
+  });
+  return {
+    kind: "team",
+    source: { type: "openbot", path },
+    teams: (m.channels ?? []).map((c) => ({ name: c.name, brief: c.instructions })),
+    bots,
+  };
 }
 
 function fromCharter(path: string): Omit<Workspace, "id" | "name" | "importedAt"> {
@@ -112,15 +161,16 @@ function fromCharter(path: string): Omit<Workspace, "id" | "name" | "importedAt"
 }
 
 // Import (or preview, when save is false). The bot folders are created for a fleet file (they are sandboxes).
-export function importWorkspace(req: { type: "fleet" | "charter"; path: string; name?: string; save?: boolean }) {
+export function importWorkspace(req: { type: "fleet" | "charter" | "openbot"; path: string; name?: string; save?: boolean }) {
   const path = req.path.replace(/^~/, homedir());
   if (!existsSync(path)) throw new Error(`not found: ${path}`);
-  const base = req.type === "charter" ? fromCharter(path) : fromFleet(path);
+  const base = req.type === "charter" ? fromCharter(path) : req.type === "openbot" ? fromOpenBot(path) : fromFleet(path);
   if (!base.bots.length) throw new Error("no bots in that source");
   const name = req.name?.trim() || (req.type === "charter" ? path.split("/").pop() : base.teams[0]?.name) || "Imported team";
-  const ws: Workspace = { id: slug(name), name, importedAt: new Date().toISOString(), ...base };
+  const fileId = slug((path.split("/").pop() ?? "").replace(/\.(ya?ml|json|zip)$/, ""), "workspace");
+  const ws: Workspace = { id: slug(name, fileId), name, importedAt: new Date().toISOString(), ...base };
   if (req.save) {
-    if (req.type === "fleet") for (const b of ws.bots) mkdirSync(b.cwd, { recursive: true });
+    if (req.type !== "charter") for (const b of ws.bots) mkdirSync(b.cwd, { recursive: true }); // sandbox folders
     mkdirSync(DIR, { recursive: true });
     writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
     renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
@@ -150,4 +200,24 @@ export function resetPurrbot(what: { workspaces?: boolean; prefs?: boolean; uplo
   }
   if (what.uploads) move(join(homedir(), ".cache", "purrbot", "uploads"), "uploads");
   return { backup: moved.length ? backup : null, moved };
+}
+
+// Edit one bot of a workspace (Bot settings). Only these fields; the soul keeps OpenBot's 2,000-character cap.
+export function updateBot(wsId: string, botId: string, patch: Partial<Pick<WsBot, "name" | "title" | "soul" | "model" | "token" | "cwd">>) {
+  const ws = getWorkspace(wsId);
+  if (!ws) throw new Error("no such workspace");
+  const bot = ws.bots.find((b) => b.id === botId);
+  if (!bot) throw new Error("no such bot");
+  for (const k of ["name", "title", "soul", "model", "token", "cwd"] as const) {
+    const v = patch[k];
+    if (v === undefined) continue;
+    const t = String(v).trim();
+    if (k === "name" && !t) throw new Error("a bot needs a name");
+    if (k === "cwd" && !t) throw new Error("a bot needs a folder");
+    (bot as Record<string, unknown>)[k] = k === "soul" ? t.slice(0, SOUL_MAX) || undefined : t || undefined;
+  }
+  if (bot.cwd) bot.cwd = bot.cwd.replace(/^~/, homedir());
+  writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
+  renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
+  return bot;
 }

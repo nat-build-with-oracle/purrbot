@@ -195,6 +195,8 @@ export function SettingsPage({ dark, setDark }: { dark: boolean; setDark: (v: bo
           </Row>
         </Group>
 
+        <HiddenSessions />
+
         <Group title="Workspaces and reset">
           <Row label="Workspaces" note="Switch, import a team, delete, or reset purrbot.">
             <a href="#/workspaces" className="inline-block rounded-full border border-line px-4 py-1.5 text-[13.5px] font-medium hover:bg-side">
@@ -204,5 +206,31 @@ export function SettingsPage({ dark, setDark }: { dark: boolean; setDark: (v: bo
         </Group>
       </div>
     </div>
+  );
+}
+
+// Sessions hidden with "Hide from purrbot" (a right-click on a session): count and bring them all back.
+function HiddenSessions() {
+  const [n, setN] = useState<number | null>(null);
+  const load = () => fetch("/api/prefs").then((r) => r.json()).then((p) => setN((p.hiddenSessions ?? []).length));
+  useEffect(() => {
+    load();
+  }, []);
+  const unhide = async () => {
+    const p = await fetch("/api/prefs").then((r) => r.json());
+    await fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...p, hiddenSessions: [] }) });
+    load();
+  };
+  return (
+    <Group title="Hidden sessions">
+      <Row label="Hidden from purrbot" note="Right-click a session, Hide from purrbot. The session itself stays in Claude Code.">
+        <div className="flex items-center gap-3">
+          <span className="text-[13.5px] tabular">{n ?? "…"} hidden</span>
+          <button type="button" onClick={unhide} disabled={!n} className="rounded-full border border-line px-3 py-1 text-[13px] font-medium hover:bg-side disabled:opacity-40">
+            Show them again
+          </button>
+        </div>
+      </Row>
+    </Group>
   );
 }

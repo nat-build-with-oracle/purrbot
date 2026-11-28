@@ -10,6 +10,7 @@ export type Prefs = {
   model: Record<string, string>;
   args: Record<string, string>;
   bots?: Record<string, { name?: string; icon?: string; color?: string }>;
+  hiddenSessions?: string[];
 };
 
 const FILE = process.env.PURRBOT_PREFS || join(homedir(), ".config", "purrbot", "prefs.json");
@@ -47,6 +48,7 @@ export function writePrefs(input: unknown): Prefs {
     model: map(p.model),
     args: map(p.args),
     bots: bots(p.bots),
+    hiddenSessions: strs(p.hiddenSessions),
   };
   if (!existsSync(dirname(FILE))) mkdirSync(dirname(FILE), { recursive: true });
   writeFileSync(`${FILE}.tmp`, JSON.stringify(next, null, 2));

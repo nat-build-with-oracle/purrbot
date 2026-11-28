@@ -16,7 +16,11 @@ import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { report } from "./telemetry";
 import { BotAvatar, IdentityProvider } from "./identity";
 import { SettingsPage } from "./SettingsPage";
-import { getConfig, type Config } from "./api";
+import { ActionsProvider, type MenuItem, useMenu } from "./ContextMenu";
+import { Copy as CopyIcon, EyeOff, Pencil, Play, Settings as Gear, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
+import { getConfig, type Config, type WsBot } from "./api";
+import { copyText, resumeCommand } from "./util";
+import { titleOf } from "./lib";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
@@ -27,7 +31,7 @@ function readRoute(): Route {
   const m = h.match(/^\/s\/([0-9a-f-]{36})/);
   if (m) return { page: "session", id: m[1] };
   if (h.startsWith("/bot/")) return { page: "bot", key: decodeURIComponent(h.slice(5)) };
-  if (h.startsWith("/wbot/")) return { page: "wbot", bot: decodeURIComponent(h.slice(6)) };
+  if (h.startsWith("/wbot/")) return { page: "wbot", bot: decodeURIComponent(h.slice(6).split("?")[0]) };
   if (h.startsWith("/workspaces")) return { page: "workspaces" };
   if (h.startsWith("/settings")) return { page: "settings" };
   if (h.startsWith("/new")) {
@@ -40,6 +44,7 @@ function readRoute(): Route {
 export function App() {
   const [route, setRoute] = useState<Route>(readRoute);
   const { id: wsId, ws } = useWorkspace();
+  const menu = useMenu();
   const [config, setConfig] = useState<Config>({});
   useEffect(() => {
     getConfig().then(setConfig).catch(() => {});
@@ -124,7 +129,9 @@ export function App() {
 
   const current = route.page === "session" ? sessions?.find((s) => s.sessionId === route.id) : undefined;
   // the workspace this page belongs to: on a team workspace only its tagged sessions exist, and a turn carries its bot
-  const wsSessions = sessionsOf(sessions, wsId);
+  const hidden = new Set(prefs.hiddenSessions ?? []);
+  const visible = sessions ? sessions.filter((s) => !hidden.has(s.sessionId)) : null;
+  const wsSessions = sessionsOf(visible, wsId);
   const wsBot = ws
     ? route.page === "new" && route.bot
       ? ws.bots.find((b) => b.id === route.bot)
@@ -226,6 +233,7 @@ export function App() {
     }
     if (route.page === "new") setNewCwd(route.cwd || "");
     if (route.page !== "session" && route.page !== "new") setView("chat");
+    else if (location.hash.includes("view=terminal")) setView("terminal");
   }, [route, loadHistory]);
 
   // coming back from the terminal: the TUI may have added turns
@@ -302,7 +310,52 @@ export function App() {
     [view, route, cwd, sessionId, auth, modelChoice, args, refreshList, liveWriter, claudeDebug],
   );
 
+  // what a right-click offers on a session or a workspace bot
+  const actions = {
+    forSession: (s: SessionInfo): MenuItem[] => {
+      const pinned = prefs.pinnedSessions.includes(s.sessionId);
+      return [
+        { label: "Open", icon: <Play size={14} />, onSelect: () => (location.hash = `#/s/${s.sessionId}`) },
+        { label: "Open in Terminal", icon: <SquareTerminal size={14} />, onSelect: () => (location.hash = `#/s/${s.sessionId}?view=terminal`) },
+        "sep",
+        { label: "Copy resume command", icon: <CopyIcon size={14} />, onSelect: () => copyText(resumeCommand(s.cwd, s.sessionId)) },
+        { label: "Copy session ID", icon: <CopyIcon size={14} />, hint: s.sessionId.slice(0, 8), onSelect: () => copyText(s.sessionId) },
+        "sep",
+        { label: pinned ? "Unpin" : "Pin", icon: <StarIcon size={14} />, onSelect: () => togglePin("pinnedSessions", s.sessionId) },
+        {
+          label: "Rename…",
+          icon: <Pencil size={14} />,
+          onSelect: async () => {
+            const t = await menu.ask("Rename session", titleOf(s));
+            if (!t) return;
+            const r = await fetch(`/api/sessions/${s.sessionId}/rename`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: t }) });
+            if (!r.ok) alert((await r.json()).error ?? "rename failed");
+            refreshList();
+          },
+        },
+        {
+          label: "Hide from purrbot",
+          icon: <EyeOff size={14} />,
+          danger: true,
+          onSelect: () => savePrefs({ ...prefs, hiddenSessions: [...(prefs.hiddenSessions ?? []), s.sessionId] }),
+        },
+      ];
+    },
+    forBot: (b: WsBot): MenuItem[] => [
+      { label: "Open", icon: <Play size={14} />, onSelect: () => (location.hash = `#/wbot/${b.id}`) },
+      {
+        label: "New session",
+        icon: <SquareTerminal size={14} />,
+        onSelect: () => (location.hash = `#/new?cwd=${encodeURIComponent(b.cwd)}&bot=${b.id}${b.token ? `&auth=${encodeURIComponent(`token:${b.token}`)}` : ""}`),
+      },
+      { label: "Bot settings", icon: <Gear size={14} />, onSelect: () => (location.hash = `#/wbot/${b.id}?settings=1`) },
+      "sep",
+      { label: "Copy folder path", icon: <FolderOpen size={14} />, onSelect: () => copyText(b.cwd) },
+    ],
+  };
+
   return (
+    <ActionsProvider value={actions}>
     <IdentityProvider sessions={sessions}>
     <div className="flex h-full">
       {sideOpen && (
@@ -471,6 +524,7 @@ export function App() {
       )}
     </div>
     </IdentityProvider>
+    </ActionsProvider>
   );
 }
 

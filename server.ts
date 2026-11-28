@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import type { Server } from "bun";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { getSessionMessages, listSessions, query, tagSession } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages, listSessions, query, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { parseArgs } from "./cli";
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
@@ -18,7 +18,7 @@ import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
-import { deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag } from "./workspaces";
+import { deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
@@ -443,6 +443,14 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           return json({ error: (e as Error).message }, 400);
         }
       }
+      const wbm = url.pathname.match(/^\/api\/workspaces\/([\w-]+)\/bots\/([\w-]+)$/);
+      if (wbm && req.method === "PUT") {
+        try {
+          return json(updateBot(wbm[1], wbm[2], (await req.json()) as never));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
       const wsm = url.pathname.match(/^\/api\/workspaces\/([\w-]+)$/);
       if (wsm && req.method === "GET") return json(getWorkspace(wsm[1]) ?? { error: "no such workspace" }, getWorkspace(wsm[1]) ? 200 : 404);
       if (wsm && req.method === "DELETE") {
@@ -459,6 +467,15 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json({ ok: true });
       }
       const w = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/(writer|send)$/);
+      const rn = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/rename$/);
+      if (rn && req.method === "POST") {
+        const title = String(((await req.json()) as { title?: string }).title ?? "").trim().slice(0, 200);
+        if (!title) return json({ error: "empty title" }, 400);
+        const busy = sessionWriter(rn[1]);
+        if (busy) return json({ error: `this session is being written by ${busy.by}; rename it when that ends` }, 409);
+        await renameSession(rn[1], title);
+        return json({ ok: true, title });
+      }
       if (w && w[2] === "writer") return json({ writer: traced("sessionWriter()", { id: w[1] }, () => sessionWriter(w[1])) });
       if (w && w[2] === "send" && req.method === "POST") {
         const text = String(((await req.json()) as { text?: string }).text ?? "").trim();
