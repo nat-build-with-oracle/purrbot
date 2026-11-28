@@ -14,6 +14,7 @@ import { DebugPanel } from "./DebugPanel";
 import { Composer, Transcript } from "./Chat";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { report } from "./telemetry";
+import { BotAvatar, IdentityProvider } from "./identity";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 const TerminalView = lazy(() => import("./TerminalView").then((m) => ({ default: m.TerminalView })));
@@ -273,6 +274,7 @@ export function App() {
   );
 
   return (
+    <IdentityProvider sessions={sessions}>
     <div className="flex h-full">
       {sideOpen && (
         <Sidebar
@@ -296,7 +298,7 @@ export function App() {
           ) : route.page === "bot" ? (
             <div className="flex min-w-0 items-center gap-3">
               <Crumb href="#/" label="Bots" />
-              <Cat folder={route.key} size={30} />
+              <BotAvatar of={route.key} size={30} />
               <div className="min-w-0">
                 <h1 className="truncate text-[15px] leading-tight font-semibold">{botName(route.key)}</h1>
                 <p className="truncate text-[12px] text-faint">{route.key.startsWith("oracle:") ? "Oracle" : shortPath(route.key)}</p>
@@ -410,6 +412,7 @@ export function App() {
         <DebugPanel sessionId={sessionId} claudeDebug={claudeDebug} onClaudeDebug={setClaudeDebug} onClose={() => setDebugOpen(false)} />
       )}
     </div>
+    </IdentityProvider>
   );
 }
 

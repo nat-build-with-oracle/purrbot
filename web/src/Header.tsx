@@ -6,6 +6,7 @@ import { Cat } from "./cat";
 import { copyText, resumeCommand, shortPath } from "./util";
 import { type Route, type View, titleOf } from "./lib";
 import { HerdrBadge } from "./ui";
+import { BotAvatar } from "./identity";
 
 export function ViewSwitch({ view, onChange, canTerminal }: { view: View; onChange: (v: View) => void; canTerminal: boolean }) {
   return (
@@ -53,7 +54,7 @@ export function SessionHeading({
   const id = route.page === "session" ? route.id : "";
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3">
-      <Cat folder={cwd} size={30} className="shrink-0" />
+      <BotAvatar of={cwd} size={30} className="shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-[15px] leading-tight font-semibold">{titleOf(session)}</h1>

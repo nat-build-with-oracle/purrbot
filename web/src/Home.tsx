@@ -6,18 +6,20 @@ import { shortPath } from "./util";
 import { type Bot, DOT, TONE, botState, botsFrom, needsYou, titleOf } from "./lib";
 import { PinButton, Section } from "./ui";
 import { SessionList } from "./SessionList";
+import { BotAvatar, useIdentity } from "./identity";
 
 export function BotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onPin: () => void }) {
   const st = botState(bot);
+  const name = useIdentity(bot.key)?.name;
   return (
     <a
       href={`#/bot/${encodeURIComponent(bot.key)}`}
       className="group flex flex-col gap-3 rounded-2xl border border-line bg-bg p-4 transition-shadow duration-150 hover:shadow-[0_8px_28px_-16px_rgb(0_0_0/0.35)]"
     >
       <div className="flex items-start gap-3">
-        <Cat folder={bot.key} size={40} live={bot.live.length > 0} />
+        <BotAvatar of={bot.key} size={40} live={bot.live.length > 0} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15.5px] font-semibold">{bot.name}</p>
+          <p className="truncate text-[15.5px] font-semibold">{name ?? bot.name}</p>
           <p className={`flex items-center gap-1.5 text-[12.5px] font-medium ${TONE[st.tone]}`}>
             <span className={`size-1.5 rounded-full ${DOT[st.tone]}`} />
             {st.label}

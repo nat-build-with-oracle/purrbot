@@ -9,6 +9,7 @@ export type Prefs = {
   auth: Record<string, string>;
   model: Record<string, string>;
   args: Record<string, string>;
+  bots?: Record<string, { name?: string; icon?: string; color?: string }>;
 };
 
 const FILE = process.env.PURRBOT_PREFS || join(homedir(), ".config", "purrbot", "prefs.json");
@@ -30,12 +31,22 @@ export function writePrefs(input: unknown): Prefs {
     if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) if (typeof v === "string") out[k] = v.slice(0, 2000);
     return out;
   };
+  // per-bot identity kept on this computer (icon path under ~/.config/purrbot/icons)
+  const bots = (o: unknown) => {
+    const out: Record<string, { name?: string; icon?: string; color?: string }> = {};
+    if (o && typeof o === "object")
+      for (const [k, v] of Object.entries(o as Record<string, Record<string, unknown>>))
+        if (v && typeof v === "object")
+          out[k] = Object.fromEntries(["name", "icon", "color"].filter((f) => typeof v[f] === "string").map((f) => [f, String(v[f]).slice(0, 500)]));
+    return out;
+  };
   const next: Prefs = {
     pinnedSessions: strs(p.pinnedSessions),
     pinnedFolders: strs(p.pinnedFolders),
     auth: map(p.auth),
     model: map(p.model),
     args: map(p.args),
+    bots: bots(p.bots),
   };
   if (!existsSync(dirname(FILE))) mkdirSync(dirname(FILE), { recursive: true });
   writeFileSync(`${FILE}.tmp`, JSON.stringify(next, null, 2));

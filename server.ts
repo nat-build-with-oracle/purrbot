@@ -15,6 +15,7 @@ import { parseArgs } from "./cli";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
+import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
@@ -381,6 +382,18 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      if (url.pathname.startsWith("/api/bots/")) {
+        const key = url.searchParams.get("key") ?? "";
+        const folder = url.searchParams.get("folder") ? expandDir(url.searchParams.get("folder")!) : "";
+        const scope = url.searchParams.get("scope") === "local" ? "local" : "repo";
+        if (url.pathname === "/api/bots/identities" && req.method === "POST") {
+          const list = ((await req.json()) as { key: string; folder: string }[]).slice(0, 500);
+          return json(Object.fromEntries(list.map((b) => [b.key, identityOf(b.key, b.folder ? expandDir(b.folder) : "")])));
+        }
+        if (url.pathname === "/api/bots/icon" && req.method === "GET") return serveIcon(key, folder);
+        if (url.pathname === "/api/bots/icon" && req.method === "PUT") return json(await setIcon(req, key, folder, scope));
+        if (url.pathname === "/api/bots/icon" && req.method === "DELETE") return json(clearIcon(key, folder, scope));
+      }
       if (url.pathname === "/api/upload" && req.method === "POST") return json(await saveUpload(req, url));
       if (url.pathname === "/api/debug") return debugStream(req, url.searchParams.get("session"));
       if (url.pathname === "/api/debug/client" && req.method === "POST") {

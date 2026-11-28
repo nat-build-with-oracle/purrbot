@@ -22,6 +22,18 @@ v0.1 is plain on purpose: one `query()` per turn, no background sessions.
   the answer streams back as NDJSON (`init`, `delta`, `assistant`, `user`, `result`, `error`)
 - Tools that need a permission prompt are denied for now (no `canUseTool` yet); the result line names them.
 
+## Bot icons
+
+A bot's face comes from, in order:
+
+1. `<bot folder>/.purrbot/bot.json` in the repo itself, e.g. `{"name": "Nexus", "icon": "icon.png"}` with
+   `.purrbot/icon.png` beside it. It travels with git, so every computer sees it after a commit, and an agent can
+   set its own icon by writing these two files. The icon path must stay inside `.purrbot/`.
+2. This computer only: `~/.config/purrbot/prefs.json` (`bots[<key>].icon`, file under `~/.config/purrbot/icons/`).
+3. Otherwise the automatic cat, coloured per bot.
+
+The bot page's **Icon** button sets or removes either one.
+
 ## Planned screens
 
 | screen | what it does | SDK call |

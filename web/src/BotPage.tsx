@@ -5,6 +5,8 @@ import { shortPath } from "./util";
 import { botKeyOf, byWorktree } from "./bots";
 import { type Bot, DOT, TONE, botState, botsFrom } from "./lib";
 import { SessionList } from "./SessionList";
+import { BotAvatar, useIdentities } from "./identity";
+import { BotIconEditor } from "./BotIconEditor";
 
 export function BotPage({
   botKey,
@@ -30,6 +32,7 @@ export function BotPage({
     live: [],
   };
   const st = botState(bot);
+  const { ids } = useIdentities();
   const pinned = prefs.pinnedFolders.includes(botKey);
   const ordered = (list: SessionInfo[]) =>
     [...list].sort(
@@ -41,9 +44,9 @@ export function BotPage({
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[880px] px-8 pt-12 pb-16">
         <div className="flex flex-wrap items-center gap-5">
-          <Cat folder={botKey} size={72} live={bot.live.length > 0} />
+          <BotAvatar of={botKey} size={72} live={bot.live.length > 0} />
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[38px] leading-[1.1] font-bold tracking-[-0.03em]">{bot.name}</h2>
+            <h2 className="truncate text-[38px] leading-[1.1] font-bold tracking-[-0.03em]">{ids[botKey]?.name ?? bot.name}</h2>
             <p className={`mt-1 flex items-center gap-2 text-[14px] font-medium ${TONE[st.tone]}`}>
               <span className={`size-2 rounded-full ${DOT[st.tone]}`} />
               {st.label}
@@ -55,6 +58,7 @@ export function BotPage({
             <p className="mt-1 truncate font-mono text-[12px] text-faint">{shortPath(bot.folder)}</p>
           </div>
           <div className="flex items-center gap-2">
+            <BotIconEditor botKey={botKey} folder={bot.folder} />
             <button
               type="button"
               onClick={() => onPin("pinnedFolders", botKey)}

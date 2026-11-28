@@ -5,6 +5,7 @@ import { ago, shortPath } from "./util";
 import { botKeyOf, worktreeOf } from "./bots";
 import { titleOf } from "./lib";
 import { HerdrBadge, PinButton } from "./ui";
+import { BotAvatar } from "./identity";
 
 export function SessionList({
   className = "mt-4",
@@ -26,7 +27,7 @@ export function SessionList({
         return (
           <li key={s.sessionId}>
             <a href={`#/s/${s.sessionId}`} className="group flex items-center gap-4 rounded-xl px-2 py-3 hover:bg-side">
-              <Cat folder={s.cwd ?? ""} size={34} live={Boolean(a)} />
+              <BotAvatar of={s.cwd ?? ""} size={34} live={Boolean(a)} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-medium">{titleOf(s)}</span>
                 <span className="block truncate text-[12.5px] text-faint">

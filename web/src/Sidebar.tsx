@@ -6,6 +6,7 @@ import { ago } from "./util";
 import { type Group, botKeyOf, byWorktree, groupByBot, worktreeOf } from "./bots";
 import { go, plainFolders, statusOf, titleOf } from "./lib";
 import { NavItem, PinButton, Segmented } from "./ui";
+import { BotAvatar } from "./identity";
 
 export function Sidebar({
   sessions,
@@ -108,7 +109,7 @@ export function Sidebar({
                   s.sessionId === activeId ? "bg-raise font-medium text-ink" : "text-soft hover:bg-raise hover:text-ink"
                 }`}
               >
-                <Cat folder={s.cwd ?? ""} size={18} live={liveIds.has(s.sessionId)} />
+                <BotAvatar of={s.cwd ?? ""} size={18} live={liveIds.has(s.sessionId)} />
                 <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>
                 <PinButton on label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />
               </a>
@@ -163,7 +164,7 @@ export function Sidebar({
                 title={g.folder}
               >
                 <ChevronRight size={13} className={`shrink-0 text-faint transition-transform duration-150 ${isOpen ? "rotate-90" : ""}`} />
-                {g.kind === "oracle" ? <Cat folder={g.key} size={16} /> : <Folder size={15} className="shrink-0 text-soft" />}
+                {g.kind === "oracle" ? <BotAvatar of={g.key} size={16} /> : <Folder size={15} className="shrink-0 text-soft" />}
                 <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
                 <PinButton on={prefs.pinnedFolders.includes(g.key)} label="bot" onClick={() => onPin("pinnedFolders", g.key)} />
                 <span className="w-5 text-right text-[12px] text-faint tabular">{g.sessions.length}</span>
