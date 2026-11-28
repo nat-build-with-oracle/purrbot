@@ -215,7 +215,7 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
                         const busy = c.sessions.some((x) => live.has(x.sessionId));
                         const label = c.worktree === null ? (c.sessions[0]?.gitBranch || "main") : checkoutLabel(c.worktree, c.sessions, owner);
                         const list = [...c.sessions].sort((x, y) => y.lastModified - x.lastModified);
-                        const dot = <span className={`size-1.5 shrink-0 rounded-full ${busy ? "bg-[#4cae6a]" : "bg-line"}`} />;
+                        const dot = <span title={busy ? "running" : "idle"} className={busy ? "size-2 shrink-0 rounded-full bg-[#3fae5f]" : "size-2 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklab,var(--ink)_38%,transparent)]"} />;
                         // one session: the checkout row IS the session (branch · title), no extra level
                         if (list.length === 1) {
                           const x = list[0];

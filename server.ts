@@ -92,6 +92,27 @@ async function history(id: string) {
   return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })));
 }
 
+// approvals waiting for the human: a tool call Claude Code wants to make, held until Allow / Deny (or 15 min)
+type Approval = { id: string; session: string | null; tool: string; input: unknown; at: number; resolve: (a: { allow: boolean; always?: boolean; reason?: string }) => void };
+const approvals = new Map<string, Approval>();
+function newApproval(session: string | null, tool: string, input: unknown): Approval {
+  const ap = { id: crypto.randomUUID(), session, tool, input, at: Date.now(), resolve: () => {} } as Approval;
+  approvals.set(ap.id, ap);
+  return ap;
+}
+function waitApproval(ap: Approval, signal: AbortSignal) {
+  return new Promise<{ allow: boolean; always?: boolean; reason?: string }>((resolve) => {
+    const done = (a: { allow: boolean; always?: boolean; reason?: string }) => {
+      clearTimeout(timer);
+      approvals.delete(ap.id);
+      resolve(a);
+    };
+    ap.resolve = done;
+    const timer = setTimeout(() => done({ allow: false, reason: "No answer in 15 minutes." }), 15 * 60_000);
+    signal.addEventListener("abort", () => done({ allow: false, reason: "The turn was stopped." }));
+  });
+}
+
 // running chat turns, by turn id and by session id: what Stop aborts
 const turns = new Map<string, AbortController>();
 
@@ -133,7 +154,11 @@ async function turn(
     if (w) dlog("lock.refused", body.sessionId, { want: "chat turn", writer: w });
     if (w) return json({ error: `this session is being written by ${w.by === "herdr" ? `herdr pane ${w.pane}` : w.by}`, writer: w }, 409);
   }
-  const permissionMode = body.permissionMode === "acceptEdits" ? "acceptEdits" : "default";
+  // ask: every call that needs permission becomes an approval card the human answers (canUseTool);
+  // acceptEdits: file edits in the folder pass; bypassPermissions: everything passes (Skip all)
+  const permissionMode = body.permissionMode === "acceptEdits" ? "acceptEdits" : body.permissionMode === "bypassPermissions" ? "bypassPermissions" : "default";
+  let sendLive: ((o: unknown) => void) | null = null; // the stream's send, once it starts
+  const alwaysAllow = new Set<string>();
   // the bot's brain: what it already knows about this message, looked up by meaning before the turn
   let recall: { hits: Recall[]; ms: number } | null = null;
   if (brainStatus(cwd).on) {
@@ -212,6 +237,21 @@ async function turn(
       abortController: abort,
       includePartialMessages: true,
       permissionMode,
+      ...(permissionMode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
+      canUseTool: async (toolName: string, input: Record<string, unknown>, opts: { signal: AbortSignal; suggestions?: unknown[]; toolUseID?: string }) => {
+        if (alwaysAllow.has(toolName)) return { behavior: "allow" as const, updatedInput: input };
+        const ap = newApproval(id ?? body.sessionId ?? null, toolName, input);
+        sendLive?.({ type: "approval", id: ap.id, tool: toolName, input, toolUseId: opts.toolUseID });
+        dlog("approval.ask", id, { approval: ap.id, tool: toolName });
+        const answer = await waitApproval(ap, opts.signal);
+        dlog("approval.answer", id, { approval: ap.id, tool: toolName, answer });
+        sendLive?.({ type: "approval_done", id: ap.id, allow: answer.allow });
+        if (answer.allow) {
+          if (answer.always) alwaysAllow.add(toolName);
+          return { behavior: "allow" as const, updatedInput: input, ...(answer.always && opts.suggestions ? { updatedPermissions: opts.suggestions as never } : {}) };
+        }
+        return { behavior: "deny" as const, message: answer.reason ?? "The human said no." };
+      },
       ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}),
       ...(body.sessionId ? { resume: body.sessionId } : {}),
       ...(model ? { model } : {}),
@@ -238,6 +278,7 @@ async function turn(
           detached = true; // the reader is gone; keep consuming the turn so it finishes
         }
       };
+      sendLive = send;
       if (recall) send({ type: "recall", ms: recall.ms, hits: recall.hits.map((h) => ({ where: h.where, score: h.score, text: h.text.slice(0, 400) })) });
       try {
         for await (const m of q) {
@@ -606,6 +647,27 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);
       if (m && req.method === "GET") return await history(m[1]);
       if (url.pathname === "/api/turn" && req.method === "POST") return await turn(req, await req.json());
+      if (url.pathname === "/api/approvals" && req.method === "GET") {
+        const sid = url.searchParams.get("session");
+        return json([...approvals.values()].filter((a) => !sid || a.session === sid).map(({ id, session, tool, input, at }) => ({ id, session, tool, input, at })));
+      }
+      const apm = url.pathname.match(/^\/api\/approvals\/([0-9a-f-]{36})$/);
+      if (apm && req.method === "POST") {
+        const ap = approvals.get(apm[1]);
+        if (!ap) return json({ error: "that approval is no longer waiting" }, 404);
+        const b = (await req.json()) as { allow?: boolean; always?: boolean; reason?: string };
+        ap.resolve({ allow: Boolean(b.allow), always: Boolean(b.always), reason: b.reason });
+        return json({ ok: true });
+      }
+      // a local image named in a reply (/tmp/x.png ...): shown inline in the chat; images only, loopback server
+      if (url.pathname === "/api/file" && req.method === "GET") {
+        const fp = expandDir(url.searchParams.get("path") ?? "");
+        if (!/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(fp)) return json({ error: "images only" }, 400);
+        const f = Bun.file(fp);
+        if (!(await f.exists())) return json({ error: "not found" }, 404);
+        if (f.size > 40 * 1024 * 1024) return json({ error: "too large" }, 413);
+        return new Response(f, { headers: { "cache-control": "no-store" } });
+      }
       if (url.pathname === "/api/turn/stop" && req.method === "POST") {
         const b = (await req.json()) as { turnId?: string; sessionId?: string };
         const a = (b.turnId && turns.get(b.turnId)) || (b.sessionId && turns.get(b.sessionId));

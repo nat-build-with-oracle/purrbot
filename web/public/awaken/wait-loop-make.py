@@ -1,40 +1,30 @@
-# Seamless waiting loop for the Awaken scene: an energy drone with slow shimmer, no beat.
-# Every periodic part completes whole cycles in LOOP seconds; the noise texture is crossfaded tail-into-head,
-# so the buffer repeats with no seam.
+# Waiting bed v2: musical, no noise. A soft pad chord (A major add9) and a slow bell arpeggio, 8 s loop.
+# Everything is folded: a note ringing past the loop end is added back at the start, so the loop is seamless.
 import numpy as np, wave, sys
 SR = 48000; LOOP = 8.0; N = int(SR * LOOP)
-t = np.arange(N) / SR
-rng = np.random.default_rng(42)
-def cyc(f):  # nearest frequency with a whole number of cycles in the loop
-    return round(f * LOOP) / LOOP
-out = np.zeros((N, 2))
-# drone: root + fifth + octave, each a pair detuned by whole cycles (slow beating that also loops)
-for f, a in [(55, 0.5), (82.5, 0.3), (110, 0.25), (165, 0.12)]:
-    for d, pan in [(-1, 0.3), (1, -0.3)]:
-        fr = cyc(f) + d / LOOP
-        s = np.sin(2 * np.pi * fr * t) * a
-        out[:, 0] += s * (1 + pan); out[:, 1] += s * (1 - pan)
-# slow swell (2 per loop) so it breathes
-out *= (0.75 + 0.25 * np.sin(2 * np.pi * (2 / LOOP) * t - np.pi / 2))[:, None]
-# airy noise texture, low-passed, crossfaded so the end flows into the start
-X = 1.0; M = N + int(SR * X)
-noise = rng.standard_normal((M, 2))
-k = np.exp(-2 * np.pi * 1200 / SR); y = np.zeros_like(noise); acc = np.zeros(2)
-for i in range(M):
-    acc = k * acc + (1 - k) * noise[i]; y[i] = acc
-y = y[:N + int(SR * X)]
-xf = int(SR * X); w = np.sin(np.linspace(0, np.pi / 2, xf)) ** 2
-tex = y[:N].copy()
-tex[:xf] = tex[:xf] * w[:, None] + y[N:N + xf] * (1 - w[:, None])
-out += tex * 0.35
-# glassy shimmer: soft partials fading in and out, each on a whole number of cycles
-for f, ph, rate in [(880, 0.0, 1), (1320, 1.3, 2), (1760, 2.1, 1), (2640, 0.7, 3)]:
-    env = (0.5 - 0.5 * np.cos(2 * np.pi * (rate / LOOP) * t + ph)) ** 2
-    s = np.sin(2 * np.pi * cyc(f) * t) * env * 0.035
-    out[:, 0] += s; out[:, 1] += s * 0.8
-out /= np.max(np.abs(out)) * 1.6   # quiet: it sits under the scene
-pcm = (out * 32767).astype(np.int16)
+t = np.arange(2 * N) / SR          # render two loops, then fold the second onto the first
+out = np.zeros((2 * N, 2))
+def cyc(f): return round(f * LOOP) / LOOP
+# pad: A2 E3 A3 C#4 B4, each two slightly detuned sines (whole cycles), gentle swell twice per loop
+for f, a, pan in [(110, .30, 0), (164.8, .22, -.3), (220, .18, .3), (277.2, .14, -.2), (493.9, .07, .25)]:
+    for d in (-1, 1):
+        s = np.sin(2 * np.pi * (cyc(f) + d / LOOP) * t) * a
+        out[:, 0] += s * (1 - pan) * 0.5; out[:, 1] += s * (1 + pan) * 0.5
+out *= (0.78 + 0.22 * np.sin(2 * np.pi * (2 / LOOP) * t - np.pi / 2))[:, None]
+# bells: an arpeggio every 0.5 s (A major pentatonic), soft attack, long decay; only the first loop's notes
+notes = [880, 1108.7, 1318.5, 1760, 1318.5, 1108.7, 987.8, 1318.5, 880, 1108.7, 1480, 1760, 1480, 1318.5, 1108.7, 987.8]
+for i, f in enumerate(notes):
+    start = i * 0.5
+    tt = t - start
+    on = tt >= 0
+    env = np.where(on, (1 - np.exp(-tt * 60)) * np.exp(-tt * 1.6), 0.0)
+    tone = np.sin(2 * np.pi * f * tt) + 0.25 * np.sin(2 * np.pi * 2 * f * tt) * np.exp(-tt * 3)
+    pan = 0.35 * np.sin(i * 1.7)
+    b = tone * env * 0.05
+    out[:, 0] += b * (1 - pan); out[:, 1] += b * (1 + pan)
+loop = out[:N] + out[N:]            # fold the tails into the start
+loop /= np.max(np.abs(loop)) * 1.7
+pcm = (loop * 32767).astype(np.int16)
 with wave.open(sys.argv[1], "wb") as f:
     f.setnchannels(2); f.setsampwidth(2); f.setframerate(SR); f.writeframes(pcm.tobytes())
-seam = np.abs(out[0] - out[-1]).max()
-print("wrote", sys.argv[1], f"{LOOP}s loop; jump at the seam {seam:.4f} (full scale 1.0)")
+print("wrote", sys.argv[1], "8 s musical loop; seam step", float(np.abs(loop[0] - loop[-1]).max()))

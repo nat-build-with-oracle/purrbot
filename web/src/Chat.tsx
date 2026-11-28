@@ -1,5 +1,5 @@
-import { ArrowUp, BookMarked, Brain, ChevronRight, CircleAlert, Cpu, FileText, FolderOpen, KeyRound, Lock, Paperclip, SlidersHorizontal, Square, X } from "lucide-react";
-import { type Attachment, type AuthOptions, type ModelOption, upload } from "./api";
+import { ArrowUp, BookMarked, Brain, Check, ChevronRight, CircleAlert, Cpu, FileText, FolderOpen, KeyRound, Lock, Paperclip, ShieldOff, SlidersHorizontal, Square, X } from "lucide-react";
+import { answerApproval, type Attachment, type AuthOptions, type ModelOption, type Permission, upload } from "./api";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "./transcript";
 import { markdown, shortPath } from "./util";
@@ -63,7 +63,12 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
       </div>
     );
   if (item.kind === "assistant")
-    return <div className="md [overflow-wrap:anywhere]" dangerouslySetInnerHTML={{ __html: markdown(item.text) }} />;
+    return (
+      <div>
+        <div className="md [overflow-wrap:anywhere]" dangerouslySetInnerHTML={{ __html: markdown(item.text) }} />
+        <LocalImages text={item.text} />
+      </div>
+    );
   if (item.kind === "thinking") return <Thinking text={item.text} live={item.live} latest={latest} />;
   if (item.kind === "image")
     return item.src ? (
@@ -75,10 +80,73 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
     );
   if (item.kind === "tool") return <Tool item={item} latest={latest} />;
   if (item.kind === "recall") return <Recall item={item} />;
+  if (item.kind === "approval") return <ApprovalCard item={item} />;
   return (
     <div className={`flex items-center gap-2 text-[12.5px] tabular ${item.tone === "error" ? "text-danger" : "text-faint"}`}>
       {item.tone === "error" && <CircleAlert size={14} />}
       {item.text}
+    </div>
+  );
+}
+
+// Images on this computer named in a reply (/tmp/fbpost.png, ~/Downloads/x.jpg): shown under it, click for full size
+function LocalImages({ text }: { text: string }) {
+  const paths = [...new Set([...text.matchAll(/(?:^|[\s`(\[])((?:~|\/)[^\s`)\]'"<>]+?\.(?:png|jpe?g|gif|webp|avif))(?=$|[\s`)\],.:;!?])/gim)].map((m) => m[1]))].slice(0, 12);
+  const [broken, setBroken] = useState<Set<string>>(new Set());
+  const shown = paths.filter((p) => !broken.has(p));
+  if (!shown.length) return null;
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      {shown.map((p) => {
+        const src = `/api/file?path=${encodeURIComponent(p)}`;
+        return (
+          <a key={p} href={src} target="_blank" rel="noreferrer" title={p} className="group block overflow-hidden rounded-xl border border-line bg-side">
+            <img src={src} alt={p} onError={() => setBroken((b) => new Set(b).add(p))} className="max-h-56 max-w-[min(360px,80vw)] object-contain transition-transform duration-200 group-hover:scale-[1.02]" />
+            <span className="block truncate px-2 py-1 font-mono text-[11px] text-faint">{p}</span>
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
+// Claude Code asks before a tool call (Ask me): Allow once, Always allow this tool for the session, or Deny.
+function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" }> }) {
+  const [state, setState] = useState(item.state);
+  useEffect(() => setState(item.state), [item.state]);
+  const answer = (allow: boolean, always = false) => {
+    setState(allow ? "allowed" : "denied");
+    answerApproval(item.id, allow, always).catch(() => setState("waiting"));
+  };
+  const summary = toolSummary(item.tool, item.input);
+  return (
+    <div className={`rounded-xl border p-3 text-[13px] ${state === "waiting" ? "border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))] bg-[color-mix(in_oklab,var(--ginger-fill)_7%,var(--bg))]" : "border-line"}`}>
+      <div className="flex items-center gap-2">
+        <Lock size={13} className="text-ginger" />
+        <span className="font-semibold">{item.tool}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-soft">{summary}</span>
+        {state !== "waiting" && (
+          <span className={`flex shrink-0 items-center gap-1 text-[12px] ${state === "allowed" ? "text-[#3f9a5a]" : "text-danger"}`}>
+            {state === "allowed" ? <><Check size={13} /> Allowed</> : <><X size={13} /> Denied</>}
+          </span>
+        )}
+      </div>
+      {state === "waiting" && (
+        <>
+          <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] whitespace-pre-wrap">{JSON.stringify(item.input, null, 2)}</pre>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <button type="button" onClick={() => answer(true)} className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
+              Allow
+            </button>
+            <button type="button" onClick={() => answer(true, true)} className="rounded-full border border-line px-4 py-1.5 text-[13px] font-medium hover:bg-side">
+              Always allow {item.tool}
+            </button>
+            <button type="button" onClick={() => answer(false)} className="rounded-full px-4 py-1.5 text-[13px] text-danger hover:bg-side">
+              Deny
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -264,6 +332,10 @@ export function Composer({
   args,
   onArgs,
   attach = "blocks",
+  queued = [],
+  onUnqueue,
+  permission,
+  onPermission,
 }: {
   folder: string;
   folderEditable: boolean;
@@ -283,6 +355,10 @@ export function Composer({
   args?: string;
   onArgs?: (a: string) => void;
   attach?: "blocks" | "path"; // chat: images as content blocks; terminal: the staged path typed into the draft (Heeler)
+  queued?: string[]; // messages waiting for the running turn to end
+  onUnqueue?: (i: number) => void;
+  permission?: Permission;
+  onPermission?: (p: Permission) => void;
 }) {
   const [showArgs, setShowArgs] = useState(Boolean(args));
   const [text, setText] = useState("");
@@ -316,7 +392,7 @@ export function Composer({
 
   const send = () => {
     const t = text.trim();
-    if ((!t && !files.length) || busy || disabledReason || uploading) return;
+    if ((!t && !files.length) || disabledReason || uploading) return;
     onSend(t || "(see attachment)", files.map((f) => ({ path: f.path, mediaType: f.mediaType })));
     setText("");
     setFiles([]);
@@ -342,6 +418,21 @@ export function Composer({
           )}
           <span className="ml-auto shrink-0 text-faint">{folderEditable ? "New session folder" : "Session folder"}</span>
         </div>
+        {queued.length > 0 && (
+          <div className="space-y-1 border-b border-line px-4 py-2 text-[12.5px]">
+            {queued.map((q, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="shrink-0 rounded-full bg-raise px-2 py-0.5 text-[11px] font-medium text-soft">Queued {i + 1}</span>
+                <span className="min-w-0 flex-1 truncate text-soft">{q}</span>
+                {onUnqueue && (
+                  <button type="button" aria-label="Remove from queue" onClick={() => onUnqueue(i)} className="grid size-6 shrink-0 place-items-center rounded-md text-faint hover:bg-side hover:text-ink">
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
         {onArgs && showArgs && (
           <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px] text-soft">
             <span className="shrink-0">Arguments</span>
@@ -426,9 +517,26 @@ export function Composer({
           >
             <Paperclip size={15} />
           </button>
-          <span className="flex items-center gap-1.5 pl-1" title="Tools that need permission are denied for now">
-            <Lock size={13} /> <span className="@max-2xl:hidden">Default permissions</span>
-          </span>
+          {onPermission ? (
+            <Picker
+              ariaLabel="Permissions"
+              title="What Claude Code may do without asking"
+              icon={permission === "bypassPermissions" ? <ShieldOff size={13} className="text-danger" /> : <Lock size={13} />}
+              width={300}
+              value={permission ?? "default"}
+              onChange={(v) => onPermission(v as Permission)}
+              label={permission === "bypassPermissions" ? "Skip all" : permission === "acceptEdits" ? "Accept edits" : "Ask me"}
+              options={[
+                { value: "default", label: "Ask me", note: "Each command or edit that needs permission shows Allow / Deny here" },
+                { value: "acceptEdits", label: "Accept edits", note: "File edits in the folder go through; other commands still ask" },
+                { value: "bypassPermissions", label: "Skip all", note: "Everything runs without asking. For sandboxes and work you trust" },
+              ]}
+            />
+          ) : (
+            <span className="flex items-center gap-1.5 pl-1">
+              <Lock size={13} /> <span className="@max-2xl:hidden">Default permissions</span>
+            </span>
+          )}
           {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} />}
           {onModel ? (
             <Picker
@@ -467,6 +575,17 @@ export function Composer({
               <SlidersHorizontal size={14} />
             </button>
           )}
+          {busy && (text.trim() || files.length) ? (
+            <button
+              type="button"
+              onClick={send}
+              aria-label="Queue this message"
+              title="Sends when the current answer ends"
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line px-3 text-[12.5px] font-medium hover:bg-side"
+            >
+              <ArrowUp size={14} strokeWidth={2.4} /> Queue
+            </button>
+          ) : null}
           {busy ? (
             <button
               type="button"

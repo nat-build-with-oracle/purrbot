@@ -693,7 +693,7 @@ export function AwakenScene({
     );
     const rays = add(new THREE.Group());
     rays.position.copy(look);
-    const rayGeo = keep(new THREE.PlaneGeometry(0.42, 6.5));
+    const rayGeo = keep(new THREE.PlaneGeometry(0.7, 7.5));
     rayGeo.translate(0, 3.25, 0); // grows out from the centre
     for (let i = 0; i < 9; i++) {
       const m = new THREE.Mesh(rayGeo, rayMat);
@@ -701,6 +701,14 @@ export function AwakenScene({
       m.scale.set(0.6 + (i % 3) * 0.3, 0.8 + ((i * 7) % 5) * 0.08, 1);
       rays.add(m);
     }
+
+    // pulse rings: soft light expanding from the body while it forms
+    const pulseMat = keep(new THREE.MeshBasicMaterial({ color: gold, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const pulses = [0, 1].map(() => {
+      const m = add(new THREE.Mesh(keep(new THREE.RingGeometry(0.85, 1, 96)), pulseMat.clone()));
+      keep(m.material as THREE.Material);
+      return m;
+    });
 
     // star glints: a four-point sparkle where a piece locks in, and now and then on a circling piece
     const starCanvas = document.createElement("canvas");
@@ -938,10 +946,18 @@ export function AwakenScene({
       face.scale.setScalar(SIZE * pop);
       face.position.copy(look);
       face.position.y += Math.sin(t * 1.6) * 0.05 * rev;
+      for (const [n, m] of pulses.entries()) {
+        const ph = ((t - T.assemble) / 2.4 + n * 0.5) % 1;
+        const on = t > T.assemble && t < T.burst ? Math.min(1, (t - T.assemble) / 1.5) : 0;
+        m.position.copy(look);
+        m.quaternion.copy(camera.quaternion);
+        m.scale.setScalar(0.6 + ph * 3.2);
+        (m.material as THREE.MeshBasicMaterial).opacity = on * Math.sin(ph * Math.PI) * 0.35; // fades in and out
+      }
       rays.quaternion.copy(camera.quaternion);
       rays.rotateZ(t * 0.35);
       rays.position.copy(look);
-      rayMat.uniforms.uI.value = (span(t, T.assemble, T.assemble + 1.5) * 0.22 + span(t, T.charge, T.burst) * 0.55) * (t < T.burst ? 1 : Math.max(0, 1 - (t - T.burst) / 1.2)) * (0.85 + 0.15 * Math.sin(t * 2.2));
+      rayMat.uniforms.uI.value = (span(t, T.assemble, T.assemble + 1.5) * 0.6 + span(t, T.charge, T.burst) * 0.6) * (t < T.burst ? 1 : Math.max(0, 1 - (t - T.burst) / 1.2)) * (0.85 + 0.15 * Math.sin(t * 2.2));
       auraMat.uniforms.uTime.value = t;
       auraMat.uniforms.uI.value = Math.max(span(t, T.charge, T.burst) ** 1.5 * 0.85, span(t, T.burst, T.burst + 0.6)) * (0.75 + Math.sin(t * 9) * 0.08);
       bloom.strength = 0.8 + (1 - land) * 0.6 + charge * 0.5 + (t > T.burst ? Math.max(0, 1.2 - (t - T.burst) * 1.2) : 0);

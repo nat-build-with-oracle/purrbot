@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -119,6 +119,8 @@ export function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  // messages typed while a turn runs wait here and go out, in order, when it ends
+  const [queue, setQueue] = useState<{ prompt: string; attachments: { path: string; mediaType: string }[] }[]>([]);
   const [model, setModel] = useState<string | undefined>();
   const [newCwd, setNewCwd] = useState("");
   const [info, setInfo] = useState<Info | null>(null);
@@ -137,6 +139,8 @@ export function App() {
   useEffect(() => localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0"), [claudeDebug]);
   const abort = useRef<AbortController | null>(null);
   const turn = useRef<{ id: string; sessionId: string | null } | null>(null); // the turn this page started, for Stop
+  const busyRef = useRef(false);
+  const sendRef = useRef<((p: string, a: { path: string; mediaType: string }[]) => void) | null>(null);
   const hadWriter = useRef(false);
   const clearInject = useCallbackStable(() => setInject(null));
 
@@ -224,8 +228,10 @@ export function App() {
         hadWriter.current = Boolean(w);
         if ((w || ended) && view === "chat" && !busy) {
           const msgs = await loadSession(sessionId);
+          // a chat turn running here but started elsewhere may be waiting for an approval: show its cards too
+          const pend = w?.by === "chat" ? await getApprovals(sessionId).catch(() => []) : [];
           if (!stop) {
-            setItems(fromHistory(msgs));
+            setItems([...fromHistory(msgs), ...pend.map((p) => ({ kind: "approval" as const, id: p.id, tool: p.tool, input: p.input, state: "waiting" as const }))]);
             setModel(lastModel(msgs));
           }
         }
@@ -241,6 +247,12 @@ export function App() {
     };
   }, [sessionId, view, busy]);
   const liveWriter = writer && writer.by !== "chat" ? writer : null;
+  useEffect(() => {
+    if (busy || !queue.length) return;
+    const [next, ...rest] = queue;
+    setQueue(rest);
+    sendRef.current?.(next.prompt, next.attachments);
+  }, [busy, queue]);
   // a chat turn still running on this session that this page is not streaming (started before a page change,
   // or in another tab): its JSONL is mirrored every 2.5 s and the status says it is still answering
   const remoteTurn = Boolean(sessionId && writer?.by === "chat" && !busy);
@@ -272,6 +284,11 @@ export function App() {
   const botKey = cwd ? botKeyOf(cwd).key : "";
   const modelChoice = prefs.model[botKey] ?? wsBot?.model ?? config.defaultModel ?? ""; // chosen here > the bot's own > Settings default
   const args = prefs.args[botKey] ?? config.defaultArgs ?? "";
+  // permissions, remembered per folder in this browser: ask (approval cards) / accept edits / skip all
+  const [permTick, setPermTick] = useState(0);
+  const permission = ((cwd && localStorage.getItem(`purrbot-perm:${cwd}`)) || config.defaultPermission || "default") as Permission;
+  const setPermission = (p: Permission) => (cwd && localStorage.setItem(`purrbot-perm:${cwd}`, p), setPermTick(permTick + 1));
+
   const setModelChoice = (m: string) => savePrefs({ ...prefs, model: { ...prefs.model, [botKey]: m } });
   const setArgs = (a: string) => savePrefs({ ...prefs, args: { ...prefs.args, [botKey]: a } });
   useEffect(() => {
@@ -321,6 +338,7 @@ export function App() {
   const send = useCallback(
     async (prompt: string, attachments: { path: string; mediaType: string }[] = []) => {
       if (view === "terminal") return setInject(prompt);
+      if (busyRef.current) return setQueue((q) => [...q, { prompt, attachments }]);
       if (sessionId && liveWriter) {
         setItems((it) => [...it, { kind: "user", id: `u${Date.now()}`, text: prompt }]);
         try {
@@ -335,6 +353,7 @@ export function App() {
       abort.current = ctrl;
       turn.current = { id: crypto.randomUUID(), sessionId };
       setBusy(true);
+      busyRef.current = true;
       setItems((it) => [
         ...it,
         ...attachments
@@ -350,6 +369,11 @@ export function App() {
           setModel(e.model);
           if (turn.current) turn.current.sessionId = e.sessionId;
           if (route.page === "new") history.replaceState(null, "", `#/s/${e.sessionId}`);
+        } else if (e.type === "approval") {
+          setPhase({ label: `Waiting for you: ${e.tool}`, since: Date.now() });
+          setItems((it) => [...it, { kind: "approval", id: e.id, tool: e.tool, input: e.input, state: "waiting" }]);
+        } else if (e.type === "approval_done") {
+          setItems((it) => it.map((x) => (x.kind === "approval" && x.id === e.id ? { ...x, state: e.allow ? "allowed" : "denied" } : x)));
         } else if (e.type === "recall") {
           setItems((it) => [...it, { kind: "recall", id: `recall${Date.now()}`, ms: e.ms, hits: e.hits }]);
         } else if (e.type === "phase") {
@@ -393,7 +417,7 @@ export function App() {
       };
       try {
         await runTurn(
-          { prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments, workspace: wsBot ? wsId : undefined, bot: wsBot?.id, turnId: turn.current.id },
+          { prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments, workspace: wsBot ? wsId : undefined, bot: wsBot?.id, turnId: turn.current.id, permissionMode: permission },
           onEvent,
           ctrl.signal,
         );
@@ -404,12 +428,15 @@ export function App() {
       } finally {
         setPhase(null);
         setBusy(false);
+        busyRef.current = false;
         abort.current = null;
         refreshList();
       }
     },
     [view, route, cwd, sessionId, auth, modelChoice, args, refreshList, liveWriter, claudeDebug],
   );
+  sendRef.current = send;
+
 
   // what a right-click offers on a session or a workspace bot
   const actions = {
@@ -657,6 +684,10 @@ export function App() {
               args={args}
               onArgs={setArgs}
               onSend={send}
+              queued={queue.map((q) => q.prompt)}
+              onUnqueue={(i) => setQueue((q) => q.filter((_, j) => j !== i))}
+              permission={permission}
+              onPermission={setPermission}
               onStop={() => {
                 const t = turn.current;
                 if (t) stopTurn({ turnId: t.id, sessionId: t.sessionId }).catch(() => {});

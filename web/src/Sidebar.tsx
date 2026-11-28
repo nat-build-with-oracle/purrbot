@@ -302,7 +302,7 @@ export function BotTree({
           s.sessionId === activeId ? "bg-raise font-medium text-ink" : "text-soft hover:bg-raise hover:text-ink"
         }`}
       >
-        <span className={`size-1.5 shrink-0 rounded-full ${liveIds.has(s.sessionId) ? "bg-[#4cae6a]" : "bg-line"}`} />
+        <span className={liveIds.has(s.sessionId) ? "size-2 shrink-0 rounded-full bg-[#3fae5f]" : "size-2 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklab,var(--ink)_38%,transparent)]"} />
         <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>
         <PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />
         <span className="shrink-0 text-[11px] text-faint tabular">{ago(s.lastModified)}</span>
@@ -412,7 +412,7 @@ export function BotTree({
                         onClick={() => setOpen({ ...open, [tk]: !tOpen })}
                         title={`${t.worktree}\n${t.sessions[0].cwd} · ${ts.label}`}
                       >
-                        <span className={`size-1.5 shrink-0 rounded-full ${ts.label === "not running" ? "bg-line" : "bg-[#4cae6a]"}`} />
+                        <span title={ts.label} className={ts.label === "not running" ? "size-2 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklab,var(--ink)_38%,transparent)]" : "size-2 shrink-0 rounded-full bg-[#3fae5f]"} />
                         <span className={`min-w-0 flex-1 truncate text-[12.5px] ${wtHere ? "" : "text-soft"}`}>{checkoutLabel(t.worktree, t.sessions, name.replace(/-oracle$/, ""))}</span>
                         <span className={`text-[11px] tabular ${wtHere ? "" : "text-faint"}`}>{t.sessions.length}</span>
                       </div>

@@ -12,10 +12,11 @@ export type Config = {
   charterPath?: string; // default team charter repo for Import
   teamFilePath?: string; // default team file for Import
   orphanSeconds?: number; // a terminal nobody watches is ended after this long
+  defaultPermission?: string; // "default" (ask) | "acceptEdits" | "bypassPermissions" (skip all) for folders with none set
 };
 
 const FILE = join(homedir(), ".config", "purrbot", "config.json");
-const KEYS: (keyof Config)[] = ["claudePath", "defaultModel", "defaultAuth", "defaultArgs", "charterPath", "teamFilePath", "orphanSeconds"];
+const KEYS: (keyof Config)[] = ["claudePath", "defaultModel", "defaultAuth", "defaultArgs", "charterPath", "teamFilePath", "orphanSeconds", "defaultPermission"];
 
 export function readConfig(): Config {
   try {

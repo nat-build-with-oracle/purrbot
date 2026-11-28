@@ -26,6 +26,8 @@ export type TurnEvent =
   | { type: "init"; sessionId: string; model: string; cwd: string; claudeCode?: string }
   | { type: "delta"; text: string }
   | { type: "thinking_delta"; text: string }
+  | { type: "approval"; id: string; tool: string; input: unknown; toolUseId?: string }
+  | { type: "approval_done"; id: string; allow: boolean }
   | { type: "recall"; ms: number; hits: { where: string; score: number; text: string }[] }
   | { type: "phase"; phase: "thinking" | "writing" | "tool"; tool?: string }
   | { type: "assistant" | "user"; blocks: Block[] }
@@ -43,7 +45,7 @@ export const listSessions = (limit = 200) => fetch(`/api/sessions?limit=${limit}
 export const loadSession = (id: string) => fetch(`/api/sessions/${id}`).then((r) => asJson<HistoryMessage[]>(r));
 
 export async function runTurn(
-  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string; debug?: boolean; attachments?: { path: string; mediaType: string }[]; workspace?: string; bot?: string; permissionMode?: "default" | "acceptEdits"; turnId?: string },
+  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string; debug?: boolean; attachments?: { path: string; mediaType: string }[]; workspace?: string; bot?: string; permissionMode?: Permission; turnId?: string },
   onEvent: (e: TurnEvent) => void,
   signal: AbortSignal,
 ) {
@@ -105,6 +107,11 @@ export const buildBrain = (b: { cwd: string; name?: string; title?: string; mode
 // Stop a running chat turn (leaving the page does not stop it; this does)
 export const stopTurn = (b: { turnId?: string; sessionId?: string | null }) =>
   fetch("/api/turn/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => asJson<{ stopped: boolean }>(r));
+export type Permission = "default" | "acceptEdits" | "bypassPermissions";
+export const answerApproval = (id: string, allow: boolean, always = false) =>
+  fetch(`/api/approvals/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ allow, always }) }).then((r) => asJson<{ ok: boolean }>(r));
+export const getApprovals = (session: string) =>
+  fetch(`/api/approvals?session=${session}`).then((r) => asJson<{ id: string; tool: string; input: unknown }[]>(r));
 export const getAuth = (cwd: string) => fetch(`/api/auth?cwd=${encodeURIComponent(cwd)}`).then((r) => asJson<AuthOptions>(r));
 
 export type HerdrAgent = { sessionId: string; pane: string; hsession?: string; status: string; title: string; name?: string; cwd?: string };
@@ -192,6 +199,7 @@ export type Config = {
   defaultModel?: string;
   defaultAuth?: string;
   defaultArgs?: string;
+  defaultPermission?: Permission;
   charterPath?: string;
   teamFilePath?: string;
   orphanSeconds?: number;
