@@ -247,6 +247,8 @@ function Tool({ item, latest = false }: { item: Extract<Item, { kind: "tool" }>;
   const pending = item.result === undefined;
   const peekText = pending ? toolSummary(item.name, item.input) : (item.result || "(no output)");
   const peekRef = useFollow(peekText, peek && open);
+  const readPath = item.name === "Read" ? String((item.input as { file_path?: string } | undefined)?.file_path ?? "") : "";
+  const readImage = readPath && /\.(png|jpe?g|gif|webp)$/i.test(readPath) && !item.isError ? { path: readPath, src: `/api/file?path=${encodeURIComponent(readPath)}` } : null;
   return (
     <div className="tool-row rounded-xl border border-line bg-bg text-[13px]">
       <button
@@ -262,6 +264,14 @@ function Tool({ item, latest = false }: { item: Extract<Item, { kind: "tool" }>;
         <span className="min-w-0 truncate font-mono text-[12px] text-faint">{toolSummary(item.name, item.input)}</span>
         <ChevronRight size={14} className={`ml-auto shrink-0 text-faint transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
       </button>
+      {readImage && (
+        // the picture the bot just looked at (Read of an image file): shown here too, click to zoom
+        <div className="border-t border-line px-3 py-2">
+          <a href={readImage.src} onClick={(e) => (e.preventDefault(), zoom(readImage.src, readImage.path))} title={readImage.path} className="inline-block cursor-zoom-in">
+            <img src={readImage.src} alt="" loading="lazy" className="max-h-64 max-w-full rounded-lg border border-line object-contain" />
+          </a>
+        </div>
+      )}
       <Fold open={open && peek}>
         <div className="border-t border-line px-3 py-2">
           <div ref={peekRef} className="h-[5.4em] overflow-hidden font-mono text-[12px] leading-[1.35] whitespace-pre-wrap text-soft [mask-image:linear-gradient(to_bottom,transparent,black_1.4em)]">
