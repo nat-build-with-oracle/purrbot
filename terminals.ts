@@ -1,0 +1,112 @@
+// Terminal view: the real Claude Code TUI for one session, in a PTY, streamed over a WebSocket.
+// Ideas taken from Heeler (ZingerLittleBee/Heeler, Apache-2.0), reimplemented here:
+//  - bytes that arrive before a view attaches are kept and replayed on attach (TerminalByteFeed);
+//  - one owner per terminal: a new attach takes over and the old view is told so (takeover);
+//  - the PTY outlives the view, so switching Chat -> Terminal -> Chat -> Terminal resumes the same process.
+import type { ServerWebSocket, Subprocess, Terminal } from "bun";
+
+const SCROLLBACK = 512 * 1024; // bytes kept for replay
+
+export type TermKey = string; // session id, or "new:<cwd>" for a fresh session
+
+export type TermSocketData = { key: TermKey; cwd: string; sessionId: string | null; cols: number; rows: number };
+
+type Term = {
+  key: TermKey;
+  proc: Subprocess;
+  terminal: Terminal;
+  buffer: Uint8Array[];
+  size: number;
+  owner: ServerWebSocket<TermSocketData> | null;
+  exitCode: number | null;
+  startedAt: number;
+};
+
+const terms = new Map<TermKey, Term>();
+
+function claudeCommand(sessionId: string | null): string[] {
+  const bin = process.env.PURRBOT_CLAUDE || "claude";
+  return sessionId ? [bin, "--resume", sessionId] : [bin];
+}
+
+function keep(t: Term, chunk: Uint8Array) {
+  t.buffer.push(chunk);
+  t.size += chunk.byteLength;
+  while (t.size > SCROLLBACK && t.buffer.length > 1) t.size -= t.buffer.shift()!.byteLength;
+}
+
+function start(d: TermSocketData): Term {
+  const t = { key: d.key, buffer: [], size: 0, owner: null, exitCode: null, startedAt: Date.now() } as unknown as Term;
+  t.proc = Bun.spawn(claudeCommand(d.sessionId), {
+    cwd: d.cwd,
+    env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+    terminal: {
+      cols: d.cols,
+      rows: d.rows,
+      data(_term, chunk) {
+        const copy = new Uint8Array(chunk);
+        keep(t, copy);
+        t.owner?.sendBinary(copy);
+      },
+    },
+  });
+  t.terminal = t.proc.terminal!;
+  t.proc.exited.then((code) => {
+    t.exitCode = code;
+    t.owner?.send(JSON.stringify({ type: "exit", code }));
+  });
+  terms.set(d.key, t);
+  return t;
+}
+
+export function termStatus() {
+  return [...terms.values()].map((t) => ({
+    key: t.key,
+    running: t.exitCode === null,
+    exitCode: t.exitCode,
+    attached: t.owner !== null,
+    startedAt: t.startedAt,
+  }));
+}
+
+export const termHandlers = {
+  open(ws: ServerWebSocket<TermSocketData>) {
+    let t = terms.get(ws.data.key);
+    if (t && t.exitCode !== null) {
+      terms.delete(ws.data.key);
+      t = undefined;
+    }
+    const fresh = !t;
+    if (!t) t = start(ws.data);
+    if (t.owner && t.owner !== ws) {
+      t.owner.send(JSON.stringify({ type: "takenover" }));
+      t.owner.close(4000, "taken over");
+    }
+    t.owner = ws;
+    ws.send(JSON.stringify({ type: "attached", fresh, pid: t.proc.pid, command: claudeCommand(ws.data.sessionId) }));
+    for (const chunk of t.buffer) ws.sendBinary(chunk);
+    t.terminal.resize(ws.data.cols, ws.data.rows);
+  },
+  message(ws: ServerWebSocket<TermSocketData>, msg: string | Buffer) {
+    const t = terms.get(ws.data.key);
+    if (!t || t.owner !== ws || t.exitCode !== null) return;
+    if (typeof msg !== "string") return void t.terminal.write(msg);
+    let m: { type?: string; data?: string; cols?: number; rows?: number };
+    try {
+      m = JSON.parse(msg);
+    } catch {
+      return;
+    }
+    if (m.type === "input" && typeof m.data === "string") t.terminal.write(m.data);
+    else if (m.type === "resize" && m.cols && m.rows) t.terminal.resize(Math.max(20, m.cols), Math.max(5, m.rows));
+    else if (m.type === "end") t.proc.kill();
+  },
+  close(ws: ServerWebSocket<TermSocketData>) {
+    const t = terms.get(ws.data.key);
+    if (t?.owner === ws) t.owner = null; // the process keeps running; reattach replays the buffer
+  },
+};
+
+export function endAll() {
+  for (const t of terms.values()) if (t.exitCode === null) t.proc.kill();
+}

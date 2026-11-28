@@ -2,19 +2,22 @@
 //   GET  /api/sessions          -> listSessions()            (load: pick a session)
 //   GET  /api/sessions/:id      -> getSessionMessages()      (load: its history)
 //   POST /api/turn              -> query() one turn, NDJSON  (start a new session, or resume one)
+//   GET  /api/info              -> server facts for the footer
+//   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getSessionMessages, listSessions, query } from "@anthropic-ai/claude-agent-sdk";
+import { endAll, type TermSocketData, termHandlers, termStatus } from "./terminals";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PURRBOT_PORT ?? 4747);
-const PUBLIC = join(import.meta.dir, "public");
+const PUBLIC = join(import.meta.dir, "dist");
 // Which claude binary runs the turns: PURRBOT_CLAUDE, else the SDK's bundled one.
 const CLAUDE = process.env.PURRBOT_CLAUDE || undefined;
 
-type Block = { type: string; text?: string; name?: string; input?: unknown; content?: unknown; thinking?: string };
+type Block = { type: string; text?: string; name?: string; input?: unknown; content?: unknown; thinking?: string; id?: string; tool_use_id?: string; is_error?: boolean };
 
 // Turn an Anthropic message body into small blocks the page can draw.
 function blocks(message: unknown): Block[] {
@@ -24,11 +27,11 @@ function blocks(message: unknown): Block[] {
   return content.map((b: Block) => {
     if (b.type === "text") return { type: "text", text: b.text };
     if (b.type === "thinking") return { type: "thinking", text: b.thinking };
-    if (b.type === "tool_use") return { type: "tool_use", name: b.name, input: b.input };
+    if (b.type === "tool_use") return { type: "tool_use", id: b.id, name: b.name, input: b.input };
     if (b.type === "tool_result") {
       const c = b.content;
       const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((x: Block) => x.text ?? "").join("\n") : "";
-      return { type: "tool_result", text: text.slice(0, 4000) };
+      return { type: "tool_result", toolUseId: b.tool_use_id, isError: Boolean(b.is_error), text: text.slice(0, 4000) };
     }
     return { type: b.type };
   });
@@ -52,7 +55,7 @@ async function sessions(url: URL) {
 
 async function history(id: string) {
   const messages = await getSessionMessages(id);
-  return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, blocks: blocks(m.message) })));
+  return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })));
 }
 
 function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: string; model?: string }) {
@@ -114,26 +117,55 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
   return new Response(stream, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
 }
 
-Bun.serve({
+// Only pages served from this machine may drive the API. A WebSocket has no CORS, so without this
+// any website open in the browser could type into the Claude Code terminal.
+function sameOrigin(req: Request) {
+  const origin = req.headers.get("origin");
+  if (!origin) return true; // curl and other non-browser clients
+  const host = new URL(origin).hostname;
+  return host === "127.0.0.1" || host === "localhost";
+}
+
+const server = Bun.serve<TermSocketData>({
   hostname: HOST,
   port: PORT,
   idleTimeout: 0,
-  async fetch(req) {
+  websocket: termHandlers,
+  async fetch(req, srv) {
     const url = new URL(req.url);
+    if (url.pathname.startsWith("/api/") && !sameOrigin(req)) return json({ error: "origin not allowed" }, 403);
     try {
+      if (url.pathname === "/api/term") {
+        const sessionId = url.searchParams.get("session");
+        if (sessionId && !/^[0-9a-f-]{36}$/.test(sessionId)) return json({ error: "bad session id" }, 400);
+        const cwd = expandDir(url.searchParams.get("cwd") ?? undefined);
+        if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return json({ error: `no such folder: ${cwd}` }, 400);
+        const cols = Number(url.searchParams.get("cols") ?? 100);
+        const rows = Number(url.searchParams.get("rows") ?? 30);
+        const data: TermSocketData = { key: sessionId ?? `new:${cwd}`, cwd, sessionId, cols, rows };
+        return srv.upgrade(req, { data }) ? undefined : json({ error: "upgrade failed" }, 400);
+      }
+      if (url.pathname === "/api/info") {
+        return json({ host: HOST, port: PORT, claude: CLAUDE ?? "bundled", gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
+      }
       if (url.pathname === "/api/sessions" && req.method === "GET") return await sessions(url);
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);
       if (m && req.method === "GET") return await history(m[1]);
       if (url.pathname === "/api/turn" && req.method === "POST") return turn(req, await req.json());
+      if (url.pathname.startsWith("/api/")) return json({ error: "not found" }, 404);
       const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
       if (!file.includes("..")) {
         const f = Bun.file(join(PUBLIC, file));
         if (await f.exists()) return new Response(f);
       }
-      return new Response("not found", { status: 404 });
+      // single-page app: unknown paths get the app shell
+      const shell = Bun.file(join(PUBLIC, "index.html"));
+      if (await shell.exists()) return new Response(shell);
+      return new Response("purrbot: run `bun run build` first", { status: 503 });
     } catch (err) {
       return json({ error: String((err as Error)?.message ?? err) }, 500);
     }
   },
 });
-console.log(`purrbot on http://${HOST}:${PORT}`);
+console.log(`purrbot on http://${server.hostname}:${server.port}`);
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { endAll(); process.exit(0); });

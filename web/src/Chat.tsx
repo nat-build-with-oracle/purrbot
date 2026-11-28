@@ -1,0 +1,226 @@
+import { ArrowUp, Brain, ChevronRight, CircleAlert, FolderOpen, Lock, Square } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Item, toolSummary } from "./transcript";
+import { markdown, shortPath } from "./util";
+
+export const Transcript = memo(function Transcript({ items, busy }: { items: Item[]; busy: boolean }) {
+  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+
+  useLayoutEffect(() => {
+    if (pinned.current) end.current?.scrollIntoView({ block: "end" });
+  }, [items]);
+
+  return (
+    <div
+      ref={box}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      }}
+      className="min-h-0 flex-1 overflow-y-auto"
+    >
+      <div className="mx-auto flex max-w-[760px] flex-col gap-5 px-6 pt-8 pb-10">
+        {items.map((it) => (
+          <Row key={it.id} item={it} />
+        ))}
+        {busy && !items.some((i) => i.kind === "assistant" && i.live) && <Purring />}
+        <div ref={end} />
+      </div>
+    </div>
+  );
+});
+
+function Row({ item }: { item: Item }) {
+  if (item.kind === "user")
+    return (
+      <div className="ml-auto max-w-[85%] rounded-2xl bg-user px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {item.text}
+      </div>
+    );
+  if (item.kind === "assistant")
+    return <div className="md [overflow-wrap:anywhere]" dangerouslySetInnerHTML={{ __html: markdown(item.text) }} />;
+  if (item.kind === "thinking") return <Thinking text={item.text} />;
+  if (item.kind === "tool") return <Tool item={item} />;
+  return (
+    <div className={`flex items-center gap-2 text-[12.5px] tabular ${item.tone === "error" ? "text-danger" : "text-faint"}`}>
+      {item.tone === "error" && <CircleAlert size={14} />}
+      {item.text}
+    </div>
+  );
+}
+
+function Thinking({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="text-[13.5px]">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="flex items-center gap-1.5 rounded-md text-faint hover:text-soft"
+        aria-expanded={open}
+      >
+        <Brain size={14} /> Thinking
+        <ChevronRight size={13} className={`transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && <div className="mt-2 border-l-0 pl-5 whitespace-pre-wrap text-soft">{text}</div>}
+    </div>
+  );
+}
+
+function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
+  const [open, setOpen] = useState(false);
+  const pending = item.result === undefined;
+  return (
+    <div className="rounded-xl border border-line bg-bg text-[13px]">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left hover:bg-side"
+      >
+        <span
+          className={`size-1.5 shrink-0 rounded-full ${pending ? "animate-pulse bg-ginger-fill" : item.isError ? "bg-danger" : "bg-[#4cae6a]"}`}
+        />
+        <span className="shrink-0 font-medium">{item.name}</span>
+        <span className="min-w-0 truncate font-mono text-[12px] text-faint">{toolSummary(item.name, item.input)}</span>
+        <ChevronRight size={14} className={`ml-auto shrink-0 text-faint transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && (
+        <div className="space-y-2 border-t border-line px-3 py-2.5">
+          <pre className="max-h-56 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap">
+            {JSON.stringify(item.input, null, 2)}
+          </pre>
+          {!pending && (
+            <pre
+              className={`max-h-72 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap ${item.isError ? "text-danger" : ""}`}
+            >
+              {item.result || "(no output)"}
+            </pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Purring() {
+  return (
+    <div className="flex items-center gap-2 text-[13px] text-faint">
+      <span className="flex gap-1">
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="size-1.5 animate-bounce rounded-full bg-ginger-fill" style={{ animationDelay: `${i * 120}ms` }} />
+        ))}
+      </span>
+      Working
+    </div>
+  );
+}
+
+export function Composer({
+  folder,
+  folderEditable,
+  onFolder,
+  model,
+  busy,
+  disabledReason,
+  placeholder,
+  onSend,
+  onStop,
+}: {
+  folder: string;
+  folderEditable: boolean;
+  onFolder: (f: string) => void;
+  model?: string;
+  busy: boolean;
+  disabledReason?: string;
+  placeholder: string;
+  onSend: (text: string) => void;
+  onStop: () => void;
+}) {
+  const [text, setText] = useState("");
+  const ta = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = ta.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+  }, [text]);
+
+  const send = () => {
+    const t = text.trim();
+    if (!t || busy || disabledReason) return;
+    onSend(t);
+    setText("");
+  };
+
+  return (
+    <div className="shrink-0 px-6 pb-5">
+      <div className="mx-auto max-w-[760px] rounded-2xl border border-line bg-bg shadow-[0_6px_24px_-12px_rgb(0_0_0/0.18)] focus-within:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]">
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px] text-soft">
+          <FolderOpen size={14} className="shrink-0" />
+          {folderEditable ? (
+            <input
+              value={folder}
+              onChange={(e) => onFolder(e.target.value)}
+              placeholder="~/path/to/project"
+              aria-label="Project folder for the new session"
+              className="min-w-0 flex-1 bg-transparent font-mono text-[12px] text-ink outline-none placeholder:text-faint"
+            />
+          ) : (
+            <span className="truncate font-mono text-[12px]" title={folder}>
+              {shortPath(folder) || "~"}
+            </span>
+          )}
+          <span className="ml-auto shrink-0 text-faint">{folderEditable ? "New session folder" : "Session folder"}</span>
+        </div>
+        <textarea
+          ref={ta}
+          value={text}
+          rows={2}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          placeholder={disabledReason ?? placeholder}
+          disabled={Boolean(disabledReason)}
+          className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none placeholder:text-faint disabled:cursor-not-allowed"
+        />
+        <div className="flex items-center gap-3 px-3 pb-3 text-[12.5px] text-soft">
+          <span className="flex items-center gap-1.5 pl-1" title="Tools that need permission are denied for now">
+            <Lock size={13} /> Default permissions
+          </span>
+          <span className="ml-auto truncate tabular">{model ?? "Claude Code default model"}</span>
+          {busy ? (
+            <button
+              type="button"
+              onClick={onStop}
+              aria-label="Stop the turn"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-ink text-bg hover:opacity-85"
+            >
+              <Square size={13} fill="currentColor" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={send}
+              disabled={!text.trim() || Boolean(disabledReason)}
+              aria-label="Send"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-ginger-fill text-ginger-ink transition-colors hover:bg-[#f09a45] disabled:bg-raise disabled:text-faint"
+            >
+              <ArrowUp size={18} strokeWidth={2.4} />
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="mx-auto mt-2 max-w-[760px] text-center text-[12px] text-faint">
+        Claude Code · runs on this computer · Shift + Enter for a new line
+      </p>
+    </div>
+  );
+}

@@ -1,0 +1,69 @@
+// Client for the purrbot server (server.ts). Same API as v0.1.
+
+export type SessionInfo = {
+  sessionId: string;
+  summary: string;
+  lastModified: number;
+  customTitle?: string;
+  firstPrompt?: string;
+  gitBranch?: string;
+  cwd?: string;
+  createdAt?: number;
+};
+
+export type Block =
+  | { type: "text"; text?: string }
+  | { type: "thinking"; text?: string }
+  | { type: "tool_use"; id?: string; name?: string; input?: unknown }
+  | { type: "tool_result"; toolUseId?: string; isError?: boolean; text?: string }
+  | { type: string };
+
+export type HistoryMessage = { role: "user" | "assistant" | "system"; uuid: string; model?: string; blocks: Block[] };
+
+export type TurnEvent =
+  | { type: "init"; sessionId: string; model: string; cwd: string; claudeCode?: string }
+  | { type: "delta"; text: string }
+  | { type: "assistant" | "user"; blocks: Block[] }
+  | { type: "result"; subtype: string; sessionId: string; ms: number; turns: number; denied?: string[] }
+  | { type: "error"; message: string };
+
+async function asJson<T>(r: Response): Promise<T> {
+  const body = await r.json();
+  if (!r.ok) throw new Error(body?.error ?? `HTTP ${r.status}`);
+  return body as T;
+}
+
+export const listSessions = (limit = 200) => fetch(`/api/sessions?limit=${limit}`).then((r) => asJson<SessionInfo[]>(r));
+
+export const loadSession = (id: string) => fetch(`/api/sessions/${id}`).then((r) => asJson<HistoryMessage[]>(r));
+
+export async function runTurn(
+  body: { prompt: string; cwd: string; sessionId?: string | null },
+  onEvent: (e: TurnEvent) => void,
+  signal: AbortSignal,
+) {
+  const r = await fetch("/api/turn", {
+    method: "POST",
+    signal,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok || !r.body) {
+    const err = await r.json().catch(() => ({}));
+    throw new Error(err?.error ?? `HTTP ${r.status}`);
+  }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i: number;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i);
+      buf = buf.slice(i + 1);
+      if (line) onEvent(JSON.parse(line) as TurnEvent);
+    }
+  }
+}
