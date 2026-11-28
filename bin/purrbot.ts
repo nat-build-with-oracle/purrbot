@@ -24,6 +24,7 @@
 //                                       ask another bot through the hub; the answer comes back to whoever ran this:
 //                                       inside a purrbot turn ($PURRBOT_TURN) as a new turn in that session,
 //                                       inside a herdr pane ($HERDR_PANE_ID) typed into the pane
+//                                       --no-reply: a report, the receiver's answer is not sent back
 //   purrbot reply <session> "<text>"   a live bot answers a session that asked it
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json),
@@ -266,7 +267,9 @@ if (cmd === "help" || flags.help) {
   if (!pos[1] || !pos[2]) die('send <bot> "<text>" [--to main|all|<session>] [--ws <id>]');
   const ws = wsId();
   // who am I: a purrbot turn (reply comes back to my session) or a herdr pane (typed into it)
-  const replyTo = process.env.PURRBOT_TURN
+  const replyTo = flags["no-reply"]
+    ? undefined
+    : process.env.PURRBOT_TURN
     ? { turn: process.env.PURRBOT_TURN }
     : process.env.HERDR_PANE_ID
       ? { pane: process.env.HERDR_PANE_ID, hsession: process.env.HERDR_SESSION || undefined }

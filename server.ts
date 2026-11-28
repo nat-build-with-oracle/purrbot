@@ -906,9 +906,19 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (!text) return json({ error: "empty" }, 400);
         // ⌘J to "all" from Nat: like sync - every worktree answers, purrbot collects the answers and hands them to
         // main, and main sums up and sends next steps (Nat: "no one make action" when each only answered in place)
+        // Nat's ⌘J to "all": every worktree gets it with the exact command to send its answer to main itself
+        // (Nat: "guide all to purrbot send to bce88ac2 ... it can!"); main gets each report as a turn
         if (String(b.to) === "all" && !replyTo) {
-          const sy = await startSync(b.ws!, bot, { ask: text.slice(0, 4000), from: typeof b.from === "string" ? b.from : "Nat" }, syncDeps);
-          return json({ sync: sy.id, main: sy.main, sent: sy.reports.map((r) => ({ session: r.session, branch: r.branch, how: r.via === "busy" ? "busy" : r.via === "live" ? "live" : "turn", note: r.via === "busy" ? "answering now" : undefined })) });
+          const sent = await sendTo(b.ws!, bot, "all", text.slice(0, 4000), syncDeps, undefined, typeof b.from === "string" ? b.from : "Nat", {
+            worktreesOnly: true,
+            guide: (mainId) =>
+              mainId
+                ? `(Do what is asked. Then send your answer to ${bot.name}'s main session yourself, with exactly this command:\n` +
+                  `purrbot send ${bot.id} "<your answer, a few lines>" --to ${mainId} --ws ${b.ws} --no-reply\n` +
+                  "Main collects every worktree's answer, sums up for Nat and sends next steps.)"
+                : "(Answer here in this session: Nat reads it in purrbot.)",
+          });
+          return json({ sent });
         }
         try {
           const sent = await sendTo(b.ws!, bot, String(b.to ?? "main"), text.slice(0, 8000), syncDeps, replyTo, typeof b.from === "string" ? b.from : undefined);

@@ -268,7 +268,7 @@ async function maybeDeliver(s: Sync, deps: SyncDeps, force = false) {
 }
 
 // ── ⌘J: one line to main, to all (main + every worktree), or to one session ─────────────────────────────
-export type SendResult = { session: string; branch: string | null; how: "turn" | "live" | "busy" | "error"; note?: string };
+export type SendResult = { session: string; branch: string | null; how: "turn" | "live" | "busy" | "queued" | "error"; note?: string };
 // replyTo: a herdr pane (the asker, e.g. an agent that ran `maw purr ask`). A one-shot turn's answer is typed back
 // there by purrbot itself, so the asked bot needs no tools; a live bot is told how to answer there.
 export type ReplyTo = { hsession?: string; pane: string } | { session: string };
@@ -288,14 +288,14 @@ export async function deliverToSession(session: string, text: string, deps: Sync
   return true;
 }
 
-export async function sendTo(wsId: string, bot: WsBot, to: string, text: string, deps: SyncDeps, replyTo?: ReplyTo, sender?: string) {
+export async function sendTo(wsId: string, bot: WsBot, to: string, text: string, deps: SyncDeps, replyTo?: ReplyTo, sender?: string, opts: { worktreesOnly?: boolean; guide?: (mainId: string | null) => string } = {}) {
   const tree = await botTree(wsId, bot, deps.writerOf);
   const targets: { id: string; cwd: string; branch: string | null; main: boolean }[] = [];
   for (const n of tree.nodes) {
     const id = n.main && tree.main ? tree.main : n.sessions[0].id;
     targets.push({ id, cwd: n.cwd, branch: n.branch, main: n.main });
   }
-  const chosen = to === "all" ? targets : to === "main" ? targets.filter((t) => t.id === tree.main) : targets.filter((t) => t.id === to);
+  const chosen = to === "all" ? targets.filter((t) => !(opts.worktreesOnly && t.main)) : to === "main" ? targets.filter((t) => t.id === tree.main) : targets.filter((t) => t.id === to);
   if (to === "main" && !chosen.length && tree.main) chosen.push({ id: tree.main, cwd: tree.bot.cwd, branch: null, main: true });
   // a bot with no session yet: its first session starts here (it becomes its main)
   if ((to === "main" || to === "all") && !chosen.length) chosen.push({ id: "", cwd: tree.bot.cwd, branch: null, main: true });
@@ -319,12 +319,16 @@ export async function sendTo(wsId: string, bot: WsBot, to: string, text: string,
     `(To tell ${bot.name}'s main session: purrbot send ${bot.id} "<text>" --ws ${wsId}`,
     ` · another bot: purrbot send <bot-id> "<text>" --ws ${wsId} · their answer comes back to you as a new turn.)`,
   ].join("");
-  const where = `\n${back}`;
+  const where = opts.guide ? `\n${opts.guide(tree.main)}` : `\n${back}`;
   const line = `[⌘J from ${from} → ${label}${count}] ${text}${where}`;
   return Promise.all(
     chosen.map(async (t): Promise<SendResult> => {
       const w = t.id ? deps.writerOf(t.id) : null;
-      if (w?.by === "chat") return { session: t.id, branch: t.branch, how: "busy", note: "answering now; send again when it is done" };
+      // answering something else: queue it, it goes in as the next turn (never dropped)
+      if (w?.by === "chat") {
+        void deliverToSession(t.id, line, deps);
+        return { session: t.id, branch: t.branch, how: "queued" as SendResult["how"], note: "answering now; goes in when it is done" };
+      }
       const liveLine = !replyTo
         ? `${line}\n(How: typed into your ${w?.by === "herdr" ? `herdr pane ${w.pane}` : "Terminal view"} by purrbot.)`
         : "session" in replyTo
