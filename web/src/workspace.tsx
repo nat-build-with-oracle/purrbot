@@ -157,7 +157,7 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
       <p className="px-2 pt-1 pb-1.5 text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">Bots</p>
       {teams.map((t) => {
         const bots = ws.bots
-          .filter((b) => (b.team ?? ws.name) === t && (!q || b.name.toLowerCase().includes(q) || (b.title ?? "").toLowerCase().includes(q)))
+          .filter((b) => (b.team ?? ws.name) === t && (!q || [b.name, b.title ?? "", ...(b.aliases ?? [])].some((n) => n.toLowerCase().includes(q))))
           .sort((a, b) => Number(Boolean(b.chief)) - Number(Boolean(a.chief)));
         if (!bots.length) return null;
         const isOpen = open[t] ?? (teams.length === 1 || Boolean(q) || bots.some((b) => b.id === activeBot));

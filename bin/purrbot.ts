@@ -16,6 +16,10 @@
 //   purrbot brain build <bot-id|folder> [--ws <id>]    streams the build log
 //   purrbot recall <bot-id|folder> "<question>" [--ws <id>]
 //   purrbot open [session-id]          prints the page URL
+//   purrbot tree <bot> [--ws <id>]                     main + worktree sessions: branch, git, who is writing
+//   purrbot sync <bot> [--ask "..."] [--minutes 6] [--no-wait]
+//                                       ask every worktree session, collect the reports, hand them to main
+//   purrbot report <sync-id> <session> "<text>"        a live worktree agent answers a sync (it is told to)
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json),
 // else "local" (This computer).
@@ -83,7 +87,7 @@ function die(msg: string): never {
 }
 const out = (v: unknown, pretty: () => void) => (asJson ? console.log(JSON.stringify(v, null, 2)) : pretty());
 
-type WsBot = { id: string; name: string; title?: string; cwd: string; model?: string; token?: string; soul?: string };
+type WsBot = { id: string; name: string; title?: string; cwd: string; model?: string; token?: string; soul?: string; aliases?: string[] };
 type Workspace = { id: string; name: string; bots: WsBot[] };
 
 // A bot is named by its id in the workspace, or given as a folder path.
@@ -91,7 +95,8 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   const id = wsId();
   if (id !== "local") {
     const ws = await api<Workspace>(`/api/workspaces/${id}`);
-    const bot = ws.bots.find((b) => b.id === ref || b.name.toLowerCase() === ref.toLowerCase() || b.cwd === resolve(ref));
+    const low = ref.toLowerCase();
+    const bot = ws.bots.find((b) => b.id === ref || b.cwd === resolve(ref) || [b.name, ...(b.aliases ?? [])].some((n) => n.toLowerCase() === low || n.toLowerCase().replace(/ oracle$/, "") === low));
     if (bot) return { cwd: bot.cwd, bot, ws };
   }
   const p = resolve(ref.replace(/^~(?=\/|$)/, homedir()));
@@ -224,6 +229,38 @@ if (cmd === "help" || flags.help) {
     console.log(`· ${r.hits.length} notes in ${r.ms} ms`);
     r.hits.forEach((h) => console.log(`\n## ${h.where} (${h.score.toFixed(2)})\n${h.text}`));
   });
+} else if (cmd === "tree") {
+  if (!pos[1]) die("tree <bot> [--ws <id>]");
+  const { bot, ws } = await resolveBot(pos[1]);
+  if (!bot || !ws) die("tree needs a workspace bot (purrbot ws use <id>)");
+  const t = await api<{ main: string | null; report: string }>(`/api/orchestra/tree?ws=${ws.id}&bot=${bot.id}`);
+  out(t, () => console.log(`main: ${t.main ?? "(none yet)"}\n\n${t.report}`));
+} else if (cmd === "sync") {
+  if (!pos[1]) die('sync <bot> [--ask "..."] [--minutes 6] [--no-wait]');
+  const { bot, ws } = await resolveBot(pos[1]);
+  if (!bot || !ws) die("sync needs a workspace bot (purrbot ws use <id>)");
+  type S = { id: string; main: string | null; reports: { session: string; branch: string | null; via: string; where: { machine: string; herdr?: string; pane?: string }; text: string | null; at: number | null }[]; delivered: null | { to?: string; error?: string } };
+  let s = await api<S>("/api/orchestra/sync", { ws: ws.id, bot: bot.id, ask: typeof flags.ask === "string" ? flags.ask : undefined, minutes: flags.minutes ? Number(flags.minutes) : undefined });
+  if (!asJson) console.log(`· sync ${s.id} → ${s.reports.length} worktree sessions of ${bot.name}, main ${s.main?.slice(0, 8) ?? "(none)"}`);
+  const shown = new Set<string>();
+  const show = () => {
+    for (const r of s.reports)
+      if (r.at !== null && !shown.has(r.session)) {
+        shown.add(r.session);
+        if (!asJson) console.log(`\n✓ ${r.branch ?? r.session.slice(0, 8)}  [${r.via} · ${r.where.machine}${r.where.herdr ? ` herdr ${r.where.herdr} ${r.where.pane}` : ""}]\n  ${(r.text ?? "").replace(/\s+/g, " ").slice(0, 400)}`);
+      }
+  };
+  show();
+  while (!flags["no-wait"] && !s.delivered) {
+    await new Promise((r) => setTimeout(r, 2000));
+    s = await api<S>(`/api/orchestra/sync/${s.id}`);
+    show();
+  }
+  out(s, () => console.log(s.delivered ? `\n→ ${"to" in s.delivered && s.delivered.to ? `delivered to ${s.delivered.to}` : `not delivered: ${s.delivered.error}`}` : `\n(not waiting) purrbot sync status: ${BASE}/api/orchestra/sync/${s.id}`));
+} else if (cmd === "report") {
+  if (!pos[1] || !pos[2] || !pos[3]) die('report <sync-id> <session> "<text>"');
+  const r = await api<{ waiting: number; delivered: unknown }>(`/api/orchestra/sync/${pos[1]}/report`, { session: pos[2], text: pos.slice(3).join(" ") });
+  out(r, () => console.log(`reported · ${r.waiting} still waiting${r.delivered ? " · sent to main" : ""}`));
 } else if (cmd === "open") {
   console.log(pos[1] ? `${BASE}/#/s/${pos[1]}` : `${BASE}/`);
 } else die(`unknown command "${cmd}" (purrbot help)`);

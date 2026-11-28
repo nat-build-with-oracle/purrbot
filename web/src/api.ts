@@ -180,6 +180,7 @@ export type WsBot = {
   cwd: string;
   token?: string;
   machine?: string | null;
+  aliases?: string[];
 };
 export type Workspace = {
   id: string;

@@ -10,20 +10,20 @@ const field = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-[1
 
 export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void }) {
   const { ws, reload } = useWorkspace();
-  const [form, setForm] = useState({ name: bot.name, title: bot.title ?? "", soul: bot.soul ?? "", model: bot.model ?? "", token: bot.token ?? "", cwd: bot.cwd });
+  const [form, setForm] = useState({ name: bot.name, aliases: (bot.aliases ?? []).join(", "), title: bot.title ?? "", soul: bot.soul ?? "", model: bot.model ?? "", token: bot.token ?? "", cwd: bot.cwd });
   const [models, setModels] = useState<ModelOption[]>([]);
   const [auth, setAuth] = useState<AuthOptions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    setForm({ name: bot.name, title: bot.title ?? "", soul: bot.soul ?? "", model: bot.model ?? "", token: bot.token ?? "", cwd: bot.cwd });
+    setForm({ name: bot.name, aliases: (bot.aliases ?? []).join(", "), title: bot.title ?? "", soul: bot.soul ?? "", model: bot.model ?? "", token: bot.token ?? "", cwd: bot.cwd });
   }, [bot]);
   useEffect(() => {
     getModels(bot.cwd, bot.token ? `token:${bot.token}` : "server").then(setModels).catch(() => {});
     getAuth(bot.cwd).then(setAuth).catch(() => {});
   }, [bot.cwd, bot.token]);
   const dirty =
-    form.name !== bot.name || form.title !== (bot.title ?? "") || form.soul !== (bot.soul ?? "") || form.model !== (bot.model ?? "") || form.token !== (bot.token ?? "") || form.cwd !== bot.cwd;
+    form.name !== bot.name || form.aliases !== (bot.aliases ?? []).join(", ") || form.title !== (bot.title ?? "") || form.soul !== (bot.soul ?? "") || form.model !== (bot.model ?? "") || form.token !== (bot.token ?? "") || form.cwd !== bot.cwd;
 
   const save = async () => {
     if (!ws) return;
@@ -56,6 +56,16 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
           <label className="block">
             Name
             <input className={field} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </label>
+          <label className="block">
+            Also called
+            <input
+              className={field}
+              value={form.aliases}
+              placeholder="Sai Samorn Oracle, สายสมร"
+              onChange={(e) => setForm({ ...form, aliases: e.target.value })}
+            />
+            <span className="mt-1 block text-[12px] text-faint">Other names, separated by commas: a nickname, a Thai name, its old name. Search and the CLI find it by any of them.</span>
           </label>
           <label className="block">
             Title

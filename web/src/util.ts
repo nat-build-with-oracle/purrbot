@@ -23,8 +23,16 @@ export function ago(ms: number) {
 
 marked.setOptions({ gfm: true, breaks: true });
 
-export function markdown(text: string) {
-  return DOMPurify.sanitize(marked.parse(text, { async: false }) as string);
+// links open in a new tab and never get the opener (the app stays where it is)
+DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (node.tagName === "A" && node.getAttribute("href")) {
+    node.setAttribute("target", "_blank");
+    node.setAttribute("rel", "noopener noreferrer");
+  }
+});
+// breaks: a single newline is a line break (what people type in the composer, and pasted reports)
+export function markdown(text: string, opts: { breaks?: boolean } = {}) {
+  return DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: Boolean(opts.breaks) }) as string);
 }
 
 export async function copyText(text: string) {

@@ -16,6 +16,7 @@ import { brainBuild, brainGraph, brainSearch, brainStatus, type Recall, recallPr
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
+import { addReport, botTree, findBot, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { herdrAgents, herdrArgs, moveFromHerdr, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
@@ -405,6 +406,39 @@ async function sendToLive(id: string, text: string) {
   return json({ sent: true, to: `herdr ${w.pane}` });
 }
 
+// Orchestra deps: one-shot SDK turns for sessions nobody has open (no process kept, no RAM), herdr / Terminal
+// typing for the ones that stay up (long runs: a main in herdr, a Discord body)
+const syncDeps: SyncDeps = {
+  writerOf: (id) => sessionWriter(id),
+  sendLive: async (id, text) => (await sendToLive(id, text)).ok,
+  turn: async ({ sessionId, cwd, prompt }) => {
+    const hit = botForPath(cwd || "/");
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/turn`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt, cwd, sessionId, permissionMode: "default", ...(hit ? { workspace: hit.workspace, bot: hit.bot.id, ...(hit.bot.token ? { auth: `token:${hit.bot.token}` } : {}) } : {}) }),
+    });
+    if (!r.ok || !r.body) throw new Error(`turn failed: HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
+    let words = "", rest = "", err = "";
+    const dec = new TextDecoder();
+    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+      rest += dec.decode(chunk, { stream: true });
+      const lines = rest.split("\n");
+      rest = lines.pop() ?? "";
+      for (const l of lines) {
+        try {
+          const e = JSON.parse(l);
+          if (e.type === "delta") words += e.text;
+          else if (e.type === "user") words = ""; // keep only the words after the last tool call
+          else if (e.type === "error") err = e.message;
+        } catch {}
+      }
+    }
+    if (!words.trim() && err) throw new Error(err);
+    return words.trim();
+  },
+};
+
 refreshClaude();
 
 // Only pages served from this machine may drive the API. A WebSocket has no CORS, so without this
@@ -761,6 +795,28 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         } catch (e) {
           return json({ error: (e as Error).message }, 400);
         }
+      }
+      // Orchestra: the bot's tree (main + worktrees), and sync = ask every worktree, collect, hand to main
+      if (url.pathname === "/api/orchestra/tree") {
+        const bot = findBot(url.searchParams.get("ws") ?? "", url.searchParams.get("bot") ?? "");
+        if (!bot) return json({ error: "no such bot in that workspace" }, 404);
+        const t = await botTree(url.searchParams.get("ws")!, bot, (id) => sessionWriter(id));
+        return json({ ...t, report: syncReport(t) });
+      }
+      if (url.pathname === "/api/orchestra/sync" && req.method === "POST") {
+        const b = (await req.json()) as { ws?: string; bot?: string; ask?: string; minutes?: number };
+        const bot = findBot(b.ws ?? "", b.bot ?? "");
+        if (!bot) return json({ error: "no such bot in that workspace" }, 404);
+        const s = await startSync(b.ws!, bot, { ask: b.ask, minutes: b.minutes }, syncDeps);
+        dlog("orchestra.sync", s.main, { id: s.id, bot: bot.id, worktrees: s.reports.length });
+        return json(s);
+      }
+      const om = url.pathname.match(/^\/api\/orchestra\/sync\/([a-z0-9]{6})(\/report)?$/);
+      if (om && !om[2]) return syncs.has(om[1]) ? json(syncs.get(om[1])) : json({ error: "no such sync" }, 404);
+      if (om && om[2] && req.method === "POST") {
+        const b = (await req.json()) as { session?: string; text?: string };
+        const s = addReport(om[1], String(b.session ?? ""), String(b.text ?? ""), syncDeps);
+        return s ? json({ ok: true, waiting: s.reports.filter((r) => r.at === null).length, delivered: s.delivered }) : json({ error: "no such sync or session" }, 404);
       }
       if (url.pathname.startsWith("/api/")) return json({ error: "not found" }, 404);
       const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);

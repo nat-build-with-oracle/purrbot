@@ -20,6 +20,7 @@ export type WsBot = {
   cwd: string;
   token?: string; // a maw token name
   machine?: string | null;
+  aliases?: string[]; // other names it answers to (old name, nickname, Thai name): search, CLI, routing
 };
 export type Workspace = {
   id: string;
@@ -203,7 +204,7 @@ export function resetPurrbot(what: { workspaces?: boolean; prefs?: boolean; uplo
 }
 
 // Edit one bot of a workspace (Bot settings). Only these fields; the soul keeps OpenBot's 2,000-character cap.
-export function updateBot(wsId: string, botId: string, patch: Partial<Pick<WsBot, "name" | "title" | "soul" | "model" | "token" | "cwd">>) {
+export function updateBot(wsId: string, botId: string, patch: Partial<Pick<WsBot, "name" | "title" | "soul" | "model" | "token" | "cwd">> & { aliases?: string[] | string }) {
   const ws = getWorkspace(wsId);
   if (!ws) throw new Error("no such workspace");
   const bot = ws.bots.find((b) => b.id === botId);
@@ -215,6 +216,11 @@ export function updateBot(wsId: string, botId: string, patch: Partial<Pick<WsBot
     if (k === "name" && !t) throw new Error("a bot needs a name");
     if (k === "cwd" && !t) throw new Error("a bot needs a folder");
     (bot as Record<string, unknown>)[k] = k === "soul" ? t.slice(0, SOUL_MAX) || undefined : t || undefined;
+  }
+  if (patch.aliases !== undefined) {
+    const list = (Array.isArray(patch.aliases) ? patch.aliases : String(patch.aliases).split(/[,\n]/)).map((a) => String(a).trim()).filter(Boolean);
+    const uniq = [...new Set(list)].filter((a) => a !== bot.name).slice(0, 12);
+    bot.aliases = uniq.length ? uniq.map((a) => a.slice(0, 60)) : undefined;
   }
   if (bot.cwd) bot.cwd = bot.cwd.replace(/^~/, homedir());
   writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));

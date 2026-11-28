@@ -59,9 +59,10 @@ export const Transcript = memo(function Transcript({
 function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
   if (item.kind === "user")
     return (
-      <div className="ml-auto max-w-[85%] rounded-2xl bg-user px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {item.text}
-      </div>
+      <div
+        className="md md-user ml-auto max-w-[85%] rounded-2xl bg-user px-4 py-2.5 [overflow-wrap:anywhere]"
+        dangerouslySetInnerHTML={{ __html: markdown(item.text, { breaks: true }) }}
+      />
     );
   if (item.kind === "assistant")
     return (
