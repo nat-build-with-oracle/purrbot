@@ -21,7 +21,7 @@ import { statusOf, titleOf } from "./lib";
 import { SessionList } from "./SessionList";
 import { Cat } from "./cat";
 import { Section } from "./ui";
-import { shortPath } from "./util";
+import { ago, shortPath } from "./util";
 import type { Prefs } from "./api";
 
 const KEY = "purrbot-workspace";
@@ -127,16 +127,31 @@ export function WorkspaceSwitcher() {
 }
 
 // Sidebar of a team workspace: its teams and bots (chief first).
-export function WorkspaceTree({ sessions, herdr, filter, activeBot }: { sessions: SessionInfo[]; herdr: HerdrAgent[]; filter: string; activeBot: string | null }) {
+export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSession = null }: {
+  sessions: SessionInfo[];
+  herdr: HerdrAgent[];
+  filter: string;
+  activeBot: string | null;
+  activeSession?: string | null;
+}) {
   const menu = useMenu();
   const actions = useActions();
   const { ws } = useWorkspace();
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [allRecent, setAllRecent] = useState(false);
   if (!ws) return <p className="px-2 py-2 text-[13px] text-faint">Loading workspace…</p>;
   const q = filter.trim().toLowerCase();
   const teams = [...new Set(ws.bots.map((b) => b.team ?? ws.name))];
+  const byId = new Map(ws.bots.map((b) => [b.id, b]));
+  const prefix = tagPrefix(ws.id);
+  const recent = sessions
+    .filter((x) => x.tag?.startsWith(prefix) && byId.has(x.tag.slice(prefix.length)))
+    .filter((x) => !q || titleOf(x).toLowerCase().includes(q))
+    .sort((a, b) => b.lastModified - a.lastModified);
+  const live = new Set(herdr.map((h) => h.sessionId).filter(Boolean));
   return (
     <div>
+      <p className="px-2 pt-1 pb-1.5 text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">Bots</p>
       {teams.map((t) => {
         const bots = ws.bots
           .filter((b) => (b.team ?? ws.name) === t && (!q || b.name.toLowerCase().includes(q) || (b.title ?? "").toLowerCase().includes(q)))
@@ -179,6 +194,33 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot }: { sessions
           </div>
         );
       })}
+      <div className="mt-5 flex items-center px-2 pb-1.5">
+        <p className="text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">Recent sessions</p>
+        {recent.length > 0 && <span className="ml-2 text-[11.5px] text-faint tabular">{recent.length}</span>}
+      </div>
+      {!recent.length && <p className="px-2 py-1 text-[12.5px] text-faint">No session yet. Open a bot and start one.</p>}
+      {recent.slice(0, allRecent ? 50 : 5).map((x) => {
+        const b = byId.get(x.tag!.slice(prefix.length))!;
+        const on = x.sessionId === activeSession;
+        return (
+          <a
+            key={x.sessionId}
+            href={`#/s/${x.sessionId}`}
+            onContextMenu={(e) => menu.open(e, actions.forSession(x))}
+            title={`${b.name} · created ${new Date(x.createdAt ?? x.lastModified).toLocaleString()} · updated ${new Date(x.lastModified).toLocaleString()}`}
+            className={`flex items-center gap-2 rounded-md py-1.5 pr-2 pl-2 ${on ? "bg-ink text-bg" : "hover:bg-raise"}`}
+          >
+            <BotAvatar of={b.cwd} size={18} live={live.has(x.sessionId)} />
+            <span className="min-w-0 flex-1 truncate text-[13px]">{titleOf(x)}</span>
+            <span className={`shrink-0 text-[11px] tabular ${on ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
+          </a>
+        );
+      })}
+      {recent.length > 5 && (
+        <button type="button" onClick={() => setAllRecent(!allRecent)} className="px-2 py-1 text-[12px] text-faint hover:text-ink">
+          {allRecent ? "Show fewer" : `Show all ${recent.length}`}
+        </button>
+      )}
     </div>
   );
 }
