@@ -654,9 +654,23 @@ function Sidebar({
         {error && <p className="px-3 py-2 text-[13px] text-danger">Could not list sessions: {error}</p>}
         {!sessions && !error && <p className="px-3 py-2 text-[13px] text-faint">Loading sessions…</p>}
         {sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
-        {groups.map((g, i) => {
+        {mode === "bots" ? (
+          <BotTree
+            groups={groups}
+            herdr={herdr}
+            activeId={activeId}
+            activeBot={activeBot}
+            open={open}
+            setOpen={setOpen}
+            filter={filter}
+            prefs={prefs}
+            onPin={onPin}
+          />
+        ) : (
+          groups.map((g, i) => {
+
           const isOpen = open[g.key] ?? (g.key === activeBot || Boolean(filter));
-          const header = mode === "bots" && (i === 0 || groups[i - 1].kind !== g.kind);
+          const header = false;
           return (
             <div key={g.key} className="mt-0.5">
               {header && (
@@ -681,7 +695,7 @@ function Sidebar({
                 <div className="pb-1 pl-6">
                   {(mode === "folders" ? [{ worktree: null, sessions: g.sessions.slice(0, 16) }] : byWorktree(g.sessions.slice(0, 16))).map((w) => (
                     <div key={w.worktree ?? "(root)"}>
-                      {mode === "bots" && (w.worktree || g.worktrees > 0) && (
+                      {false && (
                         <p className="flex items-center gap-1.5 truncate px-2 pt-1.5 pb-0.5 text-[11.5px] text-faint" title={w.worktree ?? "repo"}>
                           <GitBranch size={11} className="shrink-0" />
                           <span className="truncate">{w.worktree ?? "main checkout"}</span>
@@ -728,7 +742,8 @@ function Sidebar({
               )}
             </div>
           );
-        })}
+        })
+        )}
       </div>
       <footer className="shrink-0 border-t border-line px-5 py-3 text-[12px] text-faint">
         <p className="flex items-center gap-2 font-medium text-soft">
@@ -1127,5 +1142,115 @@ function Crumb({ href, label }: { href: string; label: string }) {
       <ChevronRight size={14} className="rotate-180" />
       <span className="max-w-[140px] truncate">{label}</span>
     </a>
+  );
+}
+
+// Bots mode, drawn like the herdr sidebar: a status ring and the repo, its branch underneath,
+// worktrees hanging off it on tree lines. A row opens its sessions; the name of a repo opens the bot page.
+function statusOf(sessions: SessionInfo[], herdr: HerdrAgent[]) {
+  const live = herdr.filter((a) => sessions.some((s) => s.sessionId === a.sessionId));
+  if (live.some((a) => a.status === "blocked")) return { glyph: "●", cls: "text-ginger-fill", label: "needs you" };
+  if (live.some((a) => a.status === "working")) return { glyph: "◐", cls: "text-[#d9a400]", label: "working" };
+  if (live.length) return { glyph: "○", cls: "text-[#4cae6a]", label: "idle in herdr" };
+  return { glyph: "○", cls: "text-faint", label: "not running" };
+}
+
+function BotTree({
+  groups,
+  herdr,
+  activeId,
+  activeBot,
+  open,
+  setOpen,
+  filter,
+  prefs,
+  onPin,
+}: {
+  groups: Group[];
+  herdr: HerdrAgent[];
+  activeId: string | null;
+  activeBot: string;
+  open: Record<string, boolean>;
+  setOpen: (o: Record<string, boolean>) => void;
+  filter: string;
+  prefs: Prefs;
+  onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
+}) {
+  const liveIds = new Set(herdr.map((a) => a.sessionId));
+  const sessionRows = (list: SessionInfo[], indent: string) =>
+    list.slice(0, 10).map((s) => (
+      <a
+        key={s.sessionId}
+        href={`#/s/${s.sessionId}`}
+        className={`group flex items-center gap-2 rounded-md py-1 pr-2 font-sans text-[12.5px] ${indent} ${
+          s.sessionId === activeId ? "bg-ginger-wash text-ink" : "text-soft hover:bg-raise hover:text-ink"
+        }`}
+      >
+        <span className={`size-1.5 shrink-0 rounded-full ${liveIds.has(s.sessionId) ? "bg-[#4cae6a]" : "bg-line"}`} />
+        <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>
+        <PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />
+        <span className="shrink-0 text-[11px] text-faint tabular">{ago(s.lastModified)}</span>
+      </a>
+    ));
+  return (
+    <div className="font-mono text-[13px]">
+      {groups.map((g, gi) => {
+        const header = gi === 0 || groups[gi - 1].kind !== g.kind;
+        const parts = byWorktree(g.sessions);
+        const root = parts.find((p) => p.worktree === null);
+        const trees = parts.filter((p) => p.worktree !== null);
+        const st = statusOf(g.sessions, herdr);
+        const k = `${g.key}::root`;
+        const isOpen = open[k] ?? Boolean(filter || (root && root.sessions.some((s) => s.sessionId === activeId)));
+        const branch = root?.sessions[0]?.gitBranch; // the repo checkout's own branch; worktrees carry theirs
+        return (
+          <div key={g.key}>
+            {header && (
+              <p className="px-2 pt-3 pb-1 font-sans text-[12px] font-medium text-faint">{g.kind === "oracle" ? "Oracles" : "Folders"}</p>
+            )}
+            <div
+              className={`group flex cursor-pointer items-start gap-2 rounded-md px-2 py-1 hover:bg-raise ${g.key === activeBot ? "bg-raise/60" : ""}`}
+              onClick={() => setOpen({ ...open, [k]: !isOpen })}
+              title={`${g.folder} · ${st.label}`}
+            >
+              <span className={`w-3 shrink-0 text-center leading-5 ${st.cls}`}>{st.glyph}</span>
+              <span className="min-w-0 flex-1">
+                <a
+                  href={`#/bot/${encodeURIComponent(g.key)}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="block truncate leading-5 text-ink hover:underline"
+                >
+                  {g.kind === "oracle" ? g.name.replace(/ Oracle$/, "").toLowerCase().replace(/ /g, "-") + "-oracle" : g.name}
+                </a>
+                {branch && <span className="block truncate text-[12px] leading-4 text-faint">{branch}</span>}
+              </span>
+              <PinButton on={prefs.pinnedFolders.includes(g.key)} label="bot" onClick={() => onPin("pinnedFolders", g.key)} />
+            </div>
+            {isOpen && root && sessionRows(root.sessions, "pl-7")}
+            {trees.map((t, ti) => {
+              const tk = `${g.key}::${t.worktree}`;
+              const tOpen = open[tk] ?? Boolean(filter || t.sessions.some((s) => s.sessionId === activeId));
+              const ts = statusOf(t.sessions, herdr);
+              const last = ti === trees.length - 1;
+              return (
+                <div key={tk}>
+                  <div
+                    className="flex cursor-pointer items-center gap-1.5 rounded-md py-0.5 pr-2 pl-4 hover:bg-raise"
+                    onClick={() => setOpen({ ...open, [tk]: !tOpen })}
+                    title={`${t.sessions[0].cwd} · ${ts.label}`}
+                  >
+                    <span className="shrink-0 text-faint">{last ? "└─" : "├─"}</span>
+                    <span className={`w-3 shrink-0 text-center ${ts.cls}`}>{ts.glyph}</span>
+                    <span className="min-w-0 flex-1 truncate text-soft">{t.worktree}</span>
+                    <span className="text-[11px] text-faint tabular">{t.sessions.length}</span>
+                  </div>
+                  {tOpen && <div className="font-sans">{sessionRows(t.sessions, "pl-12")}</div>}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
   );
 }

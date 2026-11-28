@@ -34,6 +34,8 @@ type Term = {
   exitCode: number | null;
   startedAt: number;
   orphanTimer?: ReturnType<typeof setTimeout>;
+  cols: number;
+  rows: number;
 };
 
 const terms = new Map<TermKey, Term>();
@@ -45,7 +47,7 @@ function keep(t: Term, chunk: Uint8Array) {
 }
 
 function start(d: TermSocketData): Term {
-  const t = { key: d.key, buffer: [], size: 0, owner: null, exitCode: null, startedAt: Date.now() } as unknown as Term;
+  const t = { key: d.key, buffer: [], size: 0, owner: null, exitCode: null, startedAt: Date.now(), cols: d.cols, rows: d.rows } as unknown as Term;
   t.proc = Bun.spawn(d.argv, {
     cwd: d.cwd,
     env: { ...d.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
@@ -94,8 +96,19 @@ export const termHandlers = {
     t.owner = ws;
     clearTimeout(t.orphanTimer);
     ws.send(JSON.stringify({ type: "attached", fresh, pid: t.proc.pid, command: ws.data.label }));
-    for (const chunk of t.buffer) ws.sendBinary(chunk);
-    t.terminal.resize(ws.data.cols, ws.data.rows);
+    const { cols, rows } = ws.data;
+    if (fresh || (cols === t.cols && rows === t.rows)) {
+      for (const chunk of t.buffer) ws.sendBinary(chunk); // same geometry: the kept bytes draw true
+    } else {
+      // Another size: the kept bytes were laid out for other columns and would land scattered.
+      // Skip them and make the TUI repaint itself at the new size (a resize nudge = SIGWINCH).
+      t.buffer = [];
+      t.size = 0;
+      t.terminal.resize(Math.max(20, cols - 1), rows);
+    }
+    t.cols = cols;
+    t.rows = rows;
+    setTimeout(() => t.exitCode === null && t.terminal.resize(cols, rows), 30);
   },
   message(ws: ServerWebSocket<TermSocketData>, msg: string | Buffer) {
     const t = terms.get(ws.data.key);
@@ -108,7 +121,11 @@ export const termHandlers = {
       return;
     }
     if (m.type === "input" && typeof m.data === "string") t.terminal.write(m.data);
-    else if (m.type === "resize" && m.cols && m.rows) t.terminal.resize(Math.max(20, m.cols), Math.max(5, m.rows));
+    else if (m.type === "resize" && m.cols && m.rows) {
+      t.cols = Math.max(20, m.cols);
+      t.rows = Math.max(5, m.rows);
+      t.terminal.resize(t.cols, t.rows);
+    }
     else if (m.type === "end") t.proc.kill();
   },
   close(ws: ServerWebSocket<TermSocketData>) {
