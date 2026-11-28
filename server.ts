@@ -584,7 +584,6 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         // the same build, streamed as NDJSON: every line maw brain prints, then the result
         const b = (await req.json()) as { cwd?: string; name?: string; title?: string; model?: string; workspace?: string };
         const folder = expandDir(b.cwd ?? "");
-        if (!existsSync(folder)) return json({ error: `no such folder: ${folder}` }, 400);
         const ws = b.workspace ? getWorkspace(b.workspace) : null;
         const enc = new TextEncoder();
         return new Response(

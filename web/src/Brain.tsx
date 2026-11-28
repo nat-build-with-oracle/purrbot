@@ -38,7 +38,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-semibold">Brain</p>
           <p className="text-[13px] text-soft">
-            {!st ? "…" : st.built ? `${st.points} notes searchable by meaning · built ${Number.isNaN(builtAt) ? "" : ago(builtAt)} · ${st.on ? "recalled before every chat turn" : "recall off"}` : "Not built yet. Its ψ/ notes become a brain it can recall from."}
+            {st?.here === false ? "This bot's folder is on another machine, so its brain is built there." : !st ? "…" : st.built ? `${st.points} notes searchable by meaning · built ${Number.isNaN(builtAt) ? "" : ago(builtAt)} · ${st.on ? "recalled before every chat turn" : "recall off"}` : "Not built yet. Its ψ/ notes become a brain it can recall from."}
           </p>
         </div>
         {st?.built && (
@@ -53,7 +53,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
             <span className={`absolute top-0.5 size-5 rounded-full bg-bg shadow transition-[left] ${st.on ? "left-[22px]" : "left-0.5"}`} />
           </button>
         )}
-        <button type="button" onClick={build} disabled={busy} className="rounded-full border border-line px-4 py-1.5 text-[13.5px] font-medium hover:bg-side disabled:text-faint">
+        <button type="button" onClick={build} disabled={busy || st?.here === false} className="rounded-full border border-line px-4 py-1.5 text-[13.5px] font-medium hover:bg-side disabled:text-faint">
           {busy ? "Building…" : st?.built ? "Rebuild" : "Build brain"}
         </button>
       </div>

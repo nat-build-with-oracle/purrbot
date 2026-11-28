@@ -2,7 +2,7 @@
 // EmbeddingGemma on this machine). Built at the end of an awakening, rebuilt on demand. Before a chat turn,
 // purrbot searches the brain with the user's message and hands the hits to Claude Code as context.
 // Whether a bot uses its brain is kept in its folder: .purrbot/bot.json { "brain": false } turns it off.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { baseEnv } from "./env";
 import { dlog } from "./debug";
@@ -10,7 +10,7 @@ import { dlog } from "./debug";
 const MAW = Bun.which("maw") ?? "maw";
 const MIN_SCORE = 0.25; // weaker hits are noise for a short brain
 
-export type BrainStatus = { project: boolean; built: boolean; on: boolean; points?: number; builtAt?: string; seconds?: number; port?: number };
+export type BrainStatus = { here?: boolean; project: boolean; built: boolean; on: boolean; points?: number; builtAt?: string; seconds?: number; port?: number };
 export type Recall = { brain: string; where: string; score: number; text: string };
 
 function botFile(cwd: string): Record<string, unknown> {
@@ -28,6 +28,7 @@ export function brainStatus(cwd: string): BrainStatus {
   } catch {}
   const built = Boolean(meta?.last_build?.points);
   return {
+    here: existsSync(cwd),
     project: Boolean(meta),
     built,
     on: built && botFile(cwd).brain !== false,
@@ -93,11 +94,54 @@ function writeOrigin(seed: Seed) {
   writeFileSync(f, lines.join("\n") + "\n");
 }
 
+// Where a bot's notes really are. A workspace bot often points at a sandbox folder with an empty ψ/, and
+// the ghq tree can hold several repos of the same name (an empty mirror next to the real one), so every
+// candidate ψ/ is measured and the one with the most notes wins.
+export type Source = { path: string; repo: string; notes: number; bytes: number };
+export function brainSources(folder: string, name: string): Source[] {
+  const base = folder.replace(/\/+$/, "").split("/").pop() ?? "";
+  const slug = name.toLowerCase().replace(/\s+oracle$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const want = new Set([base, slug ? `${slug}-oracle` : ""].filter(Boolean));
+  const repos = new Set<string>([folder]);
+  const g = Bun.spawnSync(["ghq", "list", "-p"], { stdout: "pipe", stderr: "pipe", env: baseEnv() });
+  for (const line of g.stdout.toString().split("\n")) if (want.has(line.split("/").pop() ?? "")) repos.add(line.trim());
+  const seen = new Set<string>(), out: Source[] = [];
+  for (const repo of repos) {
+    const psi = join(repo, "ψ");
+    if (!existsSync(psi)) continue;
+    let real = psi;
+    try {
+      real = realpathSync(psi);
+    } catch {}
+    if (seen.has(real)) continue;
+    seen.add(real);
+    let notes = 0;
+    for (const _ of new Bun.Glob("**/*.md").scanSync({ cwd: real, followSymlinks: true, onlyFiles: true })) if (++notes >= 200_000) break;
+    const du = Bun.spawnSync(["du", "-sk", real], { stdout: "pipe", stderr: "pipe" });
+    out.push({ path: real, repo, notes, bytes: Number(du.stdout.toString().split(/\s/)[0] || 0) * 1024 });
+  }
+  return out.sort((a, b) => b.notes - a.notes);
+}
+
+const human = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`);
+
 export async function brainBuild(seed: Seed, onLine?: (line: string) => void): Promise<BrainStatus & { log: string[] }> {
   const log: string[] = [];
-  writeOrigin(seed);
-  if (!existsSync(join(seed.folder, ".brain", "brain.json"))) {
-    const r = await run(["init", `--name=${seed.name}`, "--input=ψ", "--kind=md"], seed.folder, 30_000, onLine);
+  if (!existsSync(seed.folder)) throw new Error(`this bot's folder is not on this machine: ${seed.folder}`);
+  const sources = brainSources(seed.folder, seed.name);
+  for (const [i, src] of sources.entries()) onLine?.(`source ${i === 0 ? "✓" : "·"} ${src.path}  (${src.notes.toLocaleString()} notes, ${human(src.bytes)})`);
+  const own = join(seed.folder, "ψ");
+  const best = sources[0] && sources[0].notes > 3 ? sources[0] : null;
+  const input = best && best.repo !== seed.folder ? best.path : "ψ";
+  if (input === "ψ") writeOrigin(seed); // the seed note only ever goes into the bot's own folder, never into another repo
+  onLine?.(input === "ψ" ? `reading ${own}` : `reading the real notes at ${input}`);
+  const meta = join(seed.folder, ".brain", "brain.json");
+  let current: string[] = [];
+  try {
+    current = JSON.parse(readFileSync(meta, "utf8")).inputs ?? [];
+  } catch {}
+  if (!existsSync(meta) || current.join() !== input) {
+    const r = await run(["init", `--name=${seed.name}`, `--input=${input}`, "--kind=md", ...(existsSync(meta) ? ["--force"] : [])], seed.folder, 30_000, onLine);
     log.push(...r.out.trim().split("\n").slice(0, 1));
     if (r.code !== 0) throw new Error((r.err || r.out).trim().split("\n").pop() || "maw brain init failed");
   }
@@ -105,7 +149,7 @@ export async function brainBuild(seed: Seed, onLine?: (line: string) => void): P
   if (onLine) {
     let n = 0;
     const glob = new Bun.Glob("**/*.md");
-    for await (const f of glob.scan({ cwd: join(seed.folder, "ψ"), followSymlinks: true, onlyFiles: true, dot: false })) {
+    for await (const f of glob.scan({ cwd: input === "ψ" ? own : input, followSymlinks: true, onlyFiles: true, dot: false })) {
       n++;
       if (n <= 400 || n % 100 === 0) onLine(`scan: ${f}`);
     }
@@ -116,7 +160,10 @@ export async function brainBuild(seed: Seed, onLine?: (line: string) => void): P
   const tail = (r.out + r.err).trim().split("\n");
   log.push(...tail.filter((l) => /chunks|topics|islands|brain ->/.test(l)).slice(0, 4));
   dlog("app.brain.build", null, { folder: seed.folder, code: r.code, ms: Date.now() - t0 });
-  if (r.code !== 0) throw new Error(tail.pop() || "maw brain build failed");
+  if (r.code !== 0) {
+    const few = tail.find((l) => /too few for a map/.test(l));
+    throw new Error(few ? `${few.replace(/^.*?(only \d+ chunks)/, "$1")}: this bot has almost no notes yet. Talk to it, or awaken it, and build again.` : tail.pop() || "maw brain build failed");
+  }
   return { ...brainStatus(seed.folder), log };
 }
 
