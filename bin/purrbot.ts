@@ -1,0 +1,229 @@
+#!/usr/bin/env bun
+// purrbot CLI: drive the local purrbot server from a terminal (or from another agent).
+// It only calls the server's HTTP API (http://127.0.0.1:4747 by default, PURRBOT_URL to change).
+//
+//   purrbot status
+//   purrbot ws [ls] | ws new <name> | ws use <id> | ws show [id]
+//   purrbot bots [--ws <id>]
+//   purrbot add <folder> [--ws <id>] [--title "..."]
+//   purrbot sessions [--ws <id>] [--limit 20]
+//   purrbot ask <bot-id|folder> "<message>" [--ws <id>] [--session <id>] [--model <m>] [--edits] [--json]
+//   purrbot stop <session-id>
+//   purrbot herdr                       live Claude Code panes in every herdr session
+//   purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
+//   purrbot file <session-id> [--ws <id>]
+//   purrbot brain <bot-id|folder> [--ws <id>]          status
+//   purrbot brain build <bot-id|folder> [--ws <id>]    streams the build log
+//   purrbot recall <bot-id|folder> "<question>" [--ws <id>]
+//   purrbot open [session-id]          prints the page URL
+//
+// The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json),
+// else "local" (This computer).
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
+const CFG = join(homedir(), ".config", "purrbot", "cli.json");
+const cfg = (): { workspace?: string } => {
+  try {
+    return JSON.parse(readFileSync(CFG, "utf8"));
+  } catch {
+    return {};
+  }
+};
+
+// args: positionals + --flags (a flag followed by a non-flag takes it as its value)
+const argv = process.argv.slice(2);
+const pos: string[] = [];
+const flags: Record<string, string | true> = {};
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a.startsWith("--")) {
+    const [k, v] = a.slice(2).split("=", 2);
+    flags[k] = v ?? (argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : true);
+  } else pos.push(a);
+}
+const wsId = () => String(flags.ws ?? cfg().workspace ?? "local");
+const asJson = Boolean(flags.json);
+
+async function api<T = unknown>(path: string, body?: unknown, method?: string): Promise<T> {
+  const r = await fetch(BASE + path, {
+    method: method ?? (body === undefined ? "GET" : "POST"),
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => null);
+  if (!r) die(`purrbot server is not answering at ${BASE} (start it: bun server.ts)`);
+  const text = await r.text();
+  let data: unknown = text;
+  try {
+    data = JSON.parse(text);
+  } catch {}
+  if (!r.ok) die((data as { error?: string })?.error ?? `HTTP ${r.status}`);
+  return data as T;
+}
+
+async function* ndjson(path: string, body: unknown) {
+  const r = await fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r) die(`purrbot server is not answering at ${BASE}`);
+  if (!r.ok || !r.body) die(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
+  const dec = new TextDecoder();
+  let buf = "";
+  for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+    buf += dec.decode(chunk, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop() ?? "";
+    for (const l of lines) if (l.trim()) yield JSON.parse(l) as Record<string, any>;
+  }
+}
+
+function die(msg: string): never {
+  console.error(`purrbot: ${msg}`);
+  process.exit(1);
+}
+const out = (v: unknown, pretty: () => void) => (asJson ? console.log(JSON.stringify(v, null, 2)) : pretty());
+
+type WsBot = { id: string; name: string; title?: string; cwd: string; model?: string; token?: string; soul?: string };
+type Workspace = { id: string; name: string; bots: WsBot[] };
+
+// A bot is named by its id in the workspace, or given as a folder path.
+async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?: Workspace }> {
+  const id = wsId();
+  if (id !== "local") {
+    const ws = await api<Workspace>(`/api/workspaces/${id}`);
+    const bot = ws.bots.find((b) => b.id === ref || b.name.toLowerCase() === ref.toLowerCase() || b.cwd === resolve(ref));
+    if (bot) return { cwd: bot.cwd, bot, ws };
+  }
+  const p = resolve(ref.replace(/^~(?=\/|$)/, homedir()));
+  if (!existsSync(p)) die(`no bot "${ref}" in workspace ${id}, and no such folder`);
+  return { cwd: p };
+}
+
+const cmd = pos[0] ?? "help";
+
+if (cmd === "help" || flags.help) {
+  console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 22).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+} else if (cmd === "status") {
+  const info = await api<Record<string, unknown>>("/api/info");
+  const herdr = await api<unknown[]>("/api/herdr");
+  out({ server: BASE, workspace: wsId(), info, herdrPanes: herdr.length }, () => {
+    console.log(`server     ${BASE}`);
+    console.log(`workspace  ${wsId()}`);
+    console.log(`gateway    ${info.gateway ?? "-"}`);
+    console.log(`terminals  ${(info.terminals as unknown[] | undefined)?.length ?? 0}`);
+    console.log(`herdr      ${herdr.length} live Claude Code panes`);
+  });
+} else if (cmd === "ws") {
+  const sub = pos[1] ?? "ls";
+  if (sub === "ls") {
+    const list = await api<{ id: string; name: string; kind: string; bots?: number }[]>("/api/workspaces");
+    out(list, () => list.forEach((w) => console.log(`${w.id === wsId() ? "*" : " "} ${w.id.padEnd(28)} ${String(w.bots ?? "").padStart(4)}  ${w.name}`)));
+  } else if (sub === "new") {
+    if (!pos[2]) die("ws new <name>");
+    const w = await api<Workspace>("/api/workspaces/new", { name: pos.slice(2).join(" ") });
+    out(w, () => console.log(`made workspace ${w.id} (${w.name})`));
+  } else if (sub === "use") {
+    if (!pos[2]) die("ws use <id>");
+    mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
+    writeFileSync(CFG, JSON.stringify({ ...cfg(), workspace: pos[2] }, null, 2));
+    console.log(`the CLI now uses workspace ${pos[2]} (the page keeps its own choice)`);
+  } else if (sub === "show") {
+    const w = await api<Workspace>(`/api/workspaces/${pos[2] ?? wsId()}`);
+    out(w, () => {
+      console.log(`${w.name} (${w.id}) · ${w.bots.length} bots`);
+      w.bots.forEach((b) => console.log(`  ${b.id.padEnd(28)} ${b.name}${b.title ? ` · ${b.title}` : ""}`));
+    });
+  } else die(`unknown: ws ${sub}`);
+} else if (cmd === "bots") {
+  if (wsId() === "local") die("bots lists a team workspace: --ws <id> or purrbot ws use <id>");
+  const w = await api<Workspace>(`/api/workspaces/${wsId()}`);
+  out(w.bots, () => w.bots.forEach((b) => console.log(`${b.id.padEnd(28)} ${b.name.padEnd(22)} ${b.model ?? "default"}${b.token ? ` · ${b.token}` : ""}  ${b.cwd}`)));
+} else if (cmd === "add") {
+  if (!pos[1]) die("add <folder> [--ws <id>] [--title ...]");
+  if (wsId() === "local") die("add needs a team workspace: --ws <id>");
+  const b = await api<WsBot>(`/api/workspaces/${wsId()}/add`, { cwd: resolve(pos[1].replace(/^~(?=\/|$)/, homedir())), title: flags.title === true ? undefined : flags.title });
+  out(b, () => console.log(`added ${b.name} (${b.id}) to ${wsId()}`));
+} else if (cmd === "sessions") {
+  const limit = Number(flags.limit ?? 20);
+  const all = await api<{ sessionId: string; summary?: string; customTitle?: string; firstPrompt?: string; cwd?: string; lastModified: number; tag?: string }[]>(`/api/sessions?limit=${Math.max(limit, 200)}`);
+  const id = wsId();
+  const list = (id === "local" ? all : all.filter((s) => s.tag?.startsWith(`purrbot:${id}:`))).sort((a, b) => b.lastModified - a.lastModified).slice(0, limit);
+  out(list, () =>
+    list.forEach((s) => console.log(`${s.sessionId}  ${new Date(s.lastModified).toISOString().slice(5, 16).replace("T", " ")}  ${(s.customTitle || s.summary || s.firstPrompt || "").replace(/\s+/g, " ").slice(0, 60)}${s.tag ? `  [${s.tag.split(":").pop()}]` : ""}`)),
+  );
+} else if (cmd === "ask") {
+  if (!pos[1] || !pos[2]) die('ask <bot-id|folder> "<message>"');
+  const { cwd, bot, ws } = await resolveBot(pos[1]);
+  const body = {
+    prompt: pos.slice(2).join(" "),
+    cwd,
+    sessionId: flags.session === true ? undefined : flags.session,
+    model: flags.model === true ? undefined : (flags.model ?? bot?.model),
+    auth: bot?.token ? `token:${bot.token}` : undefined,
+    permissionMode: flags.edits ? "acceptEdits" : "default",
+    ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
+  };
+  let session = "";
+  for await (const e of ndjson("/api/turn", body)) {
+    if (asJson) console.log(JSON.stringify(e));
+    else if (e.type === "init") (session = e.sessionId), process.stderr.write(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
+    else if (e.type === "recall") process.stderr.write(`· remembered ${e.hits.length} notes\n`);
+    else if (e.type === "delta") process.stdout.write(e.text);
+    else if (e.type === "assistant") {
+      for (const b of e.blocks) if (b.type === "tool_use") process.stderr.write(`\n· ${b.name}\n`);
+    } else if (e.type === "result") process.stderr.write(`\n· ${e.subtype} · ${e.turns} turns · ${Math.round(e.ms / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}\n· continue: purrbot ask ${pos[1]} "..." --session ${e.sessionId ?? session}\n`);
+    else if (e.type === "error") die(e.message);
+  }
+} else if (cmd === "stop") {
+  if (!pos[1]) die("stop <session-id>");
+  const r = await api<{ stopped: boolean }>("/api/turn/stop", { sessionId: pos[1] });
+  out(r, () => console.log(r.stopped ? "stopped" : "nothing running for that session"));
+} else if (cmd === "herdr") {
+  const live = await api<{ sessionId: string; pane: string; hsession?: string; status: string; title: string; cwd?: string }[]>("/api/herdr");
+  out(live, () => live.forEach((a) => console.log(`${(a.hsession ?? "").padEnd(10)} ${a.pane.padEnd(8)} ${a.status.padEnd(8)} ${a.sessionId}  ${(a.cwd ?? "").replace(homedir(), "~")}`)));
+} else if (cmd === "move") {
+  let ids = pos.slice(1);
+  if (flags.bot && flags.bot !== true) {
+    const want = String(flags.bot);
+    const live = await api<{ sessionId: string; status: string; cwd?: string }[]>("/api/herdr");
+    ids = live.filter((a) => (a.cwd ?? "").includes(want) && a.status !== "working").map((a) => a.sessionId);
+    if (!ids.length) die(`no idle herdr panes under "${want}"`);
+  }
+  if (!ids.length) die("move <session-id...> | move --bot <folder-or-oracle>");
+  const r = await api<{ moved: { sessionId: string; pane: string; hsession: string }[]; skipped: { sessionId: string; reason: string }[]; filed: { sessionId: string; name: string; workspace: string }[] }>("/api/herdr/move", { sessionIds: ids, workspace: wsId() });
+  out(r, () => {
+    r.moved.forEach((m) => console.log(`moved   ${m.sessionId}  (closed ${m.hsession} ${m.pane})`));
+    r.filed.forEach((f) => console.log(`filed   ${f.sessionId}  under ${f.name} in ${f.workspace}`));
+    r.skipped.forEach((s) => console.log(`skipped ${s.sessionId}  ${s.reason}`));
+  });
+} else if (cmd === "file") {
+  if (!pos[1]) die("file <session-id> [--ws <id>]");
+  const r = await api<{ workspace: string; name: string }>(`/api/sessions/${pos[1]}/file`, { workspace: wsId() });
+  out(r, () => console.log(`filed under ${r.name} in ${r.workspace}`));
+} else if (cmd === "brain") {
+  const build = pos[1] === "build";
+  const ref = build ? pos[2] : pos[1];
+  if (!ref) die("brain [build] <bot-id|folder>");
+  const { cwd, bot, ws } = await resolveBot(ref);
+  if (!build) {
+    const st = await api<Record<string, unknown>>(`/api/brain?cwd=${encodeURIComponent(cwd)}`);
+    out(st, () => console.log(st.here === false ? "folder is on another machine" : st.built ? `${st.points} memories · built ${st.builtAt} · recall ${st.on ? "on" : "off"}` : "not built"));
+  } else {
+    for await (const e of ndjson("/api/brain/build?stream=1", { cwd, name: bot?.name ?? ref, title: bot?.title, model: bot?.model, workspace: ws?.id })) {
+      if (asJson) console.log(JSON.stringify(e));
+      else if (e.type === "log") console.log(e.line);
+      else if (e.type === "done") console.log(`\n· brain ready: ${e.status.points} memories in ${e.status.seconds} s`);
+      else if (e.type === "error") die(e.message);
+    }
+  }
+} else if (cmd === "recall") {
+  if (!pos[1] || !pos[2]) die('recall <bot-id|folder> "<question>"');
+  const { cwd } = await resolveBot(pos[1]);
+  const r = await api<{ hits: { where: string; score: number; text: string }[]; ms: number }>("/api/brain/search", { cwd, q: pos.slice(2).join(" ") });
+  out(r, () => {
+    console.log(`· ${r.hits.length} notes in ${r.ms} ms`);
+    r.hits.forEach((h) => console.log(`\n## ${h.where} (${h.score.toFixed(2)})\n${h.text}`));
+  });
+} else if (cmd === "open") {
+  console.log(pos[1] ? `${BASE}/#/s/${pos[1]}` : `${BASE}/`);
+} else die(`unknown command "${cmd}" (purrbot help)`);

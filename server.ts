@@ -622,6 +622,14 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           return json({ error: (e as Error).message }, 400);
         }
       }
+      if (url.pathname === "/api/brain/search" && req.method === "POST") {
+        try {
+          const b = (await req.json()) as { cwd?: string; q?: string; k?: number };
+          return json(await brainSearch(expandDir(b.cwd ?? ""), String(b.q ?? ""), Math.min(20, Math.max(1, Number(b.k ?? 5)))));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
       if (url.pathname === "/api/brain/graph") {
         try {
           return json(brainGraph(expandDir(url.searchParams.get("cwd") ?? "")));
