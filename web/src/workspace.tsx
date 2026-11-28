@@ -379,6 +379,61 @@ export function WorkspacesPage() {
             </div>
           )}
         </div>
+
+        <ResetPanel onDone={() => {
+          reload();
+          switchTo("local");
+        }} />
+      </div>
+    </div>
+  );
+}
+
+// Start over: purrbot's own files move to a backup folder; Claude Code sessions and repos stay as they are.
+function ResetPanel({ onDone }: { onDone: () => void }) {
+  const [what, setWhat] = useState({ workspaces: true, prefs: true, uploads: false });
+  const [sure, setSure] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  const run = async () => {
+    const r = await fetch("/api/reset", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(what) }).then((x) => x.json());
+    setResult(r.backup ? `Moved ${r.moved.join(", ")} to ${shortPath(r.backup)}` : "Nothing to reset.");
+    setSure(false);
+    onDone();
+  };
+  const item = (k: keyof typeof what, label: string, note: string) => (
+    <label className="flex items-start gap-2">
+      <input type="checkbox" checked={what[k]} onChange={(e) => setWhat({ ...what, [k]: e.target.checked })} className="mt-1 accent-[#e8892b]" />
+      <span>
+        {label}
+        <span className="block text-[12px] text-faint">{note}</span>
+      </span>
+    </label>
+  );
+  return (
+    <div className="mt-12">
+      <h3 className="text-[18px] font-semibold">Reset purrbot</h3>
+      <div className="mt-3 space-y-3 rounded-xl border border-line p-4 text-[14px]">
+        {item("workspaces", "Imported workspaces", "~/.config/purrbot/workspaces")}
+        {item("prefs", "Settings", "pins, tokens, models, arguments and icons kept on this computer")}
+        {item("uploads", "Attached files", "~/.cache/purrbot/uploads")}
+        <p className="text-[12.5px] text-soft">
+          Files move to ~/.config/purrbot/backups/, nothing is deleted. Claude Code sessions, bot folders and repos are not touched.
+        </p>
+        {sure ? (
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={run} className="rounded-full bg-danger px-4 py-1.5 font-semibold text-white hover:opacity-90">
+              Yes, reset
+            </button>
+            <button type="button" onClick={() => setSure(false)} className="rounded-full px-3 py-1.5 text-soft hover:bg-side">
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setSure(true)} disabled={!Object.values(what).some(Boolean)} className="rounded-full border border-line px-4 py-1.5 font-medium hover:bg-side disabled:opacity-50">
+            Reset…
+          </button>
+        )}
+        {result && <p className="text-[13px] text-soft">{result}</p>}
       </div>
     </div>
   );

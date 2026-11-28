@@ -17,7 +17,7 @@ import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
-import { deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, sessionTag } from "./workspaces";
+import { deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
@@ -411,6 +411,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       }
       if (url.pathname === "/api/workspaces" && req.method === "GET")
         return json([{ id: "local", name: "This computer", kind: "local" }, ...listWorkspaces()]);
+      if (url.pathname === "/api/reset" && req.method === "POST") {
+        const r = resetPurrbot((await req.json()) as never);
+        dlog("app.reset", null, r);
+        return json(r);
+      }
       if (url.pathname === "/api/workspaces/import" && req.method === "POST") {
         try {
           return json(importWorkspace((await req.json()) as never));

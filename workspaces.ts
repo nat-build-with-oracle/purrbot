@@ -129,3 +129,25 @@ export function importWorkspace(req: { type: "fleet" | "charter"; path: string; 
 }
 
 export const sessionTag = (ws: string, bot: string) => `purrbot:${ws}:${bot}`;
+
+// Reset purrbot's own state. Files move to ~/.config/purrbot/backups/<time>/ (nothing is deleted).
+// Never touched: Claude Code's sessions (~/.claude/projects), bot folders, oracle repos, .purrbot/ in repos.
+export function resetPurrbot(what: { workspaces?: boolean; prefs?: boolean; uploads?: boolean }) {
+  const root = join(homedir(), ".config", "purrbot");
+  const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+  const backup = join(root, "backups", stamp);
+  const moved: string[] = [];
+  const move = (from: string, name: string) => {
+    if (!existsSync(from)) return;
+    mkdirSync(backup, { recursive: true });
+    renameSync(from, join(backup, name));
+    moved.push(name);
+  };
+  if (what.workspaces) move(join(root, "workspaces"), "workspaces");
+  if (what.prefs) {
+    move(join(root, "prefs.json"), "prefs.json");
+    move(join(root, "icons"), "icons");
+  }
+  if (what.uploads) move(join(homedir(), ".cache", "purrbot", "uploads"), "uploads");
+  return { backup: moved.length ? backup : null, moved };
+}
