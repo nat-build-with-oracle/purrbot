@@ -218,8 +218,18 @@ function turn(
             if (!id) chatBusy.add((id = m.session_id));
             send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version });
           } else if (m.type === "stream_event") {
-            const e = m.event as { type: string; delta?: { type: string; text?: string; thinking?: string } };
+            const e = m.event as {
+              type: string;
+              delta?: { type: string; text?: string; thinking?: string };
+              content_block?: { type: string; name?: string; id?: string };
+            };
             if (e.type === "content_block_delta" && e.delta?.type === "text_delta") send({ type: "delta", text: e.delta.text });
+            // live view of what Claude is doing: thinking as it is written, a tool the moment it is called
+            else if (e.type === "content_block_delta" && e.delta?.type === "thinking_delta") send({ type: "thinking_delta", text: e.delta.thinking });
+            else if (e.type === "content_block_start" && e.content_block?.type === "thinking") send({ type: "phase", phase: "thinking" });
+            else if (e.type === "content_block_start" && e.content_block?.type === "text") send({ type: "phase", phase: "writing" });
+            else if (e.type === "content_block_start" && e.content_block?.type === "tool_use")
+              send({ type: "phase", phase: "tool", tool: e.content_block.name });
           } else if (m.type === "assistant" || m.type === "user") {
             send({ type: m.type, blocks: blocks(m.message) });
           } else if (m.type === "result") {

@@ -4,7 +4,7 @@ import type { Block, HistoryMessage } from "./api";
 export type Item =
   | { kind: "user"; id: string; text: string }
   | { kind: "assistant"; id: string; text: string; live?: boolean }
-  | { kind: "thinking"; id: string; text: string }
+  | { kind: "thinking"; id: string; text: string; live?: boolean }
   | { kind: "tool"; id: string; name: string; input: unknown; result?: string; isError?: boolean; images?: string[] }
   | { kind: "image"; id: string; src: string | null; note?: string; mine: boolean }
   | { kind: "meta"; id: string; text: string; tone?: "error" };

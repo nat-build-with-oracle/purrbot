@@ -4,7 +4,15 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "./transcript";
 import { markdown, shortPath } from "./util";
 
-export const Transcript = memo(function Transcript({ items, busy }: { items: Item[]; busy: boolean }) {
+export const Transcript = memo(function Transcript({
+  items,
+  busy,
+  phase = null,
+}: {
+  items: Item[];
+  busy: boolean;
+  phase?: { label: string; since: number } | null;
+}) {
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -12,6 +20,14 @@ export const Transcript = memo(function Transcript({ items, busy }: { items: Ite
   useLayoutEffect(() => {
     if (pinned.current) end.current?.scrollIntoView({ block: "end" });
   }, [items]);
+
+  // While a turn runs, the newest thinking/tool box is open; a box pushed up by a newer one folds.
+  let latest = -1;
+  if (busy) for (let i = items.length - 1; i >= 0; i--) {
+    const k = items[i].kind;
+    if (k === "user") break;
+    if (k === "tool" || k === "thinking") { latest = i; break; }
+  }
 
   return (
     <div
@@ -23,17 +39,17 @@ export const Transcript = memo(function Transcript({ items, busy }: { items: Ite
       className="min-h-0 flex-1 overflow-y-auto"
     >
       <div className="mx-auto flex max-w-[808px] flex-col gap-5 px-6 pt-8 pb-10 [&>.tool-row+.tool-row]:-mt-3">
-        {items.map((it) => (
-          <Row key={it.id} item={it} />
+        {items.map((it, i) => (
+          <Row key={it.id} item={it} latest={i === latest} />
         ))}
-        {busy && !items.some((i) => i.kind === "assistant" && i.live) && <Purring />}
+        {busy && <LiveStatus phase={phase} />}
         <div ref={end} />
       </div>
     </div>
   );
 });
 
-function Row({ item }: { item: Item }) {
+function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
   if (item.kind === "user")
     return (
       <div className="ml-auto max-w-[85%] rounded-2xl bg-user px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -42,7 +58,7 @@ function Row({ item }: { item: Item }) {
     );
   if (item.kind === "assistant")
     return <div className="md [overflow-wrap:anywhere]" dangerouslySetInnerHTML={{ __html: markdown(item.text) }} />;
-  if (item.kind === "thinking") return <Thinking text={item.text} />;
+  if (item.kind === "thinking") return <Thinking text={item.text} live={item.live} latest={latest} />;
   if (item.kind === "image")
     return item.src ? (
       <a href={item.src} target="_blank" rel="noreferrer" className={item.mine ? "ml-auto" : ""}>
@@ -51,7 +67,7 @@ function Row({ item }: { item: Item }) {
     ) : (
       <div className={`text-[12.5px] text-faint ${item.mine ? "ml-auto" : ""}`}>[{item.note ?? "image"}]</div>
     );
-  if (item.kind === "tool") return <Tool item={item} />;
+  if (item.kind === "tool") return <Tool item={item} latest={latest} />;
   return (
     <div className={`flex items-center gap-2 text-[12.5px] tabular ${item.tone === "error" ? "text-danger" : "text-faint"}`}>
       {item.tone === "error" && <CircleAlert size={14} />}
@@ -60,32 +76,48 @@ function Row({ item }: { item: Item }) {
   );
 }
 
-function Thinking({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
+// Thinking: open and streaming while Claude writes it (the newest lines stay in view), folded when done.
+function Thinking({ text, live = false, latest = false }: { text: string; live?: boolean; latest?: boolean }) {
+  const [manual, setManual] = useState<boolean | null>(null); // a click wins over the automatic open/fold
+  const box = useRef<HTMLDivElement>(null);
+  const shown = live || (manual ?? latest);
+  const open = shown;
+  useEffect(() => {
+    if (live && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [text, live]);
   return (
     <div className="text-[13.5px]">
       <button
         type="button"
-        onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 rounded-md text-faint hover:text-soft"
-        aria-expanded={open}
+        onClick={() => setManual(!shown)}
+        className={`flex items-center gap-1.5 rounded-md ${live ? "text-soft" : "text-faint hover:text-soft"}`}
+        aria-expanded={shown}
       >
-        <Brain size={14} /> Thinking
-        <ChevronRight size={13} className={`transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
+        <Brain size={14} className={live ? "animate-pulse text-ginger" : ""} /> {live ? "Thinking…" : "Thinking"}
+        {!live && <ChevronRight size={13} className={`transition-transform duration-150 ${open ? "rotate-90" : ""}`} />}
       </button>
-      {open && <div className="mt-2 border-l-0 pl-5 whitespace-pre-wrap text-soft">{text}</div>}
+      {shown && (
+        <div
+          ref={box}
+          className={`mt-2 pl-5 whitespace-pre-wrap text-soft ${live ? "max-h-48 overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,black_24px)]" : ""}`}
+        >
+          {text}
+          {live && <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-ginger-fill" />}
+        </div>
+      )}
     </div>
   );
 }
 
-function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
-  const [open, setOpen] = useState(false);
+function Tool({ item, latest = false }: { item: Extract<Item, { kind: "tool" }>; latest?: boolean }) {
+  const [manual, setManual] = useState<boolean | null>(null); // a click wins over the automatic open/fold
+  const open = manual ?? latest;
   const pending = item.result === undefined;
   return (
     <div className="tool-row rounded-xl border border-line bg-bg text-[13px]">
       <button
         type="button"
-        onClick={() => setOpen(!open)}
+        onClick={() => setManual(!open)}
         aria-expanded={open}
         className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left hover:bg-side"
       >
@@ -121,15 +153,23 @@ function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
   );
 }
 
-function Purring() {
+// What Claude is doing right now, with a clock: Thinking · 4 s, Running Bash · 2 s, Writing …
+function LiveStatus({ phase }: { phase: { label: string; since: number } | null }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 500);
+    return () => clearInterval(t);
+  }, []);
+  const secs = phase ? Math.max(0, Math.floor((Date.now() - phase.since) / 1000)) : 0;
   return (
-    <div className="flex items-center gap-2 text-[13px] text-faint">
+    <div className="flex items-center gap-2 text-[13px] text-faint" aria-live="polite">
       <span className="flex gap-1">
         {[0, 1, 2].map((i) => (
           <span key={i} className="size-1.5 animate-pulse rounded-full bg-ginger-fill" style={{ animationDelay: `${i * 120}ms` }} />
         ))}
       </span>
-      Working
+      <span className="text-soft">{phase?.label ?? "Working"}</span>
+      <span className="tabular">· {secs} s</span>
     </div>
   );
 }

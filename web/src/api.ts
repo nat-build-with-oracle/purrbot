@@ -25,6 +25,8 @@ export type HistoryMessage = { role: "user" | "assistant" | "system"; uuid: stri
 export type TurnEvent =
   | { type: "init"; sessionId: string; model: string; cwd: string; claudeCode?: string }
   | { type: "delta"; text: string }
+  | { type: "thinking_delta"; text: string }
+  | { type: "phase"; phase: "thinking" | "writing" | "tool"; tool?: string }
   | { type: "assistant" | "user"; blocks: Block[] }
   | { type: "result"; subtype: string; sessionId: string; ms: number; turns: number; denied?: string[] }
   | { type: "error"; message: string };

@@ -66,6 +66,7 @@ export function App() {
   const [authOpts, setAuthOpts] = useState<AuthOptions | null>(null);
   const [models, setModels] = useState<ModelOption[] | null>(null);
   const [writer, setWriter] = useState<Writer>(null);
+  const [phase, setPhase] = useState<{ label: string; since: number } | null>(null);
   const [debugOpen, setDebugOpen] = useState(() => location.search.includes("debug") || localStorage.getItem("purrbot-debug") === "1");
   const [claudeDebug, setClaudeDebug] = useState(() => localStorage.getItem("purrbot-claude-debug") === "1");
   useEffect(() => localStorage.setItem("purrbot-debug", debugOpen ? "1" : "0"), [debugOpen]);
@@ -266,10 +267,21 @@ export function App() {
         { kind: "user", id: `u${Date.now()}`, text: prompt },
       ]);
       let live = "";
+      let thinking = "";
+      setPhase({ label: "Starting Claude Code", since: Date.now() });
       const onEvent = (e: TurnEvent) => {
         if (e.type === "init") {
           setModel(e.model);
           if (route.page === "new") history.replaceState(null, "", `#/s/${e.sessionId}`);
+        } else if (e.type === "phase") {
+          setPhase({ label: e.phase === "thinking" ? "Thinking" : e.phase === "writing" ? "Writing" : `Running ${e.tool ?? "a tool"}`, since: Date.now() });
+        } else if (e.type === "thinking_delta") {
+          thinking += e.text;
+          setItems((it) => {
+            const last = it[it.length - 1];
+            if (last?.kind === "thinking" && last.live) return [...it.slice(0, -1), { ...last, text: thinking }];
+            return [...it, { kind: "thinking", id: `think${Date.now()}`, text: thinking, live: true }];
+          });
         } else if (e.type === "delta") {
           live += e.text;
           setItems((it) => {
@@ -279,7 +291,16 @@ export function App() {
           });
         } else if (e.type === "assistant" || e.type === "user") {
           live = "";
-          setItems((it) => addBlocks(it.filter((x) => !(x.kind === "assistant" && x.live)), e.type, e.blocks));
+          if (e.type === "assistant" && e.blocks.some((b) => b.type === "thinking")) thinking = "";
+          // the finished message replaces the live previews of the same text and thinking
+          setItems((it) =>
+            addBlocks(
+              it.filter((x) => !(x.kind === "assistant" && x.live) && !(x.kind === "thinking" && x.live && e.blocks.some((b) => b.type === "thinking"))),
+              e.type,
+              e.blocks,
+            ),
+          );
+          if (e.type === "user") setPhase({ label: "Reading the result", since: Date.now() });
         } else if (e.type === "result") {
           const denied = e.denied?.length ? ` · denied: ${[...new Set(e.denied)].join(", ")}` : "";
           setItems((it) => [
@@ -302,6 +323,7 @@ export function App() {
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
         else setItems((it) => [...it, { kind: "meta", id: `s${Date.now()}`, text: "Stopped" }]);
       } finally {
+        setPhase(null);
         setBusy(false);
         abort.current = null;
         refreshList();
@@ -487,7 +509,7 @@ export function App() {
             {loading ? (
               <Skeleton />
             ) : items.length ? (
-              <Transcript items={items} busy={busy} />
+              <Transcript items={items} busy={busy} phase={phase} />
             ) : (
               <Empty route={route} />
             )}
