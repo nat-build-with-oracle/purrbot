@@ -309,7 +309,13 @@ export async function sendTo(wsId: string, bot: WsBot, to: string, text: string,
   const answer = (t: string) =>
     !replyTo ? undefined : "session" in replyTo ? void deliverToSession(replyTo.session, t, deps) : deps.herdrPrompt?.(replyTo, t);
   const count = chosen.length > 1 ? ` · ${chosen.length} sessions` : "";
-  const where = !replyTo ? "\n(Answer here in this session: Nat reads your reply in purrbot.)" : "";
+  // how to answer, spelled out: where the reply goes, and the exact command for reaching main or a teammate
+  const back = [
+    !replyTo ? "(Answer here in this session: your reply is what Nat reads in purrbot.)" : "",
+    `(To tell ${bot.name}'s main session: purrbot send ${bot.id} "<text>" --ws ${wsId}`,
+    ` · another bot: purrbot send <bot-id> "<text>" --ws ${wsId} · their answer comes back to you as a new turn.)`,
+  ].join("");
+  const where = `\n${back}`;
   const line = `[⌘J from ${from} → ${label}${count}] ${text}${where}`;
   return Promise.all(
     chosen.map(async (t): Promise<SendResult> => {
