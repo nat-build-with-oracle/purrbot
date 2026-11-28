@@ -672,7 +672,9 @@ export function AwakenScene({
         st = Math.max(st, T.charge - 0.6) + dt;
       }
       const t = st;
-      (window as unknown as { __awakenST?: number }).__awakenST = st; // scene time, for recorders and tests
+      (window as unknown as { __awakenST?: number; __awakenP?: number; __awakenDone?: boolean }).__awakenST = st; // scene time, for recorders and tests
+      (window as unknown as { __awakenP?: number }).__awakenP = prog.current;
+      (window as unknown as { __awakenDone?: boolean }).__awakenDone = doneRef.current;
 
       // camera: thrown through the warp (wide lens, flying back), lands, cranes up, pushes in for the reveal
       const land = easeOut(span(t, T.warp, T.rift));
@@ -718,17 +720,41 @@ export function AwakenScene({
       beamMat.uniforms.uI.value = span(t, T.beam, T.beam + 0.2) * (t < T.burst ? 1 + span(t, T.charge, T.burst) : Math.max(0, 2 - (t - T.burst) * 1.6)); // continuous through the burst
 
       // pieces: out of the rift, spiralling down the beam, locking into the body with a flare
+      // following a real run: the pieces come out of the rift into a vortex around the body and keep circling,
+      // each one flies from its orbit into its place as the run progresses, placed pieces wobble as if trying
+      // to fit; plain time (preview): straight from the rift into place
+      const following = prog.current !== undefined;
+      const fwd = new THREE.Vector3().crossVectors(up, right);
       for (const pc of pieces) {
         const k = span(t, T.assemble + pc.delay, T.assemble + pc.delay + 0.95);
         const spread = 1 + 0.55 * (1 - easeOut(span(t, T.charge - 0.5, T.charge + 0.35))); // mosaic gaps close before the charge
         target.copy(look).addScaledVector(right, pc.ox * spread).addScaledVector(up, pc.oy * spread);
-        if (k >= 1 && spread > 1.01) target.addScaledVector(up, Math.sin(idle * 1.4 + pc.ang) * 0.02); // the waiting mosaic breathes
-        const sw = (1 - k) * 1.6;
-        from.copy(pc.from).add(new THREE.Vector3(Math.cos(pc.ang + k * 7) * sw, 0, Math.sin(pc.ang + k * 7) * sw));
-        pc.m.position.lerpVectors(from, target, easeBack(k));
-        pc.m.quaternion.copy(camera.quaternion).multiply(new THREE.Quaternion().slerp(pc.spin, 1 - easeOut(k)));
-        pc.m.visible = k > 0 && t < T.burst + 0.1; // until the whole face is fully opaque (rev = 1)
-        pc.mat.opacity = Math.min(1, k * 4);
+        const trying = following && k >= 1 && spread > 1.01 ? 1 : 0;
+        if (trying) {
+          // placed, not yet fused: a small searching motion
+          target.addScaledVector(up, Math.sin(idle * 2.1 + pc.ang) * 0.025).addScaledVector(right, Math.cos(idle * 1.7 + pc.ang * 2) * 0.02);
+        }
+        if (following && t >= T.assemble) {
+          const entry = easeOut(span(idle + (t - T.assemble), pc.delay * 0.7, pc.delay * 0.7 + 1.1)); // out of the rift, one after another
+          const oa = pc.ang + idle * (0.7 + (pc.ox + 1.2) * 0.25) + t * 0.2;
+          const orad = 1.55 + Math.abs(pc.oy) * 0.5 + (pc.delay % 0.37) * 0.8;
+          from.copy(look).addScaledVector(right, Math.cos(oa) * orad).addScaledVector(up, Math.sin(oa * 1.3 + pc.ang) * 0.75).addScaledVector(fwd, Math.sin(oa) * orad * 0.55);
+          from.lerpVectors(pc.from, from, entry);
+          pc.m.position.lerpVectors(from, target, easeBack(k));
+          pc.m.visible = entry > 0.01 && t < T.burst + 0.1;
+          pc.mat.opacity = Math.min(1, entry * 3);
+        } else {
+          const sw = (1 - k) * 1.6;
+          from.copy(pc.from).add(new THREE.Vector3(Math.cos(pc.ang + k * 7) * sw, 0, Math.sin(pc.ang + k * 7) * sw));
+          pc.m.position.lerpVectors(from, target, easeBack(k));
+          pc.m.visible = k > 0 && t < T.burst + 0.1; // until the whole face is fully opaque (rev = 1)
+          pc.mat.opacity = Math.min(1, k * 4);
+        }
+        const roll = following ? (1 - k) * Math.sin(idle * 1.3 + pc.ang) * 0.9 + trying * Math.sin(idle * 3 + pc.ang) * 0.08 : 0;
+        pc.m.quaternion
+          .copy(camera.quaternion)
+          .multiply(new THREE.Quaternion().slerp(pc.spin, 1 - easeOut(k)))
+          .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), roll)); // in-plane spin only
         const since = t - (T.assemble + pc.delay + 0.95);
         const lock = k >= 1 && since < 0.6 ? Math.sin(Math.min(1, since / 0.6) * Math.PI) : 0; // a soft glow as it clicks in, no flash
         const glow = 1 + lock * 0.15 + bright(t);
