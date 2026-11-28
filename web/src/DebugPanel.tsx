@@ -138,14 +138,15 @@ export function DebugPanel({
         !(hideDeltas && e.kind === "sdk.stream_event") &&
         (!only || e.kind.startsWith(`${only}.`)) &&
         (!t || e.kind.includes(t) || JSON.stringify(e.data).toLowerCase().includes(t)),
-    );
+    ).reverse(); // newest on top
   }, [events, hideDeltas, only, q]);
 
   const trees = useMemo(() => (tab === "calls" ? callTrees(events) : []), [events, tab]);
 
+  // newest is on top: stay pinned to the top unless the reader has scrolled down into older events
   useEffect(() => {
     const el = box.current;
-    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
+    if (el && el.scrollTop < 120) el.scrollTop = 0;
   }, [shown]);
 
   return (
@@ -184,10 +185,10 @@ export function DebugPanel({
           <label className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px]">
             <input type="checkbox" checked={hideQuick} onChange={(e) => setHideQuick(e.target.checked)} className="accent-[#e8892b]" />
             Hide calls under 1 ms
-            <span className="ml-auto text-faint">newest last · click a call for its inputs</span>
+            <span className="ml-auto text-faint">newest on top · click a call for its inputs</span>
           </label>
           <div ref={box} className="min-h-0 flex-1 overflow-y-auto font-mono text-[11.5px]">
-            {trees.slice(-150).map((sp) => (
+            {trees.slice(-150).reverse().map((sp) => (
               <div key={sp.span} className="border-b border-line/70 py-0.5">
                 <SpanRow sp={sp} depth={0} hideQuick={hideQuick} />
               </div>
