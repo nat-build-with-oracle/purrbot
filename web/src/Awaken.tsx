@@ -58,19 +58,64 @@ async function faceTexture(icon: string | undefined, folder: string): Promise<TH
 }
 
 // Synthesised score: a rumble and a rising chord under the descent, a boom at the burst, shimmer after.
-// The cue: an ACE-Step 1.5 track made for this scene on GB300 (impact lined up with the burst at 4.5 s),
-// with the synthesised score below as the fallback when the file cannot play.
-function playScore() {
-  const audio = new Audio("/awaken/awaken.mp3");
-  audio.volume = 0.85;
-  let synth: null | (() => void) = null;
-  audio.play().catch(() => (synth = playSynth()));
-  return () => {
-    synth?.();
-    const fade = setInterval(() => {
-      audio.volume = Math.max(0, audio.volume - 0.1);
-      if (audio.volume <= 0.01) (clearInterval(fade), audio.pause());
-    }, 40);
+// The cue: an ACE-Step 1.5 track made for this scene on GB300, its impact at 4.5 s (the burst).
+// linear: plays straight through, the scene runs on plain time.
+// follow: the scene waits for a real run, so after the intro the music holds on a loop of its quieter part;
+//         finale() then jumps to 3.3 s so the impact lands on the burst (the finale reaches it 1.2 s later).
+const CUE = { url: "/awaken/awaken.mp3", loopStart: 1.2, loopEnd: 3.2, finaleAt: 3.3 };
+type Score = { stop: () => void; finale: () => void };
+function playScore(mode: "linear" | "follow"): Score {
+  const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AC) return { stop: () => {}, finale: () => {} };
+  const ac = new AC();
+  const out = ac.createGain();
+  out.gain.value = 0.85;
+  out.connect(ac.destination);
+  let buf: AudioBuffer | null = null, cur: AudioBufferSourceNode | null = null, curGain: GainNode | null = null;
+  let finaled = false, stopped = false, synth: null | (() => void) = null, holdTimer = 0;
+  const play = (offset: number, loop = false, gain = 1) => {
+    if (!buf || stopped) return;
+    const now = ac.currentTime;
+    if (cur && curGain) {
+      curGain.gain.setTargetAtTime(0, now, 0.05); // short crossfade, no click
+      cur.stop(now + 0.3);
+    }
+    const src = ac.createBufferSource();
+    const g = ac.createGain();
+    src.buffer = buf;
+    src.loop = loop;
+    if (loop) (src.loopStart = CUE.loopStart), (src.loopEnd = CUE.loopEnd);
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(gain, now + 0.08);
+    src.connect(g).connect(out);
+    src.start(now, offset);
+    cur = src;
+    curGain = g;
+  };
+  fetch(CUE.url)
+    .then((r) => r.arrayBuffer())
+    .then((a) => ac.decodeAudioData(a))
+    .then((b) => {
+      buf = b;
+      if (stopped) return;
+      play(0);
+      if (mode === "follow") holdTimer = window.setTimeout(() => !finaled && play(CUE.loopStart, true, 0.6), (CUE.loopEnd - 0.05) * 1000);
+    })
+    .catch(() => (synth = mode === "linear" ? playSynth() : null));
+  return {
+    finale: () => {
+      if (finaled) return;
+      finaled = true;
+      clearTimeout(holdTimer);
+      play(CUE.finaleAt);
+    },
+    stop: () => {
+      stopped = true;
+      clearTimeout(holdTimer);
+      synth?.();
+      out.gain.setTargetAtTime(0, ac.currentTime, 0.15);
+      setTimeout(() => ac.close().catch(() => {}), 600);
+    },
   };
 }
 
@@ -199,13 +244,13 @@ function AwakenTerminal({ lines, folder, done }: { lines: AwakenLine[]; folder: 
   }, [lines]);
   const color = { cmd: "text-[#ffd76a]", ok: "text-[#9fe39a]", err: "text-[#ff9b8f]", think: "text-white/45 italic", say: "text-white/90", sys: "text-[#a99cff]" } as const;
   return (
-    <div className="pointer-events-auto absolute top-6 right-6 w-[min(520px,42vw)] animate-[aw-fade_500ms_ease-out_both] overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/70 font-mono text-[12px] leading-[1.55] text-white/80 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.8)] backdrop-blur-md">
+    <div className="pointer-events-auto absolute top-6 right-6 w-[min(520px,42vw)] animate-[aw-fade_500ms_ease-out_both] overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/85 font-mono text-[12px] leading-[1.55] text-white/80 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.8)] [transform:translateZ(0)]">
       <div className="flex items-center gap-2 border-b border-white/10 px-3.5 py-2 text-[11.5px] text-white/55">
         <span className={`size-2 rounded-full ${done ? "bg-[#4cae6a]" : "animate-pulse bg-[#ffcf4a]"}`} />
         <span className="truncate">claude · awakening in {folder}</span>
         <span className="ml-auto shrink-0">{done ? "done" : "live"}</span>
       </div>
-      <div ref={box} className="max-h-[38vh] overflow-y-auto px-3.5 py-2.5 [mask-image:linear-gradient(to_bottom,transparent,black_18px)]">
+      <div ref={box} className="max-h-[38vh] overflow-y-auto px-3.5 py-2.5">
         {lines.map((l, i) => (
           <div key={i} className={`break-words whitespace-pre-wrap ${color[l.kind]}`}>
             {l.kind === "cmd" ? "$ " : l.kind === "ok" ? "  ✓ " : l.kind === "err" ? "  ✗ " : l.kind === "think" ? "  … " : ""}
@@ -213,6 +258,52 @@ function AwakenTerminal({ lines, folder, done }: { lines: AwakenLine[]; folder: 
           </div>
         ))}
         {!done && <span className="inline-block h-[1em] w-2 translate-y-0.5 animate-pulse bg-[#ffcf4a]" />}
+      </div>
+    </div>
+  );
+}
+
+// The bot talks first: its greeting and questions, and a box to answer (or let it decide).
+function AwakenAsk({ name, icon, folder, text, onAnswer }: { name: string; icon?: string; folder: string; text: string; onAnswer: (a: string | null) => void }) {
+  const [answer, setAnswer] = useState("");
+  const [sent, setSent] = useState(false);
+  const send = (a: string | null) => {
+    if (sent) return;
+    setSent(true);
+    onAnswer(a);
+  };
+  return (
+    <div className="pointer-events-auto absolute top-6 left-6 w-[min(460px,38vw)] animate-[aw-fade_500ms_ease-out_both] rounded-3xl border border-[#ffcf4a]/30 bg-[#120e08]/90 p-5 text-[#fff6dc] shadow-[0_24px_70px_-20px_rgb(255_190_60/0.35)] [transform:translateZ(0)]">
+      <div className="flex items-center gap-2.5">
+        {icon ? <img src={icon} alt="" className="size-8 rounded-[28%] object-cover" /> : <span className="grid size-8 place-items-center rounded-[28%] text-[15px] font-bold text-[#1c1107]" style={{ background: coatFor(folder) }}>{name.slice(0, 1)}</span>}
+        <p className="text-[13px] font-semibold tracking-[0.04em] text-[#ffcf4a]">{name}</p>
+        <span className="ml-auto text-[11.5px] text-white/45">asks you</span>
+      </div>
+      <p className="mt-3 max-h-[30vh] overflow-y-auto text-[15px] leading-relaxed whitespace-pre-wrap">{text}</p>
+      <textarea
+        autoFocus
+        value={answer}
+        disabled={sent}
+        onChange={(e) => setAnswer(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation(); // typing here never skips or finishes the scene
+          if (e.key === "Enter" && !e.shiftKey && answer.trim()) (e.preventDefault(), send(answer.trim()));
+        }}
+        placeholder="Answer here. Enter sends, Shift + Enter for a new line"
+        className="mt-4 min-h-[86px] w-full resize-none rounded-xl border border-white/15 bg-black/40 px-3 py-2.5 text-[14px] text-white outline-none placeholder:text-white/35 focus:border-[#ffcf4a]/60"
+      />
+      <div className="mt-3 flex items-center justify-end gap-2">
+        <button type="button" disabled={sent} onClick={() => send(null)} className="rounded-full px-4 py-2 text-[13px] text-white/65 hover:bg-white/10 hover:text-white">
+          Decide yourself
+        </button>
+        <button
+          type="button"
+          disabled={sent || !answer.trim()}
+          onClick={() => send(answer.trim())}
+          className="rounded-full bg-[linear-gradient(135deg,#ffe27a,#f5a524)] px-5 py-2 text-[13.5px] font-bold text-[#3a2004] disabled:opacity-40"
+        >
+          {sent ? "Sent" : "Answer"}
+        </button>
       </div>
     </div>
   );
@@ -230,6 +321,7 @@ export function AwakenScene({
   log,
   awake = true,
   progress,
+  ask,
 }: {
   name: string;
   title?: string;
@@ -242,6 +334,7 @@ export function AwakenScene({
   log?: AwakenLine[]; // the real Claude Code run, when there is one
   awake?: boolean; // that run has finished
   progress?: number; // 0..1 of the real run; when given, the assembly follows it and the burst waits for awake
+  ask?: { text: string; onAnswer: (answer: string | null) => void }; // the bot's questions to its human
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<"run" | "title" | "ready">("run");
@@ -268,7 +361,8 @@ export function AwakenScene({
     const coat = new THREE.Color(coatFor(folder));
     let disposed = false;
     let raf = 0;
-    const stopScore = at !== undefined || location.hash.includes("rec=1") ? () => {} : playScore();
+    const score: Score = at !== undefined || location.hash.includes("rec=1") ? { stop: () => {}, finale: () => {} } : playScore(prog.current === undefined ? "linear" : "follow");
+    let finaleCalled = false;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -573,7 +667,10 @@ export function AwakenScene({
         const target = T.assemble + Math.min(0.97, prog.current) * (T.charge - 0.05 - T.assemble);
         st = Math.max(st, st + (target - st) * Math.min(1, dt * 1.5));
         idle += dt;
-      } else st = Math.max(st, T.charge - 0.6) + dt;
+      } else {
+        if (!finaleCalled && prog.current !== undefined) (finaleCalled = true), score.finale();
+        st = Math.max(st, T.charge - 0.6) + dt;
+      }
       const t = st;
       (window as unknown as { __awakenST?: number }).__awakenST = st; // scene time, for recorders and tests
 
@@ -705,7 +802,7 @@ export function AwakenScene({
       disposed = true;
       cancelAnimationFrame(raf);
       removeEventListener("resize", resize);
-      stopScore();
+      score.stop();
       for (const d of disposables) d.dispose();
       composer.dispose();
       renderer.dispose();
@@ -733,6 +830,7 @@ export function AwakenScene({
       <div ref={host} className="absolute inset-0" />
       <div ref={shadeEl} className="pointer-events-none absolute inset-x-0 bottom-0 h-[42vh] bg-[linear-gradient(to_top,rgb(5_4_10/0.85),transparent)]" style={{ opacity: 0 }} />
       {log && <AwakenTerminal lines={log} folder={folder} done={awake} />}
+      {ask && <AwakenAsk key={ask.text} name={name} icon={icon} folder={folder} text={ask.text} onAnswer={ask.onAnswer} />}
       <div ref={flashEl} className="pointer-events-none absolute inset-0 bg-white" style={{ opacity: 0 }} />
       {stage !== "run" && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[13vh] flex flex-col items-center text-center text-[#fff6dc]">

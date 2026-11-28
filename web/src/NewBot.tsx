@@ -46,6 +46,8 @@ export function NewBotPage() {
   const [awaken, setAwaken] = useState<{ done: null | { href: string } } | null>(null);
   const [log, setLog] = useState<AwakenLine[]>([]);
   const [awake, setAwake] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [ask, setAsk] = useState<{ text: string; onAnswer: (a: string | null) => void } | null>(null);
 
   useEffect(() => {
     getModels("~", "server").then(setModels).catch(() => {});
@@ -63,15 +65,22 @@ export function NewBotPage() {
 
   // The real awakening: Claude Code runs once in the new folder (file edits allowed there) and sets the bot
   // up in the spirit of /awaken --fast. Its tool calls stream into the terminal over the scene.
+  // The real awakening, in two turns like /awaken: the bot greets its human and asks what it needs to know
+  // (no tools), the human answers in the scene (or lets it decide), then it sets itself up with its tools in its
+  // own folder (file edits allowed there), and its ψ/ becomes a brain. The scene follows the progress; the burst
+  // waits for the end.
   const awakenRun = async (made: { bot: { id: string; name: string }; workspace: string; folder: string }, fallback: string) => {
     const push = (l: AwakenLine) => setLog((x) => [...x.slice(-80), l]);
     const say = (l: AwakenLine) => setLog((x) => (x.length && x[x.length - 1].kind === l.kind && (l.kind === "think" || l.kind === "say") ? [...x.slice(0, -1), l] : [...x.slice(-80), l]));
     setLog([{ kind: "sys", text: `bot folder ready: ${made.folder}` }]);
     setAwake(false);
+    setAsk(null);
+    setProgress(0.05);
     setAwaken({ done: null });
-    let session: string | null = null, thinking = "", words = "";
+    let session: string | null = null, thinking = "", words = "", results = 0;
     const started = Date.now();
-    const onEvent = (e: TurnEvent) => {
+    const onEvent = (phaseFrom: number, phaseTo: number, expect: number) => (e: TurnEvent) => {
+      const step = () => setProgress(phaseFrom + (phaseTo - phaseFrom) * Math.min(1, results / expect));
       if (e.type === "init") (session = e.sessionId), push({ kind: "sys", text: `claude ${e.claudeCode ?? ""} · ${e.model ?? "default model"} · session ${e.sessionId.slice(0, 8)}` });
       else if (e.type === "thinking_delta") (thinking += e.text), say({ kind: "think", text: thinking.trim().split("\n").filter(Boolean).pop()?.slice(0, 160) ?? "" });
       else if (e.type === "delta") (words += e.text), say({ kind: "say", text: words.trim().slice(-220) });
@@ -79,35 +88,66 @@ export function NewBotPage() {
         thinking = "";
         for (const b of e.blocks) if (b.type === "tool_use" && "name" in b) push({ kind: "cmd", text: `${b.name} ${toolSummary(b.name ?? "", "input" in b ? b.input : undefined)}` });
       } else if (e.type === "user") {
-        for (const b of e.blocks) if (b.type === "tool_result" && "text" in b) push({ kind: b.isError ? "err" : "ok", text: ((b.text ?? "").split("\n").find((x) => x.trim()) ?? "(no output)").replace(/\s*\(file state is current[^)]*\)/, "").slice(0, 110) });
+        for (const b of e.blocks)
+          if (b.type === "tool_result" && "text" in b) {
+            results++;
+            push({ kind: b.isError ? "err" : "ok", text: ((b.text ?? "").split("\n").find((x) => x.trim()) ?? "(no output)").replace(/\s*\(file state is current[^)]*\)/, "").slice(0, 110) });
+          }
         words = "";
+        step();
       } else if (e.type === "result") push({ kind: e.subtype === "success" ? "sys" : "err", text: `${e.subtype} · ${e.turns} turns · ${Math.round((Date.now() - started) / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}` });
       else if (e.type === "error") push({ kind: "err", text: e.message });
     };
-    const date = new Date().toISOString().slice(0, 10);
-    const prompt = [
-      `You are ${fullName}, an Oracle that purrbot created a moment ago in this folder. This is your awakening.`,
-      form.title.trim() ? `Your title: ${form.title.trim()}.` : "",
-      form.soul.trim() ? `Your soul (who you are):\n${form.soul.trim()}` : "",
+    const base = { cwd: made.folder, model: form.model || undefined, auth: form.token ? `token:${form.token}` : undefined, permissionMode: "acceptEdits" as const, ...(made.workspace !== "local" ? { workspace: made.workspace, bot: made.bot.id } : {}) };
+    const who = [form.title.trim() ? `Your title: ${form.title.trim()}.` : "", form.soul.trim() ? `Your soul (who you are):\n${form.soul.trim()}` : ""].filter(Boolean).join("\n");
+
+    // 1 · the bot talks first
+    const greet = [
+      `You are ${fullName}, an Oracle that purrbot created a moment ago in this folder. This is your awakening, and your human is watching it happen.`,
+      who,
       "",
-      "Set yourself up now, using your tools, in this folder only (do not ask questions; no network, no git push, no gh, nothing outside this folder):",
-      "1. Look at what is here (list the folder, read CLAUDE.md and .purrbot/bot.json if present).",
-      "2. Create your brain: ψ/memory/resonance, ψ/memory/learnings, ψ/inbox, ψ/outbox, ψ/writing.",
-      `3. Write ψ/memory/resonance/soul.md in your own words, with a "## " heading for each part: who I am, what I am for, how I answer, what I never do, who I work with.`,
-      `4. Write ψ/outbox/awaken_${date}.md: a short birth note (your name, your purpose, one line to your team). Never include secrets.`,
-      "5. If CLAUDE.md is missing, write one: your name, purpose, and the rule that you are an AI and never pretend to be human.",
-      `Then introduce yourself in two short lines, in the language of your soul, and sign "— ${fullName} (AI)".`,
-    ].filter((x) => x !== null).join("\n");
+      "Before you set yourself up, talk to your human: greet them in one line, then ask up to 3 short numbered questions whose answers you need to become useful (for example who they are, what they want from you first, how they like their answers). Use the language of your soul. Do not use any tools in this message, and stop after the questions.",
+    ].filter(Boolean).join("\n");
+    let question = "";
     try {
-      await runTurn(
-        { prompt, cwd: made.folder, model: form.model || undefined, auth: form.token ? `token:${form.token}` : undefined, permissionMode: "acceptEdits", ...(made.workspace !== "local" ? { workspace: made.workspace, bot: made.bot.id } : {}) },
-        onEvent,
-        new AbortController().signal,
-      );
+      words = "";
+      await runTurn({ ...base, prompt: greet }, onEvent(0.05, 0.25, 1), new AbortController().signal);
+      question = words.trim();
     } catch (e) {
       push({ kind: "err", text: (e as Error).message });
     }
-    // born with a brain: its fresh ψ/ notes become searchable by meaning, recalled before every chat turn
+    setProgress(0.25);
+
+    // 2 · the human answers (or lets it decide)
+    const answer = question
+      ? await new Promise<string | null>((resolve) => setAsk({ text: question, onAnswer: resolve }))
+      : null;
+    setAsk(null);
+    push({ kind: "sys", text: answer ? `you: ${answer.replace(/\s+/g, " ").slice(0, 160)}` : "you: decide yourself" });
+
+    // 3 · it sets itself up, using the answers
+    const date = new Date().toISOString().slice(0, 10);
+    const setup = [
+      answer ? `My answers:\n${answer}` : "Decide the answers yourself, with sensible defaults for a new team member.",
+      "",
+      "Now set yourself up, using your tools, in this folder only (no network, no git push, no gh, nothing outside this folder, no more questions):",
+      "1. Look at what is here (list the folder, read CLAUDE.md and .purrbot/bot.json if present).",
+      "2. Create your brain: ψ/memory/resonance, ψ/memory/learnings, ψ/inbox, ψ/outbox, ψ/writing.",
+      `3. Write ψ/memory/resonance/soul.md in your own words, using my answers, with a "## " heading for each part: who I am, what I am for, how I answer, what I never do, who I work with.`,
+      `4. Write ψ/outbox/awaken_${date}.md: a short birth note (your name, your purpose, one line to your team). Never include secrets.`,
+      "5. If CLAUDE.md is missing, write one: your name, purpose, and the rule that you are an AI and never pretend to be human.",
+      `Then introduce yourself in two short lines, in the language of your soul, and sign "— ${fullName} (AI)".`,
+    ].join("\n");
+    results = 0;
+    try {
+      words = "";
+      await runTurn({ ...base, prompt: setup, sessionId: session }, onEvent(0.28, 0.85, 6), new AbortController().signal);
+    } catch (e) {
+      push({ kind: "err", text: (e as Error).message });
+    }
+    setProgress(0.88);
+
+    // 4 · born with a brain: its fresh ψ/ notes become searchable by meaning, recalled before every chat turn
     push({ kind: "cmd", text: `maw brain init --name="${fullName}" --input=ψ && maw brain build` });
     try {
       const b = await buildBrain({ cwd: made.folder, name: fullName, title: form.title.trim() || undefined, model: form.model || undefined, workspace: made.workspace !== "local" ? made.workspace : undefined });
@@ -116,6 +156,7 @@ export function NewBotPage() {
     } catch (e) {
       push({ kind: "err", text: `brain: ${(e as Error).message}` });
     }
+    setProgress(1);
     setAwake(true);
     setAwaken({ done: { href: session ? `/s/${session}` : fallback } });
   };
@@ -157,6 +198,8 @@ export function NewBotPage() {
           canFinish={Boolean(awaken.done)}
           log={log}
           awake={awake}
+          progress={progress}
+          ask={ask ?? undefined}
           onFinish={() => awaken.done && go(awaken.done.href)}
           onSkip={() => (awaken.done ? go(awaken.done.href) : setAwaken(null))}
         />

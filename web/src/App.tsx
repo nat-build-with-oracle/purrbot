@@ -51,11 +51,13 @@ function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken"
   const cur = list[Math.min(i, list.length - 1)];
   const id = useIdentity(cur.folder);
   const next = () => (i + 1 < list.length ? setI(i + 1) : history.back());
-  const [lines, setLines] = useState<AwakenLine[] | undefined>(undefined);
+  // a recorder can play a real run back into the preview: window.__awakenFeed = { lines, progress, done, ask }
+  type Feed = { lines?: AwakenLine[]; progress?: number; done?: boolean; ask?: string };
+  const [feed, setFeed] = useState<Feed | null>(null);
   useEffect(() => {
     const t = setInterval(() => {
-      const w = (window as unknown as { __awakenLines?: AwakenLine[] }).__awakenLines;
-      if (w) setLines([...w]);
+      const w = (window as unknown as { __awakenFeed?: Feed }).__awakenFeed;
+      if (w) setFeed({ ...w, lines: w.lines ? [...w.lines] : undefined });
     }, 30);
     return () => clearInterval(t);
   }, []);
@@ -73,8 +75,10 @@ function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken"
       icon={id?.iconUrl}
       canFinish
       at={route.at}
-      log={lines}
-      awake={!lines || (window as unknown as { __awakenDone?: boolean }).__awakenDone !== false}
+      log={feed?.lines}
+      awake={feed ? Boolean(feed.done) : true}
+      progress={feed?.progress}
+      ask={feed?.ask ? { text: feed.ask, onAnswer: () => {} } : undefined}
       onFinish={next}
       onSkip={() => history.back()}
     />
