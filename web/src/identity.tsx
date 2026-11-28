@@ -48,3 +48,58 @@ export function BotAvatar({ of, size = 40, live = false, className = "" }: { of:
     </span>
   );
 }
+
+// A bot's card color: bot.json `color` when set, else the average saturated color of its avatar.
+const tints = new Map<string, Promise<string | null>>();
+function sampleTint(url: string): Promise<string | null> {
+  let p = tints.get(url);
+  if (!p) {
+    p = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const c = document.createElement("canvas");
+          c.width = c.height = 24;
+          const g = c.getContext("2d", { willReadFrequently: true });
+          if (!g) return resolve(null);
+          g.drawImage(img, 0, 0, 24, 24);
+          const d = g.getImageData(0, 0, 24, 24).data;
+          // the icon's backdrop is the color of its corners; the character is whatever differs from it
+          const px = (x: number, y: number) => { const i = (y * 24 + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
+          const corners = [px(2, 2), px(21, 2), px(2, 21), px(21, 21)];
+          const bg = [0, 1, 2].map((k) => corners.reduce((t, c) => t + c[k], 0) / 4);
+          let r = 0, gr = 0, b = 0, n = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            const [R, G, B, A] = [d[i], d[i + 1], d[i + 2], d[i + 3]];
+            const max = Math.max(R, G, B), min = Math.min(R, G, B);
+            if (A < 200 || max - min < 40 || max < 60) continue; // skip grey, dark and see-through pixels
+            if (Math.abs(R - bg[0]) + Math.abs(G - bg[1]) + Math.abs(B - bg[2]) < 90) continue; // skip the backdrop
+            r += R; gr += G; b += B; n++;
+          }
+          resolve(n ? `rgb(${Math.round(r / n)} ${Math.round(gr / n)} ${Math.round(b / n)})` : null);
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    tints.set(url, p);
+  }
+  return p;
+}
+
+export function useTint(of: string): string | null {
+  const id = useIdentity(of);
+  const [tint, setTint] = useState<string | null>(id?.color ?? null);
+  useEffect(() => {
+    if (id?.color) return setTint(id.color);
+    if (!id?.iconUrl) return setTint(null);
+    let alive = true;
+    sampleTint(id.iconUrl).then((t) => alive && setTint(t));
+    return () => {
+      alive = false;
+    };
+  }, [id?.color, id?.iconUrl]);
+  return tint;
+}

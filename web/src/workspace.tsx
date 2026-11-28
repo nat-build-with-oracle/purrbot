@@ -16,7 +16,7 @@ import {
   type WorkspaceItem,
   type WsBot,
 } from "./api";
-import { BotAvatar } from "./identity";
+import { BotAvatar, useTint } from "./identity";
 import { statusOf, titleOf } from "./lib";
 import { SessionList } from "./SessionList";
 import { Cat } from "./cat";
@@ -199,32 +199,55 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
           imported from {ws.source.type === "charter" ? "the team charter" : ws.source.type === "openbot" ? "an OpenBot import" : "a team file"} <span className="font-mono text-[13px]">{shortPath(ws.source.path)}</span>
         </p>
         {teams.map((t) => (
-          <Section key={t} title={t}>
+          <Section key={t} title={teams.length === 1 ? "Bots" : t} note={`${ws.bots.filter((b) => (b.team ?? ws.name) === t).length}`} wide>
             {ws.bots
               .filter((b) => (b.team ?? ws.name) === t)
               .map((b) => (
-                <a key={b.id} href={`#/wbot/${b.id}`} onContextMenu={(e) => menu.open(e, actions.forBot(b))} className="flex flex-col gap-2 rounded-2xl border border-line bg-bg p-4 hover:shadow-[0_8px_28px_-16px_rgb(0_0_0/0.35)]">
-                  <span className="flex items-center gap-3">
-                    <BotAvatar of={b.cwd} size={36} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5 truncate text-[15px] font-semibold">
-                        {b.name} {b.chief && <Crown size={12} className="text-ginger" />}
-                      </span>
-                      <span className="block truncate text-[12.5px] text-faint">{b.title}</span>
-                    </span>
-                  </span>
-                  <span className="line-clamp-2 text-[12.5px] text-soft">{b.soul ?? "No soul text."}</span>
-                  <span className="truncate font-mono text-[11.5px] text-faint">
-                    {b.model ?? "default model"}
-                    {b.token ? ` · token ${b.token}` : ""}
-                    {b.machine ? ` · ${b.machine}` : ""}
-                  </span>
-                </a>
+                <WsBotCard key={b.id} bot={b} count={(sessions ?? []).filter((x) => x.tag === `${tagPrefix(ws.id)}${b.id}`).length} onMenu={(e) => menu.open(e, actions.forBot(b))} />
               ))}
           </Section>
         ))}
       </div>
     </div>
+  );
+}
+
+// One bot as a card: a band in the avatar's own color with the avatar big on it, then who it is.
+function WsBotCard({ bot, count, onMenu }: { bot: WsBot; count: number; onMenu: (e: React.MouseEvent) => void }) {
+  const tint = useTint(bot.cwd) ?? "var(--ginger-fill)";
+  return (
+    <a
+      href={`#/wbot/${bot.id}`}
+      onContextMenu={onMenu}
+      style={{ "--tint": tint } as React.CSSProperties}
+      className="group flex flex-col overflow-hidden rounded-3xl border border-[color-mix(in_oklab,var(--tint)_28%,var(--line))] bg-bg transition-[box-shadow,translate] duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-22px_var(--tint)]"
+    >
+      <span className="relative grid h-[132px] place-items-center bg-[radial-gradient(120%_90%_at_50%_0%,color-mix(in_oklab,var(--tint)_38%,var(--bg)),color-mix(in_oklab,var(--tint)_16%,var(--bg)))]">
+        <BotAvatar of={bot.cwd} size={104} className="drop-shadow-[0_10px_14px_color-mix(in_oklab,var(--tint)_45%,transparent)] transition-transform duration-200 group-hover:scale-105" />
+        {bot.chief && (
+          <span className="absolute top-3 left-3 flex items-center gap-1 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-semibold text-ginger">
+            <Crown size={11} /> Lead
+          </span>
+        )}
+        {count > 0 && (
+          <span className="absolute top-3 right-3 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium text-soft tabular">
+            {count} {count === 1 ? "session" : "sessions"}
+          </span>
+        )}
+      </span>
+      <span className="flex flex-1 flex-col gap-2 p-5">
+        <span className="min-w-0">
+          <span className="block truncate text-[17px] leading-tight font-semibold">{bot.name}</span>
+          <span className="mt-1 block truncate text-[13px] text-faint">{bot.title}</span>
+        </span>
+        <span className="line-clamp-2 text-[13px] leading-relaxed text-soft">{bot.soul ?? "No soul text."}</span>
+        <span className="mt-auto truncate pt-1 font-mono text-[11.5px] text-faint">
+          {bot.model ?? "default model"}
+          {bot.token ? ` · token ${bot.token}` : ""}
+          {bot.machine ? ` · ${bot.machine}` : ""}
+        </span>
+      </span>
+    </a>
   );
 }
 

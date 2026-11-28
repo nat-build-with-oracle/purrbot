@@ -76,14 +76,14 @@ export function HerdrBadge({ agent }: { agent: HerdrAgent }) {
   );
 }
 
-export function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+export function Section({ title, note, wide = false, children }: { title: string; note?: string; wide?: boolean; children: React.ReactNode }) {
   return (
-    <section className="mt-10">
+    <section className="mt-12">
       <div className="flex items-baseline gap-3">
         <h3 className="text-[13px] font-semibold text-soft">{title}</h3>
         {note && <span className="text-[12.5px] text-faint">{note}</span>}
       </div>
-      <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">{children}</div>
+      <div className={`mt-4 grid ${wide ? "grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-4" : "grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3"}`}>{children}</div>
     </section>
   );
 }
