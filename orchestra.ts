@@ -287,7 +287,7 @@ export async function sendTo(wsId: string, bot: WsBot, to: string, text: string,
       const liveLine = replyTo ? `${line}\nAnswer back with: herdr${replyTo.hsession ? ` --session ${replyTo.hsession}` : ""} agent prompt ${replyTo.pane} "[reply from ${bot.name}] <your answer>"` : line;
       if (w) return (await deps.sendLive(t.id, liveLine)) ? { session: t.id, branch: t.branch, how: "live", note: w.pane ?? w.by } : { session: t.id, branch: t.branch, how: "error", note: "could not type into its pane" };
       deps
-        .turn({ sessionId: t.id, cwd: t.cwd, prompt: line })
+        .turn({ sessionId: t.id, cwd: t.cwd, prompt: replyTo ? `${line}\n(Just answer here, in plain text: purrbot types your reply back to the asker. Do not send it yourself.)` : line })
         .then((answer) => replyTo && deps.herdrPrompt?.(replyTo, `[reply from ${bot.name}${chosen.length > 1 ? ` · ${t.branch ?? t.id.slice(0, 8)}` : ""}] ${answer || "(no answer)"}`))
         .catch((e) => replyTo && deps.herdrPrompt?.(replyTo, `[reply from ${bot.name}] failed: ${(e as Error).message}`)); // one-shot turn in the background
       return { session: t.id, branch: t.branch, how: "turn" };

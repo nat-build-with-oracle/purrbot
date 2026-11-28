@@ -300,7 +300,7 @@ function AwakenTerminal({ lines, folder, done }: { lines: AwakenLine[]; folder: 
 }
 
 // The bot talks first: its greeting and questions, and a box to answer (or let it decide).
-function AwakenAsk({ name, icon, folder, text, onAnswer }: { name: string; icon?: string; folder: string; text: string; onAnswer: (a: string | null) => void }) {
+function AwakenAsk({ name, icon, folder, text, choices, onAnswer }: { name: string; icon?: string; folder: string; text: string; choices?: string[]; onAnswer: (a: string | null) => void }) {
   const [answer, setAnswer] = useState("");
   const [sent, setSent] = useState(false);
   const send = (a: string | null) => {
@@ -316,6 +316,24 @@ function AwakenAsk({ name, icon, folder, text, onAnswer }: { name: string; icon?
         <span className="ml-auto text-[11.5px] text-white/45">asks you</span>
       </div>
       <p className="mt-3 max-h-[30vh] overflow-y-auto text-[15px] leading-relaxed whitespace-pre-wrap">{text}</p>
+      {choices?.length ? (
+        // quick select: one click answers (the first is the default)
+        <div className="mt-4 flex flex-wrap gap-2">
+          {choices.map((c, i) => (
+            <button
+              key={c}
+              type="button"
+              disabled={sent}
+              onClick={() => send(c)}
+              className={`rounded-full border px-4 py-2 text-[14px] font-semibold transition-colors disabled:opacity-40 ${
+                i === 0 ? "border-[#ffcf4a] bg-[#ffcf4a]/15 text-[#ffe9a8] hover:bg-[#ffcf4a]/25" : "border-white/20 text-white/85 hover:border-[#ffcf4a]/60 hover:text-white"
+              }`}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <textarea
         autoFocus
         value={answer}
@@ -325,8 +343,8 @@ function AwakenAsk({ name, icon, folder, text, onAnswer }: { name: string; icon?
           e.stopPropagation(); // typing here never skips or finishes the scene
           if (e.key === "Enter" && !e.shiftKey && answer.trim()) (e.preventDefault(), send(answer.trim()));
         }}
-        placeholder="Answer here. Enter sends, Shift + Enter for a new line"
-        className="mt-4 min-h-[86px] w-full resize-none rounded-xl border border-white/15 bg-black/40 px-3 py-2.5 text-[14px] text-white outline-none placeholder:text-white/35 focus:border-[#ffcf4a]/60"
+        placeholder={choices?.length ? "…or type another" : "Answer here. Enter sends, Shift + Enter for a new line"}
+        className={`mt-4 ${choices?.length ? "min-h-[44px]" : "min-h-[86px]"} w-full resize-none rounded-xl border border-white/15 bg-black/40 px-3 py-2.5 text-[14px] text-white outline-none placeholder:text-white/35 focus:border-[#ffcf4a]/60`}
       />
       <div className="mt-3 flex items-center justify-end gap-2">
         <button type="button" disabled={sent} onClick={() => send(null)} className="rounded-full px-4 py-2 text-[13px] text-white/65 hover:bg-white/10 hover:text-white">
@@ -370,7 +388,7 @@ export function AwakenScene({
   log?: AwakenLine[]; // the real Claude Code run, when there is one
   awake?: boolean; // that run has finished
   progress?: number; // 0..1 of the real run; when given, the assembly follows it and the burst waits for awake
-  ask?: { text: string; onAnswer: (answer: string | null) => void }; // the bot's questions to its human
+  ask?: { text: string; choices?: string[]; onAnswer: (answer: string | null) => void }; // the bot's questions to its human (choices = quick select)
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<"run" | "title" | "ready">("run");
@@ -1005,7 +1023,7 @@ export function AwakenScene({
       <div ref={host} className="absolute inset-0" />
       <div ref={shadeEl} className="pointer-events-none absolute inset-x-0 bottom-0 h-[42vh] bg-[linear-gradient(to_top,rgb(5_4_10/0.85),transparent)]" style={{ opacity: 0 }} />
       {log && <AwakenTerminal lines={log} folder={folder} done={awake} />}
-      {ask && <AwakenAsk key={ask.text} name={name} icon={icon} folder={folder} text={ask.text} onAnswer={ask.onAnswer} />}
+      {ask && <AwakenAsk key={ask.text} name={name} icon={icon} folder={folder} text={ask.text} choices={ask.choices} onAnswer={ask.onAnswer} />}
       <div ref={flashEl} className="pointer-events-none absolute inset-0 bg-white" style={{ opacity: 0 }} />
       {stage !== "run" && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[13vh] flex flex-col items-center text-center text-[#fff6dc]">

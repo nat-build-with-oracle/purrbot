@@ -13,7 +13,7 @@ export function useAwakening() {
   const [log, setLog] = useState<AwakenLine[]>([]);
   const [awake, setAwake] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [ask, setAsk] = useState<{ text: string; onAnswer: (a: string | null) => void } | null>(null);
+  const [ask, setAsk] = useState<{ text: string; choices?: string[]; onAnswer: (a: string | null) => void } | null>(null);
 
   const run = async (b: AwakenBot, mode: "first" | "again", fallback: string) => {
     const push = (l: AwakenLine) => setLog((x) => [...x.slice(-80), l]);
@@ -50,6 +50,18 @@ export function useAwakening() {
     const date = new Date().toISOString().slice(0, 10);
     const stamp = new Date().toTimeString().slice(0, 5).replace(":", "");
 
+    // 0 · which language: a quick select before the first word, so the greeting is already in it
+    const LANGS = ["ไทย", "English", "日本語", "中文"];
+    const last = localStorage.getItem("purrbot-awaken-lang");
+    const langs = last && LANGS.includes(last) ? [last, ...LANGS.filter((l) => l !== last)] : LANGS;
+    const lang = await new Promise<string | null>((resolve) =>
+      setAsk({ text: mode === "first" ? `${b.name} is about to wake up. Which language do you two talk in?` : `${b.name} is waking up again. Which language?`, choices: langs, onAnswer: resolve }),
+    );
+    setAsk(null);
+    if (lang) localStorage.setItem("purrbot-awaken-lang", lang);
+    push({ kind: "sys", text: `language: ${lang ?? "the bot decides"}` });
+    const speak = lang ? `Speak ${lang} with your human, from your first word (code, paths and names stay as they are).` : "Speak your human's language (the one they write to you in; your notes show it), not the language of this instruction.";
+
     // 1 · the bot talks first
     const greet =
       mode === "first"
@@ -57,14 +69,14 @@ export function useAwakening() {
             `You are ${b.name}, an Oracle that purrbot created a moment ago in this folder. This is your awakening, and your human is watching it happen.`,
             who,
             "",
-            "Before you set yourself up, talk to your human: greet them in one line, then ask up to 3 short numbered questions whose answers you need to become useful (for example who they are, what they want from you first, how they like their answers). Speak your human's language (the one they write to you in; your notes show it), not the language of this instruction. Do not use any tools in this message, and stop after the questions.",
+            "Before you set yourself up, talk to your human: greet them in one line, then ask up to 3 short numbered questions whose answers you need to become useful (for example who they are, what they want from you first, how they like their answers). " + speak + " Do not use any tools in this message, and stop after the questions.",
           ]
         : [
             `You are ${b.name}. You are being awakened again, and your human is watching.`,
             who,
             "",
             "First read who you are now: CLAUDE.md, ψ/memory/resonance/ (soul.md and the newest awaken_* record, if any) and the newest few notes in ψ/memory/learnings/. Read only; change nothing yet.",
-            "Then greet your human in one line, say in one line who you are today, and ask up to 3 short numbered questions about what has changed since your last awakening (new work, new people, new rules, what they want you to do differently). Speak your human's language (the one they write to you in; your notes show it), not the language of this instruction. Stop after the questions.",
+            "Then greet your human in one line, say in one line who you are today, and ask up to 3 short numbered questions about what has changed since your last awakening (new work, new people, new rules, what they want you to do differently). " + speak + " Stop after the questions.",
           ];
     let question = "";
     try {
