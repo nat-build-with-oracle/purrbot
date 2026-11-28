@@ -95,10 +95,10 @@ async function history(id: string) {
 }
 
 // approvals waiting for the human: a tool call Claude Code wants to make, held until Allow / Deny (or 15 min)
-type Approval = { id: string; session: string | null; tool: string; input: unknown; at: number; resolve: (a: { allow: boolean; always?: boolean; reason?: string }) => void };
+type Approval = { id: string; session: string | null; cwd: string; tool: string; input: unknown; at: number; resolve: (a: { allow: boolean; always?: boolean; reason?: string }) => void };
 const approvals = new Map<string, Approval>();
-function newApproval(session: string | null, tool: string, input: unknown): Approval {
-  const ap = { id: crypto.randomUUID(), session, tool, input, at: Date.now(), resolve: () => {} } as Approval;
+function newApproval(session: string | null, tool: string, input: unknown, cwd = ""): Approval {
+  const ap = { id: crypto.randomUUID(), session, cwd, tool, input, at: Date.now(), resolve: () => {} } as Approval;
   approvals.set(ap.id, ap);
   return ap;
 }
@@ -113,6 +113,17 @@ function waitApproval(ap: Approval, signal: AbortSignal) {
     const timer = setTimeout(() => done({ allow: false, reason: "No answer in 15 minutes." }), 15 * 60_000);
     signal.addEventListener("abort", () => done({ allow: false, reason: "The turn was stopped." }));
   });
+}
+
+// The folder's permission NOW (it may have changed since the turn started): Skip all set mid-turn takes effect
+// at the next tool call, and cards already waiting in that folder are answered Allow at once.
+const folderSkips = (cwd: string) => (readPrefs().perm?.[cwd] ?? readConfig().defaultPermission) === "bypassPermissions";
+function settleSkipped() {
+  for (const ap of approvals.values())
+    if (ap.cwd && folderSkips(ap.cwd)) {
+      dlog("approval.auto", ap.session, { approval: ap.id, tool: ap.tool, why: "folder is now Skip all" });
+      ap.resolve({ allow: true });
+    }
 }
 
 // running chat turns, by turn id and by session id: what Stop aborts
@@ -259,8 +270,8 @@ async function turn(
     : prompt;
   if (attachments.length) dlog("turn.attachments", body.sessionId ?? null, attachments.map((a) => ({ path: a.path, mediaType: a.mediaType })));
   const canUse = async (toolName: string, input: Record<string, unknown>, opts: { signal: AbortSignal; suggestions?: unknown[]; toolUseID?: string }) => {
-    if (alwaysAllow.has(toolName)) return { behavior: "allow" as const, updatedInput: input };
-    const ap = newApproval(id ?? body.sessionId ?? null, toolName, input);
+    if (alwaysAllow.has(toolName) || folderSkips(cwd)) return { behavior: "allow" as const, updatedInput: input };
+    const ap = newApproval(id ?? body.sessionId ?? null, toolName, input, cwd);
     sendLive?.({ type: "approval", id: ap.id, tool: toolName, input, toolUseId: opts.toolUseID });
     dlog("approval.ask", id, { approval: ap.id, tool: toolName });
     const answer = await waitApproval(ap, opts.signal);
@@ -794,7 +805,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         }
       }
       if (url.pathname === "/api/prefs") {
-        if (req.method === "PUT") return json(writePrefs(await req.json()));
+        if (req.method === "PUT") {
+          const saved = writePrefs(await req.json());
+          settleSkipped(); // a folder just set to Skip all: its waiting cards are allowed now
+          return json(saved);
+        }
         return json(readPrefs());
       }
       if (url.pathname === "/api/info") {
