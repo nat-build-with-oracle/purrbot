@@ -19,7 +19,7 @@ import { SettingsPage } from "./SettingsPage";
 import { NewBotPage } from "./NewBot";
 import { Lightbox } from "./Lightbox";
 import { ActionsProvider, type MenuItem, useMenu } from "./ContextMenu";
-import { Copy as CopyIcon, Crown, EyeOff, GitFork, Lock, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
+import { Archive as ArchiveIcon, Copy as CopyIcon, Crown, EyeOff, GitFork, Lock, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
 import { getConfig, type Config, type WsBot } from "./api";
 import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
@@ -523,6 +523,31 @@ export function App() {
           ];
         })(),
         { label: pinned ? "Unpin" : "Pin", icon: <StarIcon size={14} />, onSelect: () => togglePin("pinnedSessions", s.sessionId) },
+        ...(() => {
+          const arch = new Set(prefs.archivedSessions ?? []);
+          const isArch = arch.has(s.sessionId);
+          // the other sessions of the same checkout and bot: one worktree, one session, unless it really needs more
+          const others = (sessions ?? []).filter((x) => x.sessionId !== s.sessionId && x.cwd === s.cwd && x.tag === s.tag && !arch.has(x.sessionId));
+          return [
+            {
+              label: isArch ? "Unarchive" : "Archive",
+              icon: <ArchiveIcon size={14} />,
+              hint: isArch ? undefined : "hidden until the eye shows it",
+              onSelect: () =>
+                savePrefs({ ...prefs, archivedSessions: isArch ? [...arch].filter((x) => x !== s.sessionId) : [...arch, s.sessionId] }),
+            } as MenuItem,
+            ...(others.length
+              ? [
+                  {
+                    label: `Archive the other ${others.length} here`,
+                    icon: <ArchiveIcon size={14} />,
+                    hint: "keep only this one in the checkout",
+                    onSelect: () => savePrefs({ ...prefs, archivedSessions: [...arch, ...others.map((x) => x.sessionId)] }),
+                  } as MenuItem,
+                ]
+              : []),
+          ];
+        })(),
         {
           label: "Rename…",
           icon: <Pencil size={14} />,

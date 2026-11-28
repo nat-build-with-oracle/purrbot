@@ -2,7 +2,7 @@ import { useActions, useMenu } from "./ContextMenu";
 import { BotSettings } from "./BotSettings";
 // The signed-in workspace, like an account: "This computer" (every session here) or an imported team.
 // Switching reloads the app into that workspace; nothing from the other one shows.
-import { Check, ChevronDown, Crown, Download, Plus, Settings2, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Crown, Download, Eye, EyeOff, Plus, Settings2, Trash2 } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   deleteWorkspace,
@@ -130,8 +130,9 @@ export function WorkspaceSwitcher() {
 }
 
 // Sidebar of a team workspace: its teams and bots (chief first).
-export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSession = null }: {
+export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot, activeSession = null, archived = [] }: {
   sessions: SessionInfo[];
+  archived?: string[];
   herdr: HerdrAgent[];
   filter: string;
   activeBot: string | null;
@@ -141,6 +142,12 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
   const actions = useActions();
   const { ws } = useWorkspace();
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // archived sessions stay folded away until the eye shows them (the open one always shows)
+  const [showArchived, setShowArchived] = useState(() => localStorage.getItem("purrbot-show-archived") === "1");
+  const arch = new Set(archived);
+  const archCount = allSessions.filter((x) => arch.has(x.sessionId) && x.tag?.startsWith(tagPrefix(ws?.id ?? ""))).length;
+  const dim = (id: string) => (arch.has(id) ? " opacity-50" : "");
+  const sessions = showArchived ? allSessions : allSessions.filter((x) => !arch.has(x.sessionId) || x.sessionId === activeSession);
   const [allRecent, setAllRecent] = useState(false);
   if (!ws) return <p className="px-2 py-2 text-[13px] text-faint">Loading workspace…</p>;
   const q = filter.trim().toLowerCase();
@@ -154,7 +161,23 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
   const live = new Set(herdr.map((h) => h.sessionId).filter(Boolean));
   return (
     <div>
-      <p className="px-2 pt-1 pb-1.5 text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">Bots</p>
+      <div className="flex items-center px-2 pt-1 pb-1.5">
+        <p className="text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">Bots</p>
+        {archCount > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.setItem("purrbot-show-archived", showArchived ? "0" : "1");
+              setShowArchived(!showArchived);
+            }}
+            aria-pressed={showArchived}
+            title={showArchived ? "Hide archived sessions" : "Show archived sessions"}
+            className={`ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] tabular ${showArchived ? "bg-raise text-ink" : "text-faint hover:text-ink"}`}
+          >
+            {showArchived ? <Eye size={12} /> : <EyeOff size={12} />} {archCount} archived
+          </button>
+        )}
+      </div>
       {teams.map((t) => {
         const bots = ws.bots
           .filter((b) => (b.team ?? ws.name) === t && (!q || [b.name, b.title ?? "", ...(b.aliases ?? [])].some((n) => n.toLowerCase().includes(q))))
@@ -234,7 +257,7 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
                               href={`#/s/${x.sessionId}`}
                               onContextMenu={(e) => menu.open(e, actions.forSession(x))}
                               title={`${x.gitBranch ?? label}\n${titleOf(x)}\n${x.cwd ?? ""}`}
-                              className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-2 text-[12.5px] ${on ? "bg-ink text-bg" : "hover:bg-raise"}`}
+                              className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-2 text-[12.5px] ${on ? "bg-ink text-bg" : "hover:bg-raise"}${dim(x.sessionId)}`}
                             >
                               {dot}
                               {crown(x.sessionId, on)}
@@ -281,7 +304,7 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
                                     key={x.sessionId}
                                     href={`#/s/${x.sessionId}`}
                                     onContextMenu={(e) => menu.open(e, actions.forSession(x))}
-                                    className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-5 text-[12.5px] ${x.sessionId === activeSession ? "bg-ink text-bg" : "text-soft hover:bg-raise hover:text-ink"}`}
+                                    className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-5 text-[12.5px] ${x.sessionId === activeSession ? "bg-ink text-bg" : "text-soft hover:bg-raise hover:text-ink"}${dim(x.sessionId)}`}
                                   >
                                     <span className="min-w-0 flex-1 truncate">{titleOf(x)}</span>
                                     <span className={`shrink-0 text-[11px] tabular ${x.sessionId === activeSession ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
@@ -309,7 +332,7 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
                                 key={x.sessionId}
                                 href={`#/s/${x.sessionId}`}
                                 onContextMenu={(e) => menu.open(e, actions.forSession(x))}
-                                className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-5 text-[12.5px] ${x.sessionId === activeSession ? "bg-ink text-bg" : "text-soft hover:bg-raise hover:text-ink"}`}
+                                className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-5 text-[12.5px] ${x.sessionId === activeSession ? "bg-ink text-bg" : "text-soft hover:bg-raise hover:text-ink"}${dim(x.sessionId)}`}
                               >
                                 <span className="min-w-0 flex-1 truncate">{titleOf(x)}</span>
                                 <span className={`shrink-0 text-[11px] tabular ${x.sessionId === activeSession ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
@@ -340,7 +363,7 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
             href={`#/s/${x.sessionId}`}
             onContextMenu={(e) => menu.open(e, actions.forSession(x))}
             title={`${b.name} · created ${new Date(x.createdAt ?? x.lastModified).toLocaleString()} · updated ${new Date(x.lastModified).toLocaleString()}`}
-            className={`flex items-center gap-2 rounded-md py-1.5 pr-2 pl-2 ${on ? "bg-ink text-bg" : "hover:bg-raise"}`}
+            className={`flex items-center gap-2 rounded-md py-1.5 pr-2 pl-2 ${on ? "bg-ink text-bg" : "hover:bg-raise"}${dim(x.sessionId)}`}
           >
             <BotAvatar of={b.cwd} size={18} live={live.has(x.sessionId)} />
             <span className="min-w-0 flex-1 truncate text-[13px]">{titleOf(x)}</span>

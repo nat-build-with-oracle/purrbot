@@ -82,6 +82,7 @@ export type Prefs = {
   model: Record<string, string>;
   args: Record<string, string>;
   hiddenSessions?: string[];
+  archivedSessions?: string[];
 };
 
 export type ModelOption = { value: string; displayName: string; description: string };

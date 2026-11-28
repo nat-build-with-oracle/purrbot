@@ -11,6 +11,7 @@ export type Prefs = {
   args: Record<string, string>;
   bots?: Record<string, { name?: string; icon?: string; color?: string }>;
   hiddenSessions?: string[];
+  archivedSessions?: string[]; // folded away in the sidebar until the eye shows them; nothing is deleted
 };
 
 const FILE = process.env.PURRBOT_PREFS || join(homedir(), ".config", "purrbot", "prefs.json");
@@ -26,7 +27,7 @@ export function readPrefs(): Prefs {
 
 export function writePrefs(input: unknown): Prefs {
   const p = (input ?? {}) as Partial<Prefs>;
-  const strs = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === "string").slice(0, 500) : []);
+  const strs = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === "string").slice(-2000) : []);
   const map = (o: unknown) => {
     const out: Record<string, string> = {};
     if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) if (typeof v === "string") out[k] = v.slice(0, 2000);
@@ -49,6 +50,7 @@ export function writePrefs(input: unknown): Prefs {
     args: map(p.args),
     bots: bots(p.bots),
     hiddenSessions: strs(p.hiddenSessions),
+    archivedSessions: strs(p.archivedSessions).slice(-2000),
   };
   if (!existsSync(dirname(FILE))) mkdirSync(dirname(FILE), { recursive: true });
   writeFileSync(`${FILE}.tmp`, JSON.stringify(next, null, 2));
