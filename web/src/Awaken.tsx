@@ -15,7 +15,8 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { coatFor } from "./cat";
 
-const T = { warp: 0, rift: 1.3, beam: 1.6, assemble: 2.2, charge: 3.9, burst: 4.5, reveal: 4.6, title: 5.1, ready: 5.7 };
+const T = { warp: 0, rift: 1.3, beam: 1.6, assemble: 2.2, charge: 3.9, burst: 6.4, reveal: 6.5, title: 7.0, ready: 7.6 };
+const FINALE = T.charge - 0.6; // scene time where the finale (power-up) starts: 3.1 s before the burst
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const span = (t: number, a: number, b: number) => clamp((t - a) / (b - a));
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
@@ -62,7 +63,7 @@ async function faceTexture(icon: string | undefined, folder: string): Promise<TH
 // linear: plays straight through, the scene runs on plain time.
 // follow: the scene waits for a real run, so after the intro the music holds on a loop of its quieter part;
 //         finale() then jumps to 3.3 s so the impact lands on the burst (the finale reaches it 1.2 s later).
-const CUE = { url: "/awaken/awaken.mp3", loopStart: 1.2, loopEnd: 3.2, finaleAt: 3.3 };
+const CUE = { url: "/awaken/awaken.mp3", powerup: "/awaken/powerup.mp3", loopStart: 1.2, loopEnd: 3.2 };
 type Score = { stop: () => void; finale: () => void };
 function playScore(mode: "linear" | "follow"): Score {
   const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -71,7 +72,7 @@ function playScore(mode: "linear" | "follow"): Score {
   const out = ac.createGain();
   out.gain.value = 0.85;
   out.connect(ac.destination);
-  let buf: AudioBuffer | null = null, cur: AudioBufferSourceNode | null = null, curGain: GainNode | null = null;
+  let buf: AudioBuffer | null = null, pow: AudioBuffer | null = null, cur: AudioBufferSourceNode | null = null, curGain: GainNode | null = null;
   let finaled = false, stopped = false, synth: null | (() => void) = null, holdTimer = 0;
   const play = (offset: number, loop = false, gain = 1) => {
     if (!buf || stopped) return;
@@ -92,14 +93,19 @@ function playScore(mode: "linear" | "follow"): Score {
     cur = src;
     curGain = g;
   };
+  fetch(CUE.powerup)
+    .then((r) => r.arrayBuffer())
+    .then((a) => ac.decodeAudioData(a))
+    .then((b) => (pow = b))
+    .catch(() => {});
   fetch(CUE.url)
     .then((r) => r.arrayBuffer())
     .then((a) => ac.decodeAudioData(a))
     .then((b) => {
       buf = b;
-      if (stopped) return;
+      if (stopped || finaled) return;
       play(0);
-      if (mode === "follow") holdTimer = window.setTimeout(() => !finaled && play(CUE.loopStart, true, 0.6), (CUE.loopEnd - 0.05) * 1000);
+      holdTimer = window.setTimeout(() => !finaled && play(CUE.loopStart, true, 0.6), (CUE.loopEnd - 0.05) * 1000);
     })
     .catch(() => (synth = mode === "linear" ? playSynth() : null));
   return {
@@ -107,7 +113,15 @@ function playScore(mode: "linear" | "follow"): Score {
       if (finaled) return;
       finaled = true;
       clearTimeout(holdTimer);
-      play(CUE.finaleAt);
+      const now = ac.currentTime;
+      if (curGain) curGain.gain.setTargetAtTime(0, now + 0.4, 0.6); // the music bows out under the power-up
+      if (cur) cur.stop(now + 3.5);
+      if (pow && !stopped) {
+        const src = ac.createBufferSource();
+        src.buffer = pow;
+        src.connect(out);
+        src.start(now);
+      }
     },
     stop: () => {
       stopped = true;
@@ -662,14 +676,17 @@ export function AwakenScene({
       // scene time: with a real run behind it, the assembly follows the run's progress and the finale
       // (charge, burst, reveal) only starts when the run is done; without one it is plain time
       if (at !== undefined) st = at;
-      else if (prog.current === undefined || st < T.assemble) st += dt;
+      else if (prog.current === undefined || st < T.assemble) {
+        st += dt;
+        if (prog.current === undefined && st >= FINALE && !finaleCalled) (finaleCalled = true), score.finale();
+      }
       else if (!doneRef.current) {
         const target = T.assemble + Math.min(0.97, prog.current) * (T.charge - 0.05 - T.assemble);
         st = Math.max(st, st + (target - st) * Math.min(1, dt * 1.5));
         idle += dt;
       } else {
         if (!finaleCalled && prog.current !== undefined) (finaleCalled = true), score.finale();
-        st = Math.max(st, T.charge - 0.6) + dt;
+        st = Math.max(st, FINALE) + dt;
       }
       const t = st;
       (window as unknown as { __awakenST?: number; __awakenP?: number; __awakenDone?: boolean }).__awakenST = st; // scene time, for recorders and tests
@@ -763,11 +780,11 @@ export function AwakenScene({
       }
       const charge = span(t, T.charge, T.burst);
       coreLight.intensity = span(t, T.assemble, T.charge) * 3 + charge * 10 + (t > T.burst ? Math.max(0, 20 - (t - T.burst) * 18) : 0);
-      if (t > T.charge && t < T.burst && now - lastStrike > 55) {
+      if (t > T.charge && t < T.burst && now - lastStrike > 110) {
         strike();
         lastStrike = now;
       }
-      boltMat.opacity = t > T.charge && t < T.burst ? 0.55 + Math.random() * 0.45 : 0;
+      boltMat.opacity = t > T.charge && t < T.burst ? (0.55 + 0.3 * Math.sin(t * 23)) * span(t, T.charge, T.charge + 0.4) : 0; // smooth, no random flashing
 
       // flash and title shade follow scene time (no CSS transitions: those jump in a recording and pop live)
       if (flashEl.current) flashEl.current.style.opacity = String(0.9 * span(t, T.burst - 0.05, T.burst + 0.02) * Math.exp(-Math.max(0, t - T.burst - 0.02) / 0.25));
@@ -811,7 +828,7 @@ export function AwakenScene({
       face.position.copy(look);
       face.position.y += Math.sin(t * 1.6) * 0.05 * rev;
       auraMat.uniforms.uTime.value = t;
-      auraMat.uniforms.uI.value = span(t, T.burst, T.burst + 0.6) * (0.75 + Math.sin(t * 9) * 0.08);
+      auraMat.uniforms.uI.value = Math.max(span(t, T.charge, T.burst) ** 1.5 * 0.85, span(t, T.burst, T.burst + 0.6)) * (0.75 + Math.sin(t * 9) * 0.08);
       bloom.strength = 0.8 + (1 - land) * 0.6 + charge * 0.5 + (t > T.burst ? Math.max(0, 1.2 - (t - T.burst) * 1.2) : 0);
 
       if (t > (prog.current === undefined ? T.title : T.assemble) && stageRef.current === "run") setStage("title");

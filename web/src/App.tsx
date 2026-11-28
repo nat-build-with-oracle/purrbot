@@ -63,7 +63,7 @@ function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken"
   }, []);
   useEffect(() => {
     if (!route.all || route.at !== undefined) return;
-    const t = setTimeout(next, 8000); // roll call: each bot gets its moment, then the next one comes through
+    const t = setTimeout(next, 10000); // roll call: each bot gets its moment, then the next one comes through
     return () => clearTimeout(t);
   }, [i, route.all]);
   return (
