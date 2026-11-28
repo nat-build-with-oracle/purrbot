@@ -280,7 +280,7 @@ if (cmd === "help" || flags.help) {
   });
   out(r, () => {
     console.log(`sent to ${pos[1]}${replyTo ? ` · the answer comes back ${"turn" in replyTo ? "to this session as a new turn, after this turn ends" : `into pane ${replyTo.pane}`}` : " · no reply address (not in a purrbot turn or a herdr pane)"}`);
-    for (const x of r.sent) console.log(`  ${x.how === "busy" || x.how === "error" ? "✕" : "✓"} ${x.branch ?? x.session.slice(0, 8)} · ${x.how}${x.note ? ` · ${x.note}` : ""}`);
+    for (const x of r.sent) console.log(`  ${x.how === "busy" || x.how === "error" ? "✕" : "✓"} ${x.branch ?? (x.session ? x.session.slice(0, 8) : "new session")} · ${x.how}${x.note ? ` · ${x.note}` : ""}`);
   });
 } else if (cmd === "reply") {
   if (!pos[1] || !pos[2]) die('reply <session> "<text>"');

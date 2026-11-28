@@ -48,7 +48,7 @@ export function BotPage({
       <div className="mx-auto max-w-[880px] px-8 pt-12 pb-16">
         <div className="flex flex-wrap items-center gap-5">
           <BotAvatar of={botKey} size={72} live={bot.live.length > 0} />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[260px] flex-1">
             <h2 className="truncate text-[38px] leading-[1.1] font-bold tracking-[-0.03em]">{ids[botKey]?.name ?? bot.name}</h2>
             <p className={`mt-1 flex items-center gap-2 text-[14px] font-medium ${TONE[st.tone]}`}>
               <span className={`size-2 rounded-full ${DOT[st.tone]}`} />
@@ -60,7 +60,7 @@ export function BotPage({
             </p>
             <p className="mt-1 truncate font-mono text-[12px] text-faint">{shortPath(bot.folder)}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <BotIconEditor botKey={botKey} folder={bot.folder} />
             <button
               type="button"

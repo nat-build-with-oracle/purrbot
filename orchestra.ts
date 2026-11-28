@@ -293,7 +293,9 @@ export async function sendTo(wsId: string, bot: WsBot, to: string, text: string,
   }
   const chosen = to === "all" ? targets : to === "main" ? targets.filter((t) => t.id === tree.main) : targets.filter((t) => t.id === to);
   if (to === "main" && !chosen.length && tree.main) chosen.push({ id: tree.main, cwd: tree.bot.cwd, branch: null, main: true });
-  if (!chosen.length) throw new Error(to === "main" ? "this bot has no main session yet" : "no such session in this bot");
+  // a bot with no session yet: its first session starts here (it becomes its main)
+  if ((to === "main" || to === "all") && !chosen.length) chosen.push({ id: "", cwd: tree.bot.cwd, branch: null, main: true });
+  if (!chosen.length) throw new Error("no such session in this bot");
   const label = to === "all" ? `all ${bot.name}` : to === "main" ? `${bot.name} main` : "you";
   const from = !replyTo ? "purrbot" : "session" in replyTo ? `session ${replyTo.session.slice(0, 8)}` : `herdr ${replyTo.hsession ?? ""} ${replyTo.pane}`.replace(/\s+/g, " ");
   // where an answer goes: a pane (typed in) or a session (a new turn there, once it is free)
@@ -302,7 +304,7 @@ export async function sendTo(wsId: string, bot: WsBot, to: string, text: string,
   const line = `[⌘J from ${from} → ${label}] ${text}`;
   return Promise.all(
     chosen.map(async (t): Promise<SendResult> => {
-      const w = deps.writerOf(t.id);
+      const w = t.id ? deps.writerOf(t.id) : null;
       if (w?.by === "chat") return { session: t.id, branch: t.branch, how: "busy", note: "answering now; send again when it is done" };
       const liveLine = !replyTo
         ? line
