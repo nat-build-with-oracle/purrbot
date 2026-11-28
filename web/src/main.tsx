@@ -17,6 +17,22 @@ addEventListener("vite:preloadError", (e) => {
 });
 addEventListener("load", () => setTimeout(() => sessionStorage.removeItem("purrbot-reloaded"), 10_000));
 
+// A newer build on the server than this tab runs: say so, with one click to load it (checked every 20 s).
+const mine = [...document.scripts].map((x) => x.src.match(/assets\/(index-[^"]+?\.js)/)?.[1]).find(Boolean);
+setInterval(async () => {
+  try {
+    const html = await (await fetch("/", { cache: "no-store" })).text();
+    const latest = html.match(/assets\/(index-[^"]+?\.js)/)?.[1];
+    if (!mine || !latest || latest === mine || document.getElementById("purrbot-updated")) return;
+    const b = document.createElement("button");
+    b.id = "purrbot-updated";
+    b.textContent = "purrbot updated · Reload";
+    b.onclick = () => location.reload();
+    b.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:200;padding:8px 16px;border-radius:999px;border:0;background:#e8892b;color:#1c1107;font:600 13px system-ui;box-shadow:0 10px 30px -10px rgba(0,0,0,.5);cursor:pointer";
+    document.body.appendChild(b);
+  } catch {}
+}, 20_000);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <WorkspaceProvider>
