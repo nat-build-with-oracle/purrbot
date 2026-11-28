@@ -4,6 +4,7 @@
 //  - one owner per terminal: a new attach takes over and the old view is told so (takeover);
 //  - the PTY outlives the view, so switching Chat -> Terminal -> Chat -> Terminal resumes the same process.
 import type { ServerWebSocket, Subprocess, Terminal } from "bun";
+import { dlog } from "./debug";
 
 const SCROLLBACK = 512 * 1024; // bytes kept for replay
 // A terminal nobody is looking at is ended after this long. A page reload reattaches within it;
@@ -62,8 +63,10 @@ function start(d: TermSocketData): Term {
     },
   });
   t.terminal = t.proc.terminal!;
+  dlog("term.spawn", d.key.includes(":") ? null : d.key, { pid: t.proc.pid, argv: d.argv, cwd: d.cwd, cols: d.cols, rows: d.rows });
   t.proc.exited.then((code) => {
     t.exitCode = code;
+    dlog("term.exit", (t.key.includes(":") ? null : t.key), { pid: t.proc.pid, code, signalNote: code === 143 ? "SIGTERM (End, orphan timeout, or server stop)" : undefined, ranMs: Date.now() - t.startedAt });
     t.owner?.send(JSON.stringify({ type: "exit", code }));
   });
   terms.set(d.key, t);
@@ -89,6 +92,7 @@ export const termHandlers = {
     }
     const fresh = !t;
     if (!t) t = start(ws.data);
+    dlog("term.attach", (t.key.includes(":") ? null : t.key), { fresh, pid: t.proc.pid, cols: ws.data.cols, rows: ws.data.rows, keptBytes: t.size, tookOverFromAnotherView: Boolean(t.owner && t.owner !== ws) });
     if (t.owner && t.owner !== ws) {
       t.owner.send(JSON.stringify({ type: "takenover" }));
       t.owner.close(4000, "taken over");
@@ -126,13 +130,22 @@ export const termHandlers = {
       t.rows = Math.max(5, m.rows);
       t.terminal.resize(t.cols, t.rows);
     }
-    else if (m.type === "end") t.proc.kill();
+    else if (m.type === "end") {
+      dlog("term.end", (t.key.includes(":") ? null : t.key), { pid: t.proc.pid, by: "page (End button or left Terminal view)" });
+      t.proc.kill();
+    }
   },
   close(ws: ServerWebSocket<TermSocketData>) {
     const t = terms.get(ws.data.key);
     if (t?.owner !== ws) return;
     t.owner = null; // a reload reattaches and replays the buffer; nobody back in 30 s ends it
-    if (t.exitCode === null) t.orphanTimer = setTimeout(() => t.owner === null && t.exitCode === null && t.proc.kill(), ORPHAN_MS);
+    dlog("term.detach", (t.key.includes(":") ? null : t.key), { pid: t.proc.pid, orphanKillInMs: t.exitCode === null ? ORPHAN_MS : null });
+    if (t.exitCode === null)
+      t.orphanTimer = setTimeout(() => {
+        if (t.owner !== null || t.exitCode !== null) return;
+        dlog("term.orphan-kill", (t.key.includes(":") ? null : t.key), { pid: t.proc.pid, idleMs: ORPHAN_MS });
+        t.proc.kill();
+      }, ORPHAN_MS);
   },
 };
 

@@ -1,4 +1,5 @@
 // Which Claude Code sessions are live in herdr panes right now (herdr agent list). Read-only.
+import { traced } from "./debug";
 import { herdrEnv } from "./env";
 
 export type HerdrAgent = { sessionId: string; pane: string; status: string; title: string; name?: string };
@@ -9,7 +10,7 @@ export function herdrAgents(): HerdrAgent[] {
   if (Date.now() - cache.at < 3000) return cache.agents;
   const agents: HerdrAgent[] = [];
   if (Bun.which("herdr")) {
-    const r = Bun.spawnSync(["herdr", "agent", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
+    const r = traced("spawn herdr agent list", {}, () => Bun.spawnSync(["herdr", "agent", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 }));
     try {
       const list = JSON.parse(r.stdout.toString())?.result?.agents ?? [];
       for (const a of list) {

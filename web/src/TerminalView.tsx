@@ -3,6 +3,7 @@
 import { FitAddon, init, Terminal } from "ghostty-web";
 import { Power, RotateCcw, TerminalSquare } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { report } from "./telemetry";
 
 type Status =
   | { s: "connecting" }
@@ -68,6 +69,7 @@ export function TerminalView({
       if (sessionId) q.set("session", sessionId);
       if (pane) q.set("pane", pane);
       if (pane && takeover) q.set("takeover", "1");
+      if (localStorage.getItem("purrbot-claude-debug") === "1") q.set("debug", "1");
       if (auth) q.set("auth", auth);
       if (model) q.set("model", model);
       if (args) q.set("args", args);
@@ -79,11 +81,13 @@ export function TerminalView({
       ws.onmessage = (e) => {
         if (typeof e.data !== "string") return void term?.write(new Uint8Array(e.data));
         const m = JSON.parse(e.data);
+        report(`ws.${m.type}`, m, sessionId);
         if (m.type === "attached") setStatus({ s: "live", fresh: m.fresh, command: String(m.command) });
         else if (m.type === "exit") setStatus({ s: "exited", code: m.code });
         else if (m.type === "takenover") setStatus({ s: "takenover" });
       };
       ws.onclose = (e) => {
+        report("ws.close", { code: e.code, reason: e.reason }, sessionId);
         setStatus((cur) => (cur.s === "live" || cur.s === "connecting" ? { s: "closed", reason: e.reason || "disconnected" } : cur));
       };
       term.onData((data) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "input", data })));

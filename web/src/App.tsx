@@ -1,4 +1,5 @@
 import {
+  Bug,
   ChevronRight,
   Copy,
   Folder,
@@ -36,6 +37,7 @@ import {
 } from "./api";
 import { Cat } from "./cat";
 import { Composer, Transcript } from "./Chat";
+import { DebugPanel } from "./DebugPanel";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { ago, baseName, copyText, resumeCommand, shortPath } from "./util";
 import { botKeyOf, byWorktree, type Group, groupByBot, prettyOracle, worktreeOf } from "./bots";
@@ -80,6 +82,10 @@ export function App() {
   const [authOpts, setAuthOpts] = useState<AuthOptions | null>(null);
   const [models, setModels] = useState<ModelOption[] | null>(null);
   const [writer, setWriter] = useState<Writer>(null);
+  const [debugOpen, setDebugOpen] = useState(() => location.search.includes("debug") || localStorage.getItem("purrbot-debug") === "1");
+  const [claudeDebug, setClaudeDebug] = useState(() => localStorage.getItem("purrbot-claude-debug") === "1");
+  useEffect(() => localStorage.setItem("purrbot-debug", debugOpen ? "1" : "0"), [debugOpen]);
+  useEffect(() => localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0"), [claudeDebug]);
   const abort = useRef<AbortController | null>(null);
   const clearInject = useCallbackStable(() => setInject(null));
 
@@ -282,7 +288,7 @@ export function App() {
         }
       };
       try {
-        await runTurn({ prompt, cwd, sessionId, auth, model: modelChoice || undefined, args }, onEvent, ctrl.signal);
+        await runTurn({ prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug }, onEvent, ctrl.signal);
       } catch (err) {
         if ((err as Error).name !== "AbortError")
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
@@ -293,7 +299,7 @@ export function App() {
         refreshList();
       }
     },
-    [view, route, cwd, sessionId, auth, modelChoice, args, refreshList, liveWriter],
+    [view, route, cwd, sessionId, auth, modelChoice, args, refreshList, liveWriter, claudeDebug],
   );
 
   return (
@@ -344,6 +350,15 @@ export function App() {
           )}
           <div className="ml-auto flex items-center gap-2">
             {route.page !== "home" && route.page !== "bot" && <ViewSwitch view={view} onChange={setView} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
+            <button
+              type="button"
+              aria-pressed={debugOpen}
+              title="Debug: what happens behind the page"
+              onClick={() => setDebugOpen(!debugOpen)}
+              className={`grid size-9 place-items-center rounded-lg hover:bg-side ${debugOpen ? "bg-ginger-wash text-ginger" : "text-soft hover:text-ink"}`}
+            >
+              <Bug size={17} />
+            </button>
             <IconButton label={dark ? "Light theme" : "Dark theme"} onClick={() => setDark(!dark)}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </IconButton>
@@ -420,6 +435,9 @@ export function App() {
           </>
         )}
       </main>
+      {debugOpen && (
+        <DebugPanel sessionId={sessionId} claudeDebug={claudeDebug} onClaudeDebug={setClaudeDebug} onClose={() => setDebugOpen(false)} />
+      )}
     </div>
   );
 }
@@ -641,7 +659,7 @@ function Sidebar({
                 key={s.sessionId}
                 href={`#/s/${s.sessionId}`}
                 className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] ${
-                  s.sessionId === activeId ? "bg-ginger-wash text-ink" : "text-soft hover:bg-raise hover:text-ink"
+                  s.sessionId === activeId ? "bg-raise font-medium text-ink" : "text-soft hover:bg-raise hover:text-ink"
                 }`}
               >
                 <Cat folder={s.cwd ?? ""} size={18} live={liveIds.has(s.sessionId)} />
@@ -656,6 +674,7 @@ function Sidebar({
         {sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
         {mode === "bots" ? (
           <BotTree
+            activeCwd={activeCwd ?? ""}
             groups={groups}
             herdr={herdr}
             activeId={activeId}
@@ -706,7 +725,7 @@ function Sidebar({
                       key={s.sessionId}
                       href={`#/s/${s.sessionId}`}
                       className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] ${
-                        s.sessionId === activeId ? "bg-ginger-wash text-ink" : "text-soft hover:bg-raise hover:text-ink"
+                        s.sessionId === activeId ? "bg-raise font-medium text-ink" : "text-soft hover:bg-raise hover:text-ink"
                       }`}
                     >
                       {liveIds.has(s.sessionId) && (
@@ -1156,6 +1175,7 @@ function statusOf(sessions: SessionInfo[], herdr: HerdrAgent[]) {
 }
 
 function BotTree({
+  activeCwd,
   groups,
   herdr,
   activeId,
@@ -1166,6 +1186,7 @@ function BotTree({
   prefs,
   onPin,
 }: {
+  activeCwd: string;
   groups: Group[];
   herdr: HerdrAgent[];
   activeId: string | null;
@@ -1177,13 +1198,21 @@ function BotTree({
   onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 }) {
   const liveIds = new Set(herdr.map((a) => a.sessionId));
+  // the row (repo checkout or worktree) the open session belongs to: marked strongly and scrolled into view
+  const activeWt = activeId ? worktreeOf(activeCwd) : undefined;
+  const here = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    here.current?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
+  // the open session's repo/worktree row: inverted (dark plate, light text), like a selected row in herdr or Finder
+  const HERE = "bg-ink font-semibold text-bg [&_a]:text-bg [&_span]:text-bg/85";
   const sessionRows = (list: SessionInfo[], indent: string) =>
     list.slice(0, 10).map((s) => (
       <a
         key={s.sessionId}
         href={`#/s/${s.sessionId}`}
         className={`group flex items-center gap-2 rounded-md py-1 pr-2 font-sans text-[12.5px] ${indent} ${
-          s.sessionId === activeId ? "bg-ginger-wash text-ink" : "text-soft hover:bg-raise hover:text-ink"
+          s.sessionId === activeId ? "bg-raise font-medium text-ink" : "text-soft hover:bg-raise hover:text-ink"
         }`}
       >
         <span className={`size-1.5 shrink-0 rounded-full ${liveIds.has(s.sessionId) ? "bg-[#4cae6a]" : "bg-line"}`} />
@@ -1202,6 +1231,7 @@ function BotTree({
         const st = statusOf(g.sessions, herdr);
         const k = `${g.key}::root`;
         const isOpen = open[k] ?? Boolean(filter || (root && root.sessions.some((s) => s.sessionId === activeId)));
+        const rootHere = g.key === activeBot && activeId !== null && activeWt === null;
         const branch = root?.sessions[0]?.gitBranch; // the repo checkout's own branch; worktrees carry theirs
         return (
           <div key={g.key}>
@@ -1209,7 +1239,8 @@ function BotTree({
               <p className="px-2 pt-3 pb-1 font-sans text-[12px] font-medium text-faint">{g.kind === "oracle" ? "Oracles" : "Folders"}</p>
             )}
             <div
-              className={`group flex cursor-pointer items-start gap-2 rounded-md px-2 py-1 hover:bg-raise ${g.key === activeBot ? "bg-raise/60" : ""}`}
+              ref={rootHere ? here : undefined}
+              className={`group flex cursor-pointer items-start gap-2 rounded-md px-2 py-1 ${rootHere ? HERE : "hover:bg-raise"}`}
               onClick={() => setOpen({ ...open, [k]: !isOpen })}
               title={`${g.folder} · ${st.label}`}
             >
@@ -1218,7 +1249,7 @@ function BotTree({
                 <a
                   href={`#/bot/${encodeURIComponent(g.key)}`}
                   onClick={(e) => e.stopPropagation()}
-                  className="block truncate leading-5 text-ink hover:underline"
+                  className={`block truncate leading-5 text-ink hover:underline ${g.key === activeBot ? "font-semibold" : ""}`}
                 >
                   {g.kind === "oracle" ? g.name.replace(/ Oracle$/, "").toLowerCase().replace(/ /g, "-") + "-oracle" : g.name}
                 </a>
@@ -1232,16 +1263,18 @@ function BotTree({
               const tOpen = open[tk] ?? Boolean(filter || t.sessions.some((s) => s.sessionId === activeId));
               const ts = statusOf(t.sessions, herdr);
               const last = ti === trees.length - 1;
+              const wtHere = g.key === activeBot && activeWt === t.worktree;
               return (
                 <div key={tk}>
                   <div
-                    className="flex cursor-pointer items-center gap-1.5 rounded-md py-0.5 pr-2 pl-4 hover:bg-raise"
+                    ref={wtHere ? here : undefined}
+                    className={`flex cursor-pointer items-center gap-1.5 rounded-md py-0.5 pr-2 pl-4 ${wtHere ? HERE : "hover:bg-raise"}`}
                     onClick={() => setOpen({ ...open, [tk]: !tOpen })}
                     title={`${t.sessions[0].cwd} · ${ts.label}`}
                   >
                     <span className="shrink-0 text-faint">{last ? "└─" : "├─"}</span>
                     <span className={`w-3 shrink-0 text-center ${ts.cls}`}>{ts.glyph}</span>
-                    <span className="min-w-0 flex-1 truncate text-soft">{t.worktree}</span>
+                    <span className={`min-w-0 flex-1 truncate ${wtHere ? "text-ink" : "text-soft"}`}>{t.worktree}</span>
                     <span className="text-[11px] text-faint tabular">{t.sessions.length}</span>
                   </div>
                   {tOpen && <div className="font-sans">{sessionRows(t.sessions, "pl-12")}</div>}

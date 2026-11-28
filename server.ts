@@ -5,11 +5,14 @@
 //   GET  /api/info              -> server facts for the footer
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
-import { existsSync, statSync } from "node:fs";
+import { existsSync, openSync, readSync, closeSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import type { Server } from "bun";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getSessionMessages, listSessions, query } from "@anthropic-ai/claude-agent-sdk";
 import { parseArgs } from "./cli";
+import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
 import { readPrefs, writePrefs } from "./prefs";
@@ -55,18 +58,24 @@ function expandDir(dir: string | undefined): string {
 }
 
 async function sessions(url: URL) {
+  return traced("sessions()", {}, () => sessionsInner(url));
+}
+async function sessionsInner(url: URL) {
   const dir = url.searchParams.get("dir") || undefined;
   const limit = Number(url.searchParams.get("limit") ?? 50);
-  const list = await listSessions({ dir: dir ? expandDir(dir) : undefined, limit });
+  const list = await traced("sdk.listSessions()", { dir: dir ?? "(all)", limit }, () => listSessions({ dir: dir ? expandDir(dir) : undefined, limit }));
   return json(list);
 }
 
 async function history(id: string) {
-  const messages = await getSessionMessages(id);
+  const messages = await traced("sdk.getSessionMessages()", { id }, () => getSessionMessages(id));
   return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })));
 }
 
-function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: string; model?: string; auth?: string; args?: string }) {
+function turn(
+  req: Request,
+  body: { prompt?: string; cwd?: string; sessionId?: string; model?: string; auth?: string; args?: string; debug?: boolean },
+) {
   const prompt = (body.prompt ?? "").trim();
   if (!prompt) return json({ error: "empty prompt" }, 400);
   const cwd = expandDir(body.cwd);
@@ -75,19 +84,59 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
   let env: Record<string, string>;
   let args: ReturnType<typeof parseArgs>;
   try {
-    env = envFor(cwd, parseAuth(body.auth));
-    args = parseArgs(body.args);
+    env = traced("envFor()", { cwd, auth: parseAuth(body.auth) }, () => envFor(cwd, parseAuth(body.auth)));
+    args = traced("parseArgs()", { args: body.args ?? "" }, () => parseArgs(body.args));
   } catch (e) {
     return json({ error: (e as Error).message }, 400);
   }
   const model = body.model || args.model;
   if (body.sessionId) {
-    const w = sessionWriter(body.sessionId);
+    const w = traced("sessionWriter()", { id: body.sessionId }, () => sessionWriter(body.sessionId!));
+    if (w) dlog("lock.refused", body.sessionId, { want: "chat turn", writer: w });
     if (w) return json({ error: `this session is being written by ${w.by === "herdr" ? `herdr pane ${w.pane}` : w.by}`, writer: w }, 409);
   }
   const abort = new AbortController();
-  req.signal.addEventListener("abort", () => abort.abort());
-  const q = query({
+  const started = Date.now();
+  const debugOn = Boolean(body.debug);
+  if (debugOn) Object.assign(env, otelEnv(PORT));
+  const debugFile = debugOn ? join(tmpdir(), `purrbot-claude-debug-${started}-${Math.random().toString(36).slice(2, 8)}.log`) : null;
+  let debugPos = 0;
+  let debugRest = "";
+  const tailDebug = () => {
+    if (!debugFile || !existsSync(debugFile)) return;
+    const fd = openSync(debugFile, "r");
+    try {
+      const size = statSync(debugFile).size;
+      if (size <= debugPos) return;
+      const buf = Buffer.alloc(size - debugPos);
+      readSync(fd, buf, 0, buf.length, debugPos);
+      debugPos = size;
+      const lines = (debugRest + buf.toString("utf8")).split("\n");
+      debugRest = lines.pop() ?? "";
+      for (const line of lines) if (line.trim()) dlog("claude.debug", id, line.slice(0, 2000));
+    } finally {
+      closeSync(fd);
+    }
+  };
+  const debugTimer = debugFile ? setInterval(tailDebug, 300) : null;
+  dlog("turn.start", body.sessionId ?? null, {
+    prompt: prompt.slice(0, 500),
+    cwd,
+    claude: CLAUDE ?? "sdk bundled",
+    claudeVersion: CLAUDE_VERSION,
+    resume: body.sessionId ?? null,
+    auth: parseAuth(body.auth),
+    model: model ?? "(default)",
+    extraArgs: args.extraArgs,
+    permissionMode: "default",
+    claudeDebug: debugOn,
+    env: envNames(env),
+  });
+  req.signal.addEventListener("abort", () => {
+    dlog("turn.abort", body.sessionId ?? null, { by: "browser (Stop or tab closed)", afterMs: Date.now() - started });
+    abort.abort();
+  });
+  const q = traced("sdk.query()", { resume: body.sessionId ?? null, model: model ?? "(default)" }, () => query({
     prompt,
     options: {
       cwd,
@@ -99,8 +148,13 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
       ...(body.sessionId ? { resume: body.sessionId } : {}),
       ...(model ? { model } : {}),
       ...(Object.keys(args.extraArgs).length ? { extraArgs: args.extraArgs } : {}),
+      // claude --debug writes its own log to a file; we tail that file into the Debug panel
+      ...(debugFile ? { debugFile } : {}),
+      stderr: (data: string) => {
+        for (const line of data.split("\n")) if (line.trim()) dlog("claude.stderr", id, line.slice(0, 2000));
+      },
     },
-  });
+  }));
 
   let id = body.sessionId ?? null;
   if (id) chatBusy.add(id);
@@ -110,6 +164,11 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
       const send = (o: unknown) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
       try {
         for await (const m of q) {
+          // every SDK message, raw (stream deltas folded to their type and text so the log stays readable)
+          if (m.type === "stream_event") {
+            const ev = m.event as { type: string; index?: number; delta?: { type: string; text?: string; thinking?: string; partial_json?: string } };
+            dlog("sdk.stream_event", id, { event: ev.type, index: ev.index, delta: ev.delta?.type, text: ev.delta?.text ?? ev.delta?.thinking ?? ev.delta?.partial_json });
+          } else dlog(`sdk.${m.type}${"subtype" in m && m.subtype ? `.${m.subtype}` : ""}`, id ?? ("session_id" in m ? (m.session_id ?? null) : null), m);
           if (m.type === "system" && m.subtype === "init") {
             if (!id) chatBusy.add((id = m.session_id));
             send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version });
@@ -131,8 +190,15 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
           }
         }
       } catch (err) {
+        dlog("turn.error", id, { message: String((err as Error)?.message ?? err), stack: (err as Error)?.stack?.split("\n").slice(0, 6) });
         send({ type: "error", message: String((err as Error)?.message ?? err) });
       } finally {
+        if (debugTimer) {
+          clearInterval(debugTimer);
+          tailDebug();
+          if (debugRest.trim()) dlog("claude.debug", id, debugRest);
+        }
+        dlog("turn.end", id, { ms: Date.now() - started, debugFile });
         if (id) chatBusy.delete(id);
         ctrl.close();
       }
@@ -151,6 +217,8 @@ async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
   const key = `${auth}|${auth === "folder" ? cwd : ""}`;
   const hit = modelCache.get(key);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.list;
+  const t0 = Date.now();
+  dlog("models.probe", null, { cwd, auth });
   const idle = (async function* () {
     await new Promise(() => {});
   })() as AsyncIterable<never>;
@@ -165,11 +233,12 @@ async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
   });
   try {
     const list = await Promise.race([
-      q.supportedModels(),
+      traced("sdk.Query.supportedModels()", {}, () => q.supportedModels()),
       new Promise<never>((_, no) => setTimeout(() => no(new Error("Claude Code did not answer the model list in 20 s")), 20_000)),
     ]);
     const slim = list.map((m) => ({ value: m.value, displayName: m.displayName, description: m.description }));
     modelCache.set(key, { at: Date.now(), list: slim });
+    dlog("models.answer", null, { ms: Date.now() - t0, models: slim.map((m) => m.value) });
     return slim;
   } finally {
     q.close();
@@ -190,7 +259,11 @@ function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: 
 async function sendToLive(id: string, text: string) {
   const w = sessionWriter(id);
   if (!w || w.by === "chat") return json({ error: w ? "a chat turn is running" : "not live" }, 409);
-  if (w.by === "terminal") return json({ sent: termType(id, text), to: "terminal" });
+  if (w.by === "terminal") {
+    dlog("term.type", id, { text: text.slice(0, 500) });
+    return json({ sent: termType(id, text), to: "terminal" });
+  }
+  dlog("herdr.prompt", id, { pane: w.pane, text: text.slice(0, 500) });
   const r = Bun.spawnSync(["herdr", "agent", "prompt", w.pane!, text], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
   if (r.exitCode !== 0) return json({ error: `herdr agent prompt failed: ${r.stderr.toString().trim().slice(0, 200)}` }, 502);
   return json({ sent: true, to: `herdr ${w.pane}` });
@@ -212,6 +285,23 @@ const server = Bun.serve<TermSocketData>({
   websocket: termHandlers,
   async fetch(req, srv) {
     const url = new URL(req.url);
+    if (url.pathname.startsWith("/otel/v1/") && req.method === "POST")
+      return otelIngest(url.pathname.endsWith("/logs") ? "logs" : "metrics", req);
+    const t0 = performance.now();
+    const sid = url.pathname.match(/[0-9a-f]{8}-[0-9a-f-]{27}/)?.[0] ?? url.searchParams.get("session");
+    const traceIt = url.pathname.startsWith("/api/") && url.pathname !== "/api/debug" && url.pathname !== "/api/debug/client";
+    const res = traceIt
+      ? await traced(`${req.method} ${url.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/, ":id")}`, { query: url.search.slice(0, 200) }, () => route(req, srv, url), sid)
+      : await route(req, srv, url);
+    // purrbot's own request telemetry (skip the debug stream itself and static files)
+    if (url.pathname.startsWith("/api/") && url.pathname !== "/api/debug" && url.pathname !== "/api/debug/client")
+      dlog("app.http", null, { method: req.method, path: url.pathname + (url.search.length < 200 ? url.search : ""), status: res?.status ?? 101, ms: Math.round(performance.now() - t0) });
+    return res;
+  },
+});
+
+async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promise<Response | undefined> {
+    {
     if (url.pathname.startsWith("/api/") && !sameOrigin(req)) return json({ error: "origin not allowed" }, 403);
     try {
       if (url.pathname === "/api/term") {
@@ -222,6 +312,7 @@ const server = Bun.serve<TermSocketData>({
         const cols = Number(url.searchParams.get("cols") ?? 100);
         const rows = Number(url.searchParams.get("rows") ?? 30);
         const pane = url.searchParams.get("pane");
+        if (sessionId && chatBusy.has(sessionId)) dlog("lock.refused", sessionId, { want: "terminal", writer: { by: "chat" } });
         if (sessionId && chatBusy.has(sessionId))
           return json({ error: "a chat turn is running on this session; open the terminal when it ends" }, 409);
         let data: TermSocketData;
@@ -245,27 +336,36 @@ const server = Bun.serve<TermSocketData>({
           } catch (e) {
             return json({ error: (e as Error).message }, 400);
           }
+          if (url.searchParams.get("debug")) Object.assign(env, otelEnv(PORT));
           const bin = CLAUDE ?? "claude";
           const argv = [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
           data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
         }
+        dlog("term.request", sessionId, { argv: data.argv.map((a, i) => (i === 0 ? a : a)), cwd, cols, rows, env: envNames(data.env) });
         return srv.upgrade(req, { data }) ? undefined : json({ error: "upgrade failed" }, 400);
       }
       if (url.pathname === "/api/auth") {
         const dir = url.searchParams.get("cwd");
-        return json(authOptions(dir ? expandDir(dir) : null));
+        return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
-      if (url.pathname === "/api/herdr") return json(herdrAgents());
+      if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      if (url.pathname === "/api/debug") return debugStream(req, url.searchParams.get("session"));
+      if (url.pathname === "/api/debug/client" && req.method === "POST") {
+        // the page's own telemetry: errors, websocket states, slow fetches
+        const e = (await req.json().catch(() => ({}))) as { kind?: string; session?: string | null; data?: unknown };
+        dlog(`app.${String(e.kind ?? "client").replace(/[^\w.-]/g, "").slice(0, 40)}`, e.session ?? null, e.data ?? {});
+        return json({ ok: true });
+      }
       const w = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/(writer|send)$/);
-      if (w && w[2] === "writer") return json({ writer: sessionWriter(w[1]) });
+      if (w && w[2] === "writer") return json({ writer: traced("sessionWriter()", { id: w[1] }, () => sessionWriter(w[1])) });
       if (w && w[2] === "send" && req.method === "POST") {
         const text = String(((await req.json()) as { text?: string }).text ?? "").trim();
-        return text ? await sendToLive(w[1], text) : json({ error: "empty" }, 400);
+        return text ? await traced("sendToLive()", { id: w[1] }, () => sendToLive(w[1], text)) : json({ error: "empty" }, 400);
       }
       if (url.pathname === "/api/models") {
         const dir = expandDir(url.searchParams.get("cwd") ?? undefined);
         try {
-          return json(await models(dir, parseAuth(url.searchParams.get("auth"))));
+          return json(await traced("models()", { dir }, () => models(dir, parseAuth(url.searchParams.get("auth")))));
         } catch (e) {
           return json({ error: (e as Error).message }, 502);
         }
@@ -294,7 +394,7 @@ const server = Bun.serve<TermSocketData>({
     } catch (err) {
       return json({ error: String((err as Error)?.message ?? err) }, 500);
     }
-  },
-});
+  }
+}
 console.log(`purrbot on http://${server.hostname}:${server.port}`);
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { endAll(); process.exit(0); });

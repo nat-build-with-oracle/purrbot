@@ -3,6 +3,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { traced } from "./debug";
 
 export type Auth = "server" | "folder" | `token:${string}`;
 
@@ -50,6 +51,9 @@ export function tokenNames(): string[] {
 type Direnv = { status: "none" | "allowed" | "blocked" | "error"; vars: Record<string, string | null>; message?: string };
 
 export function direnvFor(cwd: string): Direnv {
+  return traced("direnvFor()", { cwd }, () => direnvInner(cwd));
+}
+function direnvInner(cwd: string): Direnv {
   if (!Bun.which("direnv")) return { status: "none", vars: {} };
   const r = Bun.spawnSync(["direnv", "export", "json"], { cwd, env: baseEnv(), stdout: "pipe", stderr: "pipe" });
   const err = r.stderr.toString();
@@ -64,6 +68,9 @@ export function direnvFor(cwd: string): Direnv {
 }
 
 function readToken(name: string): string {
+  return traced("readToken() pass show", { name }, () => readTokenInner(name));
+}
+function readTokenInner(name: string): string {
   if (!NAME.test(name)) throw new Error("bad token name");
   for (const entry of [`claude/token-${name}`, `claude/${name}`]) {
     const r = Bun.spawnSync(["pass", "show", entry], { stdout: "pipe", stderr: "pipe" });
