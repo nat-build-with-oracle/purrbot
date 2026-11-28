@@ -19,7 +19,7 @@ import { SettingsPage } from "./SettingsPage";
 import { NewBotPage } from "./NewBot";
 import { Lightbox } from "./Lightbox";
 import { ActionsProvider, type MenuItem, useMenu } from "./ContextMenu";
-import { Copy as CopyIcon, EyeOff, GitFork, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
+import { Copy as CopyIcon, EyeOff, GitFork, Lock, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
 import { getConfig, type Config, type WsBot } from "./api";
 import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
@@ -677,13 +677,22 @@ export function App() {
               <Empty route={route} />
             )}
             {sessionId && (remoteTurn || liveWriter) && (
-              <div className="mx-auto mb-2 flex w-full max-w-[880px] items-center gap-3 rounded-xl border border-line bg-panel px-4 py-2 text-[13px] text-soft">
-                <span className="min-w-0 flex-1 truncate">
-                  {remoteTurn ? "Locked: a turn is still writing this session" : `Locked: ${liveWriter?.by === "herdr" ? `herdr pane ${liveWriter.pane}` : "the Terminal view"} is writing this session`}
-                </span>
-                <button type="button" onClick={() => forkHere(sessionId)} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-ink px-3 py-1 text-[12.5px] font-medium text-bg hover:opacity-90">
-                  <GitFork size={13} /> Fork and continue here
-                </button>
+              // a small floating pill, centred over the composer: why it is locked, and the way out
+              <div className="mb-2.5 flex justify-center px-6">
+                <div className="flex items-center gap-2 rounded-full border border-line bg-bg py-1 pr-1 pl-3.5 text-[12.5px] text-soft shadow-[0_6px_20px_-10px_rgb(0_0_0/0.25)]">
+                  <Lock size={12} className="shrink-0 text-faint" />
+                  <span className="truncate">
+                    {remoteTurn ? "A turn is still writing this session" : `${liveWriter?.by === "herdr" ? `herdr pane ${liveWriter.pane}` : "The Terminal view"} is writing this session`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => forkHere(sessionId)}
+                    title="Copy this conversation into a new session that continues here"
+                    className="flex shrink-0 items-center gap-1.5 rounded-full bg-ginger-fill px-3 py-1 text-[12.5px] font-semibold text-ginger-ink hover:bg-[#f09a45]"
+                  >
+                    <GitFork size={13} /> Fork
+                  </button>
+                </div>
               </div>
             )}
             <Composer
