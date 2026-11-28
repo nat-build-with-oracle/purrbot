@@ -50,7 +50,7 @@ Claude Code itself must be installed and signed in (or pointed at a gateway) on 
   `supportedModels()` plus a Claude Code arguments field (Heeler's "Arguments"); both go to `query()` and `claude`.
 - Credentials per folder: server env, the folder's `.envrc` (direnv), or a `maw token` name.
 - Tool approvals are not built yet: tools that need permission are denied and the result names them.
-- Terminal view is planned (needs a PTY on the server and a terminal renderer in the page); undecided how it is built.
+- Terminal view: the real `claude` in a Bun PTY over a WebSocket, rendered by ghostty-web; sessions live in herdr attach with `herdr agent attach`.
 - Serve on 127.0.0.1 (or a tailnet address); never a public listener.
 - UI language: English first. Chat content can be any language (Thai is common), so Thai text must render well.
 
