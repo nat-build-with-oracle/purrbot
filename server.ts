@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { getSessionMessages, listSessions, query, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { parseArgs } from "./cli";
-import { brainBuild, brainSearch, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
+import { brainBuild, brainGraph, brainSearch, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
@@ -92,6 +92,9 @@ async function history(id: string) {
   return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })));
 }
 
+// running chat turns, by turn id and by session id: what Stop aborts
+const turns = new Map<string, AbortController>();
+
 async function turn(
   req: Request,
   body: {
@@ -106,6 +109,7 @@ async function turn(
     workspace?: string;
     bot?: string;
     permissionMode?: string; // "default" (ask = deny for now) or "acceptEdits" (file edits inside cwd allowed)
+    turnId?: string; // the browser's id for this turn, so Stop can find it before the session id exists
   },
 ) {
   const prompt = (body.prompt ?? "").trim();
@@ -178,9 +182,15 @@ async function turn(
     claudeDebug: debugOn,
     env: envNames(env),
   });
+  // Leaving the page (or closing the tab) only detaches the browser: the turn keeps running to the end and
+  // lands in the session's JSONL. Only Stop (POST /api/turn/stop) ends it.
+  const turnId = typeof body.turnId === "string" && body.turnId ? body.turnId.slice(0, 64) : crypto.randomUUID();
+  turns.set(turnId, abort);
+  if (body.sessionId) turns.set(body.sessionId, abort);
+  let detached = false;
   req.signal.addEventListener("abort", () => {
-    dlog("turn.abort", body.sessionId ?? null, { by: "browser (Stop or tab closed)", afterMs: Date.now() - started });
-    abort.abort();
+    detached = true;
+    dlog("turn.detached", body.sessionId ?? null, { by: "browser left (page change or tab closed); the turn keeps running", afterMs: Date.now() - started });
   });
   // with attachments the turn goes in as one streamed user message carrying image/document blocks
   const attachments = Array.isArray(body.attachments) ? body.attachments : [];
@@ -220,7 +230,14 @@ async function turn(
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(ctrl) {
-      const send = (o: unknown) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
+      const send = (o: unknown) => {
+        if (detached) return;
+        try {
+          ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
+        } catch {
+          detached = true; // the reader is gone; keep consuming the turn so it finishes
+        }
+      };
       if (recall) send({ type: "recall", ms: recall.ms, hits: recall.hits.map((h) => ({ where: h.where, score: h.score, text: h.text.slice(0, 400) })) });
       try {
         for await (const m of q) {
@@ -231,6 +248,7 @@ async function turn(
           } else dlog(`sdk.${m.type}${"subtype" in m && m.subtype ? `.${m.subtype}` : ""}`, id ?? ("session_id" in m ? (m.session_id ?? null) : null), m);
           if (m.type === "system" && m.subtype === "init") {
             if (!id) chatBusy.add((id = m.session_id));
+            turns.set(m.session_id, abort);
             send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version });
           } else if (m.type === "stream_event") {
             const e = m.event as {
@@ -273,11 +291,15 @@ async function turn(
         if (wsBot && id && !body.sessionId)
           await tagSession(id, sessionTag(body.workspace!, wsBot.id)).catch((e) => dlog("turn.tag-failed", id, String(e)));
         if (id) chatBusy.delete(id);
-        ctrl.close();
+        turns.delete(turnId);
+        if (id && turns.get(id) === abort) turns.delete(id);
+        try {
+          ctrl.close();
+        } catch {}
       }
     },
     cancel() {
-      abort.abort();
+      detached = true; // not a Stop: the browser went away
     },
   });
   return new Response(stream, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
@@ -535,6 +557,13 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);
       if (m && req.method === "GET") return await history(m[1]);
       if (url.pathname === "/api/turn" && req.method === "POST") return await turn(req, await req.json());
+      if (url.pathname === "/api/turn/stop" && req.method === "POST") {
+        const b = (await req.json()) as { turnId?: string; sessionId?: string };
+        const a = (b.turnId && turns.get(b.turnId)) || (b.sessionId && turns.get(b.sessionId));
+        dlog("turn.stop", b.sessionId ?? null, { turnId: b.turnId, found: Boolean(a) });
+        if (a) a.abort();
+        return json({ stopped: Boolean(a) });
+      }
       if (url.pathname === "/api/brain") {
         try {
           if (req.method === "GET") return json(brainStatus(expandDir(url.searchParams.get("cwd") ?? "")));
@@ -543,6 +572,39 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         } catch (e) {
           return json({ error: (e as Error).message }, 400);
         }
+      }
+      if (url.pathname === "/api/brain/graph") {
+        try {
+          return json(brainGraph(expandDir(url.searchParams.get("cwd") ?? "")));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      if (url.pathname === "/api/brain/build" && req.method === "POST" && url.searchParams.get("stream")) {
+        // the same build, streamed as NDJSON: every line maw brain prints, then the result
+        const b = (await req.json()) as { cwd?: string; name?: string; title?: string; model?: string; workspace?: string };
+        const folder = expandDir(b.cwd ?? "");
+        if (!existsSync(folder)) return json({ error: `no such folder: ${folder}` }, 400);
+        const ws = b.workspace ? getWorkspace(b.workspace) : null;
+        const enc = new TextEncoder();
+        return new Response(
+          new ReadableStream({
+            async start(ctrl) {
+              const send = (o: unknown) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
+              try {
+                const r = await brainBuild(
+                  { name: b.name || folder.split("/").pop() || "bot", title: b.title, folder, model: b.model, team: ws?.name, mates: ws?.bots.filter((x) => x.cwd !== folder).slice(0, 12).map((x) => ({ name: x.name, title: x.title })) },
+                  (line) => send({ type: "log", line: line.slice(0, 300) }),
+                );
+                send({ type: "done", status: r });
+              } catch (e) {
+                send({ type: "error", message: (e as Error).message });
+              }
+              ctrl.close();
+            },
+          }),
+          { headers: { "content-type": "application/x-ndjson" } },
+        );
       }
       if (url.pathname === "/api/brain/build" && req.method === "POST") {
         try {

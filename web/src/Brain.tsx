@@ -1,34 +1,38 @@
 // A bot's brain card: is its ψ/ searchable by meaning (maw brain), is recall on for chat, rebuild it.
 import { BookMarked } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type BrainStatus, buildBrain, getBrain, setBrain } from "./api";
+import { type BrainStatus, getBrain, setBrain } from "./api";
+import { BrainScene } from "./BrainScene";
 import { ago } from "./util";
 
 export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string; name: string; title?: string; model?: string; workspace?: string }) {
   const [st, setSt] = useState<BrainStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [scene, setScene] = useState(false);
   useEffect(() => {
     if (cwd) getBrain(cwd).then(setSt).catch(() => setSt(null));
   }, [cwd]);
   if (!cwd) return null;
-  const build = async () => {
+  // building opens the full-screen brain scene; it streams the build and shows the real result
+  const build = () => {
     setBusy(true);
-    setMsg("Building: reading ψ/, embedding on this machine…");
-    try {
-      const r = await buildBrain({ cwd, name, title, model, workspace });
-      setSt(r);
-      setMsg(r.log.filter((l) => /chunks/.test(l)).pop() ?? null);
-    } catch (e) {
-      setMsg((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    setMsg(null);
+    setScene(true);
   };
   const toggle = async () => st && setSt(await setBrain(cwd, !st.on));
   const builtAt = st?.builtAt ? Date.parse(st.builtAt) : NaN;
   return (
     <section className="mt-8 rounded-2xl border border-line p-5">
+      {scene && (
+        <BrainScene
+          name={name}
+          cwd={cwd}
+          body={{ cwd, name, title, model, workspace }}
+          onDone={(s2) => (setSt(s2), setBusy(false), setMsg(`${s2.points} memories · built in ${s2.seconds ?? "?"} s`))}
+          onClose={() => (setScene(false), setBusy(false), getBrain(cwd).then(setSt).catch(() => {}))}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <BookMarked size={18} className="text-ginger" />
         <div className="min-w-0 flex-1">

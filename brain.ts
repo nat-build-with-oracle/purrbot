@@ -44,10 +44,24 @@ export function setBrainOn(cwd: string, on: boolean) {
   return brainStatus(cwd);
 }
 
-async function run(args: string[], cwd: string, timeoutMs: number) {
+async function run(args: string[], cwd: string, timeoutMs: number, onLine?: (line: string) => void) {
   const p = Bun.spawn([MAW, "brain", ...args], { cwd, env: baseEnv(), stdout: "pipe", stderr: "pipe" });
   const timer = setTimeout(() => p.kill(), timeoutMs);
-  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  // read both streams line by line, so a caller can show the build as it happens
+  const read = async (stream: ReadableStream<Uint8Array>) => {
+    let all = "", rest = "";
+    const dec = new TextDecoder();
+    for await (const chunk of stream) {
+      const text = dec.decode(chunk, { stream: true });
+      all += text;
+      const lines = (rest + text).split(/\r?\n|\r/);
+      rest = lines.pop() ?? "";
+      for (const l of lines) if (l.trim()) onLine?.(l);
+    }
+    if (rest.trim()) onLine?.(rest);
+    return all;
+  };
+  const [out, err, code] = await Promise.all([read(p.stdout), read(p.stderr), p.exited]);
   clearTimeout(timer);
   return { out, err, code };
 }
@@ -79,16 +93,26 @@ function writeOrigin(seed: Seed) {
   writeFileSync(f, lines.join("\n") + "\n");
 }
 
-export async function brainBuild(seed: Seed): Promise<BrainStatus & { log: string[] }> {
+export async function brainBuild(seed: Seed, onLine?: (line: string) => void): Promise<BrainStatus & { log: string[] }> {
   const log: string[] = [];
   writeOrigin(seed);
   if (!existsSync(join(seed.folder, ".brain", "brain.json"))) {
-    const r = await run(["init", `--name=${seed.name}`, "--input=ψ", "--kind=md"], seed.folder, 30_000);
+    const r = await run(["init", `--name=${seed.name}`, "--input=ψ", "--kind=md"], seed.folder, 30_000, onLine);
     log.push(...r.out.trim().split("\n").slice(0, 1));
     if (r.code !== 0) throw new Error((r.err || r.out).trim().split("\n").pop() || "maw brain init failed");
   }
+  // scan first, so a big ψ/ shows what is being read (maw brain prints nothing until it has read everything)
+  if (onLine) {
+    let n = 0;
+    const glob = new Bun.Glob("**/*.md");
+    for await (const f of glob.scan({ cwd: join(seed.folder, "ψ"), followSymlinks: true, onlyFiles: true, dot: false })) {
+      n++;
+      if (n <= 400 || n % 100 === 0) onLine(`scan: ${f}`);
+    }
+    onLine(`scan: ${n} markdown files in ψ/`);
+  }
   const t0 = Date.now();
-  const r = await run(["build"], seed.folder, 300_000);
+  const r = await run(["build"], seed.folder, 900_000, onLine);
   const tail = (r.out + r.err).trim().split("\n");
   log.push(...tail.filter((l) => /chunks|topics|islands|brain ->/.test(l)).slice(0, 4));
   dlog("app.brain.build", null, { folder: seed.folder, code: r.code, ms: Date.now() - t0 });
@@ -112,4 +136,39 @@ export function recallPrompt(hits: Recall[]) {
     "These notes come from your own brain (your ψ folder, searched by meaning for this message). Use them only where they help; quote numbers exactly.",
     ...hits.map((h) => `### ${h.where} (score ${h.score.toFixed(2)})\n${h.text}`),
   ].join("\n\n");
+}
+
+// The brain's real shape, for drawing it: each note's 3D position (xyz.f32, about ±100) and its nearest
+// neighbours by meaning (knn.u32 with their cosine in knn_cos.f16), plus the first line of each note.
+export function brainGraph(cwd: string) {
+  const dir = join(cwd, ".brain");
+  const f32 = (n: string) => new Float32Array(readFileSync(join(dir, n)).buffer.slice(0));
+  const xyz = f32("xyz.f32");
+  const n = Math.floor(xyz.length / 3);
+  let knn: Uint32Array | null = null, cos: Float32Array | null = null;
+  try {
+    const b = readFileSync(join(dir, "knn.u32"));
+    knn = new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+    const c = readFileSync(join(dir, "knn_cos.f16"));
+    const h = new Uint16Array(c.buffer.slice(c.byteOffset, c.byteOffset + c.byteLength));
+    cos = Float32Array.from(h, (v) => {
+      const s = v & 0x8000 ? -1 : 1, e = (v >> 10) & 0x1f, m = v & 0x3ff;
+      return e === 0 ? s * 2 ** -14 * (m / 1024) : e === 31 ? 0 : s * 2 ** (e - 15) * (1 + m / 1024);
+    });
+  } catch {}
+  const k = knn ? Math.floor(knn.length / Math.max(1, n)) : 0;
+  // a big brain is drawn from an even sample (the popup is a picture, not the map): at most `max` points
+  const max = 500;
+  const step = n > max ? n / max : 1;
+  const pick = Array.from({ length: Math.min(n, max) }, (_, i) => Math.floor(i * step));
+  const at = new Map(pick.map((p, i) => [p, i]));
+  const points = pick.map((i) => [xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]]);
+  const links: [number, number, number][] = [];
+  for (const i of pick)
+    for (let j = 0; j < k && knn; j++) {
+      const t = knn[i * k + j];
+      const a = at.get(i), b = at.get(t);
+      if (a !== undefined && b !== undefined && a < b) links.push([a, b, cos ? cos[i * k + j] : 0.5]);
+    }
+  return { n: points.length, total: n, points, links };
 }

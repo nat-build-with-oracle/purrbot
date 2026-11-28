@@ -1,0 +1,346 @@
+// Building a brain, full screen: neurons appear as maw brain chunks the notes, pulse while they are embedded,
+// lightning runs between them while UMAP lays them out, and when the build ends the neurons move to the
+// brain's REAL layout (xyz.f32) and its real nearest-neighbour links light up one after another.
+// The log on the right is maw brain's own output, streamed. 2D canvas; every bolt keeps one shape for its whole
+// life and fades smoothly (no per-frame random flashing).
+import { X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { BrainStatus } from "./api";
+
+type Stage = "start" | "scan" | "chunks" | "embed" | "layout" | "links" | "done" | "error";
+type Neuron = { x: number; y: number; tx: number; ty: number; r: number; born: number; hue: number; z?: number };
+type Bolt = { a: number; b: number; path: [number, number][]; born: number; life: number; strength: number };
+type Graph = { n: number; points: number[][]; links: [number, number, number][] };
+
+const STAGE_TEXT: Record<Stage, string> = {
+  start: "Reading the notes",
+  scan: "Scanning the notes in ψ/",
+  chunks: "Cutting the notes into memories",
+  embed: "Turning each memory into meaning (EmbeddingGemma, on this machine)",
+  layout: "Laying memories out by meaning",
+  links: "Connecting memories that mean the same",
+  done: "Brain ready",
+  error: "The build stopped",
+};
+
+function jag(ax: number, ay: number, bx: number, by: number, rough: number): [number, number][] {
+  const pts: [number, number][] = [[ax, ay]];
+  const n = 9;
+  const nx = -(by - ay), ny = bx - ax;
+  const len = Math.hypot(nx, ny) || 1;
+  for (let i = 1; i < n; i++) {
+    const t = i / n, off = (Math.random() - 0.5) * rough * Math.sin(Math.PI * t);
+    pts.push([ax + (bx - ax) * t + (nx / len) * off, ay + (by - ay) * t + (ny / len) * off]);
+  }
+  pts.push([bx, by]);
+  return pts;
+}
+
+export function BrainScene({
+  name,
+  cwd,
+  body,
+  onClose,
+  onDone,
+}: {
+  name: string;
+  cwd: string;
+  body: Record<string, unknown>; // what /api/brain/build gets (cwd, name, title, model, workspace)
+  onClose: () => void;
+  onDone: (s: BrainStatus) => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const [lines, setLines] = useState<string[]>([]);
+  const [stage, setStage] = useState<Stage>("start");
+  const [result, setResult] = useState<(BrainStatus & { links?: number }) | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const S = useRef({ stage: "start" as Stage, target: 6, graph: null as Graph | null, doneAt: 0 });
+  const logBox = useRef<HTMLDivElement>(null);
+
+  // the build, streamed
+  useEffect(() => {
+    let alive = true;
+    const set = (s: Stage) => ((S.current.stage = s), setStage(s));
+    (async () => {
+      try {
+        const r = await fetch("/api/brain/build?stream=1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+        const reader = r.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const parts = buf.split("\n");
+          buf = parts.pop() ?? "";
+          for (const p of parts) {
+            if (!p.trim() || !alive) continue;
+            const e = JSON.parse(p) as { type: string; line?: string; status?: BrainStatus; message?: string };
+            if (e.type === "log" && e.line) {
+              const l = e.line;
+              setLines((x) => [...x.slice(-60), l]);
+              const m = l.match(/(\d+) chunks from/);
+              const sc = l.match(/^scan: (\d+) markdown files/);
+              if (sc) S.current.target = Math.min(400, Math.max(6, Number(sc[1])));
+              else if (/^scan: /.test(l)) (S.current.target = Math.min(400, S.current.target + 1)), S.current.stage !== "scan" && set("scan");
+              if (sc || /^scan: /.test(l)) {
+              } else if (m) (S.current.target = Math.min(400, Math.max(6, Number(m[1])))), set("chunks");
+              else if (/^vectors:/.test(l)) set("embed");
+              else if (/^UMAP/.test(l)) set("layout");
+              else if (/^links:/.test(l)) set("links");
+            } else if (e.type === "done" && e.status) {
+              const g = (await fetch(`/api/brain/graph?cwd=${encodeURIComponent(cwd)}`).then((x) => x.json())) as Graph;
+              S.current.graph = g;
+              S.current.target = g.n;
+              S.current.doneAt = performance.now();
+              setResult({ ...e.status, links: g.links.length });
+              set("done");
+              onDone(e.status);
+            } else if (e.type === "error") {
+              setError(e.message ?? "build failed");
+              set("error");
+            }
+          }
+        }
+      } catch (err) {
+        setError((err as Error).message);
+        S.current.stage = "error";
+        setStage("error");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    logBox.current?.scrollTo({ top: logBox.current.scrollHeight, behavior: "smooth" });
+  }, [lines]);
+
+  // the drawing
+  useEffect(() => {
+    const cv = canvas.current!;
+    const g = cv.getContext("2d")!;
+    let raf = 0, last = performance.now();
+    const neurons: Neuron[] = [];
+    const bolts: Bolt[] = [];
+    let lastBolt = 0, angle = 0, cascade = 0;
+    let Wd = 800, Hd = 500; // the card's drawing size in CSS px
+    const size = () => {
+      const r = card.current!.getBoundingClientRect();
+      Wd = r.width;
+      Hd = r.height;
+      const dpr = Math.min(devicePixelRatio, 2);
+      cv.width = Wd * dpr;
+      cv.height = Hd * dpr;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    size();
+    const ro = new ResizeObserver(size);
+    ro.observe(card.current!);
+    const cx = () => Wd * 0.36, cy = () => Hd * 0.56, R = () => Math.min(Wd * 0.62, Hd) * 0.36;
+    const spawn = (now: number) => {
+      // a new neuron near the cloud, sometimes budding off a neighbour
+      const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * R();
+      const x = cx() + Math.cos(a) * d * 1.15, y = cy() + Math.sin(a) * d * 0.8;
+      neurons.push({ x, y, tx: x, ty: y, r: 2.2 + Math.random() * 2.2, born: now, hue: 38 + Math.random() * 18 });
+    };
+    const bolt = (a: number, b: number, now: number, strength = 1) => {
+      const A = neurons[a], B = neurons[b];
+      if (!A || !B) return;
+      bolts.push({ a, b, path: jag(A.x, A.y, B.x, B.y, Math.min(60, Math.hypot(B.x - A.x, B.y - A.y) * 0.25)), born: now, life: 0.9, strength });
+    };
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const st = S.current;
+      const W = Wd, H = Hd;
+      // background
+      const bg = g.createRadialGradient(cx(), cy(), 0, cx(), cy(), Math.max(W, H) * 0.7);
+      bg.addColorStop(0, "#160f05");
+      bg.addColorStop(1, "#040306");
+      g.fillStyle = bg;
+      g.fillRect(0, 0, W, H);
+
+      // grow toward the number of memories the build reported
+      const want = st.stage === "start" ? 5 : st.target;
+      if (neurons.length < want && Math.random() < dt * 14) spawn(now);
+
+      // done: neurons move to the real layout, turning slowly
+      if (st.graph) {
+        angle += dt * 0.18;
+        const ca = Math.cos(angle), sa = Math.sin(angle);
+        st.graph.points.forEach((p, i) => {
+          if (!neurons[i]) spawn(now);
+          const x = p[0] * ca - p[2] * sa, z = p[0] * sa + p[2] * ca;
+          const persp = 1 / (1 + z / 420);
+          neurons[i].tx = cx() + (x / 100) * R() * persp;
+          neurons[i].ty = cy() + (p[1] / 100) * R() * 0.85 * persp;
+          neurons[i].z = z;
+        });
+        neurons.length = Math.min(neurons.length, st.graph.n);
+      } else if (st.stage === "layout" || st.stage === "links") {
+        // while UMAP works: a slow swirl, so the cloud visibly organises
+        neurons.forEach((nn, i) => {
+          const a = Math.atan2(nn.ty - cy(), nn.tx - cx()) + dt * 0.25 * (i % 2 ? 1 : -1) * 0.3;
+          const d = Math.hypot(nn.tx - cx(), nn.ty - cy());
+          nn.tx = cx() + Math.cos(a) * d;
+          nn.ty = cy() + Math.sin(a) * d;
+        });
+      }
+      for (const nn of neurons) {
+        nn.x += (nn.tx - nn.x) * Math.min(1, dt * (st.graph ? 3 : 1.5));
+        nn.y += (nn.ty - nn.y) * Math.min(1, dt * (st.graph ? 3 : 1.5));
+      }
+
+      // lightning: random nearby pairs while building; the real links, in a cascade, when done
+      if (st.graph) {
+        const links = st.graph.links;
+        cascade += dt * Math.max(6, links.length / 2.5);
+        while (bolts.length < 400 && cascade >= 1 && links.length) {
+          cascade -= 1;
+          const [a, b, c] = links[(lastBolt++) % links.length];
+          if (lastBolt <= links.length * 2) bolt(a, b, now, 0.5 + Math.max(0, c));
+        }
+      } else if (neurons.length > 1 && st.stage !== "error") {
+        const rate = st.stage === "links" ? 18 : st.stage === "layout" ? 8 : st.stage === "embed" ? 5 : 2;
+        if (Math.random() < dt * rate) {
+          const a = Math.floor(Math.random() * neurons.length);
+          let b = -1, best = 1e9;
+          for (let k = 0; k < 6; k++) {
+            const j = Math.floor(Math.random() * neurons.length);
+            const d = Math.hypot(neurons[j].x - neurons[a].x, neurons[j].y - neurons[a].y);
+            if (j !== a && d < best) (best = d), (b = j);
+          }
+          if (b >= 0) bolt(a, b, now, 0.8);
+        }
+      }
+
+      // persistent faint web of the real links
+      if (st.graph) {
+        g.lineWidth = 1;
+        for (const [a, b, c] of st.graph.links) {
+          const A = neurons[a], B = neurons[b];
+          if (!A || !B) continue;
+          g.strokeStyle = `rgba(255, 207, 106, ${0.08 + Math.max(0, c) * 0.18})`;
+          g.beginPath();
+          g.moveTo(A.x, A.y);
+          g.lineTo(B.x, B.y);
+          g.stroke();
+        }
+      }
+
+      // bolts: the head runs along a fixed jagged path, then the whole bolt fades
+      g.lineCap = "round";
+      g.lineJoin = "round";
+      for (let i = bolts.length - 1; i >= 0; i--) {
+        const bt = bolts[i];
+        const age = (now - bt.born) / 1000;
+        if (age > bt.life) {
+          bolts.splice(i, 1);
+          continue;
+        }
+        const head = Math.min(1, age / 0.22);
+        const fade = age < 0.22 ? 1 : 1 - (age - 0.22) / (bt.life - 0.22);
+        const upto = Math.max(1, Math.floor(head * (bt.path.length - 1)));
+        for (const [w, alpha, color] of [
+          [6, 0.18, "255, 190, 80"],
+          [2.2, 0.55, "255, 225, 150"],
+          [1, 0.95, "255, 250, 235"],
+        ] as const) {
+          g.strokeStyle = `rgba(${color}, ${alpha * fade * bt.strength})`;
+          g.lineWidth = w;
+          g.beginPath();
+          g.moveTo(bt.path[0][0], bt.path[0][1]);
+          for (let k = 1; k <= upto; k++) g.lineTo(bt.path[k][0], bt.path[k][1]);
+          g.stroke();
+        }
+        // the neurons it touches light up as the head arrives
+        if (head >= 1) {
+          const B = neurons[bt.b];
+          if (B) {
+            g.fillStyle = `rgba(255, 240, 200, ${0.25 * fade})`;
+            g.beginPath();
+            g.arc(B.x, B.y, 14, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+      }
+
+      // neurons
+      for (const nn of neurons) {
+        const age = (now - nn.born) / 1000;
+        const grow = Math.min(1, age / 0.5);
+        const pulse = st.stage === "embed" ? 0.75 + 0.25 * Math.sin(now / 180 + nn.hue) : 1;
+        const depth = nn.z !== undefined ? 1 - (nn.z + 100) / 400 : 1;
+        const r = nn.r * grow * (0.8 + depth * 0.5);
+        const glow = g.createRadialGradient(nn.x, nn.y, 0, nn.x, nn.y, r * 6);
+        glow.addColorStop(0, `hsla(${nn.hue}, 100%, 70%, ${0.35 * pulse})`);
+        glow.addColorStop(1, `hsla(${nn.hue}, 100%, 50%, 0)`);
+        g.fillStyle = glow;
+        g.beginPath();
+        g.arc(nn.x, nn.y, r * 6, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = `hsla(${nn.hue}, 100%, ${78 + 12 * pulse}%, ${grow})`;
+        g.beginPath();
+        g.arc(nn.x, nn.y, r, 0, Math.PI * 2);
+        g.fill();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    addEventListener("keydown", k);
+    return () => removeEventListener("keydown", k);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[100] grid place-items-center bg-black/55 p-6 animate-[aw-fade_200ms_ease-out_both]" role="dialog" aria-label={`Building ${name}'s brain`} onMouseDown={(e) => e.target === e.currentTarget && stage === "done" && onClose()}>
+      <div ref={card} className="relative h-[min(680px,86vh)] w-[min(1120px,94vw)] animate-[pop_260ms_cubic-bezier(.2,.9,.3,1.2)_both] overflow-hidden rounded-3xl border border-[#ffcf4a]/25 bg-[#040306] shadow-[0_40px_120px_-30px_rgb(0_0_0/0.9),0_0_80px_-30px_rgb(255_190_60/0.35)]">
+        <canvas ref={canvas} className="absolute inset-0 size-full" />
+        <div className="pointer-events-none absolute top-6 left-7 max-w-[46%] text-[#fff3d6]">
+          <p className="text-[11.5px] font-semibold tracking-[0.4em] text-[#ffcf4a] uppercase">{stage === "done" ? "Brain ready" : stage === "error" ? "Stopped" : "Building a brain"}</p>
+          <h2 className="mt-2 truncate text-[clamp(24px,2.6vw,36px)] leading-tight font-bold">{name}</h2>
+          <p className="mt-1.5 text-[14px] text-white/70">{STAGE_TEXT[stage]}</p>
+          {result && (
+            <p className="mt-3 text-[14px] text-white/85 tabular">
+              {result.points} memories · {result.links} links by meaning · built in {result.seconds ?? "?"} s
+            </p>
+          )}
+          {error && <p className="mt-3 text-[13.5px] text-[#ff9b8f]">{error}</p>}
+        </div>
+        <div className="absolute top-5 right-5 bottom-20 flex w-[38%] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/85 font-mono text-[11.5px] leading-[1.55] text-white/80 [transform:translateZ(0)]">
+          <div className="flex items-center gap-2 border-b border-white/10 px-3.5 py-2 text-[11px] text-white/55">
+            <span className={`size-2 rounded-full ${stage === "done" ? "bg-[#4cae6a]" : stage === "error" ? "bg-[#ff9b8f]" : "animate-pulse bg-[#ffcf4a]"}`} />
+            <span className="truncate">maw brain build · {cwd}</span>
+          </div>
+          <div ref={logBox} className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5">
+            {lines.map((l, i) => (
+              <div key={i} className="break-words whitespace-pre-wrap text-[#e9dcc0]">
+                {l}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="absolute inset-x-0 bottom-5 flex justify-center">
+          <button
+            type="button"
+            onClick={onClose}
+            className={`flex items-center gap-2 rounded-full border px-5 py-2 text-[13.5px] ${stage === "done" ? "border-[#ffcf4a]/50 bg-[#ffcf4a] font-semibold text-[#2b1a03]" : "border-white/20 text-white/70 hover:bg-white/10"}`}
+          >
+            {stage === "done" ? "Done" : <><X size={14} /> Close (the build keeps going)</>}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

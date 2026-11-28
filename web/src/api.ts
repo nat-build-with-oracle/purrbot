@@ -43,7 +43,7 @@ export const listSessions = (limit = 200) => fetch(`/api/sessions?limit=${limit}
 export const loadSession = (id: string) => fetch(`/api/sessions/${id}`).then((r) => asJson<HistoryMessage[]>(r));
 
 export async function runTurn(
-  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string; debug?: boolean; attachments?: { path: string; mediaType: string }[]; workspace?: string; bot?: string; permissionMode?: "default" | "acceptEdits" },
+  body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string; debug?: boolean; attachments?: { path: string; mediaType: string }[]; workspace?: string; bot?: string; permissionMode?: "default" | "acceptEdits"; turnId?: string },
   onEvent: (e: TurnEvent) => void,
   signal: AbortSignal,
 ) {
@@ -102,6 +102,9 @@ export const setBrain = (cwd: string, on: boolean) =>
   fetch("/api/brain", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd, on }) }).then((r) => asJson<BrainStatus>(r));
 export const buildBrain = (b: { cwd: string; name?: string; title?: string; model?: string; workspace?: string }) =>
   fetch("/api/brain/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => asJson<BrainStatus & { log: string[] }>(r));
+// Stop a running chat turn (leaving the page does not stop it; this does)
+export const stopTurn = (b: { turnId?: string; sessionId?: string | null }) =>
+  fetch("/api/turn/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => asJson<{ stopped: boolean }>(r));
 export const getAuth = (cwd: string) => fetch(`/api/auth?cwd=${encodeURIComponent(cwd)}`).then((r) => asJson<AuthOptions>(r));
 
 export type HerdrAgent = { sessionId: string; pane: string; status: string; title: string; name?: string };

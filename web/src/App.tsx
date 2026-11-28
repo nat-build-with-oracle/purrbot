@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -136,6 +136,8 @@ export function App() {
   useEffect(() => localStorage.setItem("purrbot-debug", debugOpen ? "1" : "0"), [debugOpen]);
   useEffect(() => localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0"), [claudeDebug]);
   const abort = useRef<AbortController | null>(null);
+  const turn = useRef<{ id: string; sessionId: string | null } | null>(null); // the turn this page started, for Stop
+  const hadWriter = useRef(false);
   const clearInject = useCallbackStable(() => setInject(null));
 
   useEffect(() => {
@@ -218,7 +220,9 @@ export function App() {
         const w = await getWriter(sessionId);
         if (stop) return;
         setWriter(w);
-        if (w && w.by !== "chat" && view === "chat" && !busy) {
+        const ended = !w && hadWriter.current; // the other writer just finished: one last load shows its final answer
+        hadWriter.current = Boolean(w);
+        if ((w || ended) && view === "chat" && !busy) {
           const msgs = await loadSession(sessionId);
           if (!stop) {
             setItems(fromHistory(msgs));
@@ -237,6 +241,13 @@ export function App() {
     };
   }, [sessionId, view, busy]);
   const liveWriter = writer && writer.by !== "chat" ? writer : null;
+  // a chat turn still running on this session that this page is not streaming (started before a page change,
+  // or in another tab): its JSONL is mirrored every 2.5 s and the status says it is still answering
+  const remoteTurn = Boolean(sessionId && writer?.by === "chat" && !busy);
+  const remoteSince = useRef(Date.now());
+  useEffect(() => {
+    if (remoteTurn) remoteSince.current = Date.now();
+  }, [remoteTurn]);
   const live = sessionId ? herdr.find((a) => a.sessionId === sessionId) : undefined;
 
   // credentials: remembered per folder; default = the folder's .envrc when it carries Claude auth, else the server env
@@ -322,6 +333,7 @@ export function App() {
       }
       const ctrl = new AbortController();
       abort.current = ctrl;
+      turn.current = { id: crypto.randomUUID(), sessionId };
       setBusy(true);
       setItems((it) => [
         ...it,
@@ -336,6 +348,7 @@ export function App() {
       const onEvent = (e: TurnEvent) => {
         if (e.type === "init") {
           setModel(e.model);
+          if (turn.current) turn.current.sessionId = e.sessionId;
           if (route.page === "new") history.replaceState(null, "", `#/s/${e.sessionId}`);
         } else if (e.type === "recall") {
           setItems((it) => [...it, { kind: "recall", id: `recall${Date.now()}`, ms: e.ms, hits: e.hits }]);
@@ -380,7 +393,7 @@ export function App() {
       };
       try {
         await runTurn(
-          { prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments, workspace: wsBot ? wsId : undefined, bot: wsBot?.id },
+          { prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments, workspace: wsBot ? wsId : undefined, bot: wsBot?.id, turnId: turn.current.id },
           onEvent,
           ctrl.signal,
         );
@@ -584,7 +597,7 @@ export function App() {
             {loading ? (
               <Skeleton />
             ) : items.length ? (
-              <Transcript items={items} busy={busy} phase={phase} />
+              <Transcript items={items} busy={busy || remoteTurn} phase={remoteTurn ? { label: "Still answering (it kept going while you were away)", since: remoteSince.current } : phase} />
             ) : (
               <Empty route={route} />
             )}
@@ -594,7 +607,7 @@ export function App() {
               onFolder={setNewCwd}
               model={model}
               busy={busy}
-              disabledReason={writer?.by === "chat" && !busy ? "A chat turn from another tab is running on this session." : undefined}
+              disabledReason={remoteTurn ? "Still answering: new messages appear here as they land. Send again when it is done." : undefined}
               placeholder={
                 liveWriter
                   ? `Runs in ${liveWriter.by === "herdr" ? `herdr pane ${liveWriter.pane}` : "the Terminal view"}: your message is typed there`
@@ -611,7 +624,11 @@ export function App() {
               args={args}
               onArgs={setArgs}
               onSend={send}
-              onStop={() => abort.current?.abort()}
+              onStop={() => {
+                const t = turn.current;
+                if (t) stopTurn({ turnId: t.id, sessionId: t.sessionId }).catch(() => {});
+                abort.current?.abort();
+              }}
             />
           </>
         )}
