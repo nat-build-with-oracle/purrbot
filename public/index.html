@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>purrbot</title>
+<style>
+  :root { --bg:#fbf8f3; --ink:#2b2622; --soft:#8a7f75; --line:#e7dfd4; --cat:#d9822b; --me:#fff3e4; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, "Sukhumvit Set", system-ui, sans-serif; background:var(--bg); color:var(--ink);
+         display:grid; grid-template-columns:320px 1fr; height:100vh; }
+  aside { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  header { padding:14px 16px; border-bottom:1px solid var(--line); }
+  h1 { margin:0 0 8px; font-size:20px; } h1 span { color:var(--cat); }
+  input, textarea, button { font:inherit; }
+  .row { display:flex; gap:6px; }
+  input { flex:1; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button { padding:6px 10px; border:1px solid var(--cat); background:var(--cat); color:#fff; border-radius:6px; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--cat); }
+  #list { overflow:auto; flex:1; margin:0; padding:0; list-style:none; }
+  #list li { padding:10px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  #list li:hover, #list li.on { background:#fff; }
+  #list .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #list .m { color:var(--soft); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  main { display:flex; flex-direction:column; min-height:0; }
+  #bar { padding:10px 16px; border-bottom:1px solid var(--line); color:var(--soft); font-size:13px; }
+  #chat { flex:1; overflow:auto; padding:16px; }
+  .msg { width:fit-content; max-width:min(820px, 100%); margin:0 0 12px; padding:10px 12px; border-radius:10px; background:#fff; border:1px solid var(--line);
+         white-space:pre-wrap; word-break:break-word; }
+  .msg.user { background:var(--me); margin-left:auto; }
+  .tool { font:12px/1.4 Menlo, monospace; color:#5a4f46; background:#f4efe8; border-radius:6px; padding:6px 8px; margin:6px 0;
+          max-height:180px; overflow:auto; }
+  .thinking { color:var(--soft); font-style:italic; }
+  .meta { color:var(--soft); font-size:12px; margin:-6px 0 12px; }
+  form { display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); }
+  textarea { flex:1; min-height:44px; max-height:200px; padding:8px; border:1px solid var(--line); border-radius:8px; resize:vertical; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>purr<span>bot</span></h1>
+    <div class="row"><input id="dir" placeholder="folder (blank = all)"><button class="ghost" id="reload">โหลด</button></div>
+    <div class="row" style="margin-top:6px"><button id="new" style="flex:1">+ New session</button></div>
+  </header>
+  <ul id="list"></ul>
+</aside>
+<main>
+  <div id="bar">new session · folder: <b id="cwd">~</b></div>
+  <div id="chat"></div>
+  <form id="f">
+    <textarea id="p" placeholder="พิมพ์ข้อความ แล้ว Enter (Shift+Enter = ขึ้นบรรทัด)"></textarea>
+    <button id="send">ส่ง</button><button type="button" class="ghost" id="stop" disabled>หยุด</button>
+  </form>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

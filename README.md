@@ -6,7 +6,23 @@ purrbot drives the full `query()` loop of `@anthropic-ai/claude-agent-sdk`, the 
 query per session fed by a streaming input queue, host tools as in-process MCP servers, and tool approvals that wait
 for a click in the browser. The older cc-chat-ui ran each turn through `claude -p`; purrbot does not.
 
-## First screens
+## Run (v0.1, plain)
+
+```bash
+bun install
+bun server.ts                 # http://127.0.0.1:4747, uses the SDK's bundled claude and its login
+scripts/start-glm.sh          # same, with Claude Code pointed at Z.ai glm-5.4 (key from pass)
+PURRBOT_CLAUDE=$(command -v claude) bun server.ts   # use another claude binary
+```
+
+v0.1 is plain on purpose: one `query()` per turn, no background sessions.
+- **List**: `GET /api/sessions?dir=&limit=` -> `listSessions()`
+- **Load**: `GET /api/sessions/<id>` -> `getSessionMessages()`
+- **Start / continue**: `POST /api/turn {prompt, cwd, sessionId?}` -> `query()` with `resume` when `sessionId` is set;
+  the answer streams back as NDJSON (`init`, `delta`, `assistant`, `user`, `result`, `error`)
+- Tools that need a permission prompt are denied for now (no `canUseTool` yet); the result line names them.
+
+## Planned screens
 
 | screen | what it does | SDK call |
 |---|---|---|
