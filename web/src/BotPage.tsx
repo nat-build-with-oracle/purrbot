@@ -1,5 +1,6 @@
 import { GitBranch, Plus, Star } from "lucide-react";
-import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
+import { useState } from "react";
+import { getHerdr, type HerdrAgent, moveFromHerdr, type Prefs, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf, byWorktree } from "./bots";
@@ -68,6 +69,7 @@ export function BotPage({
               <Star size={15} className={pinned ? "fill-ginger-fill text-ginger-fill" : "text-soft"} />
               {pinned ? "Pinned" : "Pin bot"}
             </button>
+            {bot.live.length > 0 && <MoveHere live={bot.live} />}
             {bot.folder && (
               <a
                 href={`#/new?cwd=${encodeURIComponent(bot.folder)}`}
@@ -98,5 +100,32 @@ export function BotPage({
         {sessions && !mine.length && <p className="mt-8 text-soft">No sessions for this bot yet. Start one with New session.</p>}
       </div>
     </div>
+  );
+}
+
+// Move every session of this bot that is open in herdr over to purrbot: their panes close (ones still
+// working are left alone), and they continue here.
+function MoveHere({ live }: { live: HerdrAgent[] }) {
+  const [state, setState] = useState<string | null>(null);
+  const idle = live.filter((a) => a.status !== "working");
+  return (
+    <button
+      type="button"
+      disabled={!idle.length || state === "moving"}
+      title={live.map((a) => `${a.hsession ?? ""} ${a.pane} · ${a.status}`).join("\n")}
+      onClick={async () => {
+        setState("moving");
+        try {
+          const r = await moveFromHerdr(idle.map((a) => a.sessionId));
+          await getHerdr().catch(() => null);
+          setState(`${r.moved.length} moved${r.skipped.length ? ` · ${r.skipped.length} left in herdr` : ""}`);
+        } catch (e) {
+          setState((e as Error).message);
+        }
+      }}
+      className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side disabled:text-faint"
+    >
+      {state && state !== "moving" ? state : state === "moving" ? "Moving…" : `Move ${idle.length} from herdr`}
+    </button>
   );
 }

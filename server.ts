@@ -16,7 +16,7 @@ import { brainBuild, brainGraph, brainSearch, brainStatus, type Recall, recallPr
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
-import { herdrAgents, PANE } from "./herdr";
+import { herdrAgents, herdrArgs, moveFromHerdr, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
 import { createBot, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
@@ -343,11 +343,11 @@ async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
 // One writer per session. A chat turn (query with resume) and a terminal (claude --resume) on the same
 // session would both append to its JSONL from their own memory and fork the conversation.
 const chatBusy = new Set<string>();
-function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: string } | null {
+function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: string; hsession?: string } | null {
   if (chatBusy.has(id)) return { by: "chat" };
   if (termRunning(id)) return { by: "terminal" };
   const live = herdrAgents().find((a) => a.sessionId === id);
-  return live ? { by: "herdr", pane: live.pane } : null;
+  return live ? { by: "herdr", pane: live.pane, hsession: live.hsession } : null;
 }
 
 // Text from the Chat view for a session that a terminal or a herdr pane already runs: type it there.
@@ -359,7 +359,7 @@ async function sendToLive(id: string, text: string) {
     return json({ sent: termType(id, text), to: "terminal" });
   }
   dlog("herdr.prompt", id, { pane: w.pane, text: text.slice(0, 500) });
-  const r = Bun.spawnSync(["herdr", "agent", "prompt", w.pane!, text], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
+  const r = Bun.spawnSync(["herdr", ...herdrArgs(w.hsession ?? ""), "agent", "prompt", w.pane!, text], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
   if (r.exitCode !== 0) return json({ error: `herdr agent prompt failed: ${r.stderr.toString().trim().slice(0, 200)}` }, 502);
   return json({ sent: true, to: `herdr ${w.pane}` });
 }
@@ -415,7 +415,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         let data: TermSocketData;
         if (pane) {
           if (!PANE.test(pane)) return json({ error: "bad pane id" }, 400);
-          const argv = ["herdr", "agent", "attach", pane, ...(url.searchParams.get("takeover") ? ["--takeover"] : [])];
+          const hs = herdrAgents().find((a) => a.pane === pane && (!url.searchParams.get("hsession") || a.hsession === url.searchParams.get("hsession")))?.hsession ?? "";
+          const argv = ["herdr", ...herdrArgs(hs), "agent", "attach", pane, ...(url.searchParams.get("takeover") ? ["--takeover"] : [])];
           data = { key: `herdr:${pane}`, cwd, argv, env: herdrEnv(), label: argv.join(" "), cols, rows };
         } else {
           let env: Record<string, string>;
@@ -451,6 +452,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      if (url.pathname === "/api/herdr/move" && req.method === "POST") {
+        const b = (await req.json()) as { sessionIds?: string[] };
+        const ids = (b.sessionIds ?? []).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 50);
+        return json(traced("moveFromHerdr()", { n: ids.length }, () => moveFromHerdr(ids)));
+      }
       if (url.pathname.startsWith("/api/bots/")) {
         const key = url.searchParams.get("key") ?? "";
         const folder = url.searchParams.get("folder") ? expandDir(url.searchParams.get("folder")!) : "";

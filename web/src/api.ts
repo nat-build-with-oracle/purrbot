@@ -107,7 +107,12 @@ export const stopTurn = (b: { turnId?: string; sessionId?: string | null }) =>
   fetch("/api/turn/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => asJson<{ stopped: boolean }>(r));
 export const getAuth = (cwd: string) => fetch(`/api/auth?cwd=${encodeURIComponent(cwd)}`).then((r) => asJson<AuthOptions>(r));
 
-export type HerdrAgent = { sessionId: string; pane: string; status: string; title: string; name?: string };
+export type HerdrAgent = { sessionId: string; pane: string; hsession?: string; status: string; title: string; name?: string; cwd?: string };
+// Close these sessions' herdr panes so they continue here (panes still working are skipped)
+export const moveFromHerdr = (sessionIds: string[]) =>
+  fetch("/api/herdr/move", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionIds }) }).then((r) =>
+    asJson<{ moved: { sessionId: string; pane: string; hsession: string }[]; skipped: { sessionId: string; reason: string }[] }>(r),
+  );
 export const getHerdr = () => fetch("/api/herdr").then((r) => asJson<HerdrAgent[]>(r));
 
 export type Writer = { by: "chat" | "terminal" | "herdr"; pane?: string } | null;

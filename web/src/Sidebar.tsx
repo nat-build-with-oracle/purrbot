@@ -9,6 +9,7 @@ import { go, plainFolders, statusOf, titleOf } from "./lib";
 import { NavItem, PinButton, Segmented } from "./ui";
 import { useWorkspace, WorkspaceSwitcher, WorkspaceTree } from "./workspace";
 import { BotAvatar } from "./identity";
+import { moveFromHerdr } from "./api";
 
 export function Sidebar({
   wsActiveBot = null,
@@ -331,6 +332,27 @@ export function BotTree({
               ref={rootHere ? here : undefined}
               className={`group flex cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-2 ${rootHere ? HERE : "hover:bg-raise"}`}
               onClick={() => setOpen({ ...open, [k]: !isOpen })}
+              onContextMenu={(e) => {
+                // the whole group (checkout + worktrees) out of herdr in one go
+                const ids = new Set(g.sessions.map((x) => x.sessionId));
+                const live = herdr.filter((a) => ids.has(a.sessionId) && a.status !== "working");
+                menu.open(e, [
+                  { label: "Open bot page", onSelect: () => (location.hash = `#/bot/${encodeURIComponent(g.key)}`) },
+                  ...(live.length
+                    ? [
+                        "sep" as const,
+                        {
+                          label: `Move ${live.length} from herdr`,
+                          hint: [...new Set(live.map((a) => a.hsession ?? ""))].join(", "),
+                          onSelect: () =>
+                            moveFromHerdr(live.map((a) => a.sessionId)).then((r) =>
+                              alert(`${r.moved.length} moved into purrbot${r.skipped.length ? `\n${r.skipped.length} left in herdr:\n${r.skipped.map((x) => x.reason).join("\n")}` : ""}`),
+                            ),
+                        },
+                      ]
+                    : []),
+                ]);
+              }}
               title={`${g.folder}${branch ? ` · ${branch}` : ""} · ${st.label}`}
             >
               <BotAvatar of={g.folder} size={20} live={st.label !== "not running"} />

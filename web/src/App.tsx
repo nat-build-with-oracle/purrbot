@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -415,7 +415,25 @@ export function App() {
   const actions = {
     forSession: (s: SessionInfo): MenuItem[] => {
       const pinned = prefs.pinnedSessions.includes(s.sessionId);
+      const inHerdr = herdr.find((a) => a.sessionId === s.sessionId);
       return [
+        ...(inHerdr
+          ? [
+              {
+                label: inHerdr.status === "working" ? "In herdr, still working" : "Move here from herdr",
+                icon: <SquareTerminal size={14} />,
+                hint: `${inHerdr.hsession ?? ""} ${inHerdr.pane}`.trim(),
+                onSelect: () =>
+                  inHerdr.status !== "working" &&
+                  moveFromHerdr([s.sessionId]).then((r) => {
+                    getHerdr().then(setHerdr).catch(() => {});
+                    if (r.moved.length) location.hash = `#/s/${s.sessionId}`;
+                    else alert(r.skipped.map((x) => x.reason).join("\n"));
+                  }),
+              } as MenuItem,
+              "sep" as const,
+            ]
+          : []),
         { label: "Open", icon: <Play size={14} />, onSelect: () => (location.hash = `#/s/${s.sessionId}`) },
         { label: "Open in Terminal", icon: <SquareTerminal size={14} />, onSelect: () => (location.hash = `#/s/${s.sessionId}?view=terminal`) },
         "sep",

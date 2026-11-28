@@ -63,7 +63,7 @@ async function faceTexture(icon: string | undefined, folder: string): Promise<TH
 // linear: plays straight through, the scene runs on plain time.
 // follow: the scene waits for a real run, so after the intro the music holds on a loop of its quieter part;
 //         finale() then jumps to 3.3 s so the impact lands on the burst (the finale reaches it 1.2 s later).
-const CUE = { url: "/awaken/awaken.mp3", powerup: "/awaken/powerup.mp3", loopStart: 1.2, loopEnd: 3.2 };
+const CUE = { url: "/awaken/awaken.mp3", powerup: "/awaken/powerup.mp3", wait: "/awaken/wait-loop.m4a", introEnd: 3.2 };
 type Score = { stop: () => void; finale: () => void };
 function playScore(mode: "linear" | "follow"): Score {
   const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -72,7 +72,22 @@ function playScore(mode: "linear" | "follow"): Score {
   const out = ac.createGain();
   out.gain.value = 0.85;
   out.connect(ac.destination);
-  let buf: AudioBuffer | null = null, pow: AudioBuffer | null = null, cur: AudioBufferSourceNode | null = null, curGain: GainNode | null = null;
+  let buf: AudioBuffer | null = null, pow: AudioBuffer | null = null, wait: AudioBuffer | null = null, cur: AudioBufferSourceNode | null = null, curGain: GainNode | null = null;
+  let loopSrc: AudioBufferSourceNode | null = null, loopGain: GainNode | null = null;
+  // the waiting bed: a buffer made to repeat with no seam (wait-loop-make.py), faded in under the end of the intro
+  const startLoop = () => {
+    if (!wait || stopped || finaled || loopSrc) return;
+    const now = ac.currentTime;
+    loopSrc = ac.createBufferSource();
+    loopSrc.buffer = wait;
+    loopSrc.loop = true;
+    loopGain = ac.createGain();
+    loopGain.gain.setValueAtTime(0, now);
+    loopGain.gain.linearRampToValueAtTime(0.8, now + 1.2);
+    loopSrc.connect(loopGain).connect(out);
+    loopSrc.start(now);
+    if (curGain) curGain.gain.setTargetAtTime(0, now + 0.3, 0.35); // the intro fades out as the bed comes in
+  };
   let finaled = false, stopped = false, synth: null | (() => void) = null, holdTimer = 0;
   const play = (offset: number, loop = false, gain = 1) => {
     if (!buf || stopped) return;
@@ -85,7 +100,6 @@ function playScore(mode: "linear" | "follow"): Score {
     const g = ac.createGain();
     src.buffer = buf;
     src.loop = loop;
-    if (loop) (src.loopStart = CUE.loopStart), (src.loopEnd = CUE.loopEnd);
     g.gain.setValueAtTime(0, now);
     g.gain.linearRampToValueAtTime(gain, now + 0.08);
     src.connect(g).connect(out);
@@ -93,6 +107,11 @@ function playScore(mode: "linear" | "follow"): Score {
     cur = src;
     curGain = g;
   };
+  fetch(CUE.wait)
+    .then((r) => r.arrayBuffer())
+    .then((a) => ac.decodeAudioData(a))
+    .then((b) => (wait = b))
+    .catch(() => {});
   fetch(CUE.powerup)
     .then((r) => r.arrayBuffer())
     .then((a) => ac.decodeAudioData(a))
@@ -105,7 +124,7 @@ function playScore(mode: "linear" | "follow"): Score {
       buf = b;
       if (stopped || finaled) return;
       play(0);
-      holdTimer = window.setTimeout(() => !finaled && play(CUE.loopStart, true, 0.6), (CUE.loopEnd - 0.05) * 1000);
+      holdTimer = window.setTimeout(startLoop, (CUE.introEnd - 0.8) * 1000);
     })
     .catch(() => (synth = mode === "linear" ? playSynth() : null));
   return {
@@ -116,6 +135,8 @@ function playScore(mode: "linear" | "follow"): Score {
       const now = ac.currentTime;
       if (curGain) curGain.gain.setTargetAtTime(0, now + 0.4, 0.6); // the music bows out under the power-up
       if (cur) cur.stop(now + 3.5);
+      if (loopGain) loopGain.gain.setTargetAtTime(0, now + 0.2, 0.7);
+      if (loopSrc) loopSrc.stop(now + 4);
       if (pow && !stopped) {
         const src = ac.createBufferSource();
         src.buffer = pow;
@@ -490,7 +511,7 @@ export function AwakenScene({
             float da = (fwidth(p.x) + fwidth(p.y)) / max(r, 1e-3); // angle change per pixel (fwidth(atan) jumps at the seam)
             float aw = da * 1.5 + 1e-4;
             float sweep = smoothstep(-aw, aw, uDraw * 6.28318 - (a + 3.14159));
-            float rot = a + uTime * 0.12, rot2 = a - uTime * 0.18; // slow turns: less temporal aliasing
+            float rot = a + uTime * 0.2, rot2 = a - uTime * 0.3;
             float v = ring(r, 0.92, 0.012) + ring(r, 0.86, 0.006) + ring(r, 0.58, 0.01) + ring(r, 0.30, 0.008);
             float dash = fract(rot2 * 12.0 / 6.28318);
             float dw = da * 12.0 / 6.28318 * 1.5 + 1e-4;
@@ -499,7 +520,7 @@ export function AwakenScene({
             float tw = da * 24.0 / 6.28318 * 1.5 + 1e-4;
             v += (1.0 - smoothstep(0.06, 0.06 + tw, tk)) * smoothstep(0.86 - fwidth(r), 0.86, r) * (1.0 - smoothstep(0.92, 0.92 + fwidth(r), r)) * 0.6;
             for (int k = 0; k < 6; k++) {
-              float ang = float(k) * 1.0472 + uTime * 0.12;
+              float ang = float(k) * 1.0472 + uTime * 0.2;
               vec2 d = vec2(cos(ang), sin(ang));
               float dl = abs(dot(p, vec2(-d.y, d.x)) - 0.29);
               v += aaLine(dl, 0.006, fwidth(dl) * 1.5) * (1.0 - smoothstep(0.58, 0.58 + fwidth(r), r)) * 0.8;
@@ -652,6 +673,71 @@ export function AwakenScene({
       }),
     );
     const aura = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(1.0, 1.6, 4.4, 64, 1, true)), auraMat));
+
+    // light rays turning around the body while it forms (soft, additive, through bloom)
+    const rayMat = keep(
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uI: { value: 0 }, uColor: { value: gold } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: `varying vec2 vUv; uniform float uI; uniform vec3 uColor;
+          void main(){
+            float along = smoothstep(0.0, 0.18, vUv.y) * (1.0 - smoothstep(0.35, 1.0, vUv.y)); // from the centre outward
+            float across = pow(1.0 - abs(vUv.x - 0.5) * 2.0, 2.0);
+            gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.3) * along * across * uI, 1.0);
+          }`,
+      }),
+    );
+    const rays = add(new THREE.Group());
+    rays.position.copy(look);
+    const rayGeo = keep(new THREE.PlaneGeometry(0.42, 6.5));
+    rayGeo.translate(0, 3.25, 0); // grows out from the centre
+    for (let i = 0; i < 9; i++) {
+      const m = new THREE.Mesh(rayGeo, rayMat);
+      m.rotation.z = (i / 9) * Math.PI * 2;
+      m.scale.set(0.6 + (i % 3) * 0.3, 0.8 + ((i * 7) % 5) * 0.08, 1);
+      rays.add(m);
+    }
+
+    // star glints: a four-point sparkle where a piece locks in, and now and then on a circling piece
+    const starCanvas = document.createElement("canvas");
+    starCanvas.width = starCanvas.height = 128;
+    const sg = starCanvas.getContext("2d")!;
+    const sgr = sg.createRadialGradient(64, 64, 0, 64, 64, 64);
+    sgr.addColorStop(0, "rgba(255,255,255,1)");
+    sgr.addColorStop(0.15, "rgba(255,240,200,0.6)");
+    sgr.addColorStop(1, "rgba(255,200,100,0)");
+    sg.fillStyle = sgr;
+    sg.fillRect(0, 0, 128, 128);
+    sg.globalCompositeOperation = "lighter";
+    for (const [w, h] of [[128, 6], [6, 128]]) {
+      const lg = sg.createLinearGradient(64 - w / 2, 64 - h / 2, 64 + w / 2, 64 + h / 2);
+      lg.addColorStop(0, "rgba(255,240,200,0)");
+      lg.addColorStop(0.5, "rgba(255,250,235,0.95)");
+      lg.addColorStop(1, "rgba(255,240,200,0)");
+      sg.fillStyle = lg;
+      sg.fillRect(64 - w / 2, 64 - h / 2, w, h);
+    }
+    const starTex = keep(new THREE.CanvasTexture(starCanvas));
+    type Glint = { s: THREE.Sprite; mat: THREE.SpriteMaterial; born: number; at: THREE.Vector3; size: number };
+    const glints: Glint[] = Array.from({ length: 28 }, () => {
+      const mat = keep(new THREE.SpriteMaterial({ map: starTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, toneMapped: false }));
+      const sp = addFace(new THREE.Sprite(mat));
+      sp.renderOrder = 12;
+      sp.visible = false;
+      return { s: sp, mat, born: -99, at: new THREE.Vector3(), size: 0.4 };
+    });
+    let glintNext = 0;
+    const glint = (where: THREE.Vector3, t0: number, size: number) => {
+      const g = glints[glintNext++ % glints.length];
+      g.born = t0;
+      g.at.copy(where);
+      g.size = size;
+    };
+    let lastGlintBucket = -1;
     aura.position.y = look.y + 0.1;
 
     const resize = () => {
@@ -664,7 +750,7 @@ export function AwakenScene({
 
     const right = new THREE.Vector3(), up = new THREE.Vector3(), target = new THREE.Vector3(), from = new THREE.Vector3();
     const start = performance.now(); // the user pressed Awaken, so it plays; reduced motion only drops the shake
-    let last = start, lastStrike = 0, flashed = false, st = 0, idle = 0, lastRec = 0;
+    let last = start, lastStrike = 0, flashed = false, st = 0, idle = 0, lastRec = 0, orbitAcc = 0;
     const tick = (now: number) => {
       if (disposed) return;
       const rec = (window as unknown as { __awakenT?: number }).__awakenT; // set by a recorder, frame by frame
@@ -699,7 +785,11 @@ export function AwakenScene({
       const push = easeOut(span(t, T.burst, T.burst + 2.2));
       camera.fov = 50 + (1 - land) * 38;
       camera.updateProjectionMatrix();
-      camera.position.set(Math.sin(t * 0.12) * 1.0, 0.9 + crane * 1.4 + push * 0.2, 11.5 - land * 1.0 - crane * 1.6 - push * 1.6);
+      // the camera circles the body while it forms (following a run: as long as the run takes), then holds
+      if (prog.current !== undefined && !doneRef.current && t >= T.assemble) orbitAcc += dt * 0.16;
+      const orbitA = (prog.current !== undefined ? orbitAcc : 0.16 * Math.max(0, Math.min(t, T.burst) - T.assemble)) + Math.sin(t * 0.12) * 0.1;
+      const dist = 11.5 - land * 1.0 - crane * 1.6 - push * 1.6;
+      camera.position.set(Math.sin(orbitA) * dist, 0.9 + crane * 1.4 + push * 0.2, Math.cos(orbitA) * dist);
       const shake = reduced ? 0 : span(t, T.charge, T.burst) * 0.08 + (t > T.burst ? Math.max(0, 0.22 - (t - T.burst) * 0.3) : 0) + (1 - land) * 0.04;
       // smooth shake: sums of sines, not a new random offset every frame (that reads as flicker)
       camera.position.x += (Math.sin(t * 37) + Math.sin(t * 23.3) * 0.6) * shake * 0.4;
@@ -774,9 +864,30 @@ export function AwakenScene({
           .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), roll)); // in-plane spin only
         const since = t - (T.assemble + pc.delay + 0.95);
         const lock = k >= 1 && since < 0.6 ? Math.sin(Math.min(1, since / 0.6) * Math.PI) : 0; // a soft glow as it clicks in, no flash
-        const glow = 1 + lock * 0.15 + bright(t);
+        // a band of light sweeps across the mosaic while it waits (smooth, every 2.6 s)
+        const sweepPos = ((idle % 2.6) / 2.6) * 4 - 2;
+        const sweep = trying ? Math.exp(-(((pc.ox * 0.8 + pc.oy * 0.6) / 1.2 - sweepPos) ** 2) / 0.06) * 0.45 : 0;
+        if (k >= 1 && since >= 0 && since < dt + 1e-6) glint(pc.m.position, t, 0.55); // the moment it clicks in
+        const glow = 1 + lock * 0.15 + sweep + bright(t);
         pc.mat.color.setRGB(glow, glow, glow);
         pc.m.scale.setScalar(1 + (1 - k) * 0.6);
+      }
+      const bucket = Math.floor(idle / 0.4);
+      if (prog.current !== undefined && pieces.length && bucket !== lastGlintBucket) {
+        lastGlintBucket = bucket;
+        const pc = pieces[(bucket * 2654435761) % pieces.length >>> 0];
+        if (pc && pc.m.visible && span(t, T.assemble + pc.delay, T.assemble + pc.delay + 0.95) < 1) glint(pc.m.position, t, 0.35);
+      }
+      for (const g of glints) {
+        const age = t - g.born;
+        const on = age >= 0 && age < 0.6;
+        g.s.visible = on;
+        if (!on) continue;
+        const env = Math.sin((age / 0.6) * Math.PI); // in and out, no flash
+        g.mat.opacity = env;
+        g.mat.rotation = age * 2.5;
+        g.s.position.copy(g.at);
+        g.s.scale.setScalar(g.size * (0.4 + env * 0.8));
       }
       const charge = span(t, T.charge, T.burst);
       coreLight.intensity = span(t, T.assemble, T.charge) * 3 + charge * 10 + (t > T.burst ? Math.max(0, 20 - (t - T.burst) * 18) : 0);
@@ -827,6 +938,10 @@ export function AwakenScene({
       face.scale.setScalar(SIZE * pop);
       face.position.copy(look);
       face.position.y += Math.sin(t * 1.6) * 0.05 * rev;
+      rays.quaternion.copy(camera.quaternion);
+      rays.rotateZ(t * 0.35);
+      rays.position.copy(look);
+      rayMat.uniforms.uI.value = (span(t, T.assemble, T.assemble + 1.5) * 0.22 + span(t, T.charge, T.burst) * 0.55) * (t < T.burst ? 1 : Math.max(0, 1 - (t - T.burst) / 1.2)) * (0.85 + 0.15 * Math.sin(t * 2.2));
       auraMat.uniforms.uTime.value = t;
       auraMat.uniforms.uI.value = Math.max(span(t, T.charge, T.burst) ** 1.5 * 0.85, span(t, T.burst, T.burst + 0.6)) * (0.75 + Math.sin(t * 9) * 0.08);
       bloom.strength = 0.8 + (1 - land) * 0.6 + charge * 0.5 + (t > T.burst ? Math.max(0, 1.2 - (t - T.burst) * 1.2) : 0);
