@@ -26,6 +26,7 @@ export type TurnEvent =
   | { type: "init"; sessionId: string; model: string; cwd: string; claudeCode?: string }
   | { type: "delta"; text: string }
   | { type: "thinking_delta"; text: string }
+  | { type: "recall"; ms: number; hits: { where: string; score: number; text: string }[] }
   | { type: "phase"; phase: "thinking" | "writing" | "tool"; tool?: string }
   | { type: "assistant" | "user"; blocks: Block[] }
   | { type: "result"; subtype: string; sessionId: string; ms: number; turns: number; denied?: string[] }
@@ -95,6 +96,12 @@ export type AuthOptions = {
   folder: { status: "none" | "allowed" | "blocked" | "error"; token: string | null; hasClaudeAuth: boolean; message?: string };
   server: { gateway: string | null };
 };
+export type BrainStatus = { project: boolean; built: boolean; on: boolean; points?: number; builtAt?: string; seconds?: number; port?: number };
+export const getBrain = (cwd: string) => fetch(`/api/brain?cwd=${encodeURIComponent(cwd)}`).then((r) => asJson<BrainStatus>(r));
+export const setBrain = (cwd: string, on: boolean) =>
+  fetch("/api/brain", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd, on }) }).then((r) => asJson<BrainStatus>(r));
+export const buildBrain = (b: { cwd: string; name?: string; title?: string; model?: string; workspace?: string }) =>
+  fetch("/api/brain/build", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => asJson<BrainStatus & { log: string[] }>(r));
 export const getAuth = (cwd: string) => fetch(`/api/auth?cwd=${encodeURIComponent(cwd)}`).then((r) => asJson<AuthOptions>(r));
 
 export type HerdrAgent = { sessionId: string; pane: string; status: string; title: string; name?: string };

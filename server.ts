@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { getSessionMessages, listSessions, query, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { parseArgs } from "./cli";
+import { brainBuild, brainSearch, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
@@ -91,7 +92,7 @@ async function history(id: string) {
   return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })));
 }
 
-function turn(
+async function turn(
   req: Request,
   body: {
     prompt?: string;
@@ -129,6 +130,17 @@ function turn(
     if (w) return json({ error: `this session is being written by ${w.by === "herdr" ? `herdr pane ${w.pane}` : w.by}`, writer: w }, 409);
   }
   const permissionMode = body.permissionMode === "acceptEdits" ? "acceptEdits" : "default";
+  // the bot's brain: what it already knows about this message, looked up by meaning before the turn
+  let recall: { hits: Recall[]; ms: number } | null = null;
+  if (brainStatus(cwd).on) {
+    try {
+      recall = await traced("brainSearch()", { cwd }, () => brainSearch(cwd, prompt));
+      dlog("app.brain.recall", body.sessionId ?? null, { hits: recall.hits.length, ms: recall.ms, where: recall.hits.map((h) => h.where) });
+    } catch (e) {
+      dlog("app.brain.error", body.sessionId ?? null, { error: (e as Error).message });
+    }
+  }
+  const append = [wsBot?.soul, recall ? recallPrompt(recall.hits) : ""].filter(Boolean).join("\n\n");
   const abort = new AbortController();
   const started = Date.now();
   const debugOn = Boolean(body.debug);
@@ -193,7 +205,7 @@ function turn(
       ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}),
       ...(body.sessionId ? { resume: body.sessionId } : {}),
       ...(model ? { model } : {}),
-      ...(wsBot?.soul ? { systemPrompt: { type: "preset" as const, preset: "claude_code" as const, append: wsBot.soul } } : {}),
+      ...(append ? { systemPrompt: { type: "preset" as const, preset: "claude_code" as const, append } } : {}),
       ...(Object.keys(args.extraArgs).length ? { extraArgs: args.extraArgs } : {}),
       // claude --debug writes its own log to a file; we tail that file into the Debug panel
       ...(debugFile ? { debugFile } : {}),
@@ -209,6 +221,7 @@ function turn(
   const stream = new ReadableStream({
     async start(ctrl) {
       const send = (o: unknown) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
+      if (recall) send({ type: "recall", ms: recall.ms, hits: recall.hits.map((h) => ({ where: h.where, score: h.score, text: h.text.slice(0, 400) })) });
       try {
         for await (const m of q) {
           // every SDK message, raw (stream deltas folded to their type and text so the log stays readable)
@@ -521,7 +534,37 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       if (url.pathname === "/api/sessions" && req.method === "GET") return await sessions(url);
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);
       if (m && req.method === "GET") return await history(m[1]);
-      if (url.pathname === "/api/turn" && req.method === "POST") return turn(req, await req.json());
+      if (url.pathname === "/api/turn" && req.method === "POST") return await turn(req, await req.json());
+      if (url.pathname === "/api/brain") {
+        try {
+          if (req.method === "GET") return json(brainStatus(expandDir(url.searchParams.get("cwd") ?? "")));
+          const b = (await req.json()) as { cwd?: string; on?: boolean };
+          if (req.method === "PUT") return json(setBrainOn(expandDir(b.cwd ?? ""), Boolean(b.on)));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      if (url.pathname === "/api/brain/build" && req.method === "POST") {
+        try {
+          const b = (await req.json()) as { cwd?: string; name?: string; title?: string; model?: string; workspace?: string };
+          const folder = expandDir(b.cwd ?? "");
+          if (!existsSync(folder)) return json({ error: `no such folder: ${folder}` }, 400);
+          const ws = b.workspace ? getWorkspace(b.workspace) : null;
+          const r = await traced("brainBuild()", { folder }, () =>
+            brainBuild({
+              name: b.name || folder.split("/").pop() || "bot",
+              title: b.title,
+              folder,
+              model: b.model,
+              team: ws?.name,
+              mates: ws?.bots.filter((x) => x.cwd !== folder).slice(0, 12).map((x) => ({ name: x.name, title: x.title })),
+            }),
+          );
+          return json(r);
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
       if (url.pathname.startsWith("/api/")) return json({ error: "not found" }, 404);
       const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
       if (!file.includes("..")) {

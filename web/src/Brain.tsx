@@ -1,0 +1,60 @@
+// A bot's brain card: is its ψ/ searchable by meaning (maw brain), is recall on for chat, rebuild it.
+import { BookMarked } from "lucide-react";
+import { useEffect, useState } from "react";
+import { type BrainStatus, buildBrain, getBrain, setBrain } from "./api";
+import { ago } from "./util";
+
+export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string; name: string; title?: string; model?: string; workspace?: string }) {
+  const [st, setSt] = useState<BrainStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (cwd) getBrain(cwd).then(setSt).catch(() => setSt(null));
+  }, [cwd]);
+  if (!cwd) return null;
+  const build = async () => {
+    setBusy(true);
+    setMsg("Building: reading ψ/, embedding on this machine…");
+    try {
+      const r = await buildBrain({ cwd, name, title, model, workspace });
+      setSt(r);
+      setMsg(r.log.filter((l) => /chunks/.test(l)).pop() ?? null);
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = async () => st && setSt(await setBrain(cwd, !st.on));
+  const builtAt = st?.builtAt ? Date.parse(st.builtAt) : NaN;
+  return (
+    <section className="mt-8 rounded-2xl border border-line p-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <BookMarked size={18} className="text-ginger" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold">Brain</p>
+          <p className="text-[13px] text-soft">
+            {!st ? "…" : st.built ? `${st.points} notes searchable by meaning · built ${Number.isNaN(builtAt) ? "" : ago(builtAt)} · ${st.on ? "recalled before every chat turn" : "recall off"}` : "Not built yet. Its ψ/ notes become a brain it can recall from."}
+          </p>
+        </div>
+        {st?.built && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={st.on}
+            onClick={toggle}
+            className={`relative h-6 w-11 rounded-full transition-colors ${st.on ? "bg-ginger-fill" : "bg-raise"}`}
+            title={st.on ? "Recall on: purrbot looks up what this bot knows before each turn" : "Recall off"}
+          >
+            <span className={`absolute top-0.5 size-5 rounded-full bg-bg shadow transition-[left] ${st.on ? "left-[22px]" : "left-0.5"}`} />
+          </button>
+        )}
+        <button type="button" onClick={build} disabled={busy} className="rounded-full border border-line px-4 py-1.5 text-[13.5px] font-medium hover:bg-side disabled:text-faint">
+          {busy ? "Building…" : st?.built ? "Rebuild" : "Build brain"}
+        </button>
+      </div>
+      {msg && <p className="mt-3 font-mono text-[12px] text-faint">{msg}</p>}
+      <p className="mt-3 text-[12px] text-faint">maw brain · EmbeddingGemma on this machine · nothing leaves it</p>
+    </section>
+  );
+}

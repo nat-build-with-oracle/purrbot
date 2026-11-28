@@ -26,6 +26,7 @@ import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, 
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 // If this tab's build is gone (rebuilt and pruned), load the current build once rather than show a blank view.
+import type { AwakenLine } from "./Awaken";
 const AwakenScene = lazy(() =>
   import("./Awaken").then((m) => {
     if (location.hash.includes("rec=1")) (window as unknown as { __awakenWav: typeof m.scoreWav }).__awakenWav = m.scoreWav;
@@ -50,6 +51,14 @@ function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken"
   const cur = list[Math.min(i, list.length - 1)];
   const id = useIdentity(cur.folder);
   const next = () => (i + 1 < list.length ? setI(i + 1) : history.back());
+  const [lines, setLines] = useState<AwakenLine[] | undefined>(undefined);
+  useEffect(() => {
+    const t = setInterval(() => {
+      const w = (window as unknown as { __awakenLines?: AwakenLine[] }).__awakenLines;
+      if (w) setLines([...w]);
+    }, 30);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     if (!route.all || route.at !== undefined) return;
     const t = setTimeout(next, 8000); // roll call: each bot gets its moment, then the next one comes through
@@ -64,6 +73,8 @@ function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken"
       icon={id?.iconUrl}
       canFinish
       at={route.at}
+      log={lines}
+      awake={!lines || (window as unknown as { __awakenDone?: boolean }).__awakenDone !== false}
       onFinish={next}
       onSkip={() => history.back()}
     />
@@ -322,6 +333,8 @@ export function App() {
         if (e.type === "init") {
           setModel(e.model);
           if (route.page === "new") history.replaceState(null, "", `#/s/${e.sessionId}`);
+        } else if (e.type === "recall") {
+          setItems((it) => [...it, { kind: "recall", id: `recall${Date.now()}`, ms: e.ms, hits: e.hits }]);
         } else if (e.type === "phase") {
           setPhase({ label: e.phase === "thinking" ? "Thinking" : e.phase === "writing" ? "Writing" : `Running ${e.tool ?? "a tool"}`, since: Date.now() });
         } else if (e.type === "thinking_delta") {

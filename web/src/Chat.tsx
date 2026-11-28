@@ -1,4 +1,4 @@
-import { ArrowUp, Brain, ChevronRight, CircleAlert, Cpu, FileText, FolderOpen, KeyRound, Lock, Paperclip, SlidersHorizontal, Square, X } from "lucide-react";
+import { ArrowUp, BookMarked, Brain, ChevronRight, CircleAlert, Cpu, FileText, FolderOpen, KeyRound, Lock, Paperclip, SlidersHorizontal, Square, X } from "lucide-react";
 import { type Attachment, type AuthOptions, type ModelOption, upload } from "./api";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "./transcript";
@@ -74,10 +74,44 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
       <div className={`text-[12.5px] text-faint ${item.mine ? "ml-auto" : ""}`}>[{item.note ?? "image"}]</div>
     );
   if (item.kind === "tool") return <Tool item={item} latest={latest} />;
+  if (item.kind === "recall") return <Recall item={item} />;
   return (
     <div className={`flex items-center gap-2 text-[12.5px] tabular ${item.tone === "error" ? "text-danger" : "text-faint"}`}>
       {item.tone === "error" && <CircleAlert size={14} />}
       {item.text}
+    </div>
+  );
+}
+
+// What the bot remembered for this message: its brain searched by meaning before the turn (maw brain).
+function Recall({ item }: { item: Extract<Item, { kind: "recall" }> }) {
+  const [open, setOpen] = useState(false);
+  const n = item.hits.length;
+  return (
+    <div className="text-[13px]">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 rounded-full border border-[color-mix(in_oklab,var(--ginger-fill)_35%,var(--line))] bg-[color-mix(in_oklab,var(--ginger-fill)_8%,var(--bg))] px-2.5 py-1 text-soft hover:text-ink"
+      >
+        <BookMarked size={13} className="text-ginger" />
+        {n ? `Remembered ${n} ${n === 1 ? "note" : "notes"}` : "Nothing in memory for this"}
+        <span className="text-faint tabular">· {item.ms} ms</span>
+        {n > 0 && <ChevronRight size={13} className={`transition-transform duration-200 ${open ? "rotate-90" : ""}`} />}
+      </button>
+      <Fold open={open && n > 0}>
+        <div className="mt-2 space-y-2 border-l-2 border-line pl-4">
+          {item.hits.map((h, i) => (
+            <div key={i}>
+              <p className="text-[11.5px] text-faint tabular">
+                {h.where} · {h.score.toFixed(2)}
+              </p>
+              <p className="whitespace-pre-wrap text-soft">{h.text}</p>
+            </div>
+          ))}
+        </div>
+      </Fold>
     </div>
   );
 }

@@ -19,6 +19,8 @@ const T = { warp: 0, rift: 1.3, beam: 1.6, assemble: 2.2, charge: 3.9, burst: 4.
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const span = (t: number, a: number, b: number) => clamp((t - a) / (b - a));
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
+// extra brightness of the body: builds through the charge, falls back to normal 0.5 s after the burst
+const bright = (t: number) => 0.25 * (t < T.burst ? span(t, T.charge, T.burst) : Math.max(0, 1 - (t - T.burst) / 0.5));
 const easeBack = (x: number) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;
 
 const NOISE = /* glsl */ `
@@ -56,7 +58,23 @@ async function faceTexture(icon: string | undefined, folder: string): Promise<TH
 }
 
 // Synthesised score: a rumble and a rising chord under the descent, a boom at the burst, shimmer after.
+// The cue: an ACE-Step 1.5 track made for this scene on GB300 (impact lined up with the burst at 4.5 s),
+// with the synthesised score below as the fallback when the file cannot play.
 function playScore() {
+  const audio = new Audio("/awaken/awaken.mp3");
+  audio.volume = 0.85;
+  let synth: null | (() => void) = null;
+  audio.play().catch(() => (synth = playSynth()));
+  return () => {
+    synth?.();
+    const fade = setInterval(() => {
+      audio.volume = Math.max(0, audio.volume - 0.1);
+      if (audio.volume <= 0.01) (clearInterval(fade), audio.pause());
+    }, 40);
+  };
+}
+
+function playSynth() {
   const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!AC) return () => {};
   const ac = new AC();
@@ -181,7 +199,7 @@ function AwakenTerminal({ lines, folder, done }: { lines: AwakenLine[]; folder: 
   }, [lines]);
   const color = { cmd: "text-[#ffd76a]", ok: "text-[#9fe39a]", err: "text-[#ff9b8f]", think: "text-white/45 italic", say: "text-white/90", sys: "text-[#a99cff]" } as const;
   return (
-    <div className="pointer-events-auto absolute top-6 left-6 w-[min(520px,42vw)] animate-[aw-fade_500ms_ease-out_both] overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/70 font-mono text-[12px] leading-[1.55] text-white/80 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.8)] backdrop-blur-md">
+    <div className="pointer-events-auto absolute top-6 right-6 w-[min(520px,42vw)] animate-[aw-fade_500ms_ease-out_both] overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/70 font-mono text-[12px] leading-[1.55] text-white/80 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.8)] backdrop-blur-md">
       <div className="flex items-center gap-2 border-b border-white/10 px-3.5 py-2 text-[11.5px] text-white/55">
         <span className={`size-2 rounded-full ${done ? "bg-[#4cae6a]" : "animate-pulse bg-[#ffcf4a]"}`} />
         <span className="truncate">claude · awakening in {folder}</span>
@@ -211,6 +229,7 @@ export function AwakenScene({
   at,
   log,
   awake = true,
+  progress,
 }: {
   name: string;
   title?: string;
@@ -222,14 +241,20 @@ export function AwakenScene({
   at?: number; // freeze the scene at this second (for screenshots of a frame)
   log?: AwakenLine[]; // the real Claude Code run, when there is one
   awake?: boolean; // that run has finished
+  progress?: number; // 0..1 of the real run; when given, the assembly follows it and the burst waits for awake
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<"run" | "title" | "ready">("run");
-  const [flash, setFlash] = useState(false);
+  const flashEl = useRef<HTMLDivElement>(null);
+  const shadeEl = useRef<HTMLDivElement>(null);
   const finish = useRef(onFinish);
   finish.current = onFinish;
   const skip = useRef(onSkip);
   skip.current = onSkip;
+  const prog = useRef(progress);
+  prog.current = progress;
+  const doneRef = useRef(awake);
+  doneRef.current = awake;
   const ok = useRef(canFinish);
   ok.current = canFinish;
   const stageRef = useRef(stage);
@@ -348,20 +373,30 @@ export function AwakenScene({
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
         fragmentShader: `${NOISE}
           varying vec2 vUv; uniform float uTime, uDraw, uPower; uniform vec3 uColor, uCoat;
-          float ring(float r, float at, float w){ return smoothstep(w, 0.0, abs(r - at)); }
+          // every edge is one screen pixel soft (fwidth): hard step() edges and sub-pixel lines shimmered as the
+          // circle turned, seen from a low angle (the "blinking" after the light came down)
+          float aaLine(float dist, float w, float px){ return (1.0 - smoothstep(w, w + px, dist)) * clamp(w / px + 0.35, 0.0, 1.0); }
+          float ring(float r, float at, float w){ return aaLine(abs(r - at), w, fwidth(r) * 1.5); }
           void main(){
             vec2 p = (vUv - 0.5) * 2.0; float r = length(p); float a = atan(p.y, p.x);
-            float sweep = step((a + 3.14159) / 6.28318, uDraw);
-            float rot = a + uTime * 0.25, rot2 = a - uTime * 0.4;
+            float da = (fwidth(p.x) + fwidth(p.y)) / max(r, 1e-3); // angle change per pixel (fwidth(atan) jumps at the seam)
+            float aw = da * 1.5 + 1e-4;
+            float sweep = smoothstep(-aw, aw, uDraw * 6.28318 - (a + 3.14159));
+            float rot = a + uTime * 0.12, rot2 = a - uTime * 0.18; // slow turns: less temporal aliasing
             float v = ring(r, 0.92, 0.012) + ring(r, 0.86, 0.006) + ring(r, 0.58, 0.01) + ring(r, 0.30, 0.008);
-            v += ring(r, 0.72, 0.004) * step(0.5, fract(rot2 * 12.0 / 6.28318));
-            v += smoothstep(0.012, 0.0, abs(fract(rot * 24.0 / 6.28318) - 0.5) * 0.12) * step(0.86, r) * step(r, 0.92);
+            float dash = fract(rot2 * 12.0 / 6.28318);
+            float dw = da * 12.0 / 6.28318 * 1.5 + 1e-4;
+            v += ring(r, 0.72, 0.004) * smoothstep(0.5 - dw, 0.5 + dw, dash) * (1.0 - smoothstep(1.0 - dw, 1.0, dash));
+            float tk = abs(fract(rot * 24.0 / 6.28318) - 0.5);
+            float tw = da * 24.0 / 6.28318 * 1.5 + 1e-4;
+            v += (1.0 - smoothstep(0.06, 0.06 + tw, tk)) * smoothstep(0.86 - fwidth(r), 0.86, r) * (1.0 - smoothstep(0.92, 0.92 + fwidth(r), r)) * 0.6;
             for (int k = 0; k < 6; k++) {
-              float ang = float(k) * 1.0472 + uTime * 0.25;
+              float ang = float(k) * 1.0472 + uTime * 0.12;
               vec2 d = vec2(cos(ang), sin(ang));
-              v += smoothstep(0.01, 0.0, abs(dot(p, vec2(-d.y, d.x)) - 0.29)) * step(r, 0.58) * 0.8;
+              float dl = abs(dot(p, vec2(-d.y, d.x)) - 0.29);
+              v += aaLine(dl, 0.006, fwidth(dl) * 1.5) * (1.0 - smoothstep(0.58, 0.58 + fwidth(r), r)) * 0.8;
             }
-            v += step(0.62, noise(vec2(rot * 18.0, 3.0))) * ring(r, 0.79, 0.035) * 0.55;
+            v += smoothstep(0.55, 0.72, noise(vec2(rot * 18.0, 3.0))) * ring(r, 0.79, 0.035) * 0.55;  // rune band, soft threshold
             float glow = exp(-r * 3.2) * (0.25 + uPower * 1.6);
             float cracks = smoothstep(0.75, 0.95, fbm(p * 6.0 + uTime * 0.2)) * uPower * step(r, 0.95);
             vec3 col = mix(uColor, uCoat, 0.25) * (v * sweep * (0.45 + uPower * 1.4) + cracks * 0.9) + uColor * glow * 0.5;
@@ -425,10 +460,11 @@ export function AwakenScene({
         t.repeat.set(1 / G, 1 / G);
         t.offset.set(gx / G, 1 - (gy + 1) / G);
         keep(t);
-        const mat = keep(new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0, toneMapped: false, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+        const mat = keep(new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0, toneMapped: false, depthWrite: false, depthTest: false, side: THREE.FrontSide }));
         const m = addFace(new THREE.Mesh(geo, mat));
         m.renderOrder = 9;
-        const spin = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+        // a turn in the screen plane plus a small tilt: never edge-on, never flipped (full 3-axis spins strobed)
+        const spin = new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 5));
         pieces.push({
           m, mat, spin, ang: Math.random() * Math.PI * 2,
           ox: (gx + 0.5) * cell - SIZE / 2, oy: SIZE / 2 - (gy + 0.5) * cell,
@@ -520,13 +556,26 @@ export function AwakenScene({
 
     const right = new THREE.Vector3(), up = new THREE.Vector3(), target = new THREE.Vector3(), from = new THREE.Vector3();
     const start = performance.now(); // the user pressed Awaken, so it plays; reduced motion only drops the shake
-    let last = start, lastStrike = 0, flashed = false;
+    let last = start, lastStrike = 0, flashed = false, st = 0, idle = 0, lastRec = 0;
     const tick = (now: number) => {
       if (disposed) return;
       const rec = (window as unknown as { __awakenT?: number }).__awakenT; // set by a recorder, frame by frame
-      const t = rec ?? at ?? (now - start) / 1000;
-      const dt = rec !== undefined ? 1 / 30 : Math.min(0.05, (now - last) / 1000);
+      // a recorder steps time itself (window.__awakenT); otherwise real time, capped so a stalled tab doesn't jump
+      const dt = rec !== undefined ? Math.max(0, rec - lastRec) : Math.min(0.05, (now - last) / 1000);
+      if (rec !== undefined && rec < lastRec) st = rec; // a recorder rewound: start over from its time
+      if (rec !== undefined) lastRec = rec;
       last = now;
+      // scene time: with a real run behind it, the assembly follows the run's progress and the finale
+      // (charge, burst, reveal) only starts when the run is done; without one it is plain time
+      if (at !== undefined) st = at;
+      else if (prog.current === undefined || st < T.assemble) st += dt;
+      else if (!doneRef.current) {
+        const target = T.assemble + Math.min(0.97, prog.current) * (T.charge - 0.05 - T.assemble);
+        st = Math.max(st, st + (target - st) * Math.min(1, dt * 1.5));
+        idle += dt;
+      } else st = Math.max(st, T.charge - 0.6) + dt;
+      const t = st;
+      (window as unknown as { __awakenST?: number }).__awakenST = st; // scene time, for recorders and tests
 
       // camera: thrown through the warp (wide lens, flying back), lands, cranes up, pushes in for the reveal
       const land = easeOut(span(t, T.warp, T.rift));
@@ -536,8 +585,9 @@ export function AwakenScene({
       camera.updateProjectionMatrix();
       camera.position.set(Math.sin(t * 0.12) * 1.0, 0.9 + crane * 1.4 + push * 0.2, 11.5 - land * 1.0 - crane * 1.6 - push * 1.6);
       const shake = reduced ? 0 : span(t, T.charge, T.burst) * 0.08 + (t > T.burst ? Math.max(0, 0.22 - (t - T.burst) * 0.3) : 0) + (1 - land) * 0.04;
-      camera.position.x += (Math.random() - 0.5) * shake;
-      camera.position.y += (Math.random() - 0.5) * shake;
+      // smooth shake: sums of sines, not a new random offset every frame (that reads as flicker)
+      camera.position.x += (Math.sin(t * 37) + Math.sin(t * 23.3) * 0.6) * shake * 0.4;
+      camera.position.y += (Math.sin(t * 41.7) + Math.sin(t * 19.1) * 0.6) * shake * 0.4;
       camera.lookAt(0, look.y + (1 - crane) * 2.4, 0);
       camera.updateMatrixWorld();
       right.setFromMatrixColumn(camera.matrixWorld, 0);
@@ -568,20 +618,23 @@ export function AwakenScene({
 
       beamMat.uniforms.uTime.value = t;
       beamMat.uniforms.uDrop.value = easeOut(span(t, T.beam, T.beam + 0.9));
-      beamMat.uniforms.uI.value = span(t, T.beam, T.beam + 0.2) * (t < T.burst ? 1 + span(t, T.charge, T.burst) : Math.max(0, 1 - (t - T.burst) * 0.8));
+      beamMat.uniforms.uI.value = span(t, T.beam, T.beam + 0.2) * (t < T.burst ? 1 + span(t, T.charge, T.burst) : Math.max(0, 2 - (t - T.burst) * 1.6)); // continuous through the burst
 
       // pieces: out of the rift, spiralling down the beam, locking into the body with a flare
       for (const pc of pieces) {
         const k = span(t, T.assemble + pc.delay, T.assemble + pc.delay + 0.95);
-        target.copy(look).addScaledVector(right, pc.ox).addScaledVector(up, pc.oy);
+        const spread = 1 + 0.55 * (1 - easeOut(span(t, T.charge - 0.5, T.charge + 0.35))); // mosaic gaps close before the charge
+        target.copy(look).addScaledVector(right, pc.ox * spread).addScaledVector(up, pc.oy * spread);
+        if (k >= 1 && spread > 1.01) target.addScaledVector(up, Math.sin(idle * 1.4 + pc.ang) * 0.02); // the waiting mosaic breathes
         const sw = (1 - k) * 1.6;
         from.copy(pc.from).add(new THREE.Vector3(Math.cos(pc.ang + k * 7) * sw, 0, Math.sin(pc.ang + k * 7) * sw));
         pc.m.position.lerpVectors(from, target, easeBack(k));
         pc.m.quaternion.copy(camera.quaternion).multiply(new THREE.Quaternion().slerp(pc.spin, 1 - easeOut(k)));
-        pc.m.visible = k > 0 && t < T.burst + 0.05;
+        pc.m.visible = k > 0 && t < T.burst + 0.1; // until the whole face is fully opaque (rev = 1)
         pc.mat.opacity = Math.min(1, k * 4);
-        const lock = k >= 1 ? Math.max(0, 1 - (t - (T.assemble + pc.delay + 0.95)) * 4) : 0; // flare as it clicks in
-        const glow = 1 + lock * 0.8 + span(t, T.charge, T.burst) * 0.25;
+        const since = t - (T.assemble + pc.delay + 0.95);
+        const lock = k >= 1 && since < 0.6 ? Math.sin(Math.min(1, since / 0.6) * Math.PI) : 0; // a soft glow as it clicks in, no flash
+        const glow = 1 + lock * 0.15 + bright(t);
         pc.mat.color.setRGB(glow, glow, glow);
         pc.m.scale.setScalar(1 + (1 - k) * 0.6);
       }
@@ -593,11 +646,9 @@ export function AwakenScene({
       }
       boltMat.opacity = t > T.charge && t < T.burst ? 0.55 + Math.random() * 0.45 : 0;
 
-      if (t >= T.burst && !flashed) {
-        flashed = true;
-        setFlash(true);
-        setTimeout(() => setFlash(false), 700);
-      }
+      // flash and title shade follow scene time (no CSS transitions: those jump in a recording and pop live)
+      if (flashEl.current) flashEl.current.style.opacity = String(0.9 * span(t, T.burst - 0.05, T.burst + 0.02) * Math.exp(-Math.max(0, t - T.burst - 0.02) / 0.25));
+      if (shadeEl.current) shadeEl.current.style.opacity = String(span(t, prog.current === undefined ? T.title : T.assemble, (prog.current === undefined ? T.title : T.assemble) + 0.7));
       for (const w of waves) {
         const k = span(t, T.burst + w.delay, T.burst + w.delay + 1.6);
         w.m.scale.setScalar(0.4 + easeOut(k) * 9);
@@ -628,8 +679,10 @@ export function AwakenScene({
       }
 
       // the whole body, once it has burst into being
-      const rev = span(t, T.burst, T.burst + 0.25);
+      const rev = span(t, T.burst - 0.02, T.burst + 0.1);
       faceMat.opacity = rev;
+      const fb = 1 + bright(t); // the face carries the same charge brightness as the pieces it replaces, then settles
+      faceMat.color.setRGB(fb, fb, fb);
       const pop = t > T.burst ? 1 + Math.max(0, 0.14 - (t - T.burst) * 0.35) : 1;
       face.scale.setScalar(SIZE * pop);
       face.position.copy(look);
@@ -638,7 +691,7 @@ export function AwakenScene({
       auraMat.uniforms.uI.value = span(t, T.burst, T.burst + 0.6) * (0.75 + Math.sin(t * 9) * 0.08);
       bloom.strength = 0.8 + (1 - land) * 0.6 + charge * 0.5 + (t > T.burst ? Math.max(0, 1.2 - (t - T.burst) * 1.2) : 0);
 
-      if (t > T.title && stageRef.current === "run") setStage("title");
+      if (t > (prog.current === undefined ? T.title : T.assemble) && stageRef.current === "run") setStage("title");
       if (t > T.ready && stageRef.current === "title") setStage("ready");
       composer.render(dt);
       renderer.autoClear = false;
@@ -678,9 +731,9 @@ export function AwakenScene({
       aria-label={`Awakening ${name}`}
     >
       <div ref={host} className="absolute inset-0" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[42vh] bg-[linear-gradient(to_top,rgb(5_4_10/0.85),transparent)] transition-opacity duration-700" style={{ opacity: stage === "run" ? 0 : 1 }} />
+      <div ref={shadeEl} className="pointer-events-none absolute inset-x-0 bottom-0 h-[42vh] bg-[linear-gradient(to_top,rgb(5_4_10/0.85),transparent)]" style={{ opacity: 0 }} />
       {log && <AwakenTerminal lines={log} folder={folder} done={awake} />}
-      <div className="pointer-events-none absolute inset-0 bg-white transition-opacity duration-700 ease-out" style={{ opacity: flash ? 0.9 : 0 }} />
+      <div ref={flashEl} className="pointer-events-none absolute inset-0 bg-white" style={{ opacity: 0 }} />
       {stage !== "run" && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[13vh] flex flex-col items-center text-center text-[#fff6dc]">
           <p className="animate-[aw-fade_600ms_ease-out_both] text-[13px] font-semibold tracking-[0.5em] text-[#ffcf4a] uppercase">{awake ? "Awakened" : "Awakening…"}</p>

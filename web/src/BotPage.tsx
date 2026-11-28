@@ -7,6 +7,7 @@ import { type Bot, DOT, TONE, botState, botsFrom } from "./lib";
 import { SessionList } from "./SessionList";
 import { BotAvatar, useIdentities } from "./identity";
 import { BotIconEditor } from "./BotIconEditor";
+import { BrainCard } from "./Brain";
 
 export function BotPage({
   botKey,
@@ -77,6 +78,7 @@ export function BotPage({
             )}
           </div>
         </div>
+        {bot.folder && <BrainCard cwd={bot.folder} name={ids[botKey]?.name ?? bot.name} />}
         {byWorktree(mine).map((w) => (
           <section key={w.worktree ?? "(root)"} className="mt-10 first-of-type:mt-8">
             <h3 className="flex items-center gap-2 text-[13px] font-semibold text-soft" title={w.sessions[0].cwd}>

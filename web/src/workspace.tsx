@@ -21,6 +21,7 @@ import { statusOf, titleOf } from "./lib";
 import { SessionList } from "./SessionList";
 import { Cat } from "./cat";
 import { Section } from "./ui";
+import { BrainCard } from "./Brain";
 import { ago, shortPath } from "./util";
 import type { Prefs } from "./api";
 
@@ -343,6 +344,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
             <Plus size={16} strokeWidth={2.4} /> New session
           </a>
         </div>
+        <BrainCard cwd={bot.cwd} name={bot.name} title={bot.title} model={bot.model} workspace={ws?.id} />
         {bot.soul && (
           <div className="mt-8 rounded-xl border border-line p-4">
             <button type="button" onClick={() => setSoulOpen(!soulOpen)} className="text-[13px] font-semibold text-soft">

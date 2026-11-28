@@ -3,7 +3,7 @@
 // where the icon can be set and the first session started.
 import { Cpu, KeyRound, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { type AuthOptions, getAuth, getModels, type ModelOption, runTurn, type TurnEvent } from "./api";
+import { type AuthOptions, buildBrain, getAuth, getModels, type ModelOption, runTurn, type TurnEvent } from "./api";
 import { toolSummary } from "./transcript";
 import type { AwakenLine } from "./Awaken";
 import { Cat } from "./cat";
@@ -93,7 +93,7 @@ export function NewBotPage() {
       "Set yourself up now, using your tools, in this folder only (do not ask questions; no network, no git push, no gh, nothing outside this folder):",
       "1. Look at what is here (list the folder, read CLAUDE.md and .purrbot/bot.json if present).",
       "2. Create your brain: ψ/memory/resonance, ψ/memory/learnings, ψ/inbox, ψ/outbox, ψ/writing.",
-      `3. Write ψ/memory/resonance/soul.md: who you are and what you are for, in your own words (5-12 lines).`,
+      `3. Write ψ/memory/resonance/soul.md in your own words, with a "## " heading for each part: who I am, what I am for, how I answer, what I never do, who I work with.`,
       `4. Write ψ/outbox/awaken_${date}.md: a short birth note (your name, your purpose, one line to your team). Never include secrets.`,
       "5. If CLAUDE.md is missing, write one: your name, purpose, and the rule that you are an AI and never pretend to be human.",
       `Then introduce yourself in two short lines, in the language of your soul, and sign "— ${fullName} (AI)".`,
@@ -106,6 +106,15 @@ export function NewBotPage() {
       );
     } catch (e) {
       push({ kind: "err", text: (e as Error).message });
+    }
+    // born with a brain: its fresh ψ/ notes become searchable by meaning, recalled before every chat turn
+    push({ kind: "cmd", text: `maw brain init --name="${fullName}" --input=ψ && maw brain build` });
+    try {
+      const b = await buildBrain({ cwd: made.folder, name: fullName, title: form.title.trim() || undefined, model: form.model || undefined, workspace: made.workspace !== "local" ? made.workspace : undefined });
+      for (const l of b.log) push({ kind: "ok", text: l.slice(0, 110) });
+      push({ kind: "sys", text: `brain: ${b.points ?? 0} notes · built in ${b.seconds ?? "?"} s · recall on` });
+    } catch (e) {
+      push({ kind: "err", text: `brain: ${(e as Error).message}` });
     }
     setAwake(true);
     setAwaken({ done: { href: session ? `/s/${session}` : fallback } });
