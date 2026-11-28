@@ -63,7 +63,8 @@ async function faceTexture(icon: string | undefined, folder: string): Promise<TH
 // linear: plays straight through, the scene runs on plain time.
 // follow: the scene waits for a real run, so after the intro the music holds on a loop of its quieter part;
 //         finale() then jumps to 3.3 s so the impact lands on the burst (the finale reaches it 1.2 s later).
-const CUE = { url: "/awaken/awaken.mp3", powerup: "/awaken/powerup.mp3", wait: "/awaken/wait-loop.m4a", introEnd: 3.2 };
+// versioned names: /awaken/* was served immutable for a year, so a changed file under the same name never reached the browser
+const CUE = { url: "/awaken/awaken.mp3?v=2", powerup: "/awaken/powerup.mp3?v=2", wait: "/awaken/wait-loop-v3.m4a", introEnd: 3.2 };
 type Score = { stop: () => void; finale: () => void };
 function playScore(mode: "linear" | "follow"): Score {
   const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

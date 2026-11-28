@@ -766,8 +766,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
       if (!file.includes("..")) {
         const f = Bun.file(join(PUBLIC, file));
-        // hashed assets never change; the shell must always be fresh so it names the current chunks
-        if (await f.exists()) return new Response(f, { headers: { "cache-control": file === "index.html" ? "no-cache" : "public, max-age=31536000, immutable" } });
+        // only hashed chunks (assets/) never change; the shell and plain public files (sounds, icons) revalidate,
+        // or a changed file under the same name never reaches the browser (the awaken wait loop did that)
+        if (await f.exists())
+          return new Response(f, { headers: { "cache-control": file.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache" } });
       }
       // a missing chunk is a 404, not the app shell (HTML as a module script is a confusing error)
       if (url.pathname.startsWith("/assets/")) return new Response("not found", { status: 404 });

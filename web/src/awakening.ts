@@ -23,7 +23,7 @@ export function useAwakening() {
     setAsk(null);
     setProgress(0.05);
     setScene({ done: null });
-    let session: string | null = null, thinking = "", words = "", results = 0;
+    let session: string | null = null, thinking = "", words = "", results = 0, writes = 0;
     const started = Date.now();
     const onEvent = (phaseFrom: number, phaseTo: number, expect: number) => (e: TurnEvent) => {
       const step = () => setProgress(phaseFrom + (phaseTo - phaseFrom) * Math.min(1, results / expect));
@@ -32,6 +32,7 @@ export function useAwakening() {
       else if (e.type === "delta") (words += e.text), say({ kind: "say", text: words.trim().slice(-220) });
       else if (e.type === "assistant") {
         thinking = "";
+        for (const bl of e.blocks) if (bl.type === "tool_use" && "name" in bl && /^(Write|Edit|MultiEdit|NotebookEdit|Bash)$/.test(bl.name ?? "")) writes++;
         for (const bl of e.blocks) if (bl.type === "tool_use" && "name" in bl) push({ kind: "cmd", text: `${bl.name} ${toolSummary(bl.name ?? "", "input" in bl ? bl.input : undefined)}` });
       } else if (e.type === "user") {
         for (const bl of e.blocks)
@@ -86,7 +87,7 @@ export function useAwakening() {
         ? [
             answer ? `My answers:\n${answer}` : "Decide the answers yourself, with sensible defaults for a new team member.",
             "",
-            "Now set yourself up, using your tools, in this folder only (no network, no git push, no gh, nothing outside this folder, no more questions):",
+            "Now set yourself up, using your tools, in this folder only (no network, no git push, no gh, nothing outside this folder). If my answers ask you to ask again, or you truly need more, reply with only the questions and no tools:",
             "1. Look at what is here (list the folder, read CLAUDE.md and .purrbot/bot.json if present).",
             "2. Create your brain: ψ/memory/resonance, ψ/memory/learnings, ψ/inbox, ψ/outbox, ψ/writing.",
             `3. Write ψ/memory/resonance/soul.md in your own words, using my answers, with a "## " heading for each part: who I am, what I am for, how I answer, what I never do, who I work with.`,
@@ -97,19 +98,33 @@ export function useAwakening() {
         : [
             answer ? `My answers:\n${answer}` : "Decide yourself what has changed, from your recent notes and sessions.",
             "",
-            "Now grow, using your tools, in this folder only (no network, no git push, no gh, nothing outside this folder, no more questions). Nothing is deleted: add, never rewrite what is there.",
+            "Now grow, using your tools, in this folder only (no network, no git push, no gh, nothing outside this folder). If my answers ask you to ask again, or you truly need more, reply with only the questions and no tools. Nothing is deleted: add, never rewrite what is there.",
             `1. Append to ψ/memory/resonance/soul.md a section "## Growth ${date}": what changed and what you will do differently, in your own words, using my answers. Create the file if it is missing.`,
             `2. Write ψ/memory/resonance/awaken_${date}_again-${stamp}.md: a growth record (frontmatter mode: again, date, name), then what you were, what changed, what you are now.`,
             `3. Write ψ/memory/learnings/${date}_reawaken.md with one transferable lesson from this awakening.`,
             "4. If CLAUDE.md lacks something my answers made important, append it under a dated heading.",
             `Then say in two short lines who you are now, in the language of your soul, and sign "— ${b.name} (AI)".`,
           ];
-    results = 0;
-    try {
+    // a conversation, not one question: while the bot ends a turn with questions and has written nothing,
+    // the question panel opens again (Nat 2026-11-28: "it can only shown once?"), up to 3 more rounds
+    let prompt = setup.join("\n");
+    for (let round = 0; ; round++) {
+      results = 0;
+      writes = 0;
       words = "";
-      await runTurn({ ...base, prompt: setup.join("\n"), sessionId: session }, onEvent(0.28, 0.85, mode === "first" ? 6 : 4), new AbortController().signal);
-    } catch (e) {
-      push({ kind: "err", text: (e as Error).message });
+      try {
+        await runTurn({ ...base, prompt, sessionId: session }, onEvent(0.28, 0.85, mode === "first" ? 6 : 4), new AbortController().signal);
+      } catch (e) {
+        push({ kind: "err", text: (e as Error).message });
+        break;
+      }
+      const said = words.trim();
+      if (round >= 3 || writes > 0 || !/[?？]/.test(said.slice(-600))) break;
+      setProgress(0.27);
+      const more = await new Promise<string | null>((resolve) => setAsk({ text: said, onAnswer: resolve }));
+      setAsk(null);
+      push({ kind: "sys", text: more ? `you: ${more.replace(/\s+/g, " ").slice(0, 160)}` : "you: decide yourself" });
+      prompt = [more ? `My answers:\n${more}` : "Decide the rest yourself.", "", "Now do the steps from before, with your tools, in this folder only. If you truly still need something, ask it in one short message without tools."].join("\n");
     }
     setProgress(0.88);
 
