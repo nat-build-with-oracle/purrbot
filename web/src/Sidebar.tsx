@@ -1,6 +1,6 @@
 import { useActions, useMenu } from "./ContextMenu";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, LayoutGrid, Settings } from "lucide-react";
+import { BotMessageSquare, ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, LayoutGrid, Settings } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { ago } from "./util";
@@ -72,6 +72,7 @@ export function Sidebar({
       <WorkspaceSwitcher />
       <nav className="space-y-0.5 px-3">
         <NavItem icon={<SquarePen size={17} />} label="New session" onClick={() => go("/new")} />
+        <NavItem icon={<BotMessageSquare size={17} />} label="New bot" onClick={() => go("/newbot")} />
         <NavItem icon={<MessagesSquare size={17} />} label="Bots" onClick={() => go("/")} />
         <NavItem icon={<LayoutGrid size={17} />} label="Workspaces" onClick={() => go("/workspaces")} />
       </nav>

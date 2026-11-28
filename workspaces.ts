@@ -221,3 +221,50 @@ export function updateBot(wsId: string, botId: string, patch: Partial<Pick<WsBot
   renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
   return bot;
 }
+
+// New bot from the UI: make its folder (~/.purrbot-bots/<workspace or local>/<id>-oracle), give it a
+// .purrbot/bot.json with its name, and add it to the workspace. A bot with no workspace gets its soul as the
+// folder's CLAUDE.md instead (that is what Claude Code reads there); a workspace bot's soul rides on every
+// turn as the system-prompt append, so it is not written twice.
+export type NewBot = { name: string; id?: string; title?: string; soul?: string; model?: string; token?: string; cwd?: string; workspace?: string; team?: string; chief?: boolean };
+export function createBot(req: NewBot) {
+  const name = String(req.name ?? "").trim();
+  if (!name) throw new Error("a bot needs a name");
+  const id = slug(String(req.id ?? "").trim() || name, "");
+  if (!id || !/^[a-z0-9]/.test(id)) throw new Error("give the bot an id in English letters (it names the folder), e.g. fah-fun");
+  const ws = req.workspace && req.workspace !== "local" ? getWorkspace(req.workspace) : null;
+  if (req.workspace && req.workspace !== "local" && !ws) throw new Error("no such workspace");
+  if (ws?.bots.some((b) => b.id === id)) throw new Error(`this workspace already has a bot with id ${id}`);
+  const folderName = id.endsWith("-oracle") ? id : `${id}-oracle`;
+  const cwd = (String(req.cwd ?? "").trim() || join(homedir(), ".purrbot-bots", ws?.id ?? "local", folderName)).replace(/^~(?=\/|$)/, homedir());
+  if (!cwd.startsWith("/")) throw new Error("the folder must be an absolute path");
+  mkdirSync(join(cwd, ".purrbot"), { recursive: true });
+  const meta = join(cwd, ".purrbot", "bot.json");
+  let prev: Record<string, unknown> = {};
+  try {
+    prev = JSON.parse(readFileSync(meta, "utf8"));
+  } catch {}
+  writeFileSync(meta, JSON.stringify({ ...prev, name }, null, 2));
+  const soul = String(req.soul ?? "").trim().slice(0, SOUL_MAX) || undefined;
+  const title = String(req.title ?? "").trim() || undefined;
+  const claudeMd = join(cwd, "CLAUDE.md");
+  if (!ws && soul && !existsSync(claudeMd)) writeFileSync(claudeMd, `# ${name}${title ? ` · ${title}` : ""}\n\n${soul}\n`);
+  const bot: WsBot = {
+    id,
+    name,
+    title,
+    soul,
+    model: String(req.model ?? "").trim() || undefined,
+    token: String(req.token ?? "").trim() || undefined,
+    cwd,
+    team: String(req.team ?? "").trim() || ws?.teams[0]?.name,
+    chief: req.chief || undefined,
+  };
+  if (ws) {
+    ws.bots.push(bot);
+    writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
+    renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
+  }
+  const seg = cwd.split("/").reverse().find((x) => x.endsWith("-oracle"));
+  return { bot, workspace: ws?.id ?? "local", folder: cwd, key: seg ? `oracle:${seg}` : cwd };
+}

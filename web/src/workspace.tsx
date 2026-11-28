@@ -235,7 +235,12 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[1080px] px-8 pt-12 pb-16">
-        <h2 className="text-[44px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
+        <div className="flex items-start gap-4">
+          <h2 className="min-w-0 flex-1 text-[44px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
+          <a href="#/newbot" className="mt-2 flex shrink-0 items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
+            <Plus size={16} strokeWidth={2.4} /> New bot
+          </a>
+        </div>
         <p className="mt-3 text-[15px] text-soft tabular">
           {ws.bots.length} bots · {teams.length} {teams.length === 1 ? "team" : "teams"} · {(sessions ?? []).length} sessions started here ·
           imported from {ws.source.type === "charter" ? "the team charter" : ws.source.type === "openbot" ? "an OpenBot import" : "a team file"} <span className="font-mono text-[13px]">{shortPath(ws.source.path)}</span>

@@ -18,7 +18,7 @@ import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
-import { deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
+import { createBot, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
@@ -449,6 +449,16 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       if (url.pathname === "/api/workspaces/import" && req.method === "POST") {
         try {
           return json(importWorkspace((await req.json()) as never));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      if (url.pathname === "/api/bots" && req.method === "POST") {
+        try {
+          const made = traced("createBot()", {}, async () => createBot((await req.json()) as never));
+          const r = await made;
+          dlog("app.bot.created", null, { id: r.bot.id, workspace: r.workspace, folder: r.folder });
+          return json(r);
         } catch (e) {
           return json({ error: (e as Error).message }, 400);
         }

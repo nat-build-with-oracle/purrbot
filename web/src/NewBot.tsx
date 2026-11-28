@@ -1,0 +1,192 @@
+// New bot: name it, say who it is, pick how it runs. purrbot makes its folder (~/.purrbot-bots/...),
+// writes .purrbot/bot.json, and adds it to the current workspace (or to This computer). Then its page opens,
+// where the icon can be set and the first session started.
+import { Cpu, KeyRound, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { type AuthOptions, getAuth, getModels, type ModelOption } from "./api";
+import { Cat } from "./cat";
+import { useIdentities } from "./identity";
+import { go } from "./lib";
+import { Picker } from "./ui";
+import { useWorkspace } from "./workspace";
+
+const SOUL_MAX = 2000;
+const field =
+  "mt-1.5 w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[14px] outline-none transition-colors focus:border-[color-mix(in_oklab,var(--ginger-fill)_60%,var(--line))]";
+const slugOf = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40);
+
+function starterSoul(name: string, title: string) {
+  const n = name || "this bot";
+  return `You are ${n}${title ? `, ${title}` : ""}. Answer in the language you are asked in, short and concrete. Say first in one line what you will do for long work, then do it. Never invent numbers or sources. Sign every answer "— ${n} (AI)".`;
+}
+
+export function NewBotPage() {
+  const { ws, id: wsId, reload } = useWorkspace();
+  const { refresh } = useIdentities();
+  const [form, setForm] = useState({ name: "", id: "", title: "", soul: "", model: "", token: "", cwd: "" });
+  const [idTouched, setIdTouched] = useState(false);
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [auth, setAuth] = useState<AuthOptions | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    getModels("~", "server").then(setModels).catch(() => {});
+    getAuth("~").then(setAuth).catch(() => {});
+  }, []);
+
+  const id = idTouched ? slugOf(form.id) : slugOf(form.name);
+  const folderName = id ? (id.endsWith("-oracle") ? id : `${id}-oracle`) : "<id>-oracle";
+  const defaultFolder = `~/.purrbot-bots/${ws?.id ?? "local"}/${folderName}`;
+  const where = ws ? ws.name : "This computer";
+  const taken = Boolean(ws && id && ws.bots.some((b) => b.id === id));
+  const ready = form.name.trim() && id && !taken && form.soul.length <= SOUL_MAX && !saving;
+  const modelLabel = useMemo(() => (form.model ? form.model : "Default model"), [form.model]);
+
+  const create = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/bots", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...form, id, cwd: form.cwd.trim() || undefined, workspace: wsId }),
+      });
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+      reload();
+      refresh();
+      // a bot on This computer shows up once it has a session, so open its first one; a workspace bot has a page
+      go(body.workspace === "local" ? `/new?cwd=${encodeURIComponent(body.folder)}` : `/wbot/${body.bot.id}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-[680px] px-8 pt-12 pb-16">
+        <div className="flex items-center gap-5">
+          <Cat folder={folderName} size={72} />
+          <div className="min-w-0">
+            <h2 className="truncate text-[34px] leading-[1.1] font-bold tracking-[-0.03em]">{form.name.trim() || "New bot"}</h2>
+            <p className="mt-1 truncate text-[14px] text-soft">
+              {form.title.trim() || "Name it, say who it is, pick how it runs."} <span className="text-faint">· adds to {where}</span>
+            </p>
+          </div>
+        </div>
+
+        <section className="mt-10 rounded-3xl border border-line p-6">
+          <p className="text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">Who</p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <label className="block text-[13px] font-medium">
+              Name
+              <input autoFocus className={field} value={form.name} placeholder="ฟ้าฝุ่น" onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </label>
+            <label className="block text-[13px] font-medium">
+              ID <span className="font-normal text-faint">· English, names the folder</span>
+              <input
+                className={`${field} font-mono text-[13px]`}
+                value={idTouched ? form.id : id}
+                placeholder="fah-fun"
+                onChange={(e) => (setIdTouched(true), setForm({ ...form, id: e.target.value }))}
+              />
+            </label>
+          </div>
+          {taken && <p className="mt-2 text-[12.5px] text-danger">{where} already has a bot with id {id}.</p>}
+          {!id && form.name.trim() && <p className="mt-2 text-[12.5px] text-faint">The name has no English letters: type an ID, e.g. fah-fun.</p>}
+          <label className="mt-4 block text-[13px] font-medium">
+            Title
+            <input className={field} value={form.title} placeholder="Fact checker · rain, PM2.5, water levels" onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          </label>
+          <label className="mt-4 block text-[13px] font-medium">
+            <span className="flex items-center gap-2">
+              Soul
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, soul: starterSoul(form.name.trim(), form.title.trim()) })}
+                className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-normal text-ginger hover:bg-raise"
+              >
+                <Sparkles size={12} /> Starter soul
+              </button>
+              <span className={`ml-auto font-normal tabular ${form.soul.length > SOUL_MAX ? "text-danger" : "text-faint"}`}>
+                {form.soul.length} / {SOUL_MAX}
+              </span>
+            </span>
+            <textarea
+              className={`${field} min-h-[150px] resize-y leading-relaxed`}
+              value={form.soul}
+              placeholder="Who it is, what it does, how it answers, what it must never do."
+              onChange={(e) => setForm({ ...form, soul: e.target.value })}
+            />
+            <span className="mt-1.5 block text-[12px] font-normal text-faint">
+              {ws ? "Added to Claude Code's system prompt on every turn of this bot." : "Written to the bot folder's CLAUDE.md, which Claude Code reads there."}
+            </span>
+          </label>
+        </section>
+
+        <section className="mt-6 rounded-3xl border border-line p-6">
+          <p className="text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">How it runs</p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <div className="rounded-xl border border-line px-1.5 py-1">
+              <Picker
+                up={false}
+                ariaLabel="Model"
+                icon={<Cpu size={13} />}
+                width={320}
+                value={form.model}
+                onChange={(v) => setForm({ ...form, model: v })}
+                label={modelLabel}
+                options={[
+                  { value: "", label: "Default", note: "Settings, else Claude Code's own default" },
+                  ...models.filter((m) => m.value !== "default").map((m) => ({ value: m.value, label: m.value, hint: m.displayName.toLowerCase() === m.value.toLowerCase() ? undefined : m.displayName, note: m.description })),
+                ]}
+              />
+            </div>
+            <div className="rounded-xl border border-line px-1.5 py-1">
+              <Picker
+                up={false}
+                ariaLabel="Credentials"
+                icon={<KeyRound size={13} />}
+                width={280}
+                value={form.token}
+                onChange={(v) => setForm({ ...form, token: v })}
+                label={form.token ? `maw token ${form.token}` : "Default credentials"}
+                options={[
+                  { value: "", label: "Default", note: "The folder's .envrc, else Settings" },
+                  ...(auth?.tokens ?? []).map((t) => ({ value: t, label: t, group: "maw tokens", note: "Read from pass when a session starts" })),
+                ]}
+              />
+            </div>
+          </div>
+          <label className="mt-4 block text-[13px] font-medium">
+            Folder <span className="font-normal text-faint">· where its sessions start; made if missing</span>
+            <input className={`${field} font-mono text-[13px]`} value={form.cwd} placeholder={defaultFolder} onChange={(e) => setForm({ ...form, cwd: e.target.value })} />
+          </label>
+        </section>
+
+        <div className="mt-8 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={create}
+            disabled={!ready}
+            className="rounded-full bg-ginger-fill px-6 py-2.5 text-[14.5px] font-semibold text-ginger-ink hover:bg-[#f09a45] disabled:bg-raise disabled:text-faint"
+          >
+            {saving ? "Creating…" : "Create bot"}
+          </button>
+          <button type="button" onClick={() => history.back()} className="rounded-full px-4 py-2.5 text-[14px] text-soft hover:bg-side">
+            Cancel
+          </button>
+          {error && <span className="text-[13px] text-danger">{error}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}

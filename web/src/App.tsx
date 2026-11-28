@@ -16,6 +16,7 @@ import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { report } from "./telemetry";
 import { BotAvatar, IdentityProvider } from "./identity";
 import { SettingsPage } from "./SettingsPage";
+import { NewBotPage } from "./NewBot";
 import { ActionsProvider, type MenuItem, useMenu } from "./ContextMenu";
 import { Copy as CopyIcon, EyeOff, Pencil, Play, Settings as Gear, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
 import { getConfig, type Config, type WsBot } from "./api";
@@ -44,6 +45,7 @@ function readRoute(): Route {
   if (h.startsWith("/wbot/")) return { page: "wbot", bot: decodeURIComponent(h.slice(6).split("?")[0]) };
   if (h.startsWith("/workspaces")) return { page: "workspaces" };
   if (h.startsWith("/settings")) return { page: "settings" };
+  if (h.startsWith("/newbot")) return { page: "newbot" };
   if (h.startsWith("/new")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
     return { page: "new", cwd: q.get("cwd") ?? "", auth: q.get("auth") ?? undefined, bot: q.get("bot") ?? undefined };
@@ -408,7 +410,9 @@ export function App() {
           <IconButton label={sideOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSideOpen(!sideOpen)}>
             <PanelLeft size={18} />
           </IconButton>
-          {route.page === "settings" ? (
+          {route.page === "newbot" ? (
+            <h1 className="text-[15px] font-semibold">New bot</h1>
+          ) : route.page === "settings" ? (
             <h1 className="text-[15px] font-semibold">Settings</h1>
           ) : route.page === "workspaces" ? (
             <h1 className="text-[15px] font-semibold">Workspaces</h1>
@@ -464,7 +468,9 @@ export function App() {
           </div>
         </header>
 
-        {route.page === "settings" ? (
+        {route.page === "newbot" ? (
+          <NewBotPage />
+        ) : route.page === "settings" ? (
           <SettingsPage dark={dark} setDark={setDark} />
         ) : route.page === "workspaces" ? (
           <WorkspacesPage />
