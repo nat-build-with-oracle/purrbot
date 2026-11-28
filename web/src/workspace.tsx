@@ -237,6 +237,9 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
       <div className="mx-auto max-w-[1080px] px-8 pt-12 pb-16">
         <div className="flex items-start gap-4">
           <h2 className="min-w-0 flex-1 text-[44px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
+          <a href="#/awaken?all=1" className="mt-2 flex shrink-0 items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side">
+            ✦ Awaken all
+          </a>
           <a href="#/newbot" className="mt-2 flex shrink-0 items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
             <Plus size={16} strokeWidth={2.4} /> New bot
           </a>

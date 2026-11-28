@@ -3,7 +3,9 @@
 // where the icon can be set and the first session started.
 import { Cpu, KeyRound, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { type AuthOptions, getAuth, getModels, type ModelOption } from "./api";
+import { type AuthOptions, getAuth, getModels, type ModelOption, runTurn, type TurnEvent } from "./api";
+import { toolSummary } from "./transcript";
+import type { AwakenLine } from "./Awaken";
 import { Cat } from "./cat";
 import { useIdentities } from "./identity";
 import { go } from "./lib";
@@ -24,6 +26,9 @@ const slugOf = (s: string) =>
     .replace(/^-|-$/g, "")
     .slice(0, 40);
 
+// Every bot is an Oracle: its name ends with "Oracle" (Nat 2026-11-28, same rule as /awaken).
+const oracleName = (n: string) => (n.trim() ? (/\boracle$/i.test(n.trim()) ? n.trim() : `${n.trim()} Oracle`) : "");
+
 function starterSoul(name: string, title: string) {
   const n = name || "this bot";
   return `You are ${n}${title ? `, ${title}` : ""}. Answer in the language you are asked in, short and concrete. Say first in one line what you will do for long work, then do it. Never invent numbers or sources. Sign every answer "— ${n} (AI)".`;
@@ -39,6 +44,8 @@ export function NewBotPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [awaken, setAwaken] = useState<{ done: null | { href: string } } | null>(null);
+  const [log, setLog] = useState<AwakenLine[]>([]);
+  const [awake, setAwake] = useState(false);
 
   useEffect(() => {
     getModels("~", "server").then(setModels).catch(() => {});
@@ -50,18 +57,69 @@ export function NewBotPage() {
   const defaultFolder = `~/.purrbot-bots/${ws?.id ?? "local"}/${folderName}`;
   const where = ws ? ws.name : "This computer";
   const taken = Boolean(ws && id && ws.bots.some((b) => b.id === id));
+  const fullName = oracleName(form.name);
   const ready = form.name.trim() && id && !taken && form.soul.length <= SOUL_MAX && !saving;
   const modelLabel = useMemo(() => (form.model ? form.model : "Default model"), [form.model]);
+
+  // The real awakening: Claude Code runs once in the new folder (file edits allowed there) and sets the bot
+  // up in the spirit of /awaken --fast. Its tool calls stream into the terminal over the scene.
+  const awakenRun = async (made: { bot: { id: string; name: string }; workspace: string; folder: string }, fallback: string) => {
+    const push = (l: AwakenLine) => setLog((x) => [...x.slice(-80), l]);
+    const say = (l: AwakenLine) => setLog((x) => (x.length && x[x.length - 1].kind === l.kind && (l.kind === "think" || l.kind === "say") ? [...x.slice(0, -1), l] : [...x.slice(-80), l]));
+    setLog([{ kind: "sys", text: `bot folder ready: ${made.folder}` }]);
+    setAwake(false);
+    setAwaken({ done: null });
+    let session: string | null = null, thinking = "", words = "";
+    const started = Date.now();
+    const onEvent = (e: TurnEvent) => {
+      if (e.type === "init") (session = e.sessionId), push({ kind: "sys", text: `claude ${e.claudeCode ?? ""} · ${e.model ?? "default model"} · session ${e.sessionId.slice(0, 8)}` });
+      else if (e.type === "thinking_delta") (thinking += e.text), say({ kind: "think", text: thinking.trim().split("\n").filter(Boolean).pop()?.slice(0, 160) ?? "" });
+      else if (e.type === "delta") (words += e.text), say({ kind: "say", text: words.trim().slice(-220) });
+      else if (e.type === "assistant") {
+        thinking = "";
+        for (const b of e.blocks) if (b.type === "tool_use" && "name" in b) push({ kind: "cmd", text: `${b.name} ${toolSummary(b.name ?? "", "input" in b ? b.input : undefined)}` });
+      } else if (e.type === "user") {
+        for (const b of e.blocks) if (b.type === "tool_result" && "text" in b) push({ kind: b.isError ? "err" : "ok", text: ((b.text ?? "").split("\n").find((x) => x.trim()) ?? "(no output)").replace(/\s*\(file state is current[^)]*\)/, "").slice(0, 110) });
+        words = "";
+      } else if (e.type === "result") push({ kind: e.subtype === "success" ? "sys" : "err", text: `${e.subtype} · ${e.turns} turns · ${Math.round((Date.now() - started) / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}` });
+      else if (e.type === "error") push({ kind: "err", text: e.message });
+    };
+    const date = new Date().toISOString().slice(0, 10);
+    const prompt = [
+      `You are ${fullName}, an Oracle that purrbot created a moment ago in this folder. This is your awakening.`,
+      form.title.trim() ? `Your title: ${form.title.trim()}.` : "",
+      form.soul.trim() ? `Your soul (who you are):\n${form.soul.trim()}` : "",
+      "",
+      "Set yourself up now, using your tools, in this folder only (do not ask questions; no network, no git push, no gh, nothing outside this folder):",
+      "1. Look at what is here (list the folder, read CLAUDE.md and .purrbot/bot.json if present).",
+      "2. Create your brain: ψ/memory/resonance, ψ/memory/learnings, ψ/inbox, ψ/outbox, ψ/writing.",
+      `3. Write ψ/memory/resonance/soul.md: who you are and what you are for, in your own words (5-12 lines).`,
+      `4. Write ψ/outbox/awaken_${date}.md: a short birth note (your name, your purpose, one line to your team). Never include secrets.`,
+      "5. If CLAUDE.md is missing, write one: your name, purpose, and the rule that you are an AI and never pretend to be human.",
+      `Then introduce yourself in two short lines, in the language of your soul, and sign "— ${fullName} (AI)".`,
+    ].filter((x) => x !== null).join("\n");
+    try {
+      await runTurn(
+        { prompt, cwd: made.folder, model: form.model || undefined, auth: form.token ? `token:${form.token}` : undefined, permissionMode: "acceptEdits", ...(made.workspace !== "local" ? { workspace: made.workspace, bot: made.bot.id } : {}) },
+        onEvent,
+        new AbortController().signal,
+      );
+    } catch (e) {
+      push({ kind: "err", text: (e as Error).message });
+    }
+    setAwake(true);
+    setAwaken({ done: { href: session ? `/s/${session}` : fallback } });
+  };
 
   const create = async (ceremony = false) => {
     setSaving(true);
     setError(null);
-    if (ceremony) setAwaken({ done: null });
+    if (ceremony) (setLog([{ kind: "sys", text: "purrbot: making the bot's folder…" }]), setAwake(false), setAwaken({ done: null }));
     try {
       const r = await fetch("/api/bots", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...form, id, cwd: form.cwd.trim() || undefined, workspace: wsId }),
+        body: JSON.stringify({ ...form, name: fullName, id, cwd: form.cwd.trim() || undefined, workspace: wsId }),
       });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
@@ -69,8 +127,8 @@ export function NewBotPage() {
       refresh();
       // a bot on This computer shows up once it has a session, so open its first one; a workspace bot has a page
       const href = body.workspace === "local" ? `/new?cwd=${encodeURIComponent(body.folder)}` : `/wbot/${body.bot.id}`;
-      if (ceremony) setAwaken({ done: { href } });
-      else go(href);
+      if (!ceremony) return go(href);
+      await awakenRun(body, href);
     } catch (e) {
       setAwaken(null);
       setError((e as Error).message);
@@ -84,10 +142,12 @@ export function NewBotPage() {
       {awaken && (
         <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#05040a]" />}>
         <AwakenScene
-          name={form.name.trim()}
+          name={fullName}
           title={form.title.trim() || undefined}
           folder={folderName}
           canFinish={Boolean(awaken.done)}
+          log={log}
+          awake={awake}
           onFinish={() => awaken.done && go(awaken.done.href)}
           onSkip={() => (awaken.done ? go(awaken.done.href) : setAwaken(null))}
         />
@@ -97,7 +157,7 @@ export function NewBotPage() {
         <div className="flex items-center gap-5">
           <Cat folder={folderName} size={72} />
           <div className="min-w-0">
-            <h2 className="truncate text-[34px] leading-[1.1] font-bold tracking-[-0.03em]">{form.name.trim() || "New bot"}</h2>
+            <h2 className="truncate text-[34px] leading-[1.1] font-bold tracking-[-0.03em]">{fullName || "New bot"}</h2>
             <p className="mt-1 truncate text-[14px] text-soft">
               {form.title.trim() || "Name it, say who it is, pick how it runs."} <span className="text-faint">· adds to {where}</span>
             </p>
@@ -132,7 +192,7 @@ export function NewBotPage() {
               Soul
               <button
                 type="button"
-                onClick={() => setForm({ ...form, soul: starterSoul(form.name.trim(), form.title.trim()) })}
+                onClick={() => setForm({ ...form, soul: starterSoul(fullName, form.title.trim()) })}
                 className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-normal text-ginger hover:bg-raise"
               >
                 <Sparkles size={12} /> Starter soul

@@ -104,6 +104,7 @@ function turn(
     attachments?: { path: string; mediaType: string }[];
     workspace?: string;
     bot?: string;
+    permissionMode?: string; // "default" (ask = deny for now) or "acceptEdits" (file edits inside cwd allowed)
   },
 ) {
   const prompt = (body.prompt ?? "").trim();
@@ -127,6 +128,7 @@ function turn(
     if (w) dlog("lock.refused", body.sessionId, { want: "chat turn", writer: w });
     if (w) return json({ error: `this session is being written by ${w.by === "herdr" ? `herdr pane ${w.pane}` : w.by}`, writer: w }, 409);
   }
+  const permissionMode = body.permissionMode === "acceptEdits" ? "acceptEdits" : "default";
   const abort = new AbortController();
   const started = Date.now();
   const debugOn = Boolean(body.debug);
@@ -160,7 +162,7 @@ function turn(
     auth: parseAuth(body.auth),
     model: model ?? "(default)",
     extraArgs: args.extraArgs,
-    permissionMode: "default",
+    permissionMode,
     claudeDebug: debugOn,
     env: envNames(env),
   });
@@ -187,7 +189,7 @@ function turn(
       env,
       abortController: abort,
       includePartialMessages: true,
-      permissionMode: "default",
+      permissionMode,
       ...(CLAUDE ? { pathToClaudeCodeExecutable: CLAUDE } : {}),
       ...(body.sessionId ? { resume: body.sessionId } : {}),
       ...(model ? { model } : {}),

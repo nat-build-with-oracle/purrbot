@@ -14,11 +14,11 @@ import { DebugPanel } from "./DebugPanel";
 import { Composer, Transcript } from "./Chat";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { report } from "./telemetry";
-import { BotAvatar, IdentityProvider } from "./identity";
+import { BotAvatar, IdentityProvider, useIdentity } from "./identity";
 import { SettingsPage } from "./SettingsPage";
 import { NewBotPage } from "./NewBot";
 import { ActionsProvider, type MenuItem, useMenu } from "./ContextMenu";
-import { Copy as CopyIcon, EyeOff, Pencil, Play, Settings as Gear, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
+import { Copy as CopyIcon, EyeOff, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
 import { getConfig, type Config, type WsBot } from "./api";
 import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
@@ -43,6 +43,33 @@ const TerminalView = lazy(() =>
     }),
 );
 
+// Replay a bot's awakening (its own face and name), or with all=1 every bot of the workspace in turn.
+function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken" }>; bots: WsBot[] }) {
+  const list = route.all && bots.length ? bots.map((b) => ({ name: b.name, title: b.title, folder: b.cwd })) : [{ name: route.name, title: route.folder ? undefined : "Preview of the awakening scene", folder: route.folder ?? `${route.name}-oracle` }];
+  const [i, setI] = useState(0);
+  const cur = list[Math.min(i, list.length - 1)];
+  const id = useIdentity(cur.folder);
+  const next = () => (i + 1 < list.length ? setI(i + 1) : history.back());
+  useEffect(() => {
+    if (!route.all || route.at !== undefined) return;
+    const t = setTimeout(next, 8000); // roll call: each bot gets its moment, then the next one comes through
+    return () => clearTimeout(t);
+  }, [i, route.all]);
+  return (
+    <AwakenScene
+      key={`${i}:${cur.folder}`}
+      name={/\boracle$/i.test(cur.name) ? cur.name : `${cur.name} Oracle`}
+      title={route.all ? `${cur.title ?? ""}${cur.title ? " · " : ""}${i + 1} / ${list.length}` : cur.title}
+      folder={cur.folder}
+      icon={id?.iconUrl}
+      canFinish
+      at={route.at}
+      onFinish={next}
+      onSkip={() => history.back()}
+    />
+  );
+}
+
 function readRoute(): Route {
   const h = location.hash.slice(1);
   const m = h.match(/^\/s\/([0-9a-f-]{36})/);
@@ -54,7 +81,7 @@ function readRoute(): Route {
   if (h.startsWith("/newbot")) return { page: "newbot" };
   if (h.startsWith("/awaken")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
-    return { page: "awaken", name: q.get("name") ?? "Purrbot", at: q.get("t") ? Number(q.get("t")) : undefined };
+    return { page: "awaken", name: q.get("name") ?? "Purrbot", folder: q.get("f") ?? undefined, all: q.get("all") === "1", at: q.get("t") ? Number(q.get("t")) : undefined };
   }
   if (h.startsWith("/new")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
@@ -393,6 +420,7 @@ export function App() {
         onSelect: () => (location.hash = `#/new?cwd=${encodeURIComponent(b.cwd)}&bot=${b.id}${b.token ? `&auth=${encodeURIComponent(`token:${b.token}`)}` : ""}`),
       },
       { label: "Bot settings", icon: <Gear size={14} />, onSelect: () => (location.hash = `#/wbot/${b.id}?settings=1`) },
+      { label: "Watch its awakening", icon: <Sparkles size={14} />, onSelect: () => (location.hash = `#/awaken?name=${encodeURIComponent(b.name)}&f=${encodeURIComponent(b.cwd)}`) },
       "sep",
       { label: "Copy folder path", icon: <FolderOpen size={14} />, onSelect: () => copyText(b.cwd) },
     ],
@@ -480,7 +508,7 @@ export function App() {
 
         {route.page === "awaken" ? (
           <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#05040a]" />}>
-            <AwakenScene name={route.name} title="Preview of the awakening scene" folder={`${route.name}-oracle`} canFinish at={route.at} onFinish={() => history.back()} onSkip={() => history.back()} />
+            <AwakenPreview route={route} bots={ws?.bots ?? []} />
           </Suspense>
         ) : route.page === "newbot" ? (
           <NewBotPage />

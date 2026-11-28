@@ -1,12 +1,12 @@
-// Awaken: a full-screen scene for a bot's birth, the way a hero descends in a game cutscene.
-//   0.0s  a sigil circle draws itself on the ground, stars come out
-//   0.6s  a pillar of light comes down from the sky onto the circle
-//   1.4s  crystal shards spiral down the pillar and lock together into a core (the transformation)
-//   2.8s  the core charges: lightning, the circle burns brighter, the camera shakes
-//   3.6s  burst: white flash, shockwaves along the ground, a fountain of sparks
-//   3.7s  the bot appears out of the light inside a rising aura, and its name is written over it
-// Three.js with bloom; the sound is synthesised with Web Audio (no files). Click or Enter continues
-// once the bot has appeared; Esc skips at any time. With reduced motion the scene jumps to the end.
+// Awaken: a full-screen scene for a bot's birth, like a hero crossing into the world in a game cutscene.
+//   0.0s  warp: the camera is thrown through streaks of light pouring out of a rift in the sky
+//   1.3s  the rift hangs open over a sigil circle that draws itself on the ground
+//   1.6s  a pillar of light drops from the rift onto the circle
+//   2.2s  the bot's body comes through in pieces (its own face, cut 8x8) that spiral down and lock together
+//   3.9s  the body charges: lightning, the circle burns brighter, the camera shakes
+//   4.5s  burst: white flash, shockwaves along the ground, sparks; the rift closes; the bot stands whole
+//         inside a rising aura, embers drifting up, and its name is written under it
+// Three.js with bloom. Click or Enter continues once the bot exists; Esc skips at any time.
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -15,7 +15,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { coatFor } from "./cat";
 
-const T = { circle: 0, beam: 0.6, shards: 1.4, charge: 2.8, burst: 3.6, reveal: 3.7, title: 4.3, ready: 4.8 };
+const T = { warp: 0, rift: 1.3, beam: 1.6, assemble: 2.2, charge: 3.9, burst: 4.5, reveal: 4.6, title: 5.1, ready: 5.7 };
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const span = (t: number, a: number, b: number) => clamp((t - a) / (b - a));
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
@@ -170,6 +170,36 @@ export async function scoreWav(seconds = 9): Promise<string> {
   return btoa(bin);
 }
 
+// One line of the real Claude Code run shown in the terminal over the scene.
+export type AwakenLine = { kind: "cmd" | "ok" | "err" | "think" | "say" | "sys"; text: string };
+
+// The real work behind the ceremony: Claude Code in the bot's folder, its tool calls as they happen.
+function AwakenTerminal({ lines, folder, done }: { lines: AwakenLine[]; folder: string; done: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" });
+  }, [lines]);
+  const color = { cmd: "text-[#ffd76a]", ok: "text-[#9fe39a]", err: "text-[#ff9b8f]", think: "text-white/45 italic", say: "text-white/90", sys: "text-[#a99cff]" } as const;
+  return (
+    <div className="pointer-events-auto absolute top-6 left-6 w-[min(520px,42vw)] animate-[aw-fade_500ms_ease-out_both] overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/70 font-mono text-[12px] leading-[1.55] text-white/80 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.8)] backdrop-blur-md">
+      <div className="flex items-center gap-2 border-b border-white/10 px-3.5 py-2 text-[11.5px] text-white/55">
+        <span className={`size-2 rounded-full ${done ? "bg-[#4cae6a]" : "animate-pulse bg-[#ffcf4a]"}`} />
+        <span className="truncate">claude · awakening in {folder}</span>
+        <span className="ml-auto shrink-0">{done ? "done" : "live"}</span>
+      </div>
+      <div ref={box} className="max-h-[38vh] overflow-y-auto px-3.5 py-2.5 [mask-image:linear-gradient(to_bottom,transparent,black_18px)]">
+        {lines.map((l, i) => (
+          <div key={i} className={`break-words whitespace-pre-wrap ${color[l.kind]}`}>
+            {l.kind === "cmd" ? "$ " : l.kind === "ok" ? "  ✓ " : l.kind === "err" ? "  ✗ " : l.kind === "think" ? "  … " : ""}
+            {l.text}
+          </div>
+        ))}
+        {!done && <span className="inline-block h-[1em] w-2 translate-y-0.5 animate-pulse bg-[#ffcf4a]" />}
+      </div>
+    </div>
+  );
+}
+
 export function AwakenScene({
   name,
   title,
@@ -179,6 +209,8 @@ export function AwakenScene({
   onFinish,
   onSkip,
   at,
+  log,
+  awake = true,
 }: {
   name: string;
   title?: string;
@@ -188,6 +220,8 @@ export function AwakenScene({
   onFinish: () => void;
   onSkip: () => void;
   at?: number; // freeze the scene at this second (for screenshots of a frame)
+  log?: AwakenLine[]; // the real Claude Code run, when there is one
+  awake?: boolean; // that run has finished
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<"run" | "title" | "ready">("run");
@@ -205,6 +239,7 @@ export function AwakenScene({
     const el = host.current!;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const gold = new THREE.Color("#ffcf4a");
+    const violet = new THREE.Color("#8a5cff");
     const coat = new THREE.Color(coatFor(folder));
     let disposed = false;
     let raf = 0;
@@ -219,9 +254,10 @@ export function AwakenScene({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#05040a");
-    scene.fog = new THREE.FogExp2("#05040a", 0.035);
-    const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.1, 200);
-    const look = new THREE.Vector3(0, 1.7, 0);
+    scene.fog = new THREE.FogExp2("#05040a", 0.03);
+    const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
+    const look = new THREE.Vector3(0, 2.1, 0); // where the bot stands (its face centre)
+    const portalAt = new THREE.Vector3(0, 7.2, -0.6);
 
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
@@ -229,9 +265,12 @@ export function AwakenScene({
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
 
-    const add = <T extends THREE.Object3D>(o: T) => (scene.add(o), o);
+    const add = <O extends THREE.Object3D>(o: O) => (scene.add(o), o);
+    // the bot itself is drawn after bloom, in its own pass, so a light icon keeps its colours instead of turning white
+    const faceScene = new THREE.Scene();
+    const addFace = <O extends THREE.Object3D>(o: O) => (faceScene.add(o), o);
     const disposables: { dispose: () => void }[] = [];
-    const keep = <T extends { dispose: () => void }>(x: T) => (disposables.push(x), x);
+    const keep = <D extends { dispose: () => void }>(x: D) => (disposables.push(x), x);
 
     // a soft round dot, so sparks and stars are not squares
     const dotCanvas = document.createElement("canvas");
@@ -256,6 +295,49 @@ export function AwakenScene({
     const starMat = keep(new THREE.PointsMaterial({ color: "#cfd8ff", size: 0.35, map: dot, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     add(new THREE.Points(starGeo, starMat));
 
+    // warp: streaks of light rushing out of the rift past the camera (crossing over from another dimension)
+    const W = 520;
+    const warpGeo = keep(new THREE.BufferGeometry());
+    const warpPos = new Float32Array(W * 6);
+    warpGeo.setAttribute("position", new THREE.BufferAttribute(warpPos, 3));
+    const warpCol = new Float32Array(W * 6);
+    const streaks = Array.from({ length: W }, (_, i) => {
+      const a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 7;
+      const c = Math.random() < 0.35 ? violet : gold;
+      warpCol.set([c.r * 0.2, c.g * 0.2, c.b * 0.2, c.r, c.g, c.b], i * 6);
+      return { dir: new THREE.Vector3(Math.cos(a) * r * 1.3, Math.sin(a) * r * 0.9 - 3.5, 12 + Math.random() * 4), off: Math.random(), speed: 0.8 + Math.random() * 0.8 };
+    });
+    warpGeo.setAttribute("color", new THREE.BufferAttribute(warpCol, 3));
+    const warpMat = keep(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    add(new THREE.LineSegments(warpGeo, warpMat));
+
+    // the rift in the sky: a swirling disc inside a burning ring
+    const riftMat = keep(
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uTime: { value: 0 }, uOpen: { value: 0 }, uGold: { value: gold }, uViolet: { value: violet } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: `${NOISE}
+          varying vec2 vUv; uniform float uTime, uOpen; uniform vec3 uGold, uViolet;
+          void main(){
+            vec2 p = (vUv - 0.5) * 2.0; float r = length(p); float a = atan(p.y, p.x);
+            float R = uOpen;                                   // radius opens from 0 to 1
+            float swirl = fbm(vec2(a * 2.0 + r * 6.0 - uTime * 3.0, r * 4.0 - uTime));
+            float inside = smoothstep(R, R - 0.08, r);
+            float rim = smoothstep(0.06, 0.0, abs(r - R)) * 1.6;
+            float core = exp(-r * 4.0 / max(R, 0.01)) * inside;
+            float arms = smoothstep(0.45, 0.75, fbm(vec2(a * 3.0 - uTime * 2.0 + r * 9.0, r * 3.0)));
+            vec3 col = mix(uViolet * 0.6, uGold, arms) * inside * (0.06 + arms * 0.45) + uGold * rim * 0.9 + mix(uViolet, vec3(1.0), 0.5) * core * 0.25;
+            gl_FragColor = vec4(col * step(0.001, R), 1.0);
+          }`,
+      }),
+    );
+    const rift = add(new THREE.Mesh(keep(new THREE.PlaneGeometry(6, 6)), riftMat));
+    rift.position.copy(portalAt);
+
     // sigil circle on the ground
     const sigilMat = keep(
       new THREE.ShaderMaterial({
@@ -269,25 +351,21 @@ export function AwakenScene({
           float ring(float r, float at, float w){ return smoothstep(w, 0.0, abs(r - at)); }
           void main(){
             vec2 p = (vUv - 0.5) * 2.0; float r = length(p); float a = atan(p.y, p.x);
-            float sweep = step((a + 3.14159) / 6.28318, uDraw);            // the circle draws itself around
+            float sweep = step((a + 3.14159) / 6.28318, uDraw);
             float rot = a + uTime * 0.25, rot2 = a - uTime * 0.4;
             float v = ring(r, 0.92, 0.012) + ring(r, 0.86, 0.006) + ring(r, 0.58, 0.01) + ring(r, 0.30, 0.008);
-            v += ring(r, 0.72, 0.004) * step(0.5, fract(rot2 * 12.0 / 6.28318));          // dashed ring
-            v += smoothstep(0.012, 0.0, abs(fract(rot * 24.0 / 6.28318) - 0.5) * 0.12) * step(0.86, r) * step(r, 0.92); // ticks
-            // hexagram between the inner rings
+            v += ring(r, 0.72, 0.004) * step(0.5, fract(rot2 * 12.0 / 6.28318));
+            v += smoothstep(0.012, 0.0, abs(fract(rot * 24.0 / 6.28318) - 0.5) * 0.12) * step(0.86, r) * step(r, 0.92);
             for (int k = 0; k < 6; k++) {
               float ang = float(k) * 1.0472 + uTime * 0.25;
               vec2 d = vec2(cos(ang), sin(ang));
-              float line = abs(dot(p, vec2(-d.y, d.x)) - 0.5 * 0.58) ;
-              v += smoothstep(0.01, 0.0, line) * step(r, 0.58) * 0.8;
+              v += smoothstep(0.01, 0.0, abs(dot(p, vec2(-d.y, d.x)) - 0.29)) * step(r, 0.58) * 0.8;
             }
-            float glyph = step(0.62, noise(vec2(rot * 18.0, 3.0))) * ring(r, 0.79, 0.035) * 0.55;  // rune band
-            v += glyph;
+            v += step(0.62, noise(vec2(rot * 18.0, 3.0))) * ring(r, 0.79, 0.035) * 0.55;
             float glow = exp(-r * 3.2) * (0.25 + uPower * 1.6);
             float cracks = smoothstep(0.75, 0.95, fbm(p * 6.0 + uTime * 0.2)) * uPower * step(r, 0.95);
             vec3 col = mix(uColor, uCoat, 0.25) * (v * sweep * (0.45 + uPower * 1.4) + cracks * 0.9) + uColor * glow * 0.5;
-            float fade = smoothstep(1.0, 0.94, r);
-            gl_FragColor = vec4(col * fade, 1.0);
+            gl_FragColor = vec4(col * smoothstep(1.0, 0.94, r), 1.0);
           }`,
       }),
     );
@@ -295,7 +373,7 @@ export function AwakenScene({
     sigil.rotation.x = -Math.PI / 2;
     sigil.position.y = 0.01;
 
-    // pillar of light from the sky
+    // pillar of light from the rift to the circle
     const beamMat = keep(
       new THREE.ShaderMaterial({
         transparent: true,
@@ -303,52 +381,76 @@ export function AwakenScene({
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         uniforms: { uTime: { value: 0 }, uDrop: { value: 0 }, uI: { value: 0 }, uColor: { value: gold } },
-        vertexShader: `varying vec2 vUv; varying float vY; void main(){ vUv = uv; vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
         fragmentShader: `${NOISE}
-          varying vec2 vUv; varying float vY; uniform float uTime, uDrop, uI; uniform vec3 uColor;
+          varying vec2 vUv; uniform float uTime, uDrop, uI; uniform vec3 uColor;
           void main(){
-            float h = vUv.y;                                   // 0 bottom .. 1 top
-            float reach = smoothstep(1.0 - uDrop - 0.04, 1.0 - uDrop + 0.04, h); // comes down from the top
+            float h = vUv.y;
+            float reach = smoothstep(1.0 - uDrop - 0.04, 1.0 - uDrop + 0.04, h);
             float streaks = fbm(vec2(vUv.x * 18.0, h * 3.0 + uTime * 2.6));
             float edge = pow(1.0 - abs(vUv.x - 0.5) * 2.0, 0.5);
-            float a = reach * (0.10 + streaks * 0.30) * edge * uI;
-            gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.35) * a, 1.0);
+            gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.35) * reach * (0.10 + streaks * 0.30) * edge * uI, 1.0);
           }`,
       }),
     );
-    const beam = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(0.55, 0.85, 34, 48, 1, true)), beamMat));
-    beam.position.y = 17;
+    const beam = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(0.55, 0.8, portalAt.y, 48, 1, true)), beamMat));
+    beam.position.set(0, portalAt.y / 2, portalAt.z / 2);
 
-    // shards that spiral down and lock into the core
-    const shardGeo = keep(new THREE.OctahedronGeometry(0.16, 0));
-    shardGeo.scale(0.6, 1.8, 0.6);
-    const shardMat = keep(new THREE.MeshStandardMaterial({ color: "#fff3c4", emissive: gold, emissiveIntensity: 2.2, metalness: 0.6, roughness: 0.2 }));
-    const shards = Array.from({ length: 30 }, (_, i) => {
-      const m = add(new THREE.Mesh(shardGeo, shardMat));
-      const phi = Math.acos(1 - (2 * (i + 0.5)) / 30), th = Math.PI * (1 + Math.sqrt(5)) * i;
-      const target = new THREE.Vector3(Math.sin(phi) * Math.cos(th), Math.cos(phi), Math.sin(phi) * Math.sin(th)).multiplyScalar(0.62).add(new THREE.Vector3(0, 1.7, 0));
-      return { m, target, delay: (i / 30) * 0.7, angle: (i / 30) * Math.PI * 6, spin: new THREE.Vector3(Math.random(), Math.random(), Math.random()) };
-    });
     add(new THREE.AmbientLight("#ffffff", 0.3));
     const coreLight = add(new THREE.PointLight(gold, 0, 14, 1.6));
     coreLight.position.copy(look);
 
-    const core = add(new THREE.Mesh(keep(new THREE.IcosahedronGeometry(0.42, 1)), keep(new THREE.MeshBasicMaterial({ color: "#fff7dc", transparent: true, opacity: 0 }))));
-    core.position.copy(look);
+    // the body: the bot's face cut into pieces that come through the rift and lock together
+    const G = 8, SIZE = 2.1;
+    type Piece = { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; ox: number; oy: number; delay: number; from: THREE.Vector3; spin: THREE.Quaternion; ang: number };
+    const pieces: Piece[] = [];
+    const faceMat = keep(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false, color: new THREE.Color(1, 1, 1) }));
+    const face = addFace(new THREE.Sprite(faceMat));
+    face.position.copy(look);
+    face.scale.setScalar(SIZE);
+    face.renderOrder = 10;
+    faceTexture(icon, folder).then((tex) => {
+      if (disposed) return tex.dispose();
+      keep(tex);
+      faceMat.map = tex;
+      faceMat.needsUpdate = true;
+      const cell = SIZE / G;
+      const geo = keep(new THREE.PlaneGeometry(cell * 1.02, cell * 1.02));
+      // centre first, edges last: the body builds outward from the heart
+      const order = [...Array(G * G).keys()].sort((a, b) => Math.hypot((a % G) - 3.5, Math.floor(a / G) - 3.5) - Math.hypot((b % G) - 3.5, Math.floor(b / G) - 3.5));
+      order.forEach((idx, n) => {
+        const gx = idx % G, gy = Math.floor(idx / G);
+        const t = tex.clone();
+        t.needsUpdate = true;
+        t.repeat.set(1 / G, 1 / G);
+        t.offset.set(gx / G, 1 - (gy + 1) / G);
+        keep(t);
+        const mat = keep(new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0, toneMapped: false, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+        const m = addFace(new THREE.Mesh(geo, mat));
+        m.renderOrder = 9;
+        const spin = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+        pieces.push({
+          m, mat, spin, ang: Math.random() * Math.PI * 2,
+          ox: (gx + 0.5) * cell - SIZE / 2, oy: SIZE / 2 - (gy + 0.5) * cell,
+          delay: (n / (G * G)) * 1.1,
+          from: portalAt.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 1.2)),
+        });
+      });
+    });
 
-    // lightning
+    // lightning around the assembled body
     const boltGeo = keep(new THREE.BufferGeometry());
-    const boltPos = new Float32Array(8 * 12 * 2 * 3);
+    const boltPos = new Float32Array(10 * 12 * 2 * 3);
     boltGeo.setAttribute("position", new THREE.BufferAttribute(boltPos, 3));
     const boltMat = keep(new THREE.LineBasicMaterial({ color: "#fff1b8", transparent: true, opacity: 0, blending: THREE.AdditiveBlending }));
     add(new THREE.LineSegments(boltGeo, boltMat));
     const strike = () => {
       let k = 0;
-      for (let b = 0; b < 8; b++) {
-        const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 - 0.45, Math.random() - 0.5).normalize();
-        let p = look.clone();
+      for (let b = 0; b < 10; b++) {
+        const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() * 0.4 - 0.2).normalize();
+        let p = look.clone().addScaledVector(dir, 0.9);
         for (let s = 0; s < 12; s++) {
-          const q = p.clone().addScaledVector(dir, 0.22).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25));
+          const q = p.clone().addScaledVector(dir, 0.2).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25));
           boltPos.set([p.x, p.y, p.z, q.x, q.y, q.z], k);
           k += 6;
           p = q;
@@ -366,8 +468,8 @@ export function AwakenScene({
       return { m, mat, delay };
     });
 
-    // sparks
-    const N = 1800;
+    // burst sparks, then embers that keep rising while the bot stands there
+    const N = 1600;
     const sparkGeo = keep(new THREE.BufferGeometry());
     const sp = new Float32Array(N * 3), sv = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
@@ -378,13 +480,19 @@ export function AwakenScene({
     sparkGeo.setAttribute("position", new THREE.BufferAttribute(sp, 3));
     const sparkMat = keep(new THREE.PointsMaterial({ color: "#ffd56a", size: 0.16, map: dot, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     add(new THREE.Points(sparkGeo, sparkMat));
+    const E = 260;
+    const emberGeo = keep(new THREE.BufferGeometry());
+    const ep = new Float32Array(E * 3), eSeed = Array.from({ length: E }, () => ({ a: Math.random() * Math.PI * 2, r: 0.4 + Math.random() * 2.6, s: 0.4 + Math.random() * 0.9, o: Math.random() * 5 }));
+    emberGeo.setAttribute("position", new THREE.BufferAttribute(ep, 3));
+    const emberMat = keep(new THREE.PointsMaterial({ color: "#ffcf6a", size: 0.12, map: dot, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    add(new THREE.Points(emberGeo, emberMat));
 
-    // aura flames around the bot
+    // aura flames behind the bot
     const auraMat = keep(
       new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        side: THREE.DoubleSide,
+        side: THREE.BackSide,
         blending: THREE.AdditiveBlending,
         uniforms: { uTime: { value: 0 }, uI: { value: 0 }, uColor: { value: gold }, uCoat: { value: coat } },
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -399,22 +507,8 @@ export function AwakenScene({
           }`,
       }),
     );
-    auraMat.side = THREE.BackSide; // only the far wall: flames rise behind the bot, never over its face
-    const aura = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(0.9, 1.5, 4.2, 64, 1, true)), auraMat));
-    aura.position.y = 1.9;
-
-    // the bot
-    const faceMat = keep(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false, color: new THREE.Color(0.82, 0.82, 0.82) }));
-    const face = add(new THREE.Sprite(faceMat));
-    face.position.copy(look);
-    face.scale.setScalar(0.001);
-    face.renderOrder = 10;
-    faceTexture(icon, folder).then((tex) => {
-      if (disposed) return tex.dispose();
-      keep(tex);
-      faceMat.map = tex;
-      faceMat.needsUpdate = true;
-    });
+    const aura = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(1.0, 1.6, 4.4, 64, 1, true)), auraMat));
+    aura.position.y = look.y + 0.1;
 
     const resize = () => {
       renderer.setSize(innerWidth, innerHeight);
@@ -424,6 +518,7 @@ export function AwakenScene({
     };
     addEventListener("resize", resize);
 
+    const right = new THREE.Vector3(), up = new THREE.Vector3(), target = new THREE.Vector3(), from = new THREE.Vector3();
     const start = performance.now(); // the user pressed Awaken, so it plays; reduced motion only drops the shake
     let last = start, lastStrike = 0, flashed = false;
     const tick = (now: number) => {
@@ -433,42 +528,65 @@ export function AwakenScene({
       const dt = rec !== undefined ? 1 / 30 : Math.min(0.05, (now - last) / 1000);
       last = now;
 
-      // camera: starts low looking up at the falling light, cranes up and pushes in for the reveal
-      const crane = easeOut(span(t, 0, T.burst));
+      // camera: thrown through the warp (wide lens, flying back), lands, cranes up, pushes in for the reveal
+      const land = easeOut(span(t, T.warp, T.rift));
+      const crane = easeOut(span(t, T.rift, T.burst));
       const push = easeOut(span(t, T.burst, T.burst + 2.2));
-      camera.position.set(Math.sin(t * 0.12) * 1.2, 0.6 + crane * 1.3 + push * 0.2, 10.5 - crane * 2.2 - push * 1.6);
-      const shake = reduced ? 0 : span(t, T.charge, T.burst) * 0.08 + (t > T.burst ? Math.max(0, 0.22 - (t - T.burst) * 0.3) : 0);
+      camera.fov = 50 + (1 - land) * 38;
+      camera.updateProjectionMatrix();
+      camera.position.set(Math.sin(t * 0.12) * 1.0, 0.9 + crane * 1.4 + push * 0.2, 11.5 - land * 1.0 - crane * 1.6 - push * 1.6);
+      const shake = reduced ? 0 : span(t, T.charge, T.burst) * 0.08 + (t > T.burst ? Math.max(0, 0.22 - (t - T.burst) * 0.3) : 0) + (1 - land) * 0.04;
       camera.position.x += (Math.random() - 0.5) * shake;
       camera.position.y += (Math.random() - 0.5) * shake;
-      camera.lookAt(look.x, look.y + (1 - crane) * 1.6, look.z);
+      camera.lookAt(0, look.y + (1 - crane) * 2.4, 0);
+      camera.updateMatrixWorld();
+      right.setFromMatrixColumn(camera.matrixWorld, 0);
+      up.setFromMatrixColumn(camera.matrixWorld, 1);
 
-      starMat.opacity = span(t, 0, 1.5) * 0.9;
+      // warp streaks
+      const warpOn = 1 - span(t, T.rift - 0.4, T.rift + 0.2);
+      warpMat.opacity = span(t, 0, 0.15) * warpOn;
+      for (let i = 0; i < W; i++) {
+        const s = streaks[i];
+        const p = ((t * s.speed * 1.6 + s.off) % 1) ** 2;
+        const len = 0.06 + 0.25 * warpOn;
+        const a = portalAt.clone().add(s.dir.clone().multiplyScalar(p));
+        const b = portalAt.clone().add(s.dir.clone().multiplyScalar(Math.min(1.2, p + len)));
+        warpPos.set([a.x, a.y, a.z, b.x, b.y, b.z], i * 6);
+      }
+      warpGeo.attributes.position.needsUpdate = true;
+
+      starMat.opacity = span(t, T.rift - 0.3, T.rift + 1) * 0.9;
+      riftMat.uniforms.uTime.value = t;
+      const open = easeBack(span(t, 0.05, T.rift)) * (1 - easeOut(span(t, T.burst + 0.8, T.burst + 1.8)));
+      riftMat.uniforms.uOpen.value = Math.max(0, open * 0.85);
+      rift.quaternion.copy(camera.quaternion);
+
       sigilMat.uniforms.uTime.value = t;
-      sigilMat.uniforms.uDraw.value = easeOut(span(t, T.circle, T.circle + 1.4));
-      sigilMat.uniforms.uPower.value = 0.25 * span(t, 0, 1.4) + 0.75 * span(t, T.charge, T.burst) - (t > T.burst ? Math.min(0.45, (t - T.burst) * 0.3) : 0);
+      sigilMat.uniforms.uDraw.value = easeOut(span(t, T.rift, T.rift + 1.2));
+      sigilMat.uniforms.uPower.value = 0.25 * span(t, T.rift, T.rift + 1.2) + 0.75 * span(t, T.charge, T.burst) - (t > T.burst ? Math.min(0.45, (t - T.burst) * 0.3) : 0);
 
       beamMat.uniforms.uTime.value = t;
-      beamMat.uniforms.uDrop.value = easeOut(span(t, T.beam, T.beam + 1.3));
-      beamMat.uniforms.uI.value = span(t, T.beam, T.beam + 0.3) * (t < T.burst ? 1 + span(t, T.charge, T.burst) : Math.max(0.15, 1 - (t - T.burst) * 0.9));
+      beamMat.uniforms.uDrop.value = easeOut(span(t, T.beam, T.beam + 0.9));
+      beamMat.uniforms.uI.value = span(t, T.beam, T.beam + 0.2) * (t < T.burst ? 1 + span(t, T.charge, T.burst) : Math.max(0, 1 - (t - T.burst) * 0.8));
 
-      for (const s of shards) {
-        const k = span(t, T.shards + s.delay, T.shards + s.delay + 1.0);
-        const r = (1 - k) * 2.6 + 0.0001;
-        const ang = s.angle + k * 5;
-        const from = new THREE.Vector3(Math.cos(ang) * r, 9 - k * 9, Math.sin(ang) * r).add(look);
-        s.m.position.lerpVectors(from, s.target, easeBack(k));
-        s.m.visible = t > T.shards + s.delay && t < T.burst;
-        s.m.lookAt(look);
-        s.m.rotateX(Math.PI / 2 + (1 - k) * s.spin.x * 8);
-        const hum = 1 + Math.sin(t * 40 + s.angle) * 0.06 * span(t, T.charge, T.burst);
-        s.m.scale.setScalar(hum);
+      // pieces: out of the rift, spiralling down the beam, locking into the body with a flare
+      for (const pc of pieces) {
+        const k = span(t, T.assemble + pc.delay, T.assemble + pc.delay + 0.95);
+        target.copy(look).addScaledVector(right, pc.ox).addScaledVector(up, pc.oy);
+        const sw = (1 - k) * 1.6;
+        from.copy(pc.from).add(new THREE.Vector3(Math.cos(pc.ang + k * 7) * sw, 0, Math.sin(pc.ang + k * 7) * sw));
+        pc.m.position.lerpVectors(from, target, easeBack(k));
+        pc.m.quaternion.copy(camera.quaternion).multiply(new THREE.Quaternion().slerp(pc.spin, 1 - easeOut(k)));
+        pc.m.visible = k > 0 && t < T.burst + 0.05;
+        pc.mat.opacity = Math.min(1, k * 4);
+        const lock = k >= 1 ? Math.max(0, 1 - (t - (T.assemble + pc.delay + 0.95)) * 4) : 0; // flare as it clicks in
+        const glow = 1 + lock * 0.8 + span(t, T.charge, T.burst) * 0.25;
+        pc.mat.color.setRGB(glow, glow, glow);
+        pc.m.scale.setScalar(1 + (1 - k) * 0.6);
       }
       const charge = span(t, T.charge, T.burst);
-      core.material.opacity = span(t, T.shards + 1.4, T.charge) * 0.9 * (t < T.burst + 0.3 ? 1 : 0);
-      core.scale.setScalar(0.6 + charge * 0.8 + Math.sin(t * 30) * 0.04 * charge);
-      core.rotation.y += dt * (1 + charge * 12);
-      coreLight.intensity = span(t, T.shards, T.charge) * 3 + charge * 10 + (t > T.burst ? Math.max(0, 20 - (t - T.burst) * 18) : 0);
-
+      coreLight.intensity = span(t, T.assemble, T.charge) * 3 + charge * 10 + (t > T.burst ? Math.max(0, 20 - (t - T.burst) * 18) : 0);
       if (t > T.charge && t < T.burst && now - lastStrike > 55) {
         strike();
         lastStrike = now;
@@ -499,20 +617,33 @@ export function AwakenScene({
           }
         }
         sparkGeo.attributes.position.needsUpdate = true;
-        sparkMat.opacity = Math.max(0, 1 - (t - T.burst) / 3.2);
+        sparkMat.opacity = Math.max(0, 1 - (t - T.burst) / 3);
+        for (let i = 0; i < E; i++) {
+          const e = eSeed[i];
+          const h = ((t - T.burst) * e.s + e.o) % 5;
+          ep.set([Math.cos(e.a + h * 0.4) * e.r, h * 1.1, Math.sin(e.a + h * 0.4) * e.r * 0.6], i * 3);
+        }
+        emberGeo.attributes.position.needsUpdate = true;
+        emberMat.opacity = span(t, T.burst + 0.3, T.burst + 1.5) * 0.85;
       }
 
-      const rev = span(t, T.reveal, T.reveal + 0.9);
+      // the whole body, once it has burst into being
+      const rev = span(t, T.burst, T.burst + 0.25);
       faceMat.opacity = rev;
-      face.scale.setScalar(0.001 + easeBack(rev) * 2.3);
-      face.position.y = look.y + 0.15 + Math.sin(t * 1.6) * 0.06 * rev;
+      const pop = t > T.burst ? 1 + Math.max(0, 0.14 - (t - T.burst) * 0.35) : 1;
+      face.scale.setScalar(SIZE * pop);
+      face.position.copy(look);
+      face.position.y += Math.sin(t * 1.6) * 0.05 * rev;
       auraMat.uniforms.uTime.value = t;
       auraMat.uniforms.uI.value = span(t, T.burst, T.burst + 0.6) * (0.75 + Math.sin(t * 9) * 0.08);
-      bloom.strength = 0.8 + charge * 0.5 + (t > T.burst ? Math.max(0, 1.2 - (t - T.burst) * 1.2) : 0);
+      bloom.strength = 0.8 + (1 - land) * 0.6 + charge * 0.5 + (t > T.burst ? Math.max(0, 1.2 - (t - T.burst) * 1.2) : 0);
 
       if (t > T.title && stageRef.current === "run") setStage("title");
       if (t > T.ready && stageRef.current === "title") setStage("ready");
       composer.render(dt);
+      renderer.autoClear = false;
+      renderer.render(faceScene, camera);
+      renderer.autoClear = true;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -548,10 +679,11 @@ export function AwakenScene({
     >
       <div ref={host} className="absolute inset-0" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[42vh] bg-[linear-gradient(to_top,rgb(5_4_10/0.85),transparent)] transition-opacity duration-700" style={{ opacity: stage === "run" ? 0 : 1 }} />
+      {log && <AwakenTerminal lines={log} folder={folder} done={awake} />}
       <div className="pointer-events-none absolute inset-0 bg-white transition-opacity duration-700 ease-out" style={{ opacity: flash ? 0.9 : 0 }} />
       {stage !== "run" && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[13vh] flex flex-col items-center text-center text-[#fff6dc]">
-          <p className="animate-[aw-fade_600ms_ease-out_both] text-[13px] font-semibold tracking-[0.5em] text-[#ffcf4a] uppercase">Awakened</p>
+          <p className="animate-[aw-fade_600ms_ease-out_both] text-[13px] font-semibold tracking-[0.5em] text-[#ffcf4a] uppercase">{awake ? "Awakened" : "Awakening…"}</p>
           <h2 className="mt-3 animate-[aw-title_900ms_cubic-bezier(.2,.8,.2,1)_both] text-[clamp(40px,7vw,88px)] leading-none font-bold drop-shadow-[0_0_24px_rgb(255_207_74/0.6)]">
             {name}
           </h2>
@@ -562,7 +694,7 @@ export function AwakenScene({
         {ready ? (
           <span className="animate-[aw-fade_500ms_ease-out_both] rounded-full border border-white/20 px-4 py-1.5 text-white/85">Click or press Enter to meet {name}</span>
         ) : stage === "ready" ? (
-          <span>Writing the bot's folder…</span>
+          <span>{awake ? "Writing the bot's folder…" : "Claude Code is still setting the bot up…"}</span>
         ) : null}
         <button
           type="button"
