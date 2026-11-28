@@ -25,7 +25,7 @@ export type Workspace = {
   id: string;
   name: string;
   kind: "team";
-  source: { type: "fleet" | "charter" | "openbot"; path: string };
+  source: { type: "fleet" | "charter" | "openbot" | "manual"; path: string };
   importedAt: string;
   teams: { name: string; brief?: string }[];
   bots: WsBot[];
@@ -283,4 +283,37 @@ export function botForPath(cwd: string, prefer?: string): { workspace: string; b
     if (ws && bot) return { workspace: ws.id, bot };
   }
   return null;
+}
+
+// A workspace made by hand in purrbot (no import): starts empty, bots are added from this computer.
+export function createWorkspace(nameIn: string) {
+  const name = String(nameIn ?? "").trim().slice(0, 80);
+  if (!name) throw new Error("a workspace needs a name");
+  let id = slug(name, "");
+  if (!id || !/^[a-z0-9]/.test(id)) id = `ws-${Date.now().toString(36)}`;
+  while (existsSync(join(DIR, `${id}.json`))) id = `${id}-2`;
+  const ws: Workspace = { id, name, kind: "team", source: { type: "manual", path: "" }, importedAt: new Date().toISOString(), teams: [{ name }], bots: [] };
+  mkdirSync(DIR, { recursive: true });
+  writeFileSync(join(DIR, `${id}.json.tmp`), JSON.stringify(ws, null, 2));
+  renameSync(join(DIR, `${id}.json.tmp`), join(DIR, `${id}.json`));
+  return ws;
+}
+
+// Add a folder that already exists on this computer (an oracle repo, a project) as a bot of a workspace.
+// Nothing is written into the folder: the bot lives in the workspace file only.
+export function addExistingBot(wsId: string, req: { cwd: string; name?: string; title?: string; soul?: string; model?: string; token?: string }) {
+  const ws = getWorkspace(wsId);
+  if (!ws) throw new Error("no such workspace");
+  const cwd = String(req.cwd ?? "").replace(/^~(?=\/|$)/, homedir()).replace(/\/+$/, "");
+  if (!cwd.startsWith("/") || !existsSync(cwd)) throw new Error(`no such folder on this computer: ${cwd}`);
+  const base = cwd.split("/").pop() ?? "bot";
+  let id = slug(base, "bot");
+  if (ws.bots.some((b) => b.cwd === cwd)) throw new Error(`${ws.name} already has ${base}`);
+  while (ws.bots.some((b) => b.id === id)) id = `${id}-2`;
+  const pretty = (req.name ?? "").trim() || base.replace(/-oracle$/, "").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) + (base.endsWith("-oracle") ? " Oracle" : "");
+  const bot: WsBot = { id, name: pretty, title: req.title?.trim() || undefined, soul: req.soul?.trim() || undefined, model: req.model?.trim() || undefined, token: req.token?.trim() || undefined, cwd, team: ws.teams[0]?.name };
+  ws.bots.push(bot);
+  writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
+  renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
+  return bot;
 }

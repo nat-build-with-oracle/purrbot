@@ -19,7 +19,7 @@ import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, herdrArgs, moveFromHerdr, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
-import { botForPath, createBot, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
+import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
@@ -530,6 +530,21 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const r = await made;
           dlog("app.bot.created", null, { id: r.bot.id, workspace: r.workspace, folder: r.folder });
           return json(r);
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      if (url.pathname === "/api/workspaces/new" && req.method === "POST") {
+        try {
+          return json(createWorkspace(((await req.json()) as { name?: string }).name ?? ""));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      const addm = url.pathname.match(/^\/api\/workspaces\/([\w-]+)\/add$/);
+      if (addm && req.method === "POST") {
+        try {
+          return json(addExistingBot(addm[1], (await req.json()) as never));
         } catch (e) {
           return json({ error: (e as Error).message }, 400);
         }

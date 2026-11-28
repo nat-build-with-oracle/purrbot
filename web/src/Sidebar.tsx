@@ -282,6 +282,7 @@ export function BotTree({
 }) {
   const menu = useMenu();
   const actions = useActions();
+  const { list: wsList } = useWorkspace();
   const liveIds = new Set(herdr.map((a) => a.sessionId));
   // the row (repo checkout or worktree) the open session belongs to: marked strongly and scrolled into view
   const activeWt = activeId ? worktreeOf(activeCwd) : undefined;
@@ -336,8 +337,31 @@ export function BotTree({
                 // the whole group (checkout + worktrees) out of herdr in one go
                 const ids = new Set(g.sessions.map((x) => x.sessionId));
                 const live = herdr.filter((a) => ids.has(a.sessionId) && a.status !== "working");
+                const teams = wsList.filter((w) => w.kind === "team");
+                const add = async (wsId: string) => {
+                  const r = await fetch(`/api/workspaces/${wsId}/add`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd: g.folder }) });
+                  const b = await r.json();
+                  alert(r.ok ? `${b.name} is now a bot of ${teams.find((w) => w.id === wsId)?.name ?? wsId}.` : (b.error ?? `HTTP ${r.status}`));
+                };
                 menu.open(e, [
                   { label: "Open bot page", onSelect: () => (location.hash = `#/bot/${encodeURIComponent(g.key)}`) },
+                  ...(g.folder
+                    ? [
+                        "sep" as const,
+                        ...teams.map((w) => ({ label: `Add to ${w.name}`, hint: "workspace", onSelect: () => add(w.id) })),
+                        {
+                          label: "Add to a new workspace…",
+                          onSelect: async () => {
+                            const name = await menu.ask("New workspace", "");
+                            if (!name) return;
+                            const r = await fetch("/api/workspaces/new", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+                            const w = await r.json();
+                            if (!r.ok) return alert(w.error ?? `HTTP ${r.status}`);
+                            await add(w.id);
+                          },
+                        },
+                      ]
+                    : []),
                   ...(live.length
                     ? [
                         "sep" as const,

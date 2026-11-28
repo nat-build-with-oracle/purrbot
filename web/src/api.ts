@@ -173,7 +173,7 @@ export type Workspace = {
   id: string;
   name: string;
   kind: "team";
-  source: { type: "fleet" | "charter" | "openbot"; path: string };
+  source: { type: "fleet" | "charter" | "openbot" | "manual"; path: string };
   importedAt: string;
   teams: { name: string; brief?: string }[];
   bots: WsBot[];

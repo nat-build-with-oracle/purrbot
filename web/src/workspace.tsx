@@ -247,7 +247,13 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
         </div>
         <p className="mt-3 text-[15px] text-soft tabular">
           {ws.bots.length} bots · {teams.length} {teams.length === 1 ? "team" : "teams"} · {(sessions ?? []).length} sessions started here ·
-          imported from {ws.source.type === "charter" ? "the team charter" : ws.source.type === "openbot" ? "an OpenBot import" : "a team file"} <span className="font-mono text-[13px]">{shortPath(ws.source.path)}</span>
+          {ws.source.type === "manual" ? (
+            "made in purrbot"
+          ) : (
+            <>
+              imported from {ws.source.type === "charter" ? "the team charter" : ws.source.type === "openbot" ? "an OpenBot import" : "a team file"} <span className="font-mono text-[13px]">{shortPath(ws.source.path)}</span>
+            </>
+          )}
         </p>
         {teams.map((t) => (
           <Section key={t} title={teams.length === 1 ? "Bots" : t} note={`${ws.bots.filter((b) => (b.team ?? ws.name) === t).length}`} wide>
@@ -364,6 +370,28 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
 }
 
 // Workspaces page: switch, import a team (team file or team charter), delete.
+// A workspace made by hand: a name, then bots added from this computer (right-click an oracle) or with New bot.
+export function NewWorkspaceButton() {
+  const { switchTo } = useWorkspace();
+  const menu = useMenu();
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        const name = await menu.ask("New workspace", "");
+        if (!name) return;
+        const r = await fetch("/api/workspaces/new", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+        const w = await r.json();
+        if (!r.ok) return alert(w.error ?? `HTTP ${r.status}`);
+        switchTo(w.id);
+      }}
+      className="mt-2 flex shrink-0 items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]"
+    >
+      <Plus size={16} strokeWidth={2.4} /> New workspace
+    </button>
+  );
+}
+
 export function WorkspacesPage() {
   const { id, list, switchTo, reload } = useWorkspace();
   const [type, setType] = useState<"fleet" | "charter" | "openbot">("openbot");
@@ -407,8 +435,13 @@ export function WorkspacesPage() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[760px] px-8 pt-12 pb-16">
-        <h2 className="text-[36px] leading-[1.1] font-bold tracking-[-0.03em]">Workspaces</h2>
-        <p className="mt-2 text-soft">Like accounts: pick one and purrbot shows only its bots and sessions.</p>
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[36px] leading-[1.1] font-bold tracking-[-0.03em]">Workspaces</h2>
+            <p className="mt-2 text-soft">Like accounts: pick one and purrbot shows only its bots and sessions.</p>
+          </div>
+          <NewWorkspaceButton />
+        </div>
         <div className="mt-6 grid gap-3">
           {list.map((w) => {
             const current = w.id === id;
@@ -432,7 +465,9 @@ export function WorkspacesPage() {
                   <span className={`block truncate text-[12.5px] ${current ? "text-bg/75" : "text-faint"}`}>
                     {w.kind === "local"
                       ? "every Claude Code session on this computer"
-                      : `${w.bots} bots · ${w.source?.type === "charter" ? "team charter" : w.source?.type === "openbot" ? "OpenBot import" : "team file"} · ${shortPath(w.source?.path)}`}
+                      : w.source?.type === "manual"
+                        ? `${w.bots} bots · made in purrbot`
+                        : `${w.bots} bots · ${w.source?.type === "charter" ? "team charter" : w.source?.type === "openbot" ? "OpenBot import" : "team file"} · ${shortPath(w.source?.path)}`}
                   </span>
                 </span>
                 {current ? (
