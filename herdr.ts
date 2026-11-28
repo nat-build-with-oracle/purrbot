@@ -67,3 +67,41 @@ export function moveFromHerdr(sessionIds: string[]) {
 }
 
 export const PANE = /^w[0-9A-Za-z]+:p[0-9A-Za-z]+$/;
+
+// ── open a session in herdr, and show herdr in a WezTerm window ──────────────────────────────────────────
+const herdrJson = (hs: string, args: string[]) => {
+  const r = Bun.spawnSync(["herdr", ...herdrArgs(hs), ...args], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
+  if (r.exitCode !== 0) throw new Error(`herdr ${args.slice(0, 2).join(" ")}: ${r.stderr.toString().trim().slice(0, 200) || `exit ${r.exitCode}`}`);
+  try {
+    return JSON.parse(r.stdout.toString()) as { result?: Record<string, any> };
+  } catch {
+    return {};
+  }
+};
+
+// a new herdr workspace in <cwd>, labelled, running <command> in its first pane (the pane's shell loads the
+// folder's .envrc, so no credentials ever pass through argv)
+export function runInHerdr(hs: string, cwd: string, label: string, command: string) {
+  const made = herdrJson(hs, ["workspace", "create", "--cwd", cwd, "--label", label.slice(0, 60), "--no-focus"]);
+  const pane = made.result?.root_pane?.pane_id as string | undefined;
+  const workspace = made.result?.workspace?.workspace_id as string | undefined;
+  if (!pane || !workspace) throw new Error("herdr did not return the new pane");
+  herdrJson(hs, ["pane", "run", pane, command]);
+  dlog("herdr.run", null, { hsession: hs, workspace, pane, command });
+  return { hsession: hs, workspace, pane };
+}
+
+// bring a herdr workspace forward and open a WezTerm window attached to that herdr session
+export function showInWezterm(hs: string, workspace?: string) {
+  if (workspace) {
+    try {
+      herdrJson(hs, ["workspace", "focus", workspace]);
+    } catch {}
+  }
+  const wez = Bun.which("wezterm") ?? "/opt/homebrew/bin/wezterm";
+  const herdr = Bun.which("herdr") ?? "herdr";
+  const p = Bun.spawn([wez, "start", "--", herdr, "session", "attach", hs || "default"], { env: herdrEnv(), stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+  p.unref();
+  dlog("herdr.wezterm", null, { hsession: hs, workspace });
+  return { hsession: hs, workspace };
+}

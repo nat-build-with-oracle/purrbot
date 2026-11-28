@@ -18,7 +18,7 @@ import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
-import { herdrAgents, herdrArgs, moveFromHerdr, PANE } from "./herdr";
+import { herdrAgents, herdrArgs, herdrSessions, moveFromHerdr, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
 import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
@@ -644,6 +644,41 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         // this server's turns, and any other purrbot server's (from the lock files)
         return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      // Open in herdr: a session live in a herdr pane -> focus its workspace and open WezTerm attached to it
+      const oh = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/open-herdr$/);
+      if (oh && req.method === "POST") {
+        const live = herdrAgents(true).find((a) => a.sessionId === oh[1]);
+        if (!live) return json({ error: "this session is not running in herdr (use Fork → run in herdr)" }, 409);
+        try {
+          return json(showInWezterm(live.hsession, live.pane.split(":")[0]));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 500);
+        }
+      }
+      // Fork → run in herdr: a copy with a new id, started with `claude --resume <new>` in a new herdr workspace
+      // of the bot's herdr session (where its other agents live), then shown in WezTerm. The original stays here.
+      const fh = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/fork-herdr$/);
+      if (fh && req.method === "POST") {
+        const b = (await req.json().catch(() => ({}))) as { hsession?: string; show?: boolean };
+        const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === fh[1]);
+        if (!info?.cwd) return json({ error: "no such session" }, 404);
+        try {
+          const r = await forkSession(fh[1], { dir: info.cwd, title: `${(info.customTitle || info.summary || "session").slice(0, 60)} (herdr)` });
+          if (info.tag) await tagSession(r.sessionId, info.tag).catch(() => {});
+          const running = herdrSessions();
+          const repo = info.cwd.split("/").find((x) => x.endsWith("-oracle"));
+          const near = herdrAgents(true).find((a) => a.cwd && repo && a.cwd.includes(repo));
+          const hs = (b.hsession && running.includes(b.hsession) ? b.hsession : near?.hsession) ?? running[0];
+          if (!hs) return json({ error: "no herdr session is running" }, 409);
+          const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
+          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "fork").slice(0, 40), `${CLAUDE ?? "claude"} --resume ${r.sessionId}${skip}`);
+          if (b.show !== false) showInWezterm(hs, ran.workspace);
+          dlog("session.fork-herdr", fh[1], { to: r.sessionId, ...ran });
+          return json({ sessionId: r.sessionId, ...ran });
+        } catch (e) {
+          return json({ error: (e as Error).message }, 500);
+        }
+      }
       // Fork: copy the transcript into a new session id. Works while the original is locked by another writer
       // (a herdr pane, a terminal, a running chat turn): the copy has no writer, so it can continue here at once.
       const fk = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/fork$/);

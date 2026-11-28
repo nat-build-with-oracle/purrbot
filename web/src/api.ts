@@ -230,3 +230,11 @@ export const sendOrchestra = (b: { ws: string; bot: string; to: string; text: st
   );
 export const setMainSession = (ws: string, bot: string, session: string | null) =>
   fetch(`/api/workspaces/${ws}/bots/${bot}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ mainSession: session }) }).then((r) => asJson<unknown>(r));
+
+// herdr: show a live session in WezTerm, or fork it into a new herdr workspace and show that
+export const openInHerdr = (id: string) =>
+  fetch(`/api/sessions/${id}/open-herdr`, { method: "POST" }).then((r) => asJson<{ hsession: string; workspace?: string }>(r));
+export const forkToHerdr = (id: string) =>
+  fetch(`/api/sessions/${id}/fork-herdr`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) =>
+    asJson<{ sessionId: string; hsession: string; workspace: string; pane: string }>(r),
+  );

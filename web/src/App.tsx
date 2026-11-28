@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWorking, forkSessionApi, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWorking, forkSessionApi, openInHerdr, forkToHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -511,6 +511,25 @@ export function App() {
           : []),
         { label: "Open", icon: <Play size={14} />, onSelect: () => (location.hash = `#/s/${s.sessionId}`) },
         { label: "Open in Terminal", icon: <SquareTerminal size={14} />, onSelect: () => (location.hash = `#/s/${s.sessionId}?view=terminal`) },
+        ...(inHerdr
+          ? [
+              {
+                label: "Open in herdr",
+                icon: <SquareTerminal size={14} />,
+                hint: `WezTerm · ${inHerdr.hsession ?? ""} ${inHerdr.pane}`.trim(),
+                onSelect: () => openInHerdr(s.sessionId).catch((e) => alert((e as Error).message)),
+              } as MenuItem,
+            ]
+          : []),
+        {
+          label: "Fork → run in herdr",
+          icon: <GitFork size={14} />,
+          hint: "new id · long run · WezTerm",
+          onSelect: () =>
+            forkToHerdr(s.sessionId)
+              .then((r) => (refreshList(), getHerdr().then(setHerdr).catch(() => {}), alert(`Running in herdr ${r.hsession} ${r.pane} as ${r.sessionId.slice(0, 8)}. WezTerm opened.`)))
+              .catch((e) => alert((e as Error).message)),
+        } as MenuItem,
         {
           label: "Fork session",
           icon: <GitFork size={14} />,
@@ -671,6 +690,15 @@ export function App() {
               pinned={Boolean(sessionId && prefs.pinnedSessions.includes(sessionId))}
               onPin={() => sessionId && togglePin("pinnedSessions", sessionId)}
               onFork={sessionId ? () => forkHere(sessionId) : undefined}
+              onHerdr={
+                sessionId
+                  ? () =>
+                      (live ? openInHerdr(sessionId) : forkToHerdr(sessionId).then((r) => (refreshList(), r)))
+                        .then(() => getHerdr().then(setHerdr).catch(() => {}))
+                        .catch((e) => alert((e as Error).message))
+                  : undefined
+              }
+              herdrLive={Boolean(live)}
             />
             </>
           )}
