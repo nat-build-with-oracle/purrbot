@@ -2,7 +2,7 @@ import { type HerdrAgent, type SessionInfo } from "./api";
 import { ago, baseName } from "./util";
 import { type Group, botKeyOf, groupByBot, prettyOracle } from "./bots";
 
-export type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string; auth?: string; bot?: string } | { page: "bot"; key: string } | { page: "wbot"; bot: string } | { page: "workspaces" } | { page: "settings" } | { page: "newbot" };
+export type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string; auth?: string; bot?: string } | { page: "bot"; key: string } | { page: "wbot"; bot: string } | { page: "workspaces" } | { page: "settings" } | { page: "newbot" } | { page: "awaken"; name: string; at?: number };
 
 export type View = "chat" | "terminal";
 

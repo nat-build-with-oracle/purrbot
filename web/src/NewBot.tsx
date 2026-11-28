@@ -8,6 +8,10 @@ import { Cat } from "./cat";
 import { useIdentities } from "./identity";
 import { go } from "./lib";
 import { Picker } from "./ui";
+import { lazy, Suspense } from "react";
+import { AwakenButton } from "./AwakenButton";
+
+const AwakenScene = lazy(() => import("./Awaken").then((m) => ({ default: m.AwakenScene })));
 import { useWorkspace } from "./workspace";
 
 const SOUL_MAX = 2000;
@@ -34,6 +38,7 @@ export function NewBotPage() {
   const [auth, setAuth] = useState<AuthOptions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [awaken, setAwaken] = useState<{ done: null | { href: string } } | null>(null);
 
   useEffect(() => {
     getModels("~", "server").then(setModels).catch(() => {});
@@ -48,9 +53,10 @@ export function NewBotPage() {
   const ready = form.name.trim() && id && !taken && form.soul.length <= SOUL_MAX && !saving;
   const modelLabel = useMemo(() => (form.model ? form.model : "Default model"), [form.model]);
 
-  const create = async () => {
+  const create = async (ceremony = false) => {
     setSaving(true);
     setError(null);
+    if (ceremony) setAwaken({ done: null });
     try {
       const r = await fetch("/api/bots", {
         method: "POST",
@@ -62,8 +68,11 @@ export function NewBotPage() {
       reload();
       refresh();
       // a bot on This computer shows up once it has a session, so open its first one; a workspace bot has a page
-      go(body.workspace === "local" ? `/new?cwd=${encodeURIComponent(body.folder)}` : `/wbot/${body.bot.id}`);
+      const href = body.workspace === "local" ? `/new?cwd=${encodeURIComponent(body.folder)}` : `/wbot/${body.bot.id}`;
+      if (ceremony) setAwaken({ done: { href } });
+      else go(href);
     } catch (e) {
+      setAwaken(null);
       setError((e as Error).message);
     } finally {
       setSaving(false);
@@ -72,6 +81,18 @@ export function NewBotPage() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
+      {awaken && (
+        <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#05040a]" />}>
+        <AwakenScene
+          name={form.name.trim()}
+          title={form.title.trim() || undefined}
+          folder={folderName}
+          canFinish={Boolean(awaken.done)}
+          onFinish={() => awaken.done && go(awaken.done.href)}
+          onSkip={() => (awaken.done ? go(awaken.done.href) : setAwaken(null))}
+        />
+        </Suspense>
+      )}
       <div className="mx-auto max-w-[680px] px-8 pt-12 pb-16">
         <div className="flex items-center gap-5">
           <Cat folder={folderName} size={72} />
@@ -173,15 +194,16 @@ export function NewBotPage() {
         </section>
 
         <div className="mt-8 flex items-center gap-3">
+          <AwakenButton disabled={!ready} onClick={() => create(true)} label={saving ? "Awakening…" : "Awaken"} />
           <button
             type="button"
-            onClick={create}
+            onClick={() => create(false)}
             disabled={!ready}
-            className="rounded-full bg-ginger-fill px-6 py-2.5 text-[14.5px] font-semibold text-ginger-ink hover:bg-[#f09a45] disabled:bg-raise disabled:text-faint"
+            className="rounded-full px-4 py-2.5 text-[14px] text-soft hover:bg-side disabled:text-faint"
           >
-            {saving ? "Creating…" : "Create bot"}
+            Create quietly
           </button>
-          <button type="button" onClick={() => history.back()} className="rounded-full px-4 py-2.5 text-[14px] text-soft hover:bg-side">
+          <button type="button" onClick={() => history.back()} className="ml-auto rounded-full px-4 py-2.5 text-[14px] text-faint hover:bg-side">
             Cancel
           </button>
           {error && <span className="text-[13px] text-danger">{error}</span>}

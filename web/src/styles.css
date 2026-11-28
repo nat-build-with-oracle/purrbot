@@ -226,3 +226,8 @@ select:disabled {
     cursor: not-allowed;
   }
 }
+
+/* Awaken scene title (the scene itself is Three.js in Awaken.tsx) */
+@keyframes aw-title { 0% { opacity: 0; letter-spacing: 0.7em; filter: blur(8px); transform: translateY(12px); } 100% { opacity: 1; letter-spacing: 0.14em; filter: blur(0); transform: none; } }
+@keyframes aw-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes aw-sheen { from { transform: translateX(-120%) skewX(-20deg); } to { transform: translateX(380%) skewX(-20deg); } }

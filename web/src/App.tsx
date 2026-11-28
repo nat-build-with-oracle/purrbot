@@ -26,6 +26,7 @@ import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, 
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 // If this tab's build is gone (rebuilt and pruned), load the current build once rather than show a blank view.
+const AwakenScene = lazy(() => import("./Awaken").then((m) => ({ default: m.AwakenScene })));
 const TerminalView = lazy(() =>
   import("./TerminalView")
     .then((m) => ({ default: m.TerminalView }))
@@ -46,6 +47,10 @@ function readRoute(): Route {
   if (h.startsWith("/workspaces")) return { page: "workspaces" };
   if (h.startsWith("/settings")) return { page: "settings" };
   if (h.startsWith("/newbot")) return { page: "newbot" };
+  if (h.startsWith("/awaken")) {
+    const q = new URLSearchParams(h.split("?")[1] ?? "");
+    return { page: "awaken", name: q.get("name") ?? "Purrbot", at: q.get("t") ? Number(q.get("t")) : undefined };
+  }
   if (h.startsWith("/new")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
     return { page: "new", cwd: q.get("cwd") ?? "", auth: q.get("auth") ?? undefined, bot: q.get("bot") ?? undefined };
@@ -468,7 +473,11 @@ export function App() {
           </div>
         </header>
 
-        {route.page === "newbot" ? (
+        {route.page === "awaken" ? (
+          <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#05040a]" />}>
+            <AwakenScene name={route.name} title="Preview of the awakening scene" folder={`${route.name}-oracle`} canFinish at={route.at} onFinish={() => history.back()} onSkip={() => history.back()} />
+          </Suspense>
+        ) : route.page === "newbot" ? (
           <NewBotPage />
         ) : route.page === "settings" ? (
           <SettingsPage dark={dark} setDark={setDark} />
