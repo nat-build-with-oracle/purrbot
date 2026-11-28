@@ -7,7 +7,8 @@
 //   purrbot bots [--ws <id>]
 //   purrbot add <folder> [--ws <id>] [--title "..."]
 //   purrbot sessions [--ws <id>] [--limit 20]
-//   purrbot ask <bot-id|folder> "<message>" [--ws <id>] [--session <id>] [--model <m>] [--edits] [--json]
+//   purrbot ask <bot-id|folder> "<message>" [--ws <id>] [--session <id>] [--model <m>] [--edits|--skip|--ask] [--json]
+//                                       permission: the folder's own choice unless a flag says otherwise
 //   purrbot stop <session-id>
 //   purrbot herdr                       live Claude Code panes in every herdr session
 //   purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
@@ -171,7 +172,8 @@ if (cmd === "help" || flags.help) {
     sessionId: flags.session === true ? undefined : flags.session,
     model: flags.model === true ? undefined : (flags.model ?? bot?.model),
     auth: bot?.token ? `token:${bot.token}` : undefined,
-    permissionMode: flags.edits ? "acceptEdits" : "default",
+    // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
+    ...(flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
   };
   let session = "";

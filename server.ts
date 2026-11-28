@@ -168,7 +168,9 @@ async function turn(
   }
   // ask: every call that needs permission becomes an approval card the human answers (canUseTool);
   // acceptEdits: file edits in the folder pass; bypassPermissions: everything passes (Skip all)
-  const permissionMode = body.permissionMode === "acceptEdits" ? "acceptEdits" : body.permissionMode === "bypassPermissions" ? "bypassPermissions" : "default";
+  // no mode sent (CLI, another bot, hub): the folder's own choice (prefs.perm), then Settings, then ask
+  const askedMode = body.permissionMode || readPrefs().perm?.[cwd] || readConfig().defaultPermission || "default";
+  const permissionMode = askedMode === "acceptEdits" ? "acceptEdits" : askedMode === "bypassPermissions" ? "bypassPermissions" : "default";
   let sendLive: ((o: unknown) => void) | null = null; // the stream's send, once it starts
   const alwaysAllow = new Set<string>();
   // the bot's brain: what it already knows about this message, looked up by meaning before the turn
