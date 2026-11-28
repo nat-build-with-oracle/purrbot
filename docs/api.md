@@ -32,6 +32,7 @@ purrbot open [session-id]
 | GET | /api/sessions | `limit`, `dir` | sessions (id, title, cwd, tag, times) |
 | GET | /api/sessions/:id | | messages |
 | POST | /api/sessions/:id/file | `{workspace}` | files the session under its team bot (tag) |
+| POST | /api/sessions/:id/fork | `{title?}` | copies the session to a new id (same tag); works while the original is locked |
 | POST | /api/turn | `{prompt, cwd, sessionId?, model?, auth?, args?, workspace?, bot?, permissionMode?, turnId?}` | NDJSON: init, recall, phase, thinking_delta, delta, assistant, user, result, error |
 | POST | /api/turn/stop | `{turnId?, sessionId?}` | `{stopped}`; leaving a stream only detaches |
 | GET | /api/workspaces | | workspaces |
