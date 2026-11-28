@@ -35,7 +35,7 @@ import { Cat } from "./cat";
 import { Composer, Transcript } from "./Chat";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { ago, baseName, copyText, resumeCommand, shortPath } from "./util";
-import { botKeyOf, byWorktree, type Group, groupByBot, pinKey, prettyOracle, worktreeOf } from "./bots";
+import { botKeyOf, byWorktree, type Group, groupByBot, prettyOracle, worktreeOf } from "./bots";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 const TerminalView = lazy(() => import("./TerminalView").then((m) => ({ default: m.TerminalView })));
@@ -109,7 +109,7 @@ export function App() {
     refreshList();
     refreshInfo();
     getPrefs()
-      .then((p) => setPrefs({ ...p, model: p.model ?? {}, args: p.args ?? {}, pinnedFolders: [...new Set(p.pinnedFolders.map(pinKey))] }))
+      .then((p) => setPrefs({ ...p, model: p.model ?? {}, args: p.args ?? {}, pinnedFolders: [...new Set(p.pinnedFolders)] }))
       .catch(() => {});
   }, [refreshList, refreshInfo]);
 
@@ -486,6 +486,19 @@ function SessionHeading({
   );
 }
 
+// Folders mode: the plain list, one group per folder exactly as Claude Code recorded it.
+function plainFolders(list: SessionInfo[]): Group[] {
+  const map = new Map<string, Group>();
+  for (const s of list) {
+    const f = s.cwd ?? "";
+    const g = map.get(f) ?? { key: f, name: baseName(f), kind: "folder" as const, folder: f, sessions: [], last: 0, worktrees: 0 };
+    g.sessions.push(s);
+    g.last = Math.max(g.last, s.lastModified);
+    map.set(f, g);
+  }
+  return [...map.values()].sort((a, b) => b.last - a.last);
+}
+
 const botName = (key: string) => (key.startsWith("oracle:") ? prettyOracle(key.slice(7)) : baseName(key));
 
 function Sidebar({
@@ -509,24 +522,31 @@ function Sidebar({
 }) {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // Bots: oracles and repos with their worktrees. Folders: one row per folder, newest first, nothing merged.
+  const [mode, setMode] = useState<"bots" | "folders">(() =>
+    localStorage.getItem("purrbot-sidebar") === "folders" ? "folders" : "bots",
+  );
+  useEffect(() => localStorage.setItem("purrbot-sidebar", mode), [mode]);
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase();
     const list = (sessions ?? []).filter(
       (s) => !q || titleOf(s).toLowerCase().includes(q) || (s.cwd ?? "").toLowerCase().includes(q),
     );
-    const groups = groupByBot(list);
     const pinned = new Set(prefs.pinnedFolders);
     const first = (gs: Group[]) => [...gs.filter((g) => pinned.has(g.key)), ...gs.filter((g) => !pinned.has(g.key))];
+    if (mode === "folders") return first(plainFolders(list));
+    const groups = groupByBot(list);
     return [
       ...first(groups.filter((g) => g.kind === "oracle")),
       ...first(groups.filter((g) => g.kind === "folder")),
     ];
-  }, [sessions, filter, prefs.pinnedFolders]);
+  }, [sessions, filter, prefs.pinnedFolders, mode]);
   const liveIds = new Set(herdr.map((a) => a.sessionId));
   const pinnedSessions = prefs.pinnedSessions
     .map((id) => sessions?.find((s) => s.sessionId === id))
     .filter((s): s is SessionInfo => Boolean(s));
-  const activeBot = botKeyOf(sessions?.find((s) => s.sessionId === activeId)?.cwd).key;
+  const activeCwd = sessions?.find((s) => s.sessionId === activeId)?.cwd;
+  const activeBot = mode === "folders" ? (activeCwd ?? "") : botKeyOf(activeCwd).key;
 
   return (
     <aside className="flex w-[280px] shrink-0 flex-col border-r border-line bg-side">
@@ -539,7 +559,20 @@ function Sidebar({
         <NavItem icon={<MessagesSquare size={17} />} label="Bots" onClick={() => go("/")} />
       </nav>
       <div className="mt-5 flex items-center justify-between px-5 text-[12.5px] font-medium text-faint">
-        <span>Projects</span>
+        <div role="tablist" aria-label="Group sessions by" className="flex rounded-lg bg-raise p-0.5">
+          {(["bots", "folders"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => setMode(m)}
+              className={`rounded-md px-2.5 py-0.5 text-[12px] font-medium ${mode === m ? "bg-bg text-ink shadow-[0_1px_2px_rgb(0_0_0/0.1)]" : "text-faint hover:text-ink"}`}
+            >
+              {m === "bots" ? "Bots" : "Folders"}
+            </button>
+          ))}
+        </div>
         <button type="button" onClick={onRefresh} aria-label="Refresh sessions" className="rounded p-1 hover:bg-raise hover:text-ink">
           <RefreshCw size={13} />
         </button>
@@ -579,7 +612,7 @@ function Sidebar({
         {sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
         {groups.map((g, i) => {
           const isOpen = open[g.key] ?? (g.key === activeBot || Boolean(filter));
-          const header = i === 0 || groups[i - 1].kind !== g.kind;
+          const header = mode === "bots" && (i === 0 || groups[i - 1].kind !== g.kind);
           return (
             <div key={g.key} className="mt-0.5">
               {header && (
@@ -602,9 +635,9 @@ function Sidebar({
               </button>
               {isOpen && (
                 <div className="pb-1 pl-6">
-                  {byWorktree(g.sessions.slice(0, 16)).map((w) => (
+                  {(mode === "folders" ? [{ worktree: null, sessions: g.sessions.slice(0, 16) }] : byWorktree(g.sessions.slice(0, 16))).map((w) => (
                     <div key={w.worktree ?? "(root)"}>
-                      {(w.worktree || g.worktrees > 0) && (
+                      {mode === "bots" && (w.worktree || g.worktrees > 0) && (
                         <p className="flex items-center gap-1.5 truncate px-2 pt-1.5 pb-0.5 text-[11.5px] text-faint" title={w.worktree ?? "repo"}>
                           <GitBranch size={11} className="shrink-0" />
                           <span className="truncate">{w.worktree ?? "main checkout"}</span>
@@ -636,7 +669,7 @@ function Sidebar({
                     <p className="px-2 py-1 text-[12px] text-faint">+ {g.sessions.length - 16} more on the bot page</p>
                   )}
                   <a
-                    href={`#/bot/${encodeURIComponent(g.key)}`}
+                    href={`#/bot/${encodeURIComponent(mode === "folders" ? botKeyOf(g.folder).key : g.key)}`}
                     className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12.5px] text-faint hover:bg-raise hover:text-ink"
                   >
                     <ChevronRight size={13} /> Open bot page
