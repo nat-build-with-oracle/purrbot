@@ -16,6 +16,7 @@ import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debu
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
+import { readTeams } from "./teams";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
@@ -394,6 +395,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (url.pathname === "/api/bots/icon" && req.method === "PUT") return json(await setIcon(req, key, folder, scope));
         if (url.pathname === "/api/bots/icon" && req.method === "DELETE") return json(clearIcon(key, folder, scope));
       }
+      if (url.pathname === "/api/teams") return json(traced("readTeams()", {}, () => readTeams()));
       if (url.pathname === "/api/upload" && req.method === "POST") return json(await saveUpload(req, url));
       if (url.pathname === "/api/debug") return debugStream(req, url.searchParams.get("session"));
       if (url.pathname === "/api/debug/client" && req.method === "POST") {

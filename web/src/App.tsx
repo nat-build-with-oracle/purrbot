@@ -24,7 +24,10 @@ function readRoute(): Route {
   const m = h.match(/^\/s\/([0-9a-f-]{36})/);
   if (m) return { page: "session", id: m[1] };
   if (h.startsWith("/bot/")) return { page: "bot", key: decodeURIComponent(h.slice(5)) };
-  if (h.startsWith("/new")) return { page: "new", cwd: new URLSearchParams(h.split("?")[1] ?? "").get("cwd") ?? "" };
+  if (h.startsWith("/new")) {
+    const q = new URLSearchParams(h.split("?")[1] ?? "");
+    return { page: "new", cwd: q.get("cwd") ?? "", auth: q.get("auth") ?? undefined };
+  }
   return { page: "home" };
 }
 
@@ -157,6 +160,7 @@ export function App() {
   }, [cwd]);
   const auth =
     prefs.auth[cwd] ??
+    (route.page === "new" ? route.auth : undefined) ?? // Team charter: the member's own token
     (authOpts?.folder.status === "allowed" && authOpts.folder.hasClaudeAuth ? "folder" : "server");
   const setAuth = (a: string) => savePrefs({ ...prefs, auth: { ...prefs.auth, [cwd]: a } });
 

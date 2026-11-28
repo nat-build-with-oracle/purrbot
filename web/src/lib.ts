@@ -2,7 +2,7 @@ import { type HerdrAgent, type SessionInfo } from "./api";
 import { ago, baseName } from "./util";
 import { type Group, botKeyOf, groupByBot, prettyOracle } from "./bots";
 
-export type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string } | { page: "bot"; key: string };
+export type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string; auth?: string } | { page: "bot"; key: string };
 
 export type View = "chat" | "terminal";
 

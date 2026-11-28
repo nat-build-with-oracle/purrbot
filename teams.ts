@@ -1,0 +1,78 @@
+// Team charter mode: teams and members from the fleet's charter repo (laris-team), not from past sessions.
+//   teams/<team>.yaml          who is in a team (name, purpose, lead, members, bodies kind)
+//   oracles/<o>/config.yaml    where a member's body lives (body path, machine) and its Claude token NAME
+// Read-only. Token values are never read here; only the name (claude_token: t3) that maw token / pass know.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+
+const GHQ = (() => {
+  try {
+    return Bun.spawnSync(["ghq", "root"], { stdout: "pipe" }).stdout.toString().trim() || "/opt/Code";
+  } catch {
+    return "/opt/Code";
+  }
+})();
+export const CHARTER = (process.env.PURRBOT_CHARTER || join(GHQ, "github.com/laris-co/laris-team")).replace("{ghq}", GHQ);
+const HOST = hostname().split(".")[0];
+
+export type Member = {
+  name: string;
+  role?: string;
+  lead: boolean;
+  body: string | null; // absolute folder on its machine
+  machine: string | null;
+  local: boolean; // runs on this computer (or no machine pinned)
+  exists: boolean; // the body folder is here
+  token: string | null; // claude_token name from config.yaml
+};
+export type Team = { name: string; file: string; purpose?: string; repo?: string; lead?: string; members: Member[] };
+
+const g = (s: unknown) => (typeof s === "string" ? s.replace("{ghq}", GHQ) : undefined);
+
+function yaml(path: string): Record<string, unknown> | null {
+  try {
+    return Bun.YAML.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function bodyOf(m: Record<string, unknown>, cfg: Record<string, unknown> | null, team: Record<string, unknown>): string | null {
+  const fromCfg = g(cfg?.body);
+  if (fromCfg) return fromCfg; // config is the truth (charter-check)
+  const kind = (m.body as string) ?? (team.bodies as string);
+  if (kind === "repo") return g(cfg?.soul) ?? null;
+  if (kind === "wt" && team.repo) return join(GHQ, "github.com", String(team.repo), "wt", String(m.name));
+  return g(kind) ?? null;
+}
+
+export function readTeams(): { charter: string; host: string; teams: Team[]; error?: string } {
+  const dir = join(CHARTER, "teams");
+  if (!existsSync(dir)) return { charter: CHARTER, host: HOST, teams: [], error: `no charter repo at ${CHARTER}` };
+  const teams: Team[] = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".yaml")).sort()) {
+    const t = yaml(join(dir, f));
+    if (!t || !Array.isArray(t.members)) continue;
+    const members: Member[] = (t.members as Record<string, unknown>[]).map((m) => {
+      const name = String(m.name);
+      const cfgPath = join(CHARTER, "oracles", name, "config.yaml");
+      const cfg = existsSync(cfgPath) ? yaml(cfgPath) : null;
+      const body = bodyOf(m, cfg, t);
+      const machine = (cfg?.machine as string) ?? (m.machine as string) ?? null;
+      const local = !machine || machine === HOST;
+      return {
+        name,
+        role: typeof m.role === "string" ? m.role : undefined,
+        lead: t.lead === name,
+        body,
+        machine,
+        local,
+        exists: Boolean(body && local && existsSync(body)),
+        token: typeof cfg?.claude_token === "string" ? cfg.claude_token : null,
+      };
+    });
+    teams.push({ name: String(t.name ?? f.replace(/\.yaml$/, "")), file: f, purpose: t.purpose as string, repo: t.repo as string, lead: t.lead as string, members });
+  }
+  return { charter: CHARTER, host: HOST, teams };
+}

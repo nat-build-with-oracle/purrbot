@@ -109,3 +109,16 @@ export const upload = (file: File) =>
     method: "POST",
     body: file,
   }).then((r) => asJson<Attachment>(r));
+
+export type TeamMember = {
+  name: string;
+  role?: string;
+  lead: boolean;
+  body: string | null;
+  machine: string | null;
+  local: boolean;
+  exists: boolean;
+  token: string | null;
+};
+export type Team = { name: string; file: string; purpose?: string; repo?: string; lead?: string; members: TeamMember[] };
+export const getTeams = () => fetch("/api/teams").then((r) => asJson<{ charter: string; host: string; teams: Team[]; error?: string }>(r));
