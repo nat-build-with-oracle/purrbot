@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -427,7 +427,10 @@ export function App() {
                   inHerdr.status !== "working" &&
                   moveFromHerdr([s.sessionId]).then((r) => {
                     getHerdr().then(setHerdr).catch(() => {});
-                    if (r.moved.length) location.hash = `#/s/${s.sessionId}`;
+                    if (r.moved.length) {
+                      refreshList();
+                      location.hash = `#/s/${s.sessionId}`;
+                    }
                     else alert(r.skipped.map((x) => x.reason).join("\n"));
                   }),
               } as MenuItem,
@@ -440,6 +443,18 @@ export function App() {
         { label: "Copy resume command", icon: <CopyIcon size={14} />, onSelect: () => copyText(resumeCommand(s.cwd, s.sessionId)) },
         { label: "Copy session ID", icon: <CopyIcon size={14} />, hint: s.sessionId.slice(0, 8), onSelect: () => copyText(s.sessionId) },
         "sep",
+        ...(!s.tag && /-oracle(\/|$)/.test(s.cwd ?? "")
+          ? [
+              {
+                label: "Add to team",
+                icon: <StarIcon size={14} />,
+                onSelect: () =>
+                  fileSession(s.sessionId)
+                    .then((r) => (alert(`Filed under ${r.name} in ${r.workspace}. Same session: it continues there.`), refreshList()))
+                    .catch((e) => alert((e as Error).message)),
+              } as MenuItem,
+            ]
+          : []),
         { label: pinned ? "Unpin" : "Pin", icon: <StarIcon size={14} />, onSelect: () => togglePin("pinnedSessions", s.sessionId) },
         {
           label: "Rename…",

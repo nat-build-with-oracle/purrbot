@@ -19,7 +19,7 @@ import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, herdrArgs, moveFromHerdr, PANE } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
-import { createBot, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
+import { botForPath, createBot, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
@@ -452,10 +452,38 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      const fm = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/file$/);
+      if (fm && req.method === "POST") {
+        // file a session under its team bot (by the oracle in its path), so the team workspace lists it
+        const b = (await req.json()) as { workspace?: string };
+        if (sessionWriter(fm[1])) return json({ error: "this session is running somewhere; file it when it is idle" }, 409);
+        const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === fm[1]);
+        const hit = info?.cwd ? botForPath(info.cwd, b.workspace && b.workspace !== "local" ? b.workspace : undefined) : null;
+        if (!hit) return json({ error: "no team workspace has this oracle as a bot" }, 404);
+        await tagSession(fm[1], sessionTag(hit.workspace, hit.bot.id));
+        dlog("session.filed", fm[1], { workspace: hit.workspace, bot: hit.bot.id });
+        return json({ workspace: hit.workspace, bot: hit.bot.id, name: hit.bot.name });
+      }
       if (url.pathname === "/api/herdr/move" && req.method === "POST") {
-        const b = (await req.json()) as { sessionIds?: string[] };
+        // close the herdr panes, then file each session under its team bot (same session id: it continues here)
+        const b = (await req.json()) as { sessionIds?: string[]; workspace?: string };
         const ids = (b.sessionIds ?? []).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 50);
-        return json(traced("moveFromHerdr()", { n: ids.length }, () => moveFromHerdr(ids)));
+        const live = herdrAgents(true);
+        const r = traced("moveFromHerdr()", { n: ids.length }, () => moveFromHerdr(ids));
+        const filed: { sessionId: string; workspace: string; bot: string; name: string }[] = [];
+        for (const m of r.moved) {
+          const cwd = live.find((a) => a.sessionId === m.sessionId)?.cwd ?? "";
+          const hit = botForPath(cwd, b.workspace && b.workspace !== "local" ? b.workspace : undefined);
+          if (!hit) continue;
+          try {
+            await tagSession(m.sessionId, sessionTag(hit.workspace, hit.bot.id));
+            filed.push({ sessionId: m.sessionId, workspace: hit.workspace, bot: hit.bot.id, name: hit.bot.name });
+          } catch (e) {
+            dlog("herdr.move.tag-failed", m.sessionId, String(e));
+          }
+        }
+        dlog("herdr.move.filed", null, filed);
+        return json({ ...r, filed });
       }
       if (url.pathname.startsWith("/api/bots/")) {
         const key = url.searchParams.get("key") ?? "";

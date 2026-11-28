@@ -110,9 +110,24 @@ export const getAuth = (cwd: string) => fetch(`/api/auth?cwd=${encodeURIComponen
 export type HerdrAgent = { sessionId: string; pane: string; hsession?: string; status: string; title: string; name?: string; cwd?: string };
 // Close these sessions' herdr panes so they continue here (panes still working are skipped)
 export const moveFromHerdr = (sessionIds: string[]) =>
-  fetch("/api/herdr/move", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionIds }) }).then((r) =>
-    asJson<{ moved: { sessionId: string; pane: string; hsession: string }[]; skipped: { sessionId: string; reason: string }[] }>(r),
+  fetch("/api/herdr/move", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sessionIds, workspace: localStorage.getItem("purrbot-workspace") ?? undefined }),
+  }).then((r) =>
+    asJson<{
+      moved: { sessionId: string; pane: string; hsession: string }[];
+      skipped: { sessionId: string; reason: string }[];
+      filed: { sessionId: string; workspace: string; bot: string; name: string }[];
+    }>(r),
   );
+// File a session under its team bot (same id; the team workspace then lists it and uses the bot's soul/model/token)
+export const fileSession = (id: string) =>
+  fetch(`/api/sessions/${id}/file`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ workspace: localStorage.getItem("purrbot-workspace") ?? undefined }),
+  }).then((r) => asJson<{ workspace: string; bot: string; name: string }>(r));
 export const getHerdr = () => fetch("/api/herdr").then((r) => asJson<HerdrAgent[]>(r));
 
 export type Writer = { by: "chat" | "terminal" | "herdr"; pane?: string } | null;

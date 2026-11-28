@@ -346,7 +346,11 @@ export function BotTree({
                           hint: [...new Set(live.map((a) => a.hsession ?? ""))].join(", "),
                           onSelect: () =>
                             moveFromHerdr(live.map((a) => a.sessionId)).then((r) =>
-                              alert(`${r.moved.length} moved into purrbot${r.skipped.length ? `\n${r.skipped.length} left in herdr:\n${r.skipped.map((x) => x.reason).join("\n")}` : ""}`),
+                              alert(
+                                `${r.moved.length} moved into purrbot (same sessions, they continue here)` +
+                                  (r.filed?.length ? `\n${r.filed.length} filed under team bots: ${[...new Set(r.filed.map((f) => `${f.name} (${f.workspace})`))].join(", ")}` : "") +
+                                  (r.skipped.length ? `\n${r.skipped.length} left in herdr:\n${r.skipped.map((x) => x.reason).join("\n")}` : ""),
+                              ),
                             ),
                         },
                       ]

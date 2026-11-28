@@ -268,3 +268,19 @@ export function createBot(req: NewBot) {
   const seg = cwd.split("/").reverse().find((x) => x.endsWith("-oracle"));
   return { bot, workspace: ws?.id ?? "local", folder: cwd, key: seg ? `oracle:${seg}` : cwd };
 }
+
+// Which workspace bot a session belongs to, by the oracle it runs: the "<name>-oracle" folder in the session's
+// path (a repo checkout or one of its worktrees) against each bot's folder name or id. The preferred workspace is
+// looked at first; otherwise the first workspace that has the oracle.
+export function botForPath(cwd: string, prefer?: string): { workspace: string; bot: WsBot } | null {
+  const seg = cwd.split("/").find((x) => x.endsWith("-oracle"));
+  if (!seg) return null;
+  const ids = listWorkspaces().map((w) => w.id);
+  const order = prefer && ids.includes(prefer) ? [prefer, ...ids.filter((x) => x !== prefer)] : ids;
+  for (const id of order) {
+    const ws = getWorkspace(id);
+    const bot = ws?.bots.find((b) => b.cwd.replace(/\/+$/, "").split("/").pop() === seg || b.id === seg);
+    if (ws && bot) return { workspace: ws.id, bot };
+  }
+  return null;
+}
