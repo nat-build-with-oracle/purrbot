@@ -240,7 +240,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                   </a>
                   {hasTree && treeOpen ? (
                     // checkouts like herdr's tree: main, then each worktree by its branch; click one for its sessions
-                    <div className={`${teams.length > 1 ? "ml-[33px]" : "ml-[17px]"} border-l border-line pl-1.5`}>
+                    <div className={`${teams.length > 1 ? "ml-[33px]" : "ml-[17px]"} mt-0.5 space-y-0.5 border-l border-line pl-1.5`}>
                       {checkouts.map((c) => {
                         const k = `${b.id}::${c.worktree ?? "(main)"}`;
                         const busy = c.sessions.some((x) => live.has(x.sessionId));
