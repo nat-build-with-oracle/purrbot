@@ -4,7 +4,7 @@ import { type Group, botKeyOf, groupByBot, prettyOracle } from "./bots";
 
 export type Route = { page: "home" } | { page: "session"; id: string } | { page: "new"; cwd: string; auth?: string; bot?: string } | { page: "bot"; key: string } | { page: "wbot"; bot: string } | { page: "workspaces" } | { page: "settings" } | { page: "newbot" } | { page: "awaken"; name: string; folder?: string; all?: boolean; at?: number };
 
-export type View = "chat" | "terminal";
+export type View = "chat" | "terminal" | "herdr";
 
 export type Info = { gateway: string | null; terminals: { key: string; running: boolean }[] };
 

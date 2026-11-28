@@ -25,6 +25,7 @@ import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
 import { SendBar } from "./SendBar";
 import { HerdrPicker } from "./HerdrPicker";
+import { HerdrView } from "./HerdrView";
 import { chime } from "./chime";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
@@ -374,6 +375,7 @@ export function App() {
     if (route.page === "new") setNewCwd(route.cwd || "");
     if (route.page !== "session" && route.page !== "new") setView("chat");
     else if (location.hash.includes("view=terminal")) setView("terminal");
+    else if (location.hash.includes("view=herdr")) setView("herdr");
   }, [route, loadHistory]);
 
   // coming back from the terminal: the TUI may have added turns
@@ -742,6 +744,8 @@ export function App() {
           )
         ) : route.page === "bot" ? (
           <BotPage botKey={route.key} sessions={sessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
+        ) : view === "herdr" ? (
+          <HerdrView sessionId={sessionId} cwd={cwd} />
         ) : view === "terminal" ? (
           <>
             <Suspense fallback={<div className="flex-1 bg-term" />}>

@@ -1,6 +1,6 @@
 import { Segmented } from "./ui";
 import { useState } from "react";
-import { Copy, GitFork, MessagesSquare, Star, TerminalSquare } from "lucide-react";
+import { Copy, GitFork, LayoutGrid, MessagesSquare, Star, TerminalSquare } from "lucide-react";
 import { type HerdrAgent, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { copyText, resumeCommand, shortPath } from "./util";
@@ -17,6 +17,7 @@ export function ViewSwitch({ view, onChange, canTerminal }: { view: View; onChan
       options={[
         { value: "chat", label: "Chat", icon: <MessagesSquare size={14} /> },
         { value: "terminal", label: "Terminal", icon: <TerminalSquare size={14} />, disabled: !canTerminal },
+        { value: "herdr", label: "herdr", icon: <LayoutGrid size={14} /> },
       ]}
     />
   );

@@ -202,3 +202,37 @@ export async function nativeTargets(repo: string | undefined, session: string | 
   out.sort((a, b) => order(a) - order(b) || b.botSpaces.length - a.botSpaces.length || a.name.localeCompare(b.name));
   return { board: false, machine: here, sessions: out, suggested: out.find((t) => t.ok && t.local)?.ref ?? null };
 }
+
+// ── the herdr view: every running herdr session on this machine, its workspaces and the agents in them ──
+export async function herdrLayout(repo: string | undefined, session: string | undefined) {
+  const sl = await hjsonA(["session", "list", "--json"]);
+  const running = ((sl?.sessions ?? []) as { name: string; running: boolean }[]).filter((x) => x.running).map((x) => x.name);
+  const sessions = await Promise.all(
+    running.map(async (hs) => {
+      const [w, a] = await Promise.all([hjsonA([...herdrArgs(hs), "workspace", "list"]), hjsonA([...herdrArgs(hs), "agent", "list"])]);
+      const agents = (a?.result?.agents ?? []) as { agent: string; agent_status?: string; pane_id: string; workspace_id: string; cwd?: string; name?: string; agent_session?: { kind?: string; value?: string } }[];
+      const workspaces = ((w?.result?.workspaces ?? []) as { workspace_id: string; label: string; focused?: boolean; pane_count?: number; tab_count?: number; agent_status?: string; worktree?: { branch?: string; checkout_path?: string; repo_name?: string; is_linked_worktree?: boolean } }[]).map((x) => {
+        const mine = agents.filter((g) => g.workspace_id === x.workspace_id);
+        const cwd = x.worktree?.checkout_path ?? mine[0]?.cwd ?? "";
+        // herdr's workspace list has no branch: ask git (a few ms per checkout)
+        const branch =
+          x.worktree?.branch ??
+          (cwd ? Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"], { stdout: "pipe", stderr: "ignore", timeout: 2000 }).stdout.toString().trim() || null : null);
+        return {
+          id: x.workspace_id,
+          label: x.label,
+          branch,
+          worktree: Boolean(x.worktree?.is_linked_worktree),
+          cwd,
+          panes: x.pane_count ?? mine.length,
+          status: x.agent_status ?? "unknown",
+          focused: Boolean(x.focused),
+          bot: Boolean(repo && (cwd.includes(repo) || x.label === repo || x.worktree?.repo_name === repo)),
+          agents: mine.map((g) => ({ pane: g.pane_id, kind: g.agent, status: g.agent_status ?? "unknown", name: g.name ?? null, sessionId: g.agent_session?.kind === "id" ? (g.agent_session.value ?? null) : null, current: Boolean(session && g.agent_session?.value === session) })),
+        };
+      });
+      return { name: hs, workspaces };
+    }),
+  );
+  return { sessions };
+}

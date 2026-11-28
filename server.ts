@@ -18,7 +18,7 @@ import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
-import { herdrAgents, herdrArgs, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
 import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
@@ -644,6 +644,17 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         // this server's turns, and any other purrbot server's (from the lock files)
         return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      // the herdr tab: the gang's layout in herdr, and "bring it to the front" (WezTerm attached, workspace focused)
+      if (url.pathname === "/api/herdr/layout") {
+        const sid = url.searchParams.get("session") ?? undefined;
+        const cwd = url.searchParams.get("cwd") ?? (sid ? (await listSessions({ limit: 3000 })).find((x) => x.sessionId === sid)?.cwd : undefined);
+        return json(await herdrLayout(cwd?.split("/").find((x) => x.endsWith("-oracle")), sid));
+      }
+      if (url.pathname === "/api/herdr/show" && req.method === "POST") {
+        const b = (await req.json()) as { hsession?: string; workspace?: string };
+        if (!b.hsession || !/^[\w.-]+$/.test(b.hsession) || (b.workspace && !/^\w+$/.test(b.workspace))) return json({ error: "bad herdr session or workspace" }, 400);
+        return json(showInWezterm(b.hsession, b.workspace));
+      }
       // where Fork → run in herdr can go: herdr sessions on this machine (and what is in them), remote machines
       if (url.pathname === "/api/herdr/targets") {
         const sid = url.searchParams.get("session") ?? undefined;
