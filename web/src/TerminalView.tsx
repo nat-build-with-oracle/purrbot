@@ -79,7 +79,7 @@ export function TerminalView({
       ws.onmessage = (e) => {
         if (typeof e.data !== "string") return void term?.write(new Uint8Array(e.data));
         const m = JSON.parse(e.data);
-        if (m.type === "attached") setStatus({ s: "live", fresh: m.fresh, command: m.command.join(" ") });
+        if (m.type === "attached") setStatus({ s: "live", fresh: m.fresh, command: String(m.command) });
         else if (m.type === "exit") setStatus({ s: "exited", code: m.code });
         else if (m.type === "takenover") setStatus({ s: "takenover" });
       };
@@ -92,12 +92,16 @@ export function TerminalView({
     })();
     return () => {
       disposed = true;
-      sock.current?.close();
+      // leaving the Terminal view ends this claude (or detaches from the herdr pane), so Chat is the
+      // only writer again; a page reload instead reattaches within the server's 30 s grace
+      const ws = sock.current;
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "end" }));
+      ws?.close();
       sock.current = null;
       fit?.dispose();
       term?.dispose();
     };
-  }, [sessionId, cwd, dark, generation, pane, auth, takeover]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sessionId, cwd, generation, pane, takeover]); // theme, credentials, model: read once when this terminal starts
 
   useEffect(() => {
     if (!inject) return;

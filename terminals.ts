@@ -6,6 +6,9 @@
 import type { ServerWebSocket, Subprocess, Terminal } from "bun";
 
 const SCROLLBACK = 512 * 1024; // bytes kept for replay
+// A terminal nobody is looking at is ended after this long. A page reload reattaches within it;
+// switching back to Chat ends it at once (the page sends "end"), so no hidden claude keeps the session.
+const ORPHAN_MS = 30_000;
 
 export type TermKey = string; // session id, or "new:<cwd>" for a fresh session
 
@@ -30,6 +33,7 @@ type Term = {
   owner: ServerWebSocket<TermSocketData> | null;
   exitCode: number | null;
   startedAt: number;
+  orphanTimer?: ReturnType<typeof setTimeout>;
 };
 
 const terms = new Map<TermKey, Term>();
@@ -88,6 +92,7 @@ export const termHandlers = {
       t.owner.close(4000, "taken over");
     }
     t.owner = ws;
+    clearTimeout(t.orphanTimer);
     ws.send(JSON.stringify({ type: "attached", fresh, pid: t.proc.pid, command: ws.data.label }));
     for (const chunk of t.buffer) ws.sendBinary(chunk);
     t.terminal.resize(ws.data.cols, ws.data.rows);
@@ -108,10 +113,27 @@ export const termHandlers = {
   },
   close(ws: ServerWebSocket<TermSocketData>) {
     const t = terms.get(ws.data.key);
-    if (t?.owner === ws) t.owner = null; // the process keeps running; reattach replays the buffer
+    if (t?.owner !== ws) return;
+    t.owner = null; // a reload reattaches and replays the buffer; nobody back in 30 s ends it
+    if (t.exitCode === null) t.orphanTimer = setTimeout(() => t.owner === null && t.exitCode === null && t.proc.kill(), ORPHAN_MS);
   },
 };
 
 export function endAll() {
   for (const t of terms.values()) if (t.exitCode === null) t.proc.kill();
+}
+
+// One writer per session: the server asks these before it starts a chat turn or a new terminal.
+export function termRunning(key: TermKey): boolean {
+  const t = terms.get(key);
+  return Boolean(t && t.exitCode === null);
+}
+
+// Send text typed in the Chat view into the running terminal, as if typed there (then Enter).
+export function termType(key: TermKey, text: string): boolean {
+  const t = terms.get(key);
+  if (!t || t.exitCode !== null) return false;
+  t.terminal.write(text);
+  setTimeout(() => t.exitCode === null && t.terminal.write("\r"), 60);
+  return true;
 }

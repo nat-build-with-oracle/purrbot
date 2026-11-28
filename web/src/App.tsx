@@ -21,7 +21,10 @@ import {
   getHerdr,
   getModels,
   getPrefs,
+  getWriter,
   type ModelOption,
+  sendToLive,
+  type Writer,
   type HerdrAgent,
   listSessions,
   loadSession,
@@ -76,6 +79,7 @@ export function App() {
   const [herdr, setHerdr] = useState<HerdrAgent[]>([]);
   const [authOpts, setAuthOpts] = useState<AuthOptions | null>(null);
   const [models, setModels] = useState<ModelOption[] | null>(null);
+  const [writer, setWriter] = useState<Writer>(null);
   const abort = useRef<AbortController | null>(null);
   const clearInject = useCallbackStable(() => setInject(null));
 
@@ -137,6 +141,36 @@ export function App() {
   const sessionId = route.page === "session" ? route.id : null;
   const cwd = route.page === "session" ? (current?.cwd ?? "") : route.page === "new" ? newCwd : "";
   const termLive = Boolean(sessionId && info?.terminals.some((t) => t.key === sessionId && t.running));
+
+  // One writer per session (server-enforced). While a terminal or a herdr pane runs this session,
+  // the Chat view mirrors its JSONL every 2.5 s and the composer types into that process.
+  useEffect(() => {
+    if (!sessionId) return setWriter(null);
+    let stop = false;
+    const tick = async () => {
+      try {
+        const w = await getWriter(sessionId);
+        if (stop) return;
+        setWriter(w);
+        if (w && w.by !== "chat" && view === "chat" && !busy) {
+          const msgs = await loadSession(sessionId);
+          if (!stop) {
+            setItems(fromHistory(msgs));
+            setModel(lastModel(msgs));
+          }
+        }
+      } catch {
+        /* next tick */
+      }
+    };
+    tick();
+    const t = setInterval(tick, 2500);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [sessionId, view, busy]);
+  const liveWriter = writer && writer.by !== "chat" ? writer : null;
   const live = sessionId ? herdr.find((a) => a.sessionId === sessionId) : undefined;
 
   // credentials: remembered per folder; default = the folder's .envrc when it carries Claude auth, else the server env
@@ -207,6 +241,16 @@ export function App() {
   const send = useCallback(
     async (prompt: string) => {
       if (view === "terminal") return setInject(prompt);
+      if (sessionId && liveWriter) {
+        setItems((it) => [...it, { kind: "user", id: `u${Date.now()}`, text: prompt }]);
+        try {
+          const r = await sendToLive(sessionId, prompt);
+          setItems((it) => [...it, { kind: "meta", id: `m${Date.now()}`, text: `Typed into ${r.to}. This view follows its transcript.` }]);
+        } catch (err) {
+          setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
+        }
+        return;
+      }
       const ctrl = new AbortController();
       abort.current = ctrl;
       setBusy(true);
@@ -249,7 +293,7 @@ export function App() {
         refreshList();
       }
     },
-    [view, route, cwd, sessionId, auth, modelChoice, args, refreshList],
+    [view, route, cwd, sessionId, auth, modelChoice, args, refreshList, liveWriter],
   );
 
   return (
@@ -299,7 +343,7 @@ export function App() {
             </>
           )}
           <div className="ml-auto flex items-center gap-2">
-            {route.page !== "home" && route.page !== "bot" && <ViewSwitch view={view} onChange={setView} canTerminal={Boolean(sessionId || cwd)} />}
+            {route.page !== "home" && route.page !== "bot" && <ViewSwitch view={view} onChange={setView} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
             <IconButton label={dark ? "Light theme" : "Dark theme"} onClick={() => setDark(!dark)}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </IconButton>
@@ -354,12 +398,13 @@ export function App() {
               onFolder={setNewCwd}
               model={model}
               busy={busy}
-              disabledReason={
-                live
-                  ? `Live in herdr pane ${live.pane} (${live.status}). Use the Terminal view to talk to it.`
-                  : termLive
-                    ? "This session is open in the Terminal view. End it there to chat here."
-                    : undefined
+              disabledReason={writer?.by === "chat" && !busy ? "A chat turn from another tab is running on this session." : undefined}
+              placeholder={
+                liveWriter
+                  ? `Runs in ${liveWriter.by === "herdr" ? `herdr pane ${liveWriter.pane}` : "the Terminal view"}: your message is typed there`
+                  : route.page === "new"
+                    ? "Start a new session"
+                    : "Reply to this session"
               }
               auth={auth}
               authOptions={authOpts}
@@ -369,7 +414,6 @@ export function App() {
               onModel={setModelChoice}
               args={args}
               onArgs={setArgs}
-              placeholder={route.page === "new" ? "Start a new session" : "Reply to this session"}
               onSend={send}
               onStop={() => abort.current?.abort()}
             />

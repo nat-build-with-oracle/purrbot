@@ -94,3 +94,10 @@ export const getAuth = (cwd: string) => fetch(`/api/auth?cwd=${encodeURIComponen
 
 export type HerdrAgent = { sessionId: string; pane: string; status: string; title: string; name?: string };
 export const getHerdr = () => fetch("/api/herdr").then((r) => asJson<HerdrAgent[]>(r));
+
+export type Writer = { by: "chat" | "terminal" | "herdr"; pane?: string } | null;
+export const getWriter = (id: string) => fetch(`/api/sessions/${id}/writer`).then((r) => asJson<{ writer: Writer }>(r)).then((x) => x.writer);
+export const sendToLive = (id: string, text: string) =>
+  fetch(`/api/sessions/${id}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }).then(
+    (r) => asJson<{ sent: boolean; to: string }>(r),
+  );

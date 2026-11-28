@@ -13,7 +13,7 @@ import { parseArgs } from "./cli";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { herdrAgents, PANE } from "./herdr";
 import { readPrefs, writePrefs } from "./prefs";
-import { endAll, type TermSocketData, termHandlers, termStatus } from "./terminals";
+import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PURRBOT_PORT ?? 4747);
@@ -81,6 +81,10 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
     return json({ error: (e as Error).message }, 400);
   }
   const model = body.model || args.model;
+  if (body.sessionId) {
+    const w = sessionWriter(body.sessionId);
+    if (w) return json({ error: `this session is being written by ${w.by === "herdr" ? `herdr pane ${w.pane}` : w.by}`, writer: w }, 409);
+  }
   const abort = new AbortController();
   req.signal.addEventListener("abort", () => abort.abort());
   const q = query({
@@ -98,6 +102,8 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
     },
   });
 
+  let id = body.sessionId ?? null;
+  if (id) chatBusy.add(id);
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(ctrl) {
@@ -105,6 +111,7 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
       try {
         for await (const m of q) {
           if (m.type === "system" && m.subtype === "init") {
+            if (!id) chatBusy.add((id = m.session_id));
             send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version });
           } else if (m.type === "stream_event") {
             const e = m.event as { type: string; delta?: { type: string; text?: string; thinking?: string } };
@@ -126,6 +133,7 @@ function turn(req: Request, body: { prompt?: string; cwd?: string; sessionId?: s
       } catch (err) {
         send({ type: "error", message: String((err as Error)?.message ?? err) });
       } finally {
+        if (id) chatBusy.delete(id);
         ctrl.close();
       }
     },
@@ -168,6 +176,26 @@ async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
   }
 }
 
+// One writer per session. A chat turn (query with resume) and a terminal (claude --resume) on the same
+// session would both append to its JSONL from their own memory and fork the conversation.
+const chatBusy = new Set<string>();
+function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: string } | null {
+  if (chatBusy.has(id)) return { by: "chat" };
+  if (termRunning(id)) return { by: "terminal" };
+  const live = herdrAgents().find((a) => a.sessionId === id);
+  return live ? { by: "herdr", pane: live.pane } : null;
+}
+
+// Text from the Chat view for a session that a terminal or a herdr pane already runs: type it there.
+async function sendToLive(id: string, text: string) {
+  const w = sessionWriter(id);
+  if (!w || w.by === "chat") return json({ error: w ? "a chat turn is running" : "not live" }, 409);
+  if (w.by === "terminal") return json({ sent: termType(id, text), to: "terminal" });
+  const r = Bun.spawnSync(["herdr", "agent", "prompt", w.pane!, text], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
+  if (r.exitCode !== 0) return json({ error: `herdr agent prompt failed: ${r.stderr.toString().trim().slice(0, 200)}` }, 502);
+  return json({ sent: true, to: `herdr ${w.pane}` });
+}
+
 // Only pages served from this machine may drive the API. A WebSocket has no CORS, so without this
 // any website open in the browser could type into the Claude Code terminal.
 function sameOrigin(req: Request) {
@@ -194,6 +222,8 @@ const server = Bun.serve<TermSocketData>({
         const cols = Number(url.searchParams.get("cols") ?? 100);
         const rows = Number(url.searchParams.get("rows") ?? 30);
         const pane = url.searchParams.get("pane");
+        if (sessionId && chatBusy.has(sessionId))
+          return json({ error: "a chat turn is running on this session; open the terminal when it ends" }, 409);
         let data: TermSocketData;
         if (pane) {
           if (!PANE.test(pane)) return json({ error: "bad pane id" }, 400);
@@ -226,6 +256,12 @@ const server = Bun.serve<TermSocketData>({
         return json(authOptions(dir ? expandDir(dir) : null));
       }
       if (url.pathname === "/api/herdr") return json(herdrAgents());
+      const w = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/(writer|send)$/);
+      if (w && w[2] === "writer") return json({ writer: sessionWriter(w[1]) });
+      if (w && w[2] === "send" && req.method === "POST") {
+        const text = String(((await req.json()) as { text?: string }).text ?? "").trim();
+        return text ? await sendToLive(w[1], text) : json({ error: "empty" }, 400);
+      }
       if (url.pathname === "/api/models") {
         const dir = expandDir(url.searchParams.get("cwd") ?? undefined);
         try {
