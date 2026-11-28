@@ -84,7 +84,7 @@ export function WorkspaceSwitcher() {
         aria-expanded={open}
         className="flex h-[60px] w-full items-center gap-2.5 rounded-lg px-2 text-left hover:bg-raise"
       >
-        <Cat folder="purrbot" size={26} />
+        <img src="/purrbot.png" alt="" width={26} height={26} className="shrink-0 rounded-[24%]" />
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] leading-tight font-semibold">purrbot</span>
           <span className="block truncate text-[12px] leading-tight text-faint">{current.name}</span>
@@ -350,7 +350,7 @@ export function WorkspacesPage() {
                 }`}
               >
                 <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${current ? "bg-bg/15" : "bg-raise"}`}>
-                  {w.kind === "local" ? <Cat folder="purrbot" size={26} /> : <span className="text-[15px] font-bold">{w.bots}</span>}
+                  {w.kind === "local" ? <img src="/purrbot.png" alt="" width={26} height={26} className="shrink-0 rounded-[24%]" /> : <span className="text-[15px] font-bold">{w.bots}</span>}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[15.5px] font-semibold">{w.name}</span>

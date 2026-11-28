@@ -539,7 +539,7 @@ function Empty({ route }: { route: Route }) {
   return (
     <div className="grid min-h-0 flex-1 place-items-center px-6">
       <div className="max-w-[420px] text-center">
-        <Cat folder="purrbot" size={56} />
+        <img src="/purrbot.png" alt="" width={56} height={56} className="shrink-0 rounded-[24%]" />
         <h2 className="mt-4 text-[22px] font-semibold tracking-[-0.01em]">
           {route.page === "new" ? "Start a new session" : "Nothing in this session yet"}
         </h2>
