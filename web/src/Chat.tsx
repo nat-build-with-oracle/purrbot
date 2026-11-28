@@ -122,7 +122,7 @@ function Thinking({ text, live = false, latest = false }: { text: string; live?:
         <div
           ref={box}
           className={`mt-2 border-l-2 border-line pl-4 leading-[1.6] whitespace-pre-wrap text-soft ${
-            manual ? "max-h-[60vh] overflow-y-auto" : "h-[6.4em] overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_1.6em)]"
+            manual ? "max-h-[11em] overflow-y-auto overscroll-contain pr-2 text-[13px]" : "h-[6.4em] overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_1.6em)]"
           }`}
         >
           {text}
