@@ -101,28 +101,31 @@ function useFollow(dep: unknown, on: boolean) {
   return ref;
 }
 
-// Thinking: while Claude writes it, a fixed-height window whose lines roll upward (the page does not grow);
-// folded when done, open on click.
-function Thinking({ text, live = false, latest = false }: { text: string; live?: boolean; latest?: boolean }) {
-  const [manual, setManual] = useState<boolean | null>(null); // a click wins over the automatic open/fold
-  const shown = live || (manual ?? latest);
-  const box = useFollow(text, live || manual === null);
+// Thinking: always folded unless clicked. While Claude writes it, the folded row shows its newest line,
+// so it moves without taking height; a click opens a short scrolling box.
+function Thinking({ text, live = false }: { text: string; live?: boolean; latest?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const shown = open;
+  const box = useFollow(text, live && open);
+  const tail = live ? (text.trim().split("\n").filter(Boolean).pop() ?? "") : "";
   return (
     <div className="text-[13.5px]">
       <button
         type="button"
-        onClick={() => setManual(!shown)}
-        className={`flex items-center gap-1.5 rounded-md ${live ? "text-soft" : "text-faint hover:text-soft"}`}
+        onClick={() => setOpen(!open)}
+        className={`flex max-w-full min-w-0 items-center gap-1.5 rounded-md ${live ? "text-soft" : "text-faint hover:text-soft"}`}
         aria-expanded={shown}
       >
-        <Brain size={14} className={live ? "animate-pulse text-ginger" : ""} /> {live ? "Thinking…" : "Thinking"}
-        <ChevronRight size={13} className={`transition-transform duration-200 ${shown ? "rotate-90" : ""}`} />
+        <Brain size={14} className={`shrink-0 ${live ? "animate-pulse text-ginger" : ""}`} />
+        <span className="shrink-0">{live ? "Thinking…" : "Thinking"}</span>
+        <ChevronRight size={13} className={`shrink-0 transition-transform duration-200 ${shown ? "rotate-90" : ""}`} />
+        {live && !open && tail && <span className="min-w-0 truncate text-[12.5px] text-faint italic">{tail}</span>}
       </button>
       <Fold open={shown}>
         <div
           ref={box}
           className={`mt-2 border-l-2 border-line pl-4 leading-[1.6] whitespace-pre-wrap text-soft ${
-            manual ? "max-h-[11em] overflow-y-auto overscroll-contain pr-2 text-[13px]" : "h-[6.4em] overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_1.6em)]"
+            "max-h-[11em] overflow-y-auto overscroll-contain pr-2 text-[13px]"
           }`}
         >
           {text}
