@@ -75,3 +75,19 @@ export function byWorktree(sessions: SessionInfo[]): { worktree: string | null; 
 
 // Pins written before bots existed hold folder paths; read them as bot keys.
 export const pinKey = (v: string) => (v.startsWith("oracle:") ? v : botKeyOf(v).key);
+
+// A checkout's label, like herdr's tree: the branch of its newest session, shortened by dropping the
+// "-<oracle>-<date>" tail every worktree of a repo shares (meta-video-recap-viral-26nov-thu2026 -> meta-video-recap);
+// without a branch, the worktree folder's name, shortened the same way. owner = the oracle's short name.
+export function checkoutLabel(worktree: string | null, sessions: SessionInfo[], owner = ""): string {
+  const newest = [...sessions].sort((a, b) => b.lastModified - a.lastModified)[0];
+  const raw = newest?.gitBranch || worktree || "main";
+  const own = owner.replace(/[^a-z0-9-]/g, "");
+  let cut = own ? raw.replace(new RegExp(`-${own}(-.*)?$`), "") : raw;
+  cut = cut
+    .replace(/^worktree-/, "")
+    .replace(/-[a-z]+(-issue\d+)?-\d{1,2}[a-z]{3}(-[a-z]{3}\d{4})?$/, "")
+    .replace(/-issue\d+$/, "")
+    .replace(/-\d{4}-?\d{2}-?\d{2}$/, "");
+  return cut || raw;
+}

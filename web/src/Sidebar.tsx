@@ -4,7 +4,7 @@ import { BotMessageSquare, ChevronRight, Folder, GitBranch, MessagesSquare, Plus
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { ago } from "./util";
-import { type Group, botKeyOf, byWorktree, groupByBot, worktreeOf } from "./bots";
+import { type Group, botKeyOf, byWorktree, checkoutLabel, groupByBot, worktreeOf } from "./bots";
 import { go, plainFolders, statusOf, titleOf } from "./lib";
 import { NavItem, PinButton, Segmented } from "./ui";
 import { useWorkspace, WorkspaceSwitcher, WorkspaceTree } from "./workspace";
@@ -413,7 +413,7 @@ export function BotTree({
                         title={`${t.worktree}\n${t.sessions[0].cwd} · ${ts.label}`}
                       >
                         <span className={`size-1.5 shrink-0 rounded-full ${ts.label === "not running" ? "bg-line" : "bg-[#4cae6a]"}`} />
-                        <span className={`min-w-0 flex-1 truncate text-[12.5px] ${wtHere ? "" : "text-soft"}`}>{shortWorktree(t.worktree ?? "", name.replace(/-oracle$/, ""))}</span>
+                        <span className={`min-w-0 flex-1 truncate text-[12.5px] ${wtHere ? "" : "text-soft"}`}>{checkoutLabel(t.worktree, t.sessions, name.replace(/-oracle$/, ""))}</span>
                         <span className={`text-[11px] tabular ${wtHere ? "" : "text-faint"}`}>{t.sessions.length}</span>
                       </div>
                       {tOpen && sessionRows(t.sessions, "pl-6")}

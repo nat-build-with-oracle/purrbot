@@ -18,6 +18,7 @@ import {
 } from "./api";
 import { BotAvatar, useTint } from "./identity";
 import { statusOf, titleOf } from "./lib";
+import { byWorktree, checkoutLabel } from "./bots";
 import { SessionList } from "./SessionList";
 import { Cat } from "./cat";
 import { Section } from "./ui";
@@ -177,7 +178,10 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
               bots.map((b) => {
                 const mine = sessions.filter((s) => s.tag === `${tagPrefix(ws.id)}${b.id}`);
                 const st = statusOf(mine, herdr);
+                const checkouts = byWorktree(mine);
+                const owner = (b.cwd.split("/").pop() ?? "").replace(/-oracle$/, "");
                 return (
+                  <div key={b.id}>
                   <a
                     key={b.id}
                     href={`#/wbot/${b.id}`}
@@ -190,6 +194,47 @@ export function WorkspaceTree({ sessions, herdr, filter, activeBot, activeSessio
                     {b.chief && <Crown size={12} className="shrink-0 text-ginger" aria-label="chief" />}
                     {mine.length > 0 && <span className={`text-[11px] tabular ${b.id === activeBot ? "text-bg/75" : "text-faint"}`}>{mine.length}</span>}
                   </a>
+                  {checkouts.length > 1 || checkouts.some((c) => c.worktree) ? (
+                    // checkouts like herdr's tree: main, then each worktree by its branch; click one for its sessions
+                    <div className={`${teams.length > 1 ? "ml-[33px]" : "ml-[17px]"} border-l border-line pl-1.5`}>
+                      {checkouts.map((c) => {
+                        const k = `${b.id}::${c.worktree ?? "(main)"}`;
+                        const cOpen = open[k] ?? c.sessions.some((x) => x.sessionId === activeSession);
+                        const busy = c.sessions.some((x) => live.has(x.sessionId));
+                        const label = c.worktree === null ? (c.sessions[0]?.gitBranch || "main") : checkoutLabel(c.worktree, c.sessions, owner);
+                        return (
+                          <div key={k}>
+                            <button
+                              type="button"
+                              onClick={() => setOpen({ ...open, [k]: !cOpen })}
+                              aria-expanded={cOpen}
+                              title={`${c.sessions[0]?.gitBranch ?? ""}\n${c.sessions[0]?.cwd ?? ""}`}
+                              className="flex w-full items-center gap-2 rounded-md py-1 pr-2 pl-2 text-left hover:bg-raise"
+                            >
+                              <span className={`size-1.5 shrink-0 rounded-full ${busy ? "bg-[#4cae6a]" : "bg-line"}`} />
+                              <span className={`min-w-0 flex-1 truncate text-[12.5px] ${c.worktree === null ? "font-mono text-faint" : "text-soft"}`}>{label}</span>
+                              <span className="text-[11px] text-faint tabular">{c.sessions.length}</span>
+                            </button>
+                            {cOpen &&
+                              [...c.sessions]
+                                .sort((x, y) => y.lastModified - x.lastModified)
+                                .map((x) => (
+                                  <a
+                                    key={x.sessionId}
+                                    href={`#/s/${x.sessionId}`}
+                                    onContextMenu={(e) => menu.open(e, actions.forSession(x))}
+                                    className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-6 text-[12.5px] ${x.sessionId === activeSession ? "bg-ink text-bg" : "text-soft hover:bg-raise hover:text-ink"}`}
+                                  >
+                                    <span className="min-w-0 flex-1 truncate">{titleOf(x)}</span>
+                                    <span className={`shrink-0 text-[11px] tabular ${x.sessionId === activeSession ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
+                                  </a>
+                                ))}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  </div>
                 );
               })}
           </div>
