@@ -585,9 +585,14 @@ function Sidebar({
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // Bots: oracles and repos with their worktrees. Folders: one row per folder, newest first, nothing merged.
-  const [mode, setMode] = useState<"bots" | "folders">(() =>
-    localStorage.getItem("purrbot-sidebar") === "folders" ? "folders" : "bots",
+  const [mode, setMode] = useState<"bots" | "folders" | "sessions">(() => {
+    const m = localStorage.getItem("purrbot-sidebar");
+    return m === "folders" || m === "sessions" ? m : "bots";
+  });
+  const [order, setOrder] = useState<"updated" | "created">(() =>
+    localStorage.getItem("purrbot-session-order") === "created" ? "created" : "updated",
   );
+  useEffect(() => localStorage.setItem("purrbot-session-order", order), [order]);
   useEffect(() => localStorage.setItem("purrbot-sidebar", mode), [mode]);
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -622,7 +627,7 @@ function Sidebar({
       </nav>
       <div className="mt-5 flex items-center justify-between px-5 text-[12.5px] font-medium text-faint">
         <div role="tablist" aria-label="Group sessions by" className="flex rounded-lg bg-raise p-0.5">
-          {(["bots", "folders"] as const).map((m) => (
+          {(["bots", "folders", "sessions"] as const).map((m) => (
             <button
               key={m}
               type="button"
@@ -631,7 +636,7 @@ function Sidebar({
               onClick={() => setMode(m)}
               className={`rounded-md px-2.5 py-0.5 text-[12px] font-medium ${mode === m ? "bg-bg text-ink shadow-[0_1px_2px_rgb(0_0_0/0.1)]" : "text-faint hover:text-ink"}`}
             >
-              {m === "bots" ? "Bots" : "Folders"}
+              {m === "bots" ? "Bots" : m === "folders" ? "Folders" : "Sessions"}
             </button>
           ))}
         </div>
@@ -672,7 +677,19 @@ function Sidebar({
         {error && <p className="px-3 py-2 text-[13px] text-danger">Could not list sessions: {error}</p>}
         {!sessions && !error && <p className="px-3 py-2 text-[13px] text-faint">Loading sessions…</p>}
         {sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
-        {mode === "bots" ? (
+        {mode === "sessions" ? (
+          <SessionFlat
+            sessions={(sessions ?? []).filter(
+              (s) => !filter.trim() || titleOf(s).toLowerCase().includes(filter.trim().toLowerCase()) || (s.cwd ?? "").toLowerCase().includes(filter.trim().toLowerCase()),
+            )}
+            order={order}
+            setOrder={setOrder}
+            activeId={activeId}
+            liveIds={liveIds}
+            prefs={prefs}
+            onPin={onPin}
+          />
+        ) : mode === "bots" ? (
           <BotTree
             activeCwd={activeCwd ?? ""}
             groups={groups}
@@ -1282,6 +1299,73 @@ function BotTree({
               );
             })}
           </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Sessions mode: every session, one row each, by last update or by creation; each row says both times.
+function SessionFlat({
+  sessions,
+  order,
+  setOrder,
+  activeId,
+  liveIds,
+  prefs,
+  onPin,
+}: {
+  sessions: SessionInfo[];
+  order: "updated" | "created";
+  setOrder: (o: "updated" | "created") => void;
+  activeId: string | null;
+  liveIds: Set<string>;
+  prefs: Prefs;
+  onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
+}) {
+  const created = (s: SessionInfo) => s.createdAt ?? s.lastModified;
+  const list = [...sessions].sort((a, b) => (order === "updated" ? b.lastModified - a.lastModified : created(b) - created(a)));
+  return (
+    <div>
+      <div className="flex items-center gap-1 px-2 pt-1 pb-2 text-[12px] text-faint">
+        Sort by
+        {(["updated", "created"] as const).map((o) => (
+          <button
+            key={o}
+            type="button"
+            onClick={() => setOrder(o)}
+            className={`rounded-md px-2 py-0.5 font-medium ${order === o ? "bg-raise text-ink" : "hover:text-ink"}`}
+          >
+            {o === "updated" ? "last update" : "created"}
+          </button>
+        ))}
+      </div>
+      {list.slice(0, 300).map((s) => {
+        const bot = botKeyOf(s.cwd);
+        const wt = worktreeOf(s.cwd);
+        const c = created(s);
+        const edited = s.lastModified - c > 60_000;
+        return (
+          <a
+            key={s.sessionId}
+            href={`#/s/${s.sessionId}`}
+            className={`group block rounded-md px-2 py-1.5 ${s.sessionId === activeId ? "bg-ink text-bg" : "hover:bg-raise"}`}
+          >
+            <span className="flex items-center gap-2">
+              {liveIds.has(s.sessionId) && <span className="size-1.5 shrink-0 rounded-full bg-[#4cae6a]" title="Live in a herdr pane" />}
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{titleOf(s)}</span>
+              <PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />
+            </span>
+            <span className={`flex items-center gap-1.5 text-[11.5px] tabular ${s.sessionId === activeId ? "text-bg/75" : "text-faint"}`}>
+              <span className="min-w-0 truncate">
+                {bot.name}
+                {wt ? ` · ${wt}` : ""}
+              </span>
+              <span className="ml-auto shrink-0" title={`created ${new Date(c).toLocaleString()} · updated ${new Date(s.lastModified).toLocaleString()}`}>
+                {order === "created" ? `created ${ago(c)}${edited ? ` · upd ${ago(s.lastModified)}` : ""}` : `upd ${ago(s.lastModified)}`}
+              </span>
+            </span>
+          </a>
         );
       })}
     </div>
