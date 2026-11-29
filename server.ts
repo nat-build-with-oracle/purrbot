@@ -1029,6 +1029,15 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const running = herdrSessions();
           const hs = slept && running.includes(slept) ? slept : b.session && running.includes(b.session) ? b.session : running[0];
           if (!hs) return { ...l, did: "no herdr session is running" };
+          // a Discord bot body: its own launch script brings the bot key (from pass) and its exact flags. herdr-sleep's
+          // card does not carry the key, and a bot woken from it came up with the Discord plugin failed (pigment on white,
+          // 2026-11-29, found by white's agent). Same rule as laris-team tools/space-sleep.sh: RESUME=1 <launch.sh>.
+          const launch = [join(b.cwd, ".discord", "launch.sh"), join(b.cwd, "discord", "launch.sh")].find((f) => existsSync(f));
+          if (launch) {
+            const ran = runInHerdr(hs, b.cwd, b.name, `RESUME=1 '${launch}'`);
+            dlog("team.wake", null, { bot: b.id, via: "launch.sh", ...ran });
+            return { ...l, did: `woke with its launch script (Discord bot key) in ${hs}`, pane: ran.pane };
+          }
           const card = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "list"], { stdout: "pipe", stderr: "pipe", timeout: 8000 }).stdout.toString();
           const row = card.split("\n").find((x) => x.startsWith(`${label(b)} `) && /\basleep\b/.test(x));
           const cardSid = row?.trim().split(/\s+/)[2] ?? "";
