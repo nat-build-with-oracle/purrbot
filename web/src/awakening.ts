@@ -2,7 +2,7 @@
 // session, like /awaken: the bot talks first and asks its human, then works with its tools in its own folder;
 // then its brain is built. The scene (AwakenScene) follows the progress and bursts when everything is done.
 import { useState } from "react";
-import { buildBrain, runTurn, type TurnEvent } from "./api";
+import { answerApproval, buildBrain, runTurn, type TurnEvent } from "./api";
 import type { AwakenLine } from "./Awaken";
 import { toolSummary } from "./transcript";
 
@@ -44,6 +44,20 @@ export function useAwakening() {
         step();
       } else if (e.type === "result") push({ kind: e.subtype === "success" ? "sys" : "err", text: `${e.subtype} · ${e.turns} turns · ${Math.round((Date.now() - started) / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}` });
       else if (e.type === "error") push({ kind: "err", text: e.message });
+      // a tool that needs permission (a folder set to Ask me): the card shows in the scene, or the awakening
+      // would wait forever on a card nobody can see
+      else if (e.type === "approval") {
+        const ap = e as unknown as { id: string; tool: string; input?: unknown };
+        push({ kind: "sys", text: `asks permission: ${ap.tool}` });
+        setAsk({
+          text: `${b.name} wants to run ${ap.tool}: ${toolSummary(ap.tool, ap.input).slice(0, 220)}`,
+          choices: ["Allow", "Always allow", "Deny"],
+          onAnswer: (a) => {
+            setAsk(null);
+            void answerApproval(ap.id, a === "Allow" || a === "Always allow", a === "Always allow").catch(() => {});
+          },
+        });
+      } else if (e.type === "approval_done") setAsk(null);
     };
     const base = { cwd: b.folder, model: b.model || undefined, auth: b.token ? `token:${b.token}` : undefined, permissionMode: "acceptEdits" as const, ...(b.workspace && b.workspace !== "local" && b.botId ? { workspace: b.workspace, bot: b.botId } : {}) };
     const who = [b.title ? `Your title: ${b.title}.` : "", b.soul ? `Your soul (who you are):\n${b.soul}` : ""].filter(Boolean).join("\n");
