@@ -256,6 +256,9 @@ async function turn(
     const t = getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot)?.token;
     if (t) body.auth = `token:${t}`;
   }
+  // still none (the CLI, a hub call): Settings' default credentials, as the web composer does. Without it a purrbot with
+  // its own HOME answered "Not logged in · Please run /login" to `purrbot ask` (demo, 2026-11-29)
+  if (!body.auth && readConfig().defaultAuth) body.auth = readConfig().defaultAuth;
   let env: Record<string, string>;
   let args: ReturnType<typeof parseArgs>;
   try {
