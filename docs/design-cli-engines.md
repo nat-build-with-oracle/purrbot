@@ -64,3 +64,13 @@ Status: plan, 2026-11-29. Both CLIs tested for real (two turns each, the second 
 ```
 
 Both CLIs keep the conversation in a jsonl file named by the session id, and `--resume <id>` continues it with the same id. So purrbot can drive them the way it drives the SDK today: one child process per turn, events parsed from stdout, the id taken from the first line. What -p cannot do is ask a person for approval mid-turn, so these engines run with a permission mode set up front. omp keeps its sessions in its own store, which the sidebar does not read yet.
+
+## Built (2026-11-29): a + b
+
+- Engine `cli` in Settings (and `engine: "cli"` on a single `/api/turn`): `cli-claude.ts` spawns
+  `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
+  --permission-mode <mode> [--resume <id>] [--model] [--append-system-prompt]`, writes the user message
+  (text or image blocks) on stdin, and yields the JSON lines into the same turn loop as the SDK.
+- Tested through purrbot: turn 1 `CLI-PONG.` (new id d13b8628), turn 2 with `--resume d13b8628` answered
+  `banana`, Stop killed the child (1 process before, 0 after, result `error_during_execution`).
+- Not built yet: per-bot engine (c/d/e of the plan, and omp).

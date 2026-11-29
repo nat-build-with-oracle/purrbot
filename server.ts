@@ -18,6 +18,7 @@ import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
+import { cliTurn } from "./cli-claude";
 import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
@@ -302,11 +303,28 @@ async function turn(
   };
   // engine: "pool" (default) keeps this session's process warm for 5 min after the turn; "oneshot" = one per turn.
   // A debug turn always runs one-shot (its debug file belongs to one process).
-  const engine = (readConfig().engine ?? "pool") === "oneshot" || debugOn ? "oneshot" : "pool";
+  // "cli": the plain `claude -p` command (cli-claude.ts), one process per turn, approvals by permission mode only
+  const cfgEngine = (body as { engine?: string }).engine ?? readConfig().engine ?? "pool"; // a turn may ask for one (tests, hub)
+  const engine = cfgEngine === "cli" ? "cli" : cfgEngine === "oneshot" || debugOn ? "oneshot" : "pool";
   const warmKey = JSON.stringify({ cwd, model: model ?? "", permissionMode, auth: body.auth ?? "", append, extra: args.extraArgs, bot: wsBot?.id ?? "" });
   let warm: Warm | null = null;
   let q: AsyncIterable<SDKMessage>;
-  if (engine === "pool") {
+  if (engine === "cli") {
+    q = cliTurn({
+      bin: CLAUDE ?? "claude",
+      cwd,
+      env,
+      content: attachments.length ? contentFor(prompt, attachments) : prompt,
+      resume: body.sessionId ?? null,
+      model,
+      permissionMode,
+      append,
+      extraArgs: args.extraArgs,
+      signal: abort.signal,
+      onStderr,
+      log: body.sessionId ?? null,
+    });
+  } else if (engine === "pool") {
     warm = takeWarm(body.sessionId, warmKey);
     const reused = Boolean(warm);
     warm ??= openWarm(warmKey, baseOptions as never);

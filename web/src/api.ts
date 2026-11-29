@@ -214,7 +214,7 @@ export type Config = {
   charterPath?: string;
   teamFilePath?: string;
   orphanSeconds?: number;
-  engine?: "pool" | "oneshot";
+  engine?: "pool" | "oneshot" | "cli";
 };
 export const getConfig = () => fetch("/api/config").then((r) => asJson<Config>(r));
 export const putConfig = (c: Config) =>

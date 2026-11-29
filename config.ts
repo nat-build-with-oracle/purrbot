@@ -13,7 +13,7 @@ export type Config = {
   teamFilePath?: string; // default team file for Import
   orphanSeconds?: number; // a terminal nobody watches is ended after this long
   defaultPermission?: string; // "default" (ask) | "acceptEdits" | "bypassPermissions" (skip all) for folders with none set
-  engine?: "pool" | "oneshot"; // pool (default): keep a session's claude warm 5 min after a turn; oneshot: one process per turn
+  engine?: "pool" | "oneshot" | "cli"; // pool (default): keep a session's claude warm 5 min after a turn; oneshot: one process per turn; cli: plain `claude -p` per turn
 };
 
 const FILE = join(homedir(), ".config", "purrbot", "config.json");
@@ -35,7 +35,7 @@ export function writeConfig(input: unknown): Config {
     if (k === "orphanSeconds") {
       if (typeof v === "number" && v >= 5 && v <= 3600) next.orphanSeconds = Math.round(v);
     } else if (k === "engine") {
-      if (v === "pool" || v === "oneshot") next.engine = v;
+      if (v === "pool" || v === "oneshot" || v === "cli") next.engine = v;
     } else if (typeof v === "string" && v.trim()) (next as Record<string, string>)[k] = v.trim().slice(0, 1000);
   }
   if (next.claudePath && !existsSync(next.claudePath)) throw new Error(`no such file: ${next.claudePath}`);
