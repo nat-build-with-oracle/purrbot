@@ -97,7 +97,7 @@ export function TeamPage() {
                   </p>
                   <p className="text-[13px] text-soft">{b.title}</p>
                   <p className="mt-0.5 font-mono text-[11.5px] text-faint">
-                    {l?.machine ?? b.machine ?? "this machine"} · {l?.awake ? `${l.herdr} ${l.pane} · ${l.status}` : `asleep${b.session ? ` · session ${b.session}` : ""}`}
+                    {l?.machine ?? b.machine ?? "this machine"} · {l?.awake ? [l.pane ? `${l.herdr ?? ""} ${l.pane}`.trim() : null, l.status].filter(Boolean).join(" · ") : `asleep${b.session ? ` · session ${b.session}` : ""}`}
                     {b.token ? ` · token ${b.token}` : ""}
                   </p>
                   {l?.awake && b.session && l.liveSession && b.session !== l.liveSession && (
