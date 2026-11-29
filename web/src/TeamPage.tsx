@@ -6,7 +6,9 @@
 //   Close  put it to sleep (herdr-sleep: transcript kept, a wake card written)
 import { useCallback, useEffect, useState } from "react";
 import { GitCommitHorizontal, MessagesSquare, Moon, Power, RefreshCw, SquareTerminal, UserPlus } from "lucide-react";
-import { BotAvatar } from "./identity";
+import { BotAvatar, useTint } from "./identity";
+import { Crown } from "lucide-react";
+import type { WsBot } from "./api";
 import { useWorkspace } from "./workspace";
 import { shortPath } from "./util";
 
@@ -17,6 +19,7 @@ export function TeamPage() {
   const [live, setLive] = useState<Record<string, Live>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [prefill, setPrefill] = useState<Prefill | null>(null);
   const load = useCallback(async () => {
     if (!ws || wsId === "local") return;
     const r = await fetch(`/api/workspaces/${wsId}/live`);
@@ -60,7 +63,7 @@ export function TeamPage() {
             <p className="text-[13px] font-medium tracking-wide text-faint uppercase">Team charter</p>
             <h2 className="text-[40px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
             <p className="mt-2 text-[14.5px] text-soft tabular">
-              {rows.length} members · <span className="font-semibold text-[#3f9a5a]">{awake} awake</span> · {rows.length - awake} asleep
+              {rows.length} {rows.length === 1 ? "member" : "members"} · <span className="font-semibold text-[#3f9a5a]">{awake} awake</span> · {rows.length - awake} asleep
               {ws.source.type !== "manual" && <span className="ml-2 font-mono text-[12.5px] text-faint">{shortPath(ws.source.path)}</span>}
             </p>
           </div>
@@ -82,55 +85,13 @@ export function TeamPage() {
         </div>
         {note && <p className="mt-4 rounded-xl border border-line bg-side px-4 py-3 text-[13.5px] text-soft">{note}</p>}
 
-        <div className="mt-8 overflow-hidden rounded-2xl border border-line">
-          {rows.map((b, i) => {
-            const l = live[b.id];
-            return (
-              <div key={b.id} className={`flex flex-wrap items-center gap-4 px-5 py-4 ${i ? "border-t border-line" : ""}`}>
-                <span className="relative shrink-0">
-                  <BotAvatar of={b.cwd} size={42} />
-                  <span className={`absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full ring-2 ring-bg ${l?.awake ? (l.status === "working" ? "bg-[#3f9a5a] animate-pulse" : "bg-[#3f9a5a]") : "bg-[#9a948a]"}`} />
-                </span>
-                <div className="min-w-[220px] flex-1">
-                  <p className="text-[15.5px] font-semibold">
-                    {b.name} {b.chief && <span className="ml-1 rounded-full bg-ginger-fill/20 px-2 py-0.5 text-[11px] font-semibold text-ginger">lead</span>}
-                  </p>
-                  <p className="text-[13px] text-soft">{b.title}</p>
-                  <p className="mt-0.5 font-mono text-[11.5px] text-faint">
-                    {l?.machine ?? b.machine ?? "this machine"} · {l?.awake ? [l.pane ? `${l.herdr ?? ""} ${l.pane}`.trim() : null, l.status].filter(Boolean).join(" · ") : `asleep${b.session ? ` · session ${b.session}` : ""}`}
-                    {b.token ? ` · token ${b.token}` : ""}
-                  </p>
-                  {l?.awake && b.session && l.liveSession && b.session !== l.liveSession && (
-                    <p className="mt-0.5 text-[11.5px] text-[#c4600e]" title="The charter names one herdr session, the bot runs in another. Fix the charter or move the bot.">
-                      charter says session {b.session} · live in {l.liveSession}
-                    </p>
-                  )}
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <button type="button" onClick={() => chat(b.cwd, l?.session ?? null, l?.peer)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">
-                    <MessagesSquare size={14} /> Chat
-                  </button>
-                  {l?.awake && l.session && l.pane && (
-                    <button type="button" onClick={() => (l.peer ? window.open(`${l.peer}/#/s/${l.session}?view=terminal`, "_blank", "noopener") : (location.hash = `#/s/${l.session}?view=terminal`))} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink" title={`Watch its herdr pane ${l.pane} live here (the same pane, nothing restarts)`}>
-                      <SquareTerminal size={14} /> Watch
-                    </button>
-                  )}
-                  {(l?.awake ? (
-                      <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/sleep`)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink disabled:opacity-50" title="Close its herdr pane (transcript kept, wake card written)">
-                        <Moon size={14} /> {busy === b.id ? "…" : "Close"}
-                      </button>
-                    ) : (
-                      <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/wake`)} className="flex items-center gap-1.5 rounded-lg bg-ginger-fill px-3 py-1.5 text-[13px] font-semibold text-ginger-ink disabled:opacity-50" title="Open it in its herdr session and keep it running">
-                        <SquareTerminal size={14} /> {busy === b.id ? "…" : "Open in herdr"}
-                      </button>
-                    ))}
-                  {l?.local === false && <span className="text-[11.5px] text-faint" title="Open / Close go to the purrbot on that machine (PURRBOT_PEERS)">via {l.machine}</span>}
-                </div>
-              </div>
-            );
-          })}
+        <div className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-4">
+          {rows.map((b) => (
+            <MemberCard key={b.id} b={b} l={live[b.id]} busy={busy} act={act} chat={chat} />
+          ))}
         </div>
-        {ws.source.type === "charter" && <AddMember wsId={wsId} onDone={setNote} />}
+        <AlsoHere session={rows.map((b) => b.session).find(Boolean) ?? null} memberDirs={rows.map((b) => b.cwd)} onAdd={(x) => setPrefill(x)} />
+        {ws.source.type === "charter" && <AddMember key={prefill?.body ?? "new"} wsId={wsId} onDone={setNote} prefill={prefill} />}
         <AuditList />
         <p className="mt-4 text-[12.5px] text-faint">
           Chat works whether a member is awake or asleep. Open keeps it running in herdr for long work; Close puts it back to sleep, so nothing sits in RAM. Worktrees are yours: this page works per session only.
@@ -170,9 +131,10 @@ function AuditList() {
 
 // Charter build (Nat 2026-11-29: "ตอนสร้าง bot ใหม่มันก็ต้องไปอัปเดตใน Charter File ด้วย ... จะได้ migrate ไปมาหรือ commit ได้").
 // The new member is committed to the charter on a branch of its own (nothing pushed); push / PR it to make it everyone's.
-function AddMember({ wsId, onDone }: { wsId: string; onDone: (s: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: "", role: "", body: "", machine: "", token: "" });
+type Prefill = { name: string; body: string; machine: string };
+function AddMember({ wsId, onDone, prefill }: { wsId: string; onDone: (s: string) => void; prefill?: Prefill | null }) {
+  const [open, setOpen] = useState(Boolean(prefill));
+  const [f, setF] = useState({ name: prefill?.name ?? "", role: "", body: prefill?.body ?? "", machine: prefill?.machine ?? "", token: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
@@ -222,6 +184,136 @@ function AddMember({ wsId, onDone }: { wsId: string; onDone: (s: string) => void
         <button type="button" onClick={() => setOpen(false)} className="rounded-full border border-line px-4 py-2 text-[14px] text-soft hover:text-ink">
           Cancel
         </button>
+      </div>
+    </div>
+  );
+}
+
+// One member as a card, the same look as the Bots page (Nat 2026-11-29: "UI อันนี้มันดีนะ แต่ของเราทำไมไม่ดี"):
+// a band in the avatar's color with the avatar big on it and its state, who it is, then the three actions.
+function MemberCard({ b, l, busy, act, chat }: {
+  b: WsBot;
+  l: Live | undefined;
+  busy: string | null;
+  act: (what: string, path: string) => Promise<void>;
+  chat: (cwd: string, session: string | null, peer?: string | null) => void;
+}) {
+  const tint = useTint(b.cwd) ?? "var(--ginger-fill)";
+  const awake = Boolean(l?.awake);
+  const drift = awake && b.session && l?.liveSession && b.session !== l.liveSession;
+  return (
+    <div
+      style={{ "--tint": tint } as React.CSSProperties}
+      className={`flex flex-col overflow-hidden rounded-3xl border border-[color-mix(in_oklab,var(--tint)_28%,var(--line))] bg-bg ${awake ? "" : "[&_.member-face]:opacity-60 [&_.member-face]:grayscale-[0.5]"}`}
+    >
+      <a href={`#/wbot/${b.id}`} className="group relative grid h-[132px] place-items-center bg-[radial-gradient(120%_90%_at_50%_0%,color-mix(in_oklab,var(--tint)_38%,var(--bg)),color-mix(in_oklab,var(--tint)_16%,var(--bg)))]">
+        <BotAvatar of={b.cwd} size={104} className="member-face drop-shadow-[0_10px_14px_color-mix(in_oklab,var(--tint)_45%,transparent)] transition duration-200 group-hover:scale-105" />
+        {b.chief && (
+          <span className="absolute top-3 left-3 flex items-center gap-1 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-semibold text-ginger">
+            <Crown size={11} /> Lead
+          </span>
+        )}
+        <span className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium text-soft">
+          <span className={`size-2 rounded-full ${awake ? (l?.status === "working" ? "animate-pulse bg-[#3f9a5a]" : "bg-[#3f9a5a]") : "bg-[#9a948a]"}`} />
+          {awake ? (l?.status === "working" ? "working" : "awake") : "asleep"}
+        </span>
+      </a>
+      <div className="flex flex-1 flex-col gap-1.5 p-5">
+        <p className="truncate text-[17px] leading-tight font-semibold">{b.name}</p>
+        <p className="truncate text-[13px] text-faint">{b.title}</p>
+        <p className="mt-1 truncate font-mono text-[11.5px] text-faint" title="machine · herdr session · Claude token">
+          {l?.machine ?? b.machine ?? "this machine"}
+          {awake && l?.pane ? ` · ${`${l.herdr ?? ""} ${l.pane}`.trim()}` : b.session ? ` · session ${b.session}` : ""}
+          {b.token ? ` · ${b.token}` : ""}
+        </p>
+        {drift && (
+          <p className="text-[11.5px] text-[#c4600e]" title="The charter names one herdr session, the bot runs in another. Fix the charter or move the bot.">
+            charter says {b.session}, live in {l?.liveSession}
+          </p>
+        )}
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
+          <button type="button" onClick={() => chat(b.cwd, l?.session ?? null, l?.peer)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">
+            <MessagesSquare size={13} /> Chat
+          </button>
+          {awake && l?.session && l.pane && (
+            <button type="button" onClick={() => (l.peer ? window.open(`${l.peer}/#/s/${l.session}?view=terminal`, "_blank", "noopener") : (location.hash = `#/s/${l.session}?view=terminal`))} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink" title={`Watch its herdr pane ${l.pane} live here (the same pane, nothing restarts)`}>
+              <SquareTerminal size={13} /> Watch
+            </button>
+          )}
+          {awake ? (
+            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/sleep`)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink disabled:opacity-50" title="Close its herdr pane (transcript kept, wake card written)">
+              <Moon size={13} /> {busy === b.id ? "…" : "Close"}
+            </button>
+          ) : (
+            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/wake`)} className="flex items-center gap-1.5 rounded-lg bg-ginger-fill px-2.5 py-1.5 text-[12.5px] font-semibold text-ginger-ink disabled:opacity-50" title="Open it in its herdr session and keep it running">
+              <Power size={13} /> {busy === b.id ? "…" : "Open"}
+            </button>
+          )}
+          {l?.local === false && <span className="text-[11px] text-faint" title="Open / Close go to the purrbot on that machine">via {l.machine}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The charter's herdr session on every machine (white laris-co, m5 laris-co ...) can hold agents that are not members:
+// the team repo itself, a worktree, a bot started by hand (Nat 2026-11-29: "แอด White laris-co เข้ามาในอันนี้ได้ไหม ...
+// มันน่าจะจอยกันได้"). They are shown here, so the session and the charter join up: add one to the charter, or leave it.
+type MAgent = { pane: string; cwd: string; status?: string | null; session?: string | null };
+type Machine = { name?: string; label?: string; agents?: MAgent[] };
+function AlsoHere({ session, memberDirs, onAdd }: { session: string | null; memberDirs: string[]; onAdd: (p: Prefill) => void }) {
+  const [rows, setRows] = useState<{ machine: string; a: MAgent }[]>([]);
+  useEffect(() => {
+    if (!session) return;
+    const load = () =>
+      fetch("/api/machines")
+        .then((r) => (r.ok ? r.json() : []))
+        .then((ms: Machine[]) => {
+          const seen = new Set<string>();
+          const out: { machine: string; a: MAgent }[] = [];
+          for (const m of ms) {
+            const label = m.name ?? m.label ?? "";
+            // "white-laris-co" is white's laris-co session; "white__m5-laris-co" is m5's seen through white: skip relays
+            if (label.includes("__") || !label.endsWith(`-${session}`)) continue;
+            const machine = label.slice(0, -(session.length + 1));
+            for (const a of m.agents ?? []) {
+              const k = `${machine}:${a.pane}`;
+              if (seen.has(k) || memberDirs.some((d) => a.cwd === d || a.cwd.startsWith(`${d}/`))) continue;
+              seen.add(k);
+              out.push({ machine, a });
+            }
+          }
+          setRows(out);
+        })
+        .catch(() => {});
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [session, memberDirs.join("|")]);
+  if (!session || !rows.length) return null;
+  return (
+    <div className="mt-8">
+      <p className="text-[13px] font-semibold text-soft">Also running in herdr session {session}, not in the charter</p>
+      <p className="mt-0.5 text-[12px] text-faint">The team repo, worktrees, bots started by hand. Add one to the charter to make it a member, or leave it as it is.</p>
+      <div className="mt-3 overflow-hidden rounded-xl border border-line">
+        {rows.map(({ machine, a }, i) => {
+          const name = a.cwd.split("/").filter(Boolean).pop() ?? a.cwd;
+          const worktree = /\/wt\/|worktree/.test(a.cwd);
+          return (
+            <div key={`${machine}:${a.pane}`} className={`flex items-center gap-3 px-4 py-2.5 ${i ? "border-t border-line" : ""}`}>
+              <BotAvatar of={a.cwd} size={26} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14px] font-medium">{name}{worktree && <span className="ml-2 text-[11.5px] font-normal text-faint">worktree</span>}</p>
+                <p className="truncate font-mono text-[11.5px] text-faint">{machine} · {a.pane} · {a.status ?? "?"} · {a.cwd}</p>
+              </div>
+              {!worktree && (
+                <button type="button" onClick={() => onAdd({ name: name.toLowerCase().replace(/[^a-z0-9-]/g, "-"), body: a.cwd, machine })} className="flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink">
+                  <UserPlus size={13} /> Add to charter
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

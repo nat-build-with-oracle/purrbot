@@ -25,6 +25,7 @@ import { getConfig, type Config, type WsBot } from "./api";
 import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
 import { SendBar } from "./SendBar";
+import { CommandPalette } from "./CommandPalette";
 import { TeamPage } from "./TeamPage";
 import { HerdrPicker } from "./HerdrPicker";
 import { chime } from "./chime";
@@ -181,12 +182,19 @@ export function App() {
   const { id: wsId, ws, reload: reloadWs } = useWorkspace();
   // ⌘J (Ctrl+J): send one line to a bot's main / all / one worktree (SendBar)
   const [sendBar, setSendBar] = useState(false);
+  // ⌘K (Ctrl+K): the command palette (CommandPalette)
+  const [palette, setPalette] = useState(false);
+  const [paletteNote, setPaletteNote] = useState<string | null>(null);
   const [herdrPick, setHerdrPick] = useState<{ id: string; title: string } | null>(null);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "j") {
         e.preventDefault();
         setSendBar((v) => !v);
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((v) => !v);
       }
     };
     window.addEventListener("keydown", k);
@@ -1084,6 +1092,8 @@ export function App() {
           onDone={() => (refreshList(), getHerdr().then(setHerdr).catch(() => {}))}
         />
       )}
+      {palette && <CommandPalette sessions={sessions} onClose={() => setPalette(false)} onSendBar={() => setSendBar(true)} onNote={(n) => (setPaletteNote(n), setTimeout(() => setPaletteNote((x) => (x === n ? null : x)), 8000))} />}
+      {paletteNote && <div className="fixed bottom-5 left-1/2 z-50 max-w-[80vw] -translate-x-1/2 truncate rounded-full border border-line bg-bg px-4 py-2 text-[13px] text-soft shadow-lg">{paletteNote}</div>}
       {sendBar && ws && ws.bots.length > 0 && <SendBar ws={ws.id} bots={ws.bots} start={wsBot?.id} onClose={() => setSendBar(false)} />}
     </IdentityProvider>
     </ActionsProvider>
