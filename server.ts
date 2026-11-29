@@ -1277,6 +1277,25 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       }
       // Charter build: a new member goes into the charter as a commit on its own branch (charter-write.ts), and into this
       // workspace right away (when its folder exists here). POST {name, role?, body?, machine?, token?}
+      // the charter itself, read-only (Nat 2026-11-29: "it should have team charter file display yaml?"): the team file and
+      // each member's oracles/<name>/config.yaml as they are in the charter repo, with its HEAD commit
+      const cf = url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/charter$/);
+      if (cf && req.method === "GET") {
+        const ws = getWorkspace(cf[1]);
+        if (!ws || ws.source.type !== "charter") return json({ error: "not a charter workspace" }, 400);
+        const root = ws.source.path;
+        const team = readTeams(root).teams.find((t) => t.name === ws.teams[0]?.name);
+        if (!team) return json({ error: "team not found in the charter" }, 404);
+        const files: { path: string; text: string }[] = [];
+        const add = (rel: string) => {
+          const f = join(root, rel);
+          if (existsSync(f) && statSync(f).size < 200_000) files.push({ path: rel, text: readFileSync(f, "utf8") });
+        };
+        add(join("teams", team.file));
+        for (const m of team.members) add(join("oracles", m.name, "config.yaml"));
+        const head = Bun.spawnSync(["git", "-C", root, "log", "-1", "--format=%h %ad %s", "--date=format:%Y-%m-%d %H:%M"], { stdout: "pipe" }).stdout.toString().trim();
+        return json({ repo: root, head, files });
+      }
       const cm = url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/charter\/members$/);
       if (cm && req.method === "POST") {
         const ws = getWorkspace(cm[1]);

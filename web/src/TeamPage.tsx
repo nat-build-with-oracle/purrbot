@@ -98,6 +98,7 @@ export function TeamPage() {
         </div>
         <AlsoHere session={rows.map((b) => b.session).find(Boolean) ?? null} memberDirs={rows.map((b) => b.cwd)} onAdd={(x) => setPrefill(x)} />
         {ws.source.type === "charter" && <AddMember key={prefill?.body ?? "new"} wsId={wsId} onDone={(n) => (setNote(n), reloadWs())} prefill={prefill} />}
+        {ws.source.type === "charter" && <CharterFiles wsId={wsId} />}
         <AuditList />
         <p className="mt-4 text-[12.5px] text-faint">
           Chat works whether a member is awake or asleep. Open keeps it running in herdr for long work; Close puts it back to sleep, so nothing sits in RAM. Worktrees are yours: this page works per session only.
@@ -326,6 +327,40 @@ function AlsoHere({ session, memberDirs, onAdd }: { session: string | null; memb
           );
         })}
       </div>
+    </div>
+  );
+}
+
+// The charter as it is (Nat 2026-11-29: "it should have team charter file display yaml?"): the team file and each
+// member's config.yaml, read-only, straight from the charter repo with its HEAD commit. Edits go through git (or Add member).
+function CharterFiles({ wsId }: { wsId: string }) {
+  const [d, setD] = useState<{ repo: string; head: string; files: { path: string; text: string }[] } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [sel, setSel] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    fetch(`/api/workspaces/${wsId}/charter`).then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => {});
+  }, [wsId, open]);
+  return (
+    <div className="mt-8">
+      <button type="button" onClick={() => setOpen(!open)} className="text-[13px] font-semibold text-soft hover:text-ink">
+        {open ? "▾" : "▸"} Charter file (YAML)
+      </button>
+      {open && d && (
+        <div className="mt-2 overflow-hidden rounded-xl border border-line">
+          <p className="border-b border-line bg-side px-3 py-1.5 font-mono text-[11.5px] text-faint">
+            {d.repo} · {d.head}
+          </p>
+          <div className="flex flex-wrap gap-1 border-b border-line px-2 py-1.5">
+            {d.files.map((f, i) => (
+              <button key={f.path} type="button" onClick={() => setSel(i)} className={`rounded-md px-2 py-0.5 font-mono text-[11.5px] ${i === sel ? "bg-ink text-bg" : "text-soft hover:text-ink"}`}>
+                {f.path}
+              </button>
+            ))}
+          </div>
+          <pre className="max-h-[420px] overflow-auto px-4 py-3 font-mono text-[12px] leading-[1.55] text-soft">{d.files[sel]?.text ?? ""}</pre>
+        </div>
+      )}
     </div>
   );
 }
