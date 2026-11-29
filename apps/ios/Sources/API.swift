@@ -75,7 +75,12 @@ final class PurrClient {
     func sessions() async throws -> [SessionInfo] { try await get("/api/sessions?limit=300") }
     func history(_ id: String) async throws -> [HistoryMessage] { try await get("/api/sessions/\(id)") }
     func working() async throws -> [String] { try await get("/api/working") }
-    struct MAgent: Decodable, Hashable, Identifiable { let pane: String; let status: String; let title: String; let cwd: String; let agent: String; var id: String { pane } }
+    /// type a message into the herdr pane that runs this session (server: sendToLive), instead of starting a turn
+    func sendLive(_ id: String, _ text: String) async -> Bool {
+        guard let (_, r) = try? await URLSession.shared.data(for: req("/api/sessions/\(id)/send", method: "POST", body: ["text": text])) else { return false }
+        return (r as? HTTPURLResponse)?.statusCode == 200
+    }
+    struct MAgent: Decodable, Hashable, Identifiable { let pane: String; let status: String; let title: String; let cwd: String; let agent: String; var session: String? = nil; var id: String { pane } }
     struct Machine: Decodable, Identifiable { let label: String; let host: String; let agents: [MAgent]; let ok: Bool; var id: String { label } }
     func machines() async throws -> [Machine] { try await get("/api/machines") }
     func paneText(_ label: String, _ pane: String) async -> String {

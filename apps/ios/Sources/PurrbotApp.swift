@@ -74,7 +74,8 @@ final class ServerStore: ObservableObject {
         }
         if url.scheme == "purrbot", url.host == "machines" { open = OpenRequest(session: "", cwd: "", terminal: false, machine: "*"); return }
         if url.scheme == "purrbot", url.host == "open", let s = q.first(where: { $0.name == "session" })?.value {
-            open = OpenRequest(session: s, cwd: q.first(where: { $0.name == "cwd" })?.value ?? "", terminal: q.contains { $0.name == "terminal" && $0.value == "1" })
+            open = OpenRequest(session: s, cwd: q.first(where: { $0.name == "cwd" })?.value ?? "", terminal: q.contains { $0.name == "terminal" && $0.value == "1" },
+                               pane: q.first(where: { $0.name == "pane" })?.value)   // a session live in a local herdr pane
             return
         }
         if url.scheme == "purrbot", let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "link" })?.value {
@@ -111,7 +112,7 @@ struct RootView: View {
                 } else if r.terminal { NativeTerminalScreen(client: c, title: "Terminal", sessionId: r.session, cwd: r.cwd) }
                 else {
                     NavigationStack {
-                        ChatView(client: c, title: "Session", sessionId: r.session, cwd: r.cwd)
+                        ChatView(client: c, title: "Session", sessionId: r.session, cwd: r.cwd, pane: r.pane)
                             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Done") { store.open = nil } } }
                     }
                 }

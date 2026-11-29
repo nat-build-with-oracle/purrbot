@@ -129,8 +129,8 @@ struct NativeTerminalScreen: View {
 /// The terminal inside the chat page (the web's Terminal view): no header of its own, the page's toggle is the way back.
 struct InlineTerminal: View {
     @StateObject var link: TermLink
-    init(client: PurrClient, sessionId: String?, cwd: String) {
-        _link = StateObject(wrappedValue: TermLink(client: client, sessionId: sessionId, cwd: cwd))
+    init(client: PurrClient, sessionId: String?, cwd: String, pane: String? = nil) {
+        _link = StateObject(wrappedValue: TermLink(client: client, sessionId: sessionId, cwd: cwd, pane: pane))
     }
     var body: some View {
         ZStack(alignment: .topTrailing) {

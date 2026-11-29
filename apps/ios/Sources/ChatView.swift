@@ -34,15 +34,17 @@ struct ChatView: View {
     @State private var view: String = "chat"      // the web's ViewSwitch: "chat" | "terminal"
     @State private var remoteBusy = false          // a turn running from elsewhere (web, another device): /api/working
     var working: Bool { busy || remoteBusy }
-    init(client: PurrClient, title: String, sessionId: String?, cwd: String) {
-        self.client = client; self.title = title; _sessionId = State(initialValue: sessionId); self.cwd = cwd
+    /// a session live in a herdr pane on this computer: chat types into the pane, Terminal attaches to it
+    var pane: String? = nil
+    init(client: PurrClient, title: String, sessionId: String?, cwd: String, pane: String? = nil) {
+        self.client = client; self.title = title; _sessionId = State(initialValue: sessionId); self.cwd = cwd; self.pane = pane
     }
     var body: some View {
         VStack(spacing: 0) {
             header
             Group {
                 if view == "terminal", sessionId != nil {
-                    InlineTerminal(client: client, sessionId: sessionId, cwd: cwd).id("term-" + (sessionId ?? ""))
+                    InlineTerminal(client: client, sessionId: pane == nil ? sessionId : nil, cwd: cwd, pane: pane).id("term-" + (sessionId ?? ""))
                 } else { chatBody }
             }.frame(maxHeight: .infinity)
         }
@@ -56,12 +58,6 @@ struct ChatView: View {
     /// and Stop while the session is working, whoever started the turn
     var header: some View {
         HStack(spacing: 12) {
-            Picker("View", selection: $view) {
-                Label("Chat", systemImage: "message").tag("chat")
-                Label("Terminal", systemImage: "terminal").tag("terminal")
-            }
-            .pickerStyle(.segmented).frame(width: 240)
-            .disabled(sessionId == nil || working)
             if working {
                 HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Working").font(.caption).foregroundStyle(.secondary) }
             }
@@ -70,6 +66,13 @@ struct ChatView: View {
                 Button(role: .destructive) { stop() } label: { Label("Stop", systemImage: "stop.fill").font(.subheadline.weight(.semibold)) }
                     .buttonStyle(.borderedProminent).tint(.red)
             }
+            // on the right (Nat)
+            Picker("View", selection: $view) {
+                Label("Chat", systemImage: "message").tag("chat")
+                Label("Terminal", systemImage: "terminal").tag("terminal")
+            }
+            .pickerStyle(.segmented).frame(width: 240)
+            .disabled(sessionId == nil || (working && pane == nil))   // a herdr pane can always be attached
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Color(red: 0.1, green: 0.1, blue: 0.1))
@@ -173,6 +176,14 @@ struct ChatView: View {
 
     func send() {
         let p = text.trimmingCharacters(in: .whitespacesAndNewlines); guard !p.isEmpty else { return }
+        if pane != nil, let s = sessionId {        // live in herdr: type into the pane, then follow the transcript
+            text = ""; items.append(.user(UUID(), p))
+            Task {
+                if !(await client.sendLive(s, p)) { items.append(.meta(UUID(), "Could not type into the pane")) }
+                for _ in 0..<40 { try? await Task.sleep(for: .seconds(3)); await loadHistory() }
+            }
+            return
+        }
         text = ""; items.append(.user(UUID(), p)); busy = true
         var live: UUID? = nil
         task = Task {

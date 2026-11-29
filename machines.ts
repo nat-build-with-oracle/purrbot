@@ -9,9 +9,14 @@ const sh = (args: string[], timeout = 15000) => {
     return "";
   }
 };
-type Agent = { pane: string; status: string; title: string; cwd: string; agent: string };
+type Agent = { pane: string; status: string; title: string; cwd: string; agent: string; session?: string };
 type Machine = { label: string; host: string; agents: Agent[]; ok: boolean };
 let cache: { at: number; list: Machine[] } | null = null;
+/** the Claude session a pane runs (herdr's agent_session, kind "id"), so the app can open it as a chat */
+function sessionOf(a: Record<string, unknown>): string | undefined {
+  const s = a.agent_session as { kind?: string; value?: string } | undefined;
+  return s?.kind === "id" && /^[0-9a-f-]{36}$/.test(String(s.value)) ? String(s.value) : undefined;
+}
 export function machines(): Machine[] {
   if (cache && Date.now() - cache.at < 10_000) return cache.list;
   const rows = sh(["machine", "list"]).trim().split("\n").filter(Boolean).map((l) => l.split("\t"));
@@ -26,7 +31,7 @@ export function machines(): Machine[] {
       const d = JSON.parse(sh(["--machine", label, "agent", "list"]) || "{}") as { result?: { agents?: Record<string, unknown>[] } };
       agents = (d.result?.agents ?? []).map((a) => ({
         pane: String(a.pane_id ?? ""), status: String(a.agent_status ?? ""), agent: String(a.agent ?? ""),
-        title: String((a.terminal_title_stripped as string) ?? "").slice(0, 80), cwd: String(a.cwd ?? ""),
+        title: String((a.terminal_title_stripped as string) ?? "").slice(0, 80), cwd: String(a.cwd ?? ""), session: sessionOf(a),
       }));
       ok = Boolean(d.result);
     } catch {}
@@ -37,7 +42,7 @@ export function machines(): Machine[] {
     const d = JSON.parse(sh(["agent", "list"]) || "{}") as { result?: { agents?: Record<string, unknown>[] } };
     list.unshift({ label: "local", host: "this Mac", ok: Boolean(d.result), agents: (d.result?.agents ?? []).map((a) => ({
       pane: String(a.pane_id ?? ""), status: String(a.agent_status ?? ""), agent: String(a.agent ?? ""),
-      title: String((a.terminal_title_stripped as string) ?? "").slice(0, 80), cwd: String(a.cwd ?? ""),
+      title: String((a.terminal_title_stripped as string) ?? "").slice(0, 80), cwd: String(a.cwd ?? ""), session: sessionOf(a),
     })) });
   } catch {}
   cache = { at: Date.now(), list };
