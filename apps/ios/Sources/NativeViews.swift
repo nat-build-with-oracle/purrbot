@@ -10,18 +10,20 @@ struct MainTabs: View {
     @StateObject private var model = PurrModel()
     @Environment(\.horizontalSizeClass) var hsc
     var body: some View {
+        // Nat 2026-11-29: "the web is best ... we should back to the web". The web app is the first tab and the
+        // home; the native tabs are what the web cannot do on a tablet (Ghostty terminal, other machines).
         TabView {
+            WebScreen(server: server, showAdd: $showAdd)
+                .tabItem { Label("purrbot", systemImage: "cat.fill") }
             Group {
                 if hsc == .regular { SplitBots(model: model, client: client, showAdd: $showAdd) }
                 else { NavigationStack { BotsView(model: model, client: client, showAdd: $showAdd) } }
             }
-            .tabItem { Label("Bots", systemImage: "cat.fill") }
-            NavigationStack { RecentView(model: model, client: client) }
-                .tabItem { Label("Recent", systemImage: "clock.fill") }
+            .tabItem { Label("Sessions", systemImage: "bubble.left.and.text.bubble.right") }
             NavigationStack { MachinesView(client: client) }
                 .tabItem { Label("Machines", systemImage: "server.rack") }
-            WebScreen(server: server, showAdd: $showAdd)
-                .tabItem { Label("Web", systemImage: "safari.fill") }
+            NavigationStack { RecentView(model: model, client: client) }
+                .tabItem { Label("Recent", systemImage: "clock") }
         }
         .tint(ginger)
         .task { await model.load(client); await model.poll(client) }
