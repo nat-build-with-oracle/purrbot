@@ -23,6 +23,9 @@ export type WsBot = {
   aliases?: string[]; // other names it answers to (old name, nickname, Thai name): search, CLI, routing
   mainSession?: string; // the host session: ⌘J and sync talk to it (else the newest session in its own checkout)
   session?: string; // the herdr session the charter puts it in (team session:), where Wake starts it
+  tokenRef?: string; // pass entry of its Discord bot key (charter token_ref)
+  stateDir?: string; // its Discord state dir (charter state_dir)
+  discord?: boolean; // a Discord bot body: Open starts it with --channels and its keys
 };
 export type Workspace = {
   id: string;
@@ -161,7 +164,7 @@ function fromCharter(path: string, team?: string): Omit<Workspace, "id" | "name"
       // the soul is the identity repo's CLAUDE.md "Identity" part, kept short
       const soulFile = join(m.body, "CLAUDE.md");
       const soul = existsSync(soulFile) ? readFileSync(soulFile, "utf8").slice(0, SOUL_MAX) : undefined;
-      bots.push({ id: slug(`${t.name}-${m.name}`), name: m.name, title: m.role, team: t.name, chief: m.lead, soul, cwd: m.body, token: m.token ?? undefined, machine: m.machine, session: m.session ?? undefined });
+      bots.push({ id: slug(`${t.name}-${m.name}`), name: m.name, title: m.role, team: t.name, chief: m.lead, soul, cwd: m.body, token: m.token ?? undefined, machine: m.machine, session: m.session ?? undefined, tokenRef: m.tokenRef ?? undefined, stateDir: m.stateDir ?? undefined, discord: m.discord || undefined });
     }
   return { kind: "team", source: { type: "charter", path }, teams: pick.map((t) => ({ name: t.name, brief: t.purpose })), bots };
 }

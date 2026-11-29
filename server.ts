@@ -1036,9 +1036,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       const lm = url.pathname.match(/^\/api\/local\/(wake|sleep)$/);
       let localWs: ReturnType<typeof getWorkspace> = null;
       if (lm && req.method === "POST") {
-        const m = (await req.json().catch(() => ({}))) as { name?: string; cwd?: string; session?: string };
+        const m = (await req.json().catch(() => ({}))) as { name?: string; cwd?: string; session?: string; token?: string; tokenRef?: string; stateDir?: string; discord?: boolean };
         if (!m.name || !m.cwd) return json({ error: "name and cwd" }, 400);
-        localWs = { id: "__local__", name: "local", bots: [{ id: "m", name: m.name, cwd: m.cwd, session: m.session }] } as unknown as ReturnType<typeof getWorkspace>;
+        // names only (pass entries, account names): never a key
+        const okName = (x?: string) => (x && /^[\w./@-]{1,120}$/.test(x) ? x : undefined);
+        localWs = { id: "__local__", name: "local", bots: [{ id: "m", name: m.name, cwd: m.cwd, session: m.session, token: okName(m.token), tokenRef: okName(m.tokenRef), stateDir: m.stateDir?.startsWith("/") ? m.stateDir : undefined, discord: m.discord === true }] } as unknown as ReturnType<typeof getWorkspace>;
       }
       const tm = lm ? ["", "__local__", `bots/m/${lm[1]}`, "m", lm[1]] : url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/(live|wake-all|sleep-all|room-in|room-out|bots\/([\w.-]+)\/(wake|sleep))$/);
       if (tm && (!lm || localWs)) {
@@ -1110,6 +1112,21 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
             dlog("team.wake", null, { bot: b.id, via: "launch.sh", ...ran });
             return { ...l, did: `woke with its launch script (Discord bot key) in ${hs}`, pane: ran.pane };
           }
+          // a Discord bot from the charter (Nat's step 5: the charter starts the code, with its token): the Claude account
+          // key and the bot key are read by pass on this machine, inside the pane; purrbot never sees them. A sleep card
+          // carries neither: thor woken from its card came up with no account key and Discord failed (2026-11-29).
+          if (b.discord && b.tokenRef) {
+            const rid = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
+            const q = (x: string) => `'${x.replace(/'/g, "'\\''")}'`;
+            const env = [
+              ...(b.token ? [`CLAUDE_CODE_OAUTH_TOKEN="$(pass show ${q(`claude/token-${b.token}`)} | head -1)"`] : []),
+              `DISCORD_BOT_TOKEN="$(pass show ${q(b.tokenRef)} | head -1)"`,
+              `DISCORD_STATE_DIR=${q(b.stateDir ?? join(homedir(), ".claude", "channels", b.name))}`,
+            ].join(" ");
+            const ran = runInHerdr(hs, b.cwd, b.name, `${env} ${CLAUDE ?? "claude"} --dangerously-skip-permissions --channels=plugin:discord@claude-plugins-official${rid ? ` --resume ${rid}` : ""}`);
+            dlog("team.wake", null, { bot: b.id, via: "charter", token: b.token ?? null, tokenRef: b.tokenRef, resume: rid ?? null, ...ran });
+            return { ...l, did: `started from its charter (account ${b.token ?? "default"}, Discord on${rid ? `, resuming ${rid.slice(0, 8)}` : ""}) in ${hs}`, pane: ran.pane };
+          }
           const card = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "list"], { stdout: "pipe", stderr: "pipe", timeout: 8000 }).stdout.toString();
           const row = card.split("\n").find((x) => x.startsWith(`${label(b)} `) && /\basleep\b/.test(x));
           const cardSid = row?.trim().split(/\s+/)[2] ?? "";
@@ -1130,7 +1147,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const viaPeer = async (b: WsBot, what: "wake" | "sleep") => {
           const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === String(b.machine).toLowerCase());
           if (!peer) return `on ${b.machine}: no purrbot peer for that machine (PURRBOT_PEERS), ask its agent`;
-          const r = await fetch(`${peer}/api/local/${what}`, { method: "POST", headers: { "content-type": "application/json", ...(process.env.PURRBOT_PEER_TOKEN ? { authorization: `Bearer ${process.env.PURRBOT_PEER_TOKEN}` } : {}) }, body: JSON.stringify({ name: b.name, cwd: b.cwd, session: b.session }), signal: AbortSignal.timeout(100000) }).catch((e) => e as Error);
+          const r = await fetch(`${peer}/api/local/${what}`, { method: "POST", headers: { "content-type": "application/json", ...(process.env.PURRBOT_PEER_TOKEN ? { authorization: `Bearer ${process.env.PURRBOT_PEER_TOKEN}` } : {}) }, body: JSON.stringify({ name: b.name, cwd: b.cwd, session: b.session, token: b.token, tokenRef: b.tokenRef, stateDir: b.stateDir, discord: b.discord }), signal: AbortSignal.timeout(100000) }).catch((e) => e as Error);
           if (r instanceof Error) return `${b.machine}: ${r.message}`;
           const d = (await r.json().catch(() => ({}))) as { did?: string; error?: string };
           return `${b.machine} (its purrbot): ${d.did ?? d.error ?? `HTTP ${r.status}`}`;

@@ -26,6 +26,9 @@ export type Member = {
   exists: boolean; // the body folder is here
   token: string | null; // claude_token name from config.yaml
   session: string | null; // herdr session the charter puts it in (member config, else the team's session:)
+  tokenRef: string | null; // where its Discord bot key lives: a pass entry (token_ref: "pass discord/<x>-token")
+  stateDir: string | null; // its Discord state dir (access.json, inbox), else ~/.claude/channels/<name>
+  discord: boolean; // a Discord bot body (its config names a guild and a token_ref)
 };
 export type Team = { name: string; file: string; purpose?: string; repo?: string; lead?: string; machine?: string; session?: string; members: Member[] };
 
@@ -76,6 +79,9 @@ export function readTeams(charter = CHARTER): { charter: string; host: string; t
         exists: Boolean(body && local && existsSync(body)),
         token: typeof cfg?.claude_token === "string" ? cfg.claude_token : null,
         session: (typeof cfg?.session === "string" ? cfg.session : typeof t.session === "string" ? t.session : null) as string | null,
+        tokenRef: typeof cfg?.token_ref === "string" ? String(cfg.token_ref).replace(/^pass\s+/, "").trim() : null,
+        stateDir: g(cfg?.state_dir) ?? null,
+        discord: Boolean(cfg?.guild && cfg?.token_ref),
       };
     });
     teams.push({ name: String(t.name ?? f.replace(/\.yaml$/, "")), file: f, purpose: t.purpose as string, repo: t.repo as string, lead: t.lead as string, machine: t.machine as string | undefined, session: t.session as string | undefined, members });
