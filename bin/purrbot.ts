@@ -3,6 +3,7 @@
 // It only calls the server's HTTP API (http://127.0.0.1:4747 by default, PURRBOT_URL to change).
 //
 //   purrbot status
+//   purrbot pair [--new]                the phone link + QR (tailnet HTTPS via tailscale serve); --new unpairs every device
 //   purrbot ws [ls] | ws new <name> | ws use <id> | ws show [id]
 //   purrbot bots [--ws <id>]
 //   purrbot add <folder> [--ws <id>] [--title "..."]
@@ -129,6 +130,26 @@ if (cmd === "help" || flags.help) {
   const head = readFileSync(import.meta.path, "utf8").split("\n").slice(1);
   const end = head.findIndex((l) => !l.startsWith("//"));
   console.log(head.slice(0, end < 0 ? head.length : end).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+} else if (cmd === "pair") {
+  // the phone link: this server's tailnet HTTPS address (tailscale serve) + the pairing token, as text and a QR code
+  const r = await api<{ token: string; port: number }>("/api/pair", { renew: Boolean(flags.new) });
+  const sh = (c: string[]) => Bun.spawnSync(c, { stdout: "pipe", stderr: "ignore" }).stdout.toString();
+  let base = "";
+  try {
+    const st = JSON.parse(sh(["tailscale", "serve", "status", "--json"]) || "{}") as { Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> };
+    for (const [hp, v] of Object.entries(st.Web ?? {}))
+      for (const h of Object.values(v.Handlers ?? {})) if (h.Proxy === `http://127.0.0.1:${r.port}` || h.Proxy === `http://localhost:${r.port}`) base = `https://${hp.replace(/:443$/, "")}`;
+  } catch {}
+  if (!base) {
+    const host = (() => { try { return (JSON.parse(sh(["tailscale", "status", "--json"])) as { Self: { DNSName: string } }).Self.DNSName.replace(/\.$/, ""); } catch { return "<this-machine>.ts.net"; } })();
+    console.log(`Not on the tailnet yet. Serve it once (tailnet only, HTTPS):\n  tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}\nthen run purrbot pair again. (Phone address will be https://${host}:${r.port + 1})`);
+  } else {
+    const link = `${base}/?pair=${r.token}`;
+    if (flags.new) console.log("New pairing token: every device paired before must pair again.\n");
+    console.log(`Open on the phone (or scan):\n  ${link}\n`);
+    if (Bun.which("qrencode")) console.log(sh(["qrencode", "-t", "ansiutf8", "-m", "1", link]));
+    console.log("Keep this link private: it is the key to purrbot. purrbot pair --new makes a new one.");
+  }
 } else if (cmd === "status") {
   const info = await api<Record<string, unknown>>("/api/info");
   const herdr = await api<unknown[]>("/api/herdr");

@@ -1,0 +1,57 @@
+// Pairing: purrbot from a phone (Nat 2026-11-29, mobile app). The server listens on 127.0.0.1 only; a phone reaches it
+// through `tailscale serve` (tailnet HTTPS, which iOS needs). purrbot has no login and runs Claude Code for real, so
+// every request that did NOT come straight from this computer must carry the pairing token:
+//   - a proxied request (tailscale serve adds X-Forwarded-For and Tailscale-* headers) or a non-loopback address
+//   - token in the cookie purrbot_pair (set once by opening .../?pair=<token>), or "Authorization: Bearer <token>"
+// The token lives in ~/.config/purrbot/pair-token (0600). `purrbot pair` prints the link and a QR code;
+// `purrbot pair --new` replaces the token, which unpairs every device.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { homedir } from "os";
+import { join } from "path";
+import { timingSafeEqual, randomBytes } from "crypto";
+
+const FILE = join(homedir(), ".config", "purrbot", "pair-token");
+export function pairToken(renew = false): string {
+  if (!renew && existsSync(FILE)) return readFileSync(FILE, "utf8").trim();
+  mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
+  const t = randomBytes(24).toString("base64url");
+  writeFileSync(FILE, t + "\n", { mode: 0o600 });
+  chmodSync(FILE, 0o600);
+  return t;
+}
+
+const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+export function isRemote(req: Request, ip: string | undefined) {
+  if (req.headers.get("x-forwarded-for") || req.headers.get("forwarded")) return true;
+  for (const k of req.headers.keys()) if (k.toLowerCase().startsWith("tailscale-")) return true;
+  return !(ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1");
+}
+
+function cookie(req: Request, name: string) {
+  const m = (req.headers.get("cookie") ?? "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+// null = let the request through; a Response = answer it here (redirect after pairing, or "pair first")
+export function pairGate(req: Request, url: URL, ip: string | undefined): Response | null {
+  if (!isRemote(req, ip)) return null;
+  const token = pairToken();
+  const q = url.searchParams.get("pair");
+  if (q && same(q, token)) {
+    url.searchParams.delete("pair");
+    return new Response(null, {
+      status: 302,
+      headers: { location: url.pathname + url.search + url.hash, "set-cookie": `purrbot_pair=${encodeURIComponent(token)}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax` },
+    });
+  }
+  const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if ((bearer && same(bearer, token)) || same(cookie(req, "purrbot_pair"), token)) return null;
+  const html = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>purrbot · pair</title>
+<body style="font:16px/1.5 system-ui;background:#16130f;color:#f4ead8;display:grid;place-items:center;height:100vh;margin:0">
+<div style="max-width:360px;padding:24px;text-align:center"><div style="font-size:44px">🐱</div><h2 style="margin:.3em 0">Pair this device</h2>
+<p>On the computer running purrbot, run <code style="background:#2a241c;padding:2px 6px;border-radius:6px">purrbot pair</code> and open the link (or scan its QR code) on this device.</p></div>`;
+  return url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws")
+    ? new Response(JSON.stringify({ error: "not paired: run `purrbot pair` on the computer" }), { status: 401, headers: { "content-type": "application/json" } })
+    : new Response(html, { status: 401, headers: { "content-type": "text/html; charset=utf-8" } });
+}

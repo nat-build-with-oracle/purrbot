@@ -7,6 +7,7 @@
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { githubUrls } from "./github";
 import { logProof, readProofs, runProof, turnProof } from "./proof";
+import { isRemote, pairGate, pairToken } from "./pair";
 import { loadRecall, saveRecall } from "./brain";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -646,6 +647,9 @@ const server = Bun.serve<TermSocketData>({
   websocket: termHandlers,
   async fetch(req, srv) {
     const url = new URL(req.url);
+    // a phone through tailscale serve must be paired (pair.ts); this computer itself is never asked
+    const gate = pairGate(req, url, srv.requestIP(req)?.address);
+    if (gate) return gate;
     if (url.pathname.startsWith("/otel/v1/") && req.method === "POST")
       return otelIngest(url.pathname.endsWith("/logs") ? "logs" : "metrics", req);
     const t0 = performance.now();
@@ -850,6 +854,12 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (url.pathname === "/api/bots/icon" && req.method === "GET") return serveIcon(key, folder);
         if (url.pathname === "/api/bots/icon" && req.method === "PUT") return json(await setIcon(req, key, folder, scope));
         if (url.pathname === "/api/bots/icon" && req.method === "DELETE") return json(clearIcon(key, folder, scope));
+      }
+      // pairing info for `purrbot pair`: only from this computer itself
+      if (url.pathname === "/api/pair" && req.method === "POST") {
+        if (isRemote(req, srv.requestIP(req)?.address)) return json({ error: "only from the computer running purrbot" }, 403);
+        const b = (await req.json().catch(() => ({}))) as { renew?: boolean };
+        return json({ token: pairToken(Boolean(b.renew)), port: PORT });
       }
       if (url.pathname === "/api/proof" && req.method === "GET") return json(readProofs(Number(url.searchParams.get("limit") ?? 200)));
       if (url.pathname === "/api/proof/run" && req.method === "POST") {
