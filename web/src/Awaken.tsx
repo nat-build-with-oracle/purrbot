@@ -65,15 +65,15 @@ async function faceTexture(icon: string | undefined, folder: string): Promise<TH
 //         finale() then jumps to 3.3 s so the impact lands on the burst (the finale reaches it 1.2 s later).
 // versioned names: /awaken/* was served immutable for a year, so a changed file under the same name never reached the browser
 const CUE = { url: "/awaken/awaken.mp3?v=2", powerup: "/awaken/powerup.mp3?v=2", wait: "/awaken/wait-loop-v3.m4a", introEnd: 3.2 };
-type Score = { stop: () => void; finale: () => void };
-// several bots can awaken at once (several people, several tabs): each bot's waiting loop sits in its own key, a
-// few semitones apart, picked from its name, so two loops together sound like two parts, not one song doubled.
-// Only the loop moves (detune also changes speed a little); the intro and the burst stay in time with the scene.
-const LOOP_KEYS = [0, 2, -2, 3, -3, 5, -5, 4]; // semitones
-export const loopKeyOf = (name: string) => LOOP_KEYS[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % LOOP_KEYS.length];
-function playScore(mode: "linear" | "follow", name = ""): Score {
+type Score = { stop: () => void; finale: () => void; setKey: (k: number) => void };
+// several bots can awaken at once (several people, several tabs): the waiting loop starts in a random key and the
+// person watching can move it (the "key" pill at the bottom), so two loops together sound like two parts, not
+// one song doubled. Only the loop moves (detune also changes speed a little); the intro and the burst stay in time.
+export const randomLoopKey = () => [0, 2, -2, 3, -3, 4, -4, 5, -5][Math.floor(Math.random() * 9)];
+function playScore(mode: "linear" | "follow", startKey = 0): Score {
+  let key = startKey;
   const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  if (!AC) return { stop: () => {}, finale: () => {} };
+  if (!AC) return { stop: () => {}, finale: () => {}, setKey: () => {} };
   const ac = new AC();
   const out = ac.createGain();
   out.gain.value = 0.85;
@@ -87,7 +87,7 @@ function playScore(mode: "linear" | "follow", name = ""): Score {
     loopSrc = ac.createBufferSource();
     loopSrc.buffer = wait;
     loopSrc.loop = true;
-    loopSrc.detune.value = loopKeyOf(name) * 100;
+    loopSrc.detune.value = key * 100;
     loopGain = ac.createGain();
     loopGain.gain.setValueAtTime(0, now);
     loopGain.gain.linearRampToValueAtTime(0.8, now + 1.2);
@@ -135,6 +135,10 @@ function playScore(mode: "linear" | "follow", name = ""): Score {
     })
     .catch(() => (synth = mode === "linear" ? playSynth() : null));
   return {
+    setKey: (k: number) => {
+      key = k;
+      if (loopSrc) loopSrc.detune.setTargetAtTime(k * 100, ac.currentTime, 0.08); // a quick glide, no click
+    },
     finale: () => {
       if (finaled) return;
       finaled = true;
@@ -412,6 +416,17 @@ export function AwakenScene({
   ok.current = canFinish;
   const stageRef = useRef(stage);
   stageRef.current = stage;
+  // the waiting loop's key: random at the start, the person watching can move it
+  const [loopKey, setLoopKey] = useState(randomLoopKey);
+  const keyRef = useRef(loopKey);
+  const scoreRef = useRef<Score | null>(null);
+  const moveKey = (d: number) =>
+    setLoopKey((k) => {
+      const n = Math.max(-6, Math.min(6, k + d));
+      keyRef.current = n;
+      scoreRef.current?.setKey(n);
+      return n;
+    });
 
   useEffect(() => {
     const el = host.current!;
@@ -421,7 +436,8 @@ export function AwakenScene({
     const coat = new THREE.Color(coatFor(folder));
     let disposed = false;
     let raf = 0;
-    const score: Score = at !== undefined || location.hash.includes("rec=1") ? { stop: () => {}, finale: () => {} } : playScore(prog.current === undefined ? "linear" : "follow", name);
+    const score: Score = at !== undefined || location.hash.includes("rec=1") ? { stop: () => {}, finale: () => {}, setKey: () => {} } : playScore(prog.current === undefined ? "linear" : "follow", keyRef.current);
+    scoreRef.current = score;
     let finaleCalled = false;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -1046,6 +1062,13 @@ export function AwakenScene({
         ) : stage === "ready" ? (
           <span>{awake ? "Writing the bot's folder…" : "Claude Code is still setting the bot up…"}</span>
         ) : null}
+        {stage === "run" && at === undefined && progress !== undefined && (
+          <span className="flex items-center rounded-full border border-white/15" onClick={(e) => e.stopPropagation()} title="The waiting music's key: move it if several bots are awakening at once">
+            <button type="button" onClick={() => moveKey(-1)} className="rounded-l-full px-2.5 py-1.5 hover:bg-white/10 hover:text-white" aria-label="Key down">−</button>
+            <span className="min-w-[64px] text-center font-mono">♪ key {loopKey > 0 ? `+${loopKey}` : loopKey}</span>
+            <button type="button" onClick={() => moveKey(1)} className="rounded-r-full px-2.5 py-1.5 hover:bg-white/10 hover:text-white" aria-label="Key up">+</button>
+          </span>
+        )}
         <button
           type="button"
           onClick={(e) => (e.stopPropagation(), onSkip())}
