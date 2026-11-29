@@ -91,7 +91,7 @@ export function SettingsPage({ dark, setDark }: { dark: boolean; setDark: (v: bo
               <option value="pool">Warm pool · 5 min (default)</option>
               <option value="oneshot">One-shot · one process per turn</option>
               <option value="cli">claude -p · the plain CLI per turn (approval cards through an MCP prompt)</option>
-              <option value="omp">omp -p · oh-my-pi per turn, its own sessions and models (no approval cards yet)</option>
+              <option value="omp">omp · oh-my-pi over ACP (approval cards, warm 5 min, its own sessions and models)</option>
             </select>
           </Row>
           <Row label="Default model" note="For a folder or bot with no model chosen.">

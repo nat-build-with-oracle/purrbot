@@ -187,7 +187,7 @@ function Recall({ item }: { item: Extract<Item, { kind: "recall" }> }) {
 }
 
 // Open/close by animating the row height instead of mounting, so boxes slide instead of popping.
-const ENGINE_LABEL: Record<string, string> = { "": "Engine: default", pool: "SDK pool", oneshot: "SDK one-shot", cli: "claude -p", omp: "omp -p" };
+const ENGINE_LABEL: Record<string, string> = { "": "Engine: default", pool: "SDK pool", oneshot: "SDK one-shot", cli: "claude -p", omp: "omp" };
 
 function Fold({ open, children }: { open: boolean; children: React.ReactNode }) {
   return (
@@ -573,7 +573,7 @@ export function Composer({
                   { value: "pool", label: "SDK · warm pool", note: "Agent SDK, the process stays 5 min after a turn. Approval cards" },
                   { value: "oneshot", label: "SDK · one-shot", note: "Agent SDK, one process per turn. Approval cards" },
                   { value: "cli", label: "claude -p", note: "The plain claude CLI per turn. Approval cards through a small MCP prompt" },
-                  { value: "omp", label: "omp -p", note: "oh-my-pi (omp-zai, GLM) per turn, its own sessions. No cards" },
+                  { value: "omp", label: "omp", note: "oh-my-pi over ACP: approval cards, warm 5 min, its own sessions and models" },
                 ]}
               />
             ) : (

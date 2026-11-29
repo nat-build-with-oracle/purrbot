@@ -116,3 +116,18 @@ Both CLIs keep the conversation in a jsonl file named by the session id, and `--
 - Tested: turn on the omp session with model zai/glm-5.4:low -> `--model zai/glm-5.4:low` in omp.spawn,
   answer PICKED-MODEL-OK; the picker shows the role and the zai models. zcredit timed out: its local proxy
   (127.0.0.1:8231) did not answer, outside purrbot.
+
+## Built (2026-11-29): omp over ACP (approval cards + warm process)
+
+- `omp-acp.ts`: engine omp now talks ACP to `omp-zai acp` (JSON-RPC on stdio): initialize, `session/new` or
+  `session/resume <id>` (no replay), `session/set_config_option` model / thinking (`zai/glm-5.4:low` is split),
+  `session/prompt`; `session/cancel` = Stop. Updates (agent_thought_chunk, agent_message_chunk, tool_call,
+  tool_call_update) become SDK-shaped messages.
+- Approvals: omp's `session/request_permission` goes to the turn's own approval handler: the same card;
+  allow -> allow_once (allow_always with "always"), deny -> reject_once. Accept edits allows kind "edit" itself.
+- Warm: one omp process per folder stays up 5 min after a turn (PURRBOT_WARM_MS for tests), closed when idle.
+  `/api/pool/omp` lists them. `PURRBOT_OMP_PRINT=1` falls back to `omp -p`.
+- Tested: two turns on 01a2250a, 2.6 s then 1.4 s on the same process, both remembered "Teal"; folder set to Ask
+  -> bash card -> Allow (ran) / Deny ("Tool call rejected by user", REFUSED); a new session via ACP (in the list,
+  marked omp); Stop -> error_during_execution, process kept warm; idle close after 3 s in a test run.
+- All of the plan (a-e) is built.

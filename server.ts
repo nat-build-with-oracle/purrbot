@@ -19,6 +19,7 @@ import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debu
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { cliTurn } from "./cli-claude";
+import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
 import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
@@ -326,7 +327,10 @@ async function turn(
   let warm: Warm | null = null;
   let q: AsyncIterable<SDKMessage>;
   if (engine === "omp") {
-    q = ompTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, append, signal: abort.signal, onStderr, log: body.sessionId ?? null });
+    // ACP (approval cards, warm 5 min) by default; PURRBOT_OMP_PRINT=1 falls back to plain omp -p
+    q = process.env.PURRBOT_OMP_PRINT
+      ? ompTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, append, signal: abort.signal, onStderr, log: body.sessionId ?? null })
+      : ompAcpTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null });
   } else if (engine === "cli") {
     q = cliTurn({
       bin: CLAUDE ?? "claude",
@@ -684,6 +688,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(traced("authOptions()", { dir }, () => authOptions(dir ? expandDir(dir) : null)));
       }
       // sessions a purrbot chat turn is writing right now (the sidebar spins their dot)
+      if (url.pathname === "/api/pool/omp") return json(ompWarm());
       if (url.pathname === "/api/pool") return json({ engine: readConfig().engine ?? "pool", warm: poolStatus() });
       if (url.pathname === "/api/working")
         // this server's turns, and any other purrbot server's (from the lock files)
