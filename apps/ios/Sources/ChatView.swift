@@ -31,11 +31,51 @@ struct ChatView: View {
     @State private var busy = false
     @State private var loading = true
     @State private var task: Task<Void, Never>?
-    @State private var showTerminal = false
+    @State private var view: String = "chat"      // the web's ViewSwitch: "chat" | "terminal"
+    @State private var remoteBusy = false          // a turn running from elsewhere (web, another device): /api/working
+    var working: Bool { busy || remoteBusy }
     init(client: PurrClient, title: String, sessionId: String?, cwd: String) {
         self.client = client; self.title = title; _sessionId = State(initialValue: sessionId); self.cwd = cwd
     }
     var body: some View {
+        VStack(spacing: 0) {
+            header
+            Group {
+                if view == "terminal", sessionId != nil {
+                    InlineTerminal(client: client, sessionId: sessionId, cwd: cwd).id("term-" + (sessionId ?? ""))
+                } else { chatBody }
+            }.frame(maxHeight: .infinity)
+        }
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .task { await loadHistory() }
+        .task(id: sessionId) { await pollWorking() }
+        .onDisappear { task?.cancel() }
+    }
+
+    /// same as the web header: Chat | Terminal (Terminal off while a chat turn writes the session: one writer),
+    /// and Stop while the session is working, whoever started the turn
+    var header: some View {
+        HStack(spacing: 12) {
+            Picker("View", selection: $view) {
+                Label("Chat", systemImage: "message").tag("chat")
+                Label("Terminal", systemImage: "terminal").tag("terminal")
+            }
+            .pickerStyle(.segmented).frame(width: 240)
+            .disabled(sessionId == nil || working)
+            if working {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Working").font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            if working, sessionId != nil {
+                Button(role: .destructive) { stop() } label: { Label("Stop", systemImage: "stop.fill").font(.subheadline.weight(.semibold)) }
+                    .buttonStyle(.borderedProminent).tint(.red)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Color(red: 0.1, green: 0.1, blue: 0.1))
+    }
+
+    var chatBody: some View {
         VStack(spacing: 0) {
             ScrollViewReader { sv in
                 ScrollView {
@@ -47,23 +87,21 @@ struct ChatView: View {
                         Color.clear.frame(height: 1).id("end")
                     }.padding(.horizontal, 14).padding(.vertical, 10)
                 }
+                .defaultScrollAnchor(.bottom)                         // back from Terminal: land on the newest message
+                .onAppear { DispatchQueue.main.async { sv.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: items.count) { withAnimation { sv.scrollTo("end") } }
                 .onChange(of: loading) { sv.scrollTo("end") }
             }
             composer
         }
-        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // Heeler-style: the session's real terminal (purrbot runs `claude --resume` in a PTY, drawn with ghostty-web)
-            if sessionId != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showTerminal = true } label: { Label("Terminal", systemImage: "terminal.fill") }.disabled(busy)
-                }
-            }
+    }
+
+    func stop() { if let s = sessionId { Task { await client.stop(s); remoteBusy = false } } }
+    func pollWorking() async {
+        while !Task.isCancelled {
+            if let s = sessionId, let w = try? await client.working() { remoteBusy = w.contains(s) }
+            try? await Task.sleep(for: .seconds(3))
         }
-        .fullScreenCover(isPresented: $showTerminal) { NativeTerminalScreen(client: client, title: title, sessionId: sessionId, cwd: cwd) }
-        .task { await loadHistory() }
-        .onDisappear { task?.cancel() }
     }
 
     @ViewBuilder func row(_ it: ChatItem) -> some View {
@@ -100,8 +138,8 @@ struct ChatView: View {
         HStack(alignment: .bottom, spacing: 10) {
             TextField("Message", text: $text, axis: .vertical).lineLimit(1...6)
                 .padding(10).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
-            if busy {
-                Button { if let s = sessionId { Task { await client.stop(s) } } } label: { Image(systemName: "stop.circle.fill").font(.system(size: 32)) }.tint(.white)
+            if working {
+                Button { stop() } label: { Image(systemName: "stop.circle.fill").font(.system(size: 32)) }.tint(.white)
             } else {
                 Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 32)) }
                     .tint(ginger).disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

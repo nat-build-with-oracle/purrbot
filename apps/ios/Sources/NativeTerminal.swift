@@ -125,3 +125,27 @@ struct NativeTerminalScreen: View {
         }
     }
 }
+
+/// The terminal inside the chat page (the web's Terminal view): no header of its own, the page's toggle is the way back.
+struct InlineTerminal: View {
+    @StateObject var link: TermLink
+    init(client: PurrClient, sessionId: String?, cwd: String) {
+        _link = StateObject(wrappedValue: TermLink(client: client, sessionId: sessionId, cwd: cwd))
+    }
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            GhosttySurface(link: link).background(Color(red: 0.13, green: 0.13, blue: 0.13))
+            Group {
+                switch link.state {
+                case .connecting: Label("Connecting", systemImage: "circle.dotted").foregroundStyle(.secondary)
+                case .live: Label("Live · Ghostty", systemImage: "circle.fill").foregroundStyle(.green)
+                case .exited(let c): Text("Exited \(c)").foregroundStyle(.secondary)
+                case .closed(let r): Text(r).foregroundStyle(.orange).lineLimit(1)
+                }
+            }
+            .font(.caption).padding(.horizontal, 10).padding(.vertical, 5).background(.ultraThinMaterial, in: Capsule()).padding(8)
+        }
+        .background(Color(red: 0.13, green: 0.13, blue: 0.13).ignoresSafeArea())
+        .onDisappear { link.close() }
+    }
+}
