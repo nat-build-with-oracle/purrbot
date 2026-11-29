@@ -6,6 +6,7 @@
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { githubUrls } from "./github";
+import { logProof, readProofs, runProof, turnProof } from "./proof";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Server } from "bun";
@@ -397,6 +398,11 @@ async function turn(
             turnSession.set(turnId, m.session_id);
             if (turnSession.size > 500) turnSession.delete(turnSession.keys().next().value!);
             send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version });
+            {
+              const pr = turnProof({ engine, env, session: m.session_id, turn: turnId, model: m.model, claude: m.claude_code_version });
+              dlog("turn.proof", m.session_id, pr);
+              logProof({ ...pr, session: m.session_id, cwd });
+            }
           } else if (m.type === "stream_event") {
             const e = m.event as {
               type: string;
@@ -828,6 +834,12 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (url.pathname === "/api/bots/icon" && req.method === "GET") return serveIcon(key, folder);
         if (url.pathname === "/api/bots/icon" && req.method === "PUT") return json(await setIcon(req, key, folder, scope));
         if (url.pathname === "/api/bots/icon" && req.method === "DELETE") return json(clearIcon(key, folder, scope));
+      }
+      if (url.pathname === "/api/proof" && req.method === "GET") return json(readProofs(Number(url.searchParams.get("limit") ?? 200)));
+      if (url.pathname === "/api/proof/run" && req.method === "POST") {
+        const b = (await req.json().catch(() => ({}))) as { token?: string };
+        const token = typeof b.token === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(b.token) ? b.token : undefined;
+        return json(await runProof(PORT, token));
       }
       if (url.pathname === "/api/github" && req.method === "POST") {
         const b = (await req.json()) as { paths?: string[] };

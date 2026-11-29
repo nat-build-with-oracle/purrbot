@@ -88,6 +88,7 @@ function summary(e: Ev): string {
     return Array.isArray(c) ? c.map((b) => (b.type === "tool_use" ? `tool_use ${b.name}` : b.type === "text" ? `text “${(b.text ?? "").slice(0, 60)}”` : b.type)).join(" · ") : "";
   }
   if (e.kind.startsWith("sdk.result")) return `${d.subtype} · ${d.duration_ms} ms · ${d.num_turns} turns · in ${(d.usage as { input_tokens?: number })?.input_tokens ?? "?"} out ${(d.usage as { output_tokens?: number })?.output_tokens ?? "?"}`;
+  if (e.kind === "turn.proof") return `${d.engineName} → ${d.dest} · ${(d.creds as string[])?.join(", ") || "-"} · model ${d.model}`;
   if (e.kind === "turn.start") return `${d.resume ? "resume" : "new"} · ${d.model} · auth ${d.auth} · ${d.claude}`;
   const s = JSON.stringify(d);
   return s.length > 140 ? `${s.slice(0, 140)}…` : s;
@@ -168,6 +169,7 @@ export function DebugPanel({
           </IconBtn>
         </span>
       </div>
+      <ProofCard events={events} />
       <div className="flex gap-1 border-b border-line px-4 pt-2">
         {(["events", "calls"] as const).map((t) => (
           <button
@@ -270,5 +272,36 @@ function IconBtn({ label, onClick, children }: { label: string; onClick: () => v
     <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-7 place-items-center rounded-md text-soft hover:bg-side hover:text-ink">
       {children}
     </button>
+  );
+}
+
+// The proof of the newest turn, on top (Nat 2026-11-29): engine, the process it started, where it went, which
+// credential (names only) and the model that answered. Every turn is kept on the Proof page.
+function ProofCard({ events }: { events: Ev[] }) {
+  const last = [...events].reverse().find((e) => e.kind === "turn.proof");
+  const d = (last?.data ?? null) as null | { engineName: string; process: string | null; dest: string; creds: string[]; model: string | null; viaP: boolean; sdkStdio: boolean | null };
+  return (
+    <div className="border-b border-line bg-[color-mix(in_oklab,var(--ginger-fill)_6%,var(--bg))] px-4 py-3 text-[12.5px]">
+      <div className="flex items-center gap-2">
+        <span className="font-semibold">Proof · last turn</span>
+        <a href="#/proof" className="ml-auto text-[12px] font-medium text-ginger hover:underline">Proof page →</a>
+      </div>
+      {!d ? (
+        <p className="mt-1 text-faint">Send a message: the next turn shows what really ran here.</p>
+      ) : (
+        <dl className="mt-1.5 grid grid-cols-[76px_1fr] gap-x-2 gap-y-0.5">
+          <dt className="text-faint">engine</dt>
+          <dd className="font-semibold">{d.engineName}{d.process ? (d.viaP ? " · has -p" : d.sdkStdio ? " · SDK stdio, no -p" : "") : ""}</dd>
+          <dt className="text-faint">goes to</dt>
+          <dd>{d.dest}</dd>
+          <dt className="text-faint">credential</dt>
+          <dd>{d.creds.join(", ") || "none in env"}</dd>
+          <dt className="text-faint">model</dt>
+          <dd className="font-semibold">{d.model ?? "?"}</dd>
+          <dt className="text-faint">process</dt>
+          <dd className="truncate font-mono text-[11px] text-soft" title={d.process ?? ""}>{d.process ?? "not found"}</dd>
+        </dl>
+      )}
+    </div>
   );
 }

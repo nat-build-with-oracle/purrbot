@@ -16,6 +16,7 @@ import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { report } from "./telemetry";
 import { BotAvatar, IdentityProvider, useIdentity } from "./identity";
 import { SettingsPage } from "./SettingsPage";
+import { ProofPage } from "./ProofPage";
 import { NewBotPage } from "./NewBot";
 import { Lightbox } from "./Lightbox";
 import { ActionsProvider, type MenuItem, useMenu } from "./ContextMenu";
@@ -103,6 +104,7 @@ function readRoute(): Route {
   if (h.startsWith("/wbot/")) return { page: "wbot", bot: decodeURIComponent(h.slice(6).split("?")[0]) };
   if (h.startsWith("/workspaces")) return { page: "workspaces" };
   if (h.startsWith("/settings")) return { page: "settings" };
+  if (h.startsWith("/proof")) return { page: "proof" };
   if (h.startsWith("/newbot")) return { page: "newbot" };
   if (h.startsWith("/awaken")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
@@ -706,6 +708,8 @@ export function App() {
             <h1 className="text-[15px] font-semibold">New bot</h1>
           ) : route.page === "settings" ? (
             <h1 className="text-[15px] font-semibold">Settings</h1>
+          ) : route.page === "proof" ? (
+            <h1 className="text-[15px] font-semibold">Proof</h1>
           ) : route.page === "workspaces" ? (
             <h1 className="text-[15px] font-semibold">Workspaces</h1>
           ) : route.page === "wbot" && wsBot ? (
@@ -770,6 +774,8 @@ export function App() {
           <NewBotPage />
         ) : route.page === "settings" ? (
           <SettingsPage dark={dark} setDark={setDark} />
+        ) : route.page === "proof" ? (
+          <ProofPage />
         ) : route.page === "workspaces" ? (
           <WorkspacesPage />
         ) : route.page === "wbot" ? (
