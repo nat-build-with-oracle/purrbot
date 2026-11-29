@@ -257,3 +257,24 @@ export function useDismiss(box: React.RefObject<HTMLElement | null>, open: boole
     };
   }, [open, close, box]);
 }
+
+// a button that asks once: the first click turns it into "<confirm>?" for 4 s, the second click runs it
+export function ConfirmButton({ onConfirm, confirm, className, armedClassName, title, children }: { onConfirm: () => void; confirm: string; className: string; armedClassName: string; title?: string; children: React.ReactNode }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={() => (armed ? (setArmed(false), onConfirm()) : setArmed(true))}
+      onBlur={() => setArmed(false)}
+      className={armed ? armedClassName : className}
+    >
+      {armed ? confirm : children}
+    </button>
+  );
+}

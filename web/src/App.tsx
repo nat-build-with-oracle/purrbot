@@ -5,7 +5,7 @@ import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
 import { type Info, type Route, type View, botName, setHashParam } from "./lib";
-import { Crumb, IconButton } from "./ui";
+import { ConfirmButton, Crumb, IconButton } from "./ui";
 import { SessionHeading, ViewSwitch } from "./Header";
 import { Sidebar } from "./Sidebar";
 import { Home } from "./Home";
@@ -543,6 +543,7 @@ export function App() {
           icon: <GitFork size={14} />,
           hint: "copy, new id",
           onSelect: () =>
+            confirm(`Fork "${titleOf(s)}" into a new session? This one stays as it is.`) &&
             forkSessionApi(s.sessionId)
               .then((r) => (refreshList(), (location.hash = `#/s/${r.sessionId}`)))
               .catch((e) => alert((e as Error).message)),
@@ -697,7 +698,6 @@ export function App() {
               live={live}
               pinned={Boolean(sessionId && prefs.pinnedSessions.includes(sessionId))}
               onPin={() => sessionId && togglePin("pinnedSessions", sessionId)}
-              onFork={sessionId ? () => forkHere(sessionId) : undefined}
             />
             </>
           )}
@@ -801,14 +801,15 @@ export function App() {
                       <SquareTerminal size={13} /> Focus
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => forkHere(sessionId)}
+                  <ConfirmButton
+                    onConfirm={() => forkHere(sessionId)}
+                    confirm="Fork → new session? click again"
                     title="Copy this conversation into a new session that continues here"
                     className="flex shrink-0 items-center gap-1.5 rounded-full bg-ginger-fill px-3 py-1 text-[12.5px] font-semibold text-ginger-ink hover:bg-[#f09a45]"
+                    armedClassName="flex shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-[12.5px] font-semibold text-bg"
                   >
                     <GitFork size={13} /> Fork
-                  </button>
+                  </ConfirmButton>
                 </div>
               </div>
             )}
@@ -820,6 +821,16 @@ export function App() {
               busy={busy}
               footer={
                 sessionId ? (
+                  <>
+                  <ConfirmButton
+                    onConfirm={() => forkHere(sessionId)}
+                    confirm="Fork → new session? click again"
+                    title="Fork: copy this conversation into a new session that continues here (works even when this one is locked elsewhere)"
+                    className="flex shrink-0 items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11.5px] text-soft hover:border-ink/30 hover:text-ink"
+                    armedClassName="flex shrink-0 items-center gap-1 rounded-md bg-ginger-fill px-1.5 py-0.5 text-[11.5px] font-semibold text-ginger-ink"
+                  >
+                    <GitFork size={12} /> Fork
+                  </ConfirmButton>
                   <button
                     type="button"
                     onClick={() =>
@@ -832,6 +843,7 @@ export function App() {
                   >
                     <SquareTerminal size={12} /> {live ? "Focus in herdr" : "Run in herdr"}
                   </button>
+                  </>
                 ) : undefined
               }
               disabledReason={remoteTurn ? "Still answering: new messages appear here as they land. Send again when it is done." : undefined}

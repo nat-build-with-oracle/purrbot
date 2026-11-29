@@ -1,6 +1,6 @@
 import { Segmented } from "./ui";
 import { useState } from "react";
-import { Copy, GitFork, MessagesSquare, Star, TerminalSquare } from "lucide-react";
+import { Copy, MessagesSquare, Star, TerminalSquare } from "lucide-react";
 import { type HerdrAgent, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { copyText, resumeCommand, shortPath } from "./util";
@@ -29,7 +29,6 @@ export function SessionHeading({
   live,
   pinned,
   onPin,
-  onFork,
 }: {
   route: Route;
   session?: SessionInfo;
@@ -37,7 +36,6 @@ export function SessionHeading({
   live?: HerdrAgent;
   pinned: boolean;
   onPin: () => void;
-  onFork?: () => void;
 }) {
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (what: string, text: string) => {
@@ -59,36 +57,22 @@ export function SessionHeading({
       <BotAvatar of={cwd} size={30} className="shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-[15px] leading-tight font-semibold">{titleOf(session)}</h1>
+          <h1 className="max-w-[60ch] truncate text-[15px] leading-tight font-semibold" title={titleOf(session)}>{titleOf(session)}</h1>
           <button type="button" onClick={onPin} aria-label={pinned ? "Unpin session" : "Pin session"} title={pinned ? "Unpin" : "Pin"}>
             <Star size={14} className={pinned ? "fill-ginger-fill text-ginger-fill" : "text-faint hover:text-ink"} />
           </button>
-          {onFork && (
-            <button
-              type="button"
-              onClick={onFork}
-              className="flex shrink-0 items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11.5px] text-soft hover:border-ink/30 hover:text-ink"
-              title="Fork: copy this conversation into a new session that continues here (works even when this one is locked elsewhere)"
-            >
-              <GitFork size={12} /> Fork
-            </button>
-          )}
           {live && <span className="@max-2xl:hidden"><HerdrBadge agent={live} /></span>}
         </div>
-        <div className="flex min-w-0 items-center gap-3 text-[12px] text-faint">
-          <button type="button" onClick={() => copy("id", id)} className="flex items-center gap-1 font-mono hover:text-ink">
-            {copied === "id" ? "copied" : id.slice(0, 8)} <Copy size={11} />
+        <div className="flex min-w-0 items-center gap-2 text-[12px] text-faint">
+          <button type="button" onClick={() => copy("id", id)} title={`Copy the session id ${id}`} className="font-mono hover:text-ink">
+            {copied === "id" ? "copied" : id.slice(0, 8)}
           </button>
-          <button
-            type="button"
-            onClick={() => copy("cmd", resumeCommand(cwd, id))}
-            className="flex min-w-0 items-center gap-1 truncate font-mono hover:text-ink @max-3xl:hidden"
-            title={resumeCommand(cwd, id)}
-          >
-            <span className="truncate">{copied === "cmd" ? "copied" : `claude --resume ${id.slice(0, 8)}…`}</span>
-            <Copy size={11} className="shrink-0" />
+          <span>·</span>
+          <button type="button" onClick={() => copy("cmd", resumeCommand(cwd, id))} title={`Copy: ${resumeCommand(cwd, id)}`} className="flex items-center gap-1 hover:text-ink">
+            {copied === "cmd" ? "copied" : "resume"} <Copy size={10} />
           </button>
-          <span className="truncate @max-4xl:hidden">{shortPath(cwd)}</span>
+          <span>·</span>
+          <span className="truncate font-mono" title={cwd}>{cwd.split("/").filter(Boolean).pop()}</span>
         </div>
       </div>
     </div>
