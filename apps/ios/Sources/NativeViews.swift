@@ -18,6 +18,8 @@ struct MainTabs: View {
             .tabItem { Label("Bots", systemImage: "cat.fill") }
             NavigationStack { RecentView(model: model, client: client) }
                 .tabItem { Label("Recent", systemImage: "clock.fill") }
+            NavigationStack { MachinesView(client: client) }
+                .tabItem { Label("Machines", systemImage: "server.rack") }
             WebScreen(server: server, showAdd: $showAdd)
                 .tabItem { Label("Web", systemImage: "safari.fill") }
         }

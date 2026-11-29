@@ -75,6 +75,14 @@ final class PurrClient {
     func sessions() async throws -> [SessionInfo] { try await get("/api/sessions?limit=300") }
     func history(_ id: String) async throws -> [HistoryMessage] { try await get("/api/sessions/\(id)") }
     func working() async throws -> [String] { try await get("/api/working") }
+    struct MAgent: Decodable, Hashable, Identifiable { let pane: String; let status: String; let title: String; let cwd: String; let agent: String; var id: String { pane } }
+    struct Machine: Decodable, Identifiable { let label: String; let host: String; let agents: [MAgent]; let ok: Bool; var id: String { label } }
+    func machines() async throws -> [Machine] { try await get("/api/machines") }
+    func paneText(_ label: String, _ pane: String) async -> String {
+        let p = pane.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? pane
+        guard let (d, _) = try? await URLSession.shared.data(for: req("/api/machines/\(label)/pane/\(p)?lines=80")) else { return "" }
+        return String(data: d, encoding: .utf8) ?? ""
+    }
     struct Waiting: Decodable { let session: String? }
     func waiting() async throws -> [String] { (try await get("/api/approvals") as [Waiting]).compactMap(\.session) }
     /// the bot's own icon (as in purrbot's web app); nil when it has none (the app then draws its fallback)

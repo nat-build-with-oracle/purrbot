@@ -31,7 +31,7 @@ final class ServerStore: ObservableObject {
     @Published var servers: [Server] = []
     @Published var current: UUID?
     /// purrbot://open?session=<id>&cwd=<folder>[&terminal=1]: open one session straight away (links, testing)
-    struct OpenRequest: Identifiable { let id = UUID(); let session: String; let cwd: String; let terminal: Bool }
+    struct OpenRequest: Identifiable { let id = UUID(); let session: String; let cwd: String; let terminal: Bool; var machine: String? = nil; var pane: String? = nil }
     @Published var open: OpenRequest?
     private let key = "purrbot.servers"
     init() {
@@ -69,6 +69,10 @@ final class ServerStore: ObservableObject {
     func remove(_ id: UUID) { Keychain.delete(id.uuidString); servers.removeAll { $0.id == id }; if current == id { current = servers.first?.id }; save() }
     func handle(_ url: URL) {
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if url.scheme == "purrbot", url.host == "pane", let m = q.first(where: { $0.name == "machine" })?.value, let p = q.first(where: { $0.name == "pane" })?.value {
+            open = OpenRequest(session: "", cwd: "", terminal: false, machine: m, pane: p); return
+        }
+        if url.scheme == "purrbot", url.host == "machines" { open = OpenRequest(session: "", cwd: "", terminal: false, machine: "*"); return }
         if url.scheme == "purrbot", url.host == "open", let s = q.first(where: { $0.name == "session" })?.value {
             open = OpenRequest(session: s, cwd: q.first(where: { $0.name == "cwd" })?.value ?? "", terminal: q.contains { $0.name == "terminal" && $0.value == "1" })
             return
@@ -93,10 +97,18 @@ struct RootView: View {
                 Welcome(showAdd: $showAdd)
             }
         }
-        .sheet(isPresented: $showAdd) { AddServer().environmentObject(store) }
+        .fullScreenCover(isPresented: $showAdd) { AddServer().environmentObject(store) }   // full pages only, no floating sheets (Nat)
         .fullScreenCover(item: $store.open) { r in
             if let c = store.active?.client {
-                if r.terminal { TerminalScreen(client: c, sessionId: r.session) }
+                if let m = r.machine {
+                    NavigationStack {
+                        Group {
+                            if m == "*" { MachinesView(client: c) }
+                            else { PaneScreen(client: c, machine: m, agent: PurrClient.MAgent(pane: r.pane ?? "", status: "", title: "\(m) · \(r.pane ?? "")", cwd: "", agent: "")) }
+                        }
+                        .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Done") { store.open = nil } } }
+                    }
+                } else if r.terminal { TerminalScreen(client: c, sessionId: r.session) }
                 else {
                     NavigationStack {
                         ChatView(client: c, title: "Session", sessionId: r.session, cwd: r.cwd)

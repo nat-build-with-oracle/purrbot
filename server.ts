@@ -9,6 +9,7 @@ import { githubUrls } from "./github";
 import { logProof, readProofs, runProof, turnProof } from "./proof";
 import { isRemote, pairGate, pairToken } from "./pair";
 import { loadRecall, saveRecall } from "./brain";
+import { machines, paneText } from "./machines";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Server } from "bun";
@@ -865,6 +866,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const b = (await req.json().catch(() => ({}))) as { renew?: boolean };
         return json({ token: pairToken(Boolean(b.renew)), port: PORT });
       }
+      if (url.pathname === "/api/machines" && req.method === "GET") return json(traced("machines()", {}, () => machines()));
+      const mpane = url.pathname.match(/^\/api\/machines\/([\w.-]+)\/pane\/(w\w+:p\w+)$/);
+      if (mpane && req.method === "GET") return new Response(paneText(mpane[1], mpane[2], Number(url.searchParams.get("lines") ?? 60)), { headers: { "content-type": "text/plain; charset=utf-8" } });
       if (url.pathname === "/api/proof" && req.method === "GET") return json(readProofs(Number(url.searchParams.get("limit") ?? 200)));
       if (url.pathname === "/api/proof/run" && req.method === "POST") {
         const b = (await req.json().catch(() => ({}))) as { token?: string };
