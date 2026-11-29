@@ -309,6 +309,30 @@ export function createWorkspace(nameIn: string) {
 
 // Add a folder that already exists on this computer (an oracle repo, a project) as a bot of a workspace.
 // Nothing is written into the folder: the bot lives in the workspace file only.
+export function folderIdentity(cwd: string): { name?: string; title?: string; soul?: string } {
+  const out: { name?: string; title?: string; soul?: string } = {};
+  try {
+    const bj = JSON.parse(readFileSync(join(cwd, ".purrbot", "bot.json"), "utf8")) as { name?: string };
+    if (bj.name) out.name = bj.name;
+  } catch {}
+  try {
+    const md = readFileSync(join(cwd, "CLAUDE.md"), "utf8").split("\n");
+    const h = md[0]?.match(/^#\s+(.+)$/);
+    if (h) {
+      const [n, ...rest] = h[1].split(" · ");
+      out.name ??= n.trim();
+      if (rest.length) out.title = rest.join(" · ").trim();
+      const i = md.findIndex((l, k) => k > 0 && l.trim());
+      if (i > 0 && !md[i].startsWith("#")) {
+        const para: string[] = [];
+        for (let k = i; k < md.length && md[k].trim(); k++) para.push(md[k].trim());
+        out.soul = para.join(" ").slice(0, SOUL_MAX);
+      }
+    }
+  } catch {}
+  return out;
+}
+
 export function addExistingBot(wsId: string, req: { cwd: string; name?: string; title?: string; soul?: string; model?: string; token?: string }) {
   const ws = getWorkspace(wsId);
   if (!ws) throw new Error("no such workspace");
@@ -318,6 +342,10 @@ export function addExistingBot(wsId: string, req: { cwd: string; name?: string; 
   let id = slug(base, "bot");
   if (ws.bots.some((b) => b.cwd === cwd)) throw new Error(`${ws.name} already has ${base}`);
   while (ws.bots.some((b) => b.id === id)) id = `${id}-2`;
+  // the folder's own identity, when the caller gives none: .purrbot/bot.json name, CLAUDE.md "# <name> · <title>" and
+  // its first paragraph as the soul (2026-11-29: "Add to team" showed "Lamduan Oracle" and "No soul text" for ลำดวน)
+  const own = folderIdentity(cwd);
+  req = { ...req, name: req.name?.trim() || own.name, title: req.title?.trim() || own.title, soul: req.soul?.trim() || own.soul };
   const pretty = (req.name ?? "").trim() || base.replace(/-oracle$/, "").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) + (base.endsWith("-oracle") ? " Oracle" : "");
   const bot: WsBot = { id, name: pretty, title: req.title?.trim() || undefined, soul: req.soul?.trim() || undefined, model: req.model?.trim() || undefined, token: req.token?.trim() || undefined, cwd, team: ws.teams[0]?.name };
   ws.bots.push(bot);

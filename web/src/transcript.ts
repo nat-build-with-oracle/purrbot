@@ -52,7 +52,12 @@ export function addBlocks(items: Item[], role: string, blocks: Block[]): Item[] 
 
 export function fromHistory(messages: HistoryMessage[]): Item[] {
   let items: Item[] = [];
-  for (const m of messages) items = addBlocks(items, m.role, m.blocks);
+  for (const m of messages) {
+    // a saved recall (server: brain.ts loadRecall) goes back where it was shown live
+    const r = (m as { recall?: { ms: number; hits: { where: string; score: number; text: string }[] } }).recall;
+    if ((m.role as string) === "recall" && r) items = [...items, { kind: "recall", id: nid(), ms: r.ms, hits: r.hits }];
+    else items = addBlocks(items, m.role, m.blocks);
+  }
   return items;
 }
 

@@ -7,6 +7,7 @@
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { githubUrls } from "./github";
 import { logProof, readProofs, runProof, turnProof } from "./proof";
+import { loadRecall, saveRecall } from "./brain";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Server } from "bun";
@@ -100,7 +101,21 @@ async function history(id: string) {
   const om = ompHistory(id);
   if (om) return json(om.map((m) => ({ role: m.type, uuid: m.uuid, model: m.message.model, blocks: blocks(m.message) })));
   const messages = await traced("sdk.getSessionMessages()", { id }, () => getSessionMessages(id));
-  return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })));
+  const out: unknown[] = messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) }));
+  // put each saved recall back right after the user message it was made for (matched in order by its text)
+  const recalls = loadRecall(id);
+  if (recalls.length) {
+    const textOf = (m: { role: string; blocks: { type: string; text?: string }[] }) => (m.role === "user" ? m.blocks.filter((b) => b.type === "text").map((b) => b.text ?? "").join(" ") : "");
+    const res: unknown[] = [];
+    let k = 0;
+    for (const m of out as { role: string; blocks: { type: string; text?: string }[] }[]) {
+      res.push(m);
+      const r = recalls[k];
+      if (r && r.prompt && textOf(m).includes(r.prompt.slice(0, 60))) res.push({ role: "recall", uuid: `recall-${k}`, blocks: [], recall: { ms: r.ms, hits: r.hits } }), k++;
+    }
+    return json(res);
+  }
+  return json(out);
 }
 
 // approvals waiting for the human: a tool call Claude Code wants to make, held until Allow / Deny (or 15 min)
@@ -403,6 +418,7 @@ async function turn(
               dlog("turn.proof", m.session_id, pr);
               logProof({ ...pr, session: m.session_id, cwd });
             }
+            if (recall?.hits.length) saveRecall(m.session_id, typeof body.prompt === "string" ? body.prompt : "", recall);
           } else if (m.type === "stream_event") {
             const e = m.event as {
               type: string;
