@@ -8,7 +8,9 @@
 //   purrbot bots [--ws <id>]
 //   purrbot add <folder> [--ws <id>] [--title "..."]
 //   purrbot sessions [--ws <id>] [--limit 20]
-//   purrbot ask <bot-id|folder> "<message>" [--ws <id>] [--session <id>] [--model <m>] [--edits|--skip|--ask] [--json]
+//   purrbot ask <bot-id|folder> "<message>" [--ws <id>] [--session <id>|--resume] [--model <m>] [--edits|--skip|--ask] [--json]
+//                                      one claude -p turn, nothing opened; prints session id, file path, what ran
+//                                      --zai (Z.ai GLM) | --auth server|token:<n>|provider:<id> · --engine cli|pool|oneshot
 //                                       permission: the folder's own choice unless a flag says otherwise
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
@@ -201,12 +203,27 @@ if (cmd === "help" || flags.help) {
 } else if (cmd === "ask") {
   if (!pos[1] || !pos[2]) die('ask <bot-id|folder> "<message>"');
   const { cwd, bot, ws } = await resolveBot(pos[1]);
+  // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
+  let sessionId = flags.session === true ? undefined : (flags.session as string | undefined);
+  if (flags.resume && !sessionId) {
+    const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
+    sessionId = all.filter((x) => x.cwd === cwd).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
+    if (!sessionId) die(`no session yet in ${cwd}: drop --resume to start one`);
+  }
+  if (sessionId) {
+    const live = (await api<{ sessionId: string; pane: string; hsession?: string }[]>("/api/herdr")).find((a) => a.sessionId === sessionId);
+    if (live) die(`session ${sessionId} is open in herdr ${live.hsession ?? "default"} ${live.pane}: two writers would split it. Use: purrbot hey ${pos[1]} "..." (types into the pane), or ask without --resume`);
+  }
+  // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
+  const auth = flags.zai ? "provider:zai" : typeof flags.auth === "string" ? flags.auth : bot?.token ? `token:${bot.token}` : undefined;
   const body = {
     prompt: pos.slice(2).join(" "),
     cwd,
-    sessionId: flags.session === true ? undefined : flags.session,
-    model: flags.model === true ? undefined : (flags.model ?? bot?.model),
-    auth: bot?.token ? `token:${bot.token}` : undefined,
+    sessionId,
+    model: flags.model === true ? undefined : (flags.model ?? (flags.zai ? undefined : bot?.model)),
+    auth,
+    // engine: claude -p unless asked (cli | pool | oneshot | omp)
+    engine: typeof flags.engine === "string" ? flags.engine : "cli",
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
     ...(flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
@@ -219,7 +236,17 @@ if (cmd === "help" || flags.help) {
     else if (e.type === "delta") process.stdout.write(e.text);
     else if (e.type === "assistant") {
       for (const b of e.blocks) if (b.type === "tool_use") process.stderr.write(`\n· ${b.name}\n`);
-    } else if (e.type === "result") process.stderr.write(`\n· ${e.subtype} · ${e.turns} turns · ${Math.round(e.ms / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}\n· continue: purrbot ask ${pos[1]} "..." --session ${e.sessionId ?? session}\n`);
+    } else if (e.type === "result") {
+      const id = e.sessionId ?? session;
+      // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
+      const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[] }[]>("/api/proof?limit=50").catch(() => [])).find((x) => x.session === id);
+      const file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`).replace(homedir(), "~");
+      process.stderr.write(
+        `\n· ${e.subtype} · ${e.turns} turns · ${Math.round(e.ms / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}` +
+          (pr ? `\n· ran: ${[pr.engine, pr.dest, pr.model, pr.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
+          `\n· session ${id}\n· file ${file}\n· continue: purrbot ask ${pos[1]} "..." --session ${id}${flags.zai ? " --zai" : ""}\n`,
+      );
+    }
     else if (e.type === "error") die(e.message);
   }
 } else if (cmd === "stop") {
