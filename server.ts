@@ -29,6 +29,7 @@ import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn
 import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
+import { callPlugin, listPlugins } from "./plugins";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
 import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot, type WsBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
@@ -917,6 +918,17 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (isRemote(req, srv.requestIP(req)?.address)) return json({ error: "only from the computer running purrbot" }, 403);
         const b = (await req.json().catch(() => ({}))) as { renew?: boolean };
         return json({ token: pairToken(Boolean(b.renew)), port: PORT });
+      }
+      // maw plugins as purrbot's API (plugins.ts): GET /api/plugins lists the allowed ones; POST /api/plugins/<name>
+      // {args: [...]} runs the same handler `maw <name> ...` runs, and returns its output
+      if (url.pathname === "/api/plugins" && req.method === "GET") return json(listPlugins());
+      const pg = url.pathname.match(/^\/api\/plugins\/([\w.-]+)$/);
+      if (pg && req.method === "POST") {
+        const b = (await req.json().catch(() => ({}))) as { args?: unknown };
+        const args = Array.isArray(b.args) ? b.args.map(String) : [];
+        const r = await traced("callPlugin()", { name: pg[1], args }, () => callPlugin(pg[1], args));
+        dlog("plugin.call", null, { name: pg[1], args, code: r.code });
+        return json(r, r.code === 403 ? 403 : r.code === 404 ? 404 : 200);
       }
       if (url.pathname === "/api/machines" && req.method === "GET") return json([...traced("machines()", {}, () => machines()), ...(await peerMachines())]);
       const mpane = decodeURIComponent(url.pathname).match(/^\/api\/machines\/([\w.-]+)\/pane\/(w\w+:p\w+)$/);
