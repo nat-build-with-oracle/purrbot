@@ -62,6 +62,47 @@ export function BrainScene({
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ where: string; score: number; text: string }[] | null>(null);
   const [searching, setSearching] = useState(false);
+  // view mode: what the brain holds, played line by line like a scan
+  type Overview = { inputs?: string[]; model?: string; counts?: { points: number; rooms: number; links_unique: number; embed_rate?: number }; firstDay?: string; lastDay?: string; activeDays?: number; sameRoom?: number; randomSameRoom?: number; rooms?: [string, number][]; topics?: { label: string; keywords: string[]; chunks: number }[]; noise?: number; pending?: number; newest?: string };
+  const [ov, setOv] = useState<Overview | null>(null);
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (!view) return;
+    fetch(`/api/brain/overview?cwd=${encodeURIComponent(cwd)}`).then((r) => r.json()).then(setOv).catch(() => setOv({}));
+  }, [view, cwd]);
+  const scan: { k: string; v: React.ReactNode }[] = !ov
+    ? []
+    : [
+        { k: "scan", v: `${(ov.inputs ?? ["ψ"]).join(", ")}/ → ${ov.counts?.points ?? "?"} memories in ${ov.counts?.rooms ?? "?"} rooms` },
+        ...(ov.model ? [{ k: "model", v: `${ov.model} · on this machine, nothing leaves it` }] : []),
+        ...(ov.firstDay ? [{ k: "days", v: `${ov.firstDay} → ${ov.lastDay} · ${ov.activeDays} active day${ov.activeDays === 1 ? "" : "s"}` }] : []),
+        ...(ov.rooms ?? []).map(([room, n], i) => ({
+          k: i ? "" : "rooms",
+          v: (
+            <span className="flex items-center gap-2">
+              <span className="w-[46%] truncate">{room}</span>
+              <span className="h-1.5 rounded-full bg-[#ffcf4a]/70" style={{ width: `${Math.max(4, (n / (ov.rooms![0][1] || 1)) * 40)}%` }} />
+              <span className="text-white/55">{n}</span>
+            </span>
+          ),
+        })),
+        ...(ov.topics ?? []).map((t, i) => ({
+          k: i ? "" : "topics",
+          v: (
+            <span>
+              <span className="text-white/90">{t.label}</span> <span className="text-white/45">· {t.chunks}</span>
+              <span className="mt-0.5 flex flex-wrap gap-1">{t.keywords.map((w) => <span key={w} className="rounded bg-white/8 px-1.5 text-[11px] text-[#e9dcc0]/80">{w}</span>)}</span>
+            </span>
+          ),
+        })),
+        ...(ov.counts ? [{ k: "links", v: `${ov.counts.links_unique} by meaning${ov.sameRoom !== undefined ? ` · ${Math.round(ov.sameRoom * 100)}% inside one room (random ${Math.round((ov.randomSameRoom ?? 0) * 100)}%)` : ""}` }] : []),
+        { k: "pending", v: ov.pending ? `${ov.pending} notes written since the build, not searchable yet${ov.newest ? ` · newest ${ov.newest}` : ""}` : "0 · every note is in the brain" },
+      ];
+  useEffect(() => {
+    if (!scan.length || shown >= scan.length) return;
+    const t = setTimeout(() => setShown((n) => n + 1), shown === 0 ? 400 : 260);
+    return () => clearTimeout(t);
+  }, [scan.length, shown]);
   const search = async () => {
     if (!q.trim()) return;
     setSearching(true);
@@ -346,7 +387,7 @@ export function BrainScene({
           <p className="mt-1.5 text-[14px] text-white/70">{STAGE_TEXT[stage]}</p>
           {result && (
             <p className="mt-3 text-[14px] text-white/85 tabular">
-              {result.points} memories · {result.links} links by meaning · {view ? `built ${result.builtAt?.slice(0, 16).replace("T", " ") ?? ""}` : `built in ${result.seconds ?? "?"} s`}
+              {result.points} memories · {(view && ov?.counts?.links_unique) || result.links} links by meaning · {view ? `built ${result.builtAt?.slice(0, 16).replace("T", " ") ?? ""}` : `built in ${result.seconds ?? "?"} s`}
             </p>
           )}
           {error && <p className="mt-3 text-[13.5px] text-[#ff9b8f]">{error}</p>}
@@ -355,11 +396,21 @@ export function BrainScene({
           // look inside: ask the brain something and see what it would recall before a chat turn
           <div className="absolute top-5 right-5 bottom-20 flex w-[38%] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/85 text-[12.5px] text-white/85 [transform:translateZ(0)]">
             <form onSubmit={(e) => (e.preventDefault(), search())} className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
-              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the brain: what does it remember about…" className="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/40" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the brain: what does it remember about…" className="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/40" />
               <button type="submit" className="rounded-full bg-[#ffcf4a] px-3 py-1 text-[12px] font-semibold text-[#2b1a03]">{searching ? "…" : "Search"}</button>
             </form>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2.5">
-              {hits === null && <p className="text-white/45">This is what purrbot looks up before every chat turn. Type a question to see what it would recall.</p>}
+              {hits === null && (
+                <div className="space-y-1.5 font-mono text-[11.5px] leading-[1.5]">
+                  {scan.slice(0, shown).map((l, i) => (
+                    <div key={i} className="flex animate-[aw-fade_300ms_ease-out_both] gap-2">
+                      <span className="w-[60px] shrink-0 text-[#ffcf4a]/80">{l.k}</span>
+                      <span className="min-w-0 flex-1 text-[#e9dcc0]">{l.v}</span>
+                    </div>
+                  ))}
+                  {shown < scan.length || !ov ? <span className="inline-block h-3 w-1.5 animate-pulse bg-[#ffcf4a]/70" /> : <p className="pt-2 font-sans text-[12px] text-white/45">Ask above to see what it would recall before a chat turn.</p>}
+                </div>
+              )}
               {hits?.length === 0 && <p className="text-white/45">Nothing close enough.</p>}
               {hits?.map((h, i) => (
                 <div key={i} className="rounded-lg border border-white/10 p-2">

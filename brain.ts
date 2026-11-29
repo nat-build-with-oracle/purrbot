@@ -76,6 +76,31 @@ export function brainPending(cwd: string): { pending: number; newest?: string } 
   return { pending: n, newest };
 }
 
+// What the brain holds, from maw brain's own files (.brain/insight.json + meta.json): counts, model, days, rooms,
+// topics with their keywords. The View scene plays it as a scan on the right.
+export function brainOverview(cwd: string) {
+  const read = (f: string) => {
+    try {
+      return JSON.parse(readFileSync(join(cwd, ".brain", f), "utf8"));
+    } catch {
+      return null;
+    }
+  };
+  const ins = read("insight.json"), meta = read("meta.json"), cfg = read("brain.json");
+  if (!ins?.overview) return null;
+  const o = ins.overview;
+  return {
+    inputs: (cfg?.inputs as string[] | undefined) ?? ["ψ"],
+    model: meta?.model as string | undefined,
+    counts: o.counts as { points: number; rooms: number; links_unique: number; embed_rate?: number; total_seconds?: number },
+    firstDay: o.first_day as string, lastDay: o.last_day as string, activeDays: o.active_days as number,
+    sameRoom: o.stats?.links_same_room as number | undefined, randomSameRoom: o.stats?.random_same_room as number | undefined,
+    rooms: ((o.top_rooms_by_chunks ?? []) as [string, number][]).slice(0, 6),
+    topics: ((ins.topics ?? []) as { label: string; keywords: string[]; chunks: number }[]).slice(0, 5).map((t) => ({ label: t.label, keywords: t.keywords.slice(0, 6), chunks: t.chunks })),
+    noise: o.noise_chunks as number | undefined,
+  };
+}
+
 export function setBrainOn(cwd: string, on: boolean) {
   mkdirSync(join(cwd, ".purrbot"), { recursive: true });
   writeFileSync(join(cwd, ".purrbot", "bot.json"), JSON.stringify({ ...botFile(cwd), brain: on }, null, 2));

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
-import { brainBuild, brainGraph, brainSearch, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
+import { brainBuild, brainGraph, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
@@ -936,6 +936,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         } catch (e) {
           return json({ error: (e as Error).message }, 400);
         }
+      }
+      if (url.pathname === "/api/brain/overview") {
+        const dir = expandDir(url.searchParams.get("cwd") ?? "");
+        return json({ ...(brainOverview(dir) ?? {}), ...(brainPending(dir) ?? {}) });
       }
       if (url.pathname === "/api/brain/graph") {
         try {
