@@ -25,7 +25,6 @@ import { copyText, resumeCommand } from "./util";
 import { titleOf } from "./lib";
 import { SendBar } from "./SendBar";
 import { HerdrPicker } from "./HerdrPicker";
-import { HerdrView } from "./HerdrView";
 import { chime } from "./chime";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
@@ -93,7 +92,7 @@ function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken"
 // the view (Chat / Terminal / herdr) lives in the hash too (?view=), so back and refresh keep it
 function viewOf(): View {
   const v = new URLSearchParams(location.hash.split("?")[1] ?? "").get("view");
-  return v === "terminal" || v === "herdr" ? v : "chat";
+  return v === "terminal" ? v : "chat";
 }
 function readRoute(): Route {
   const h = location.hash.slice(1);
@@ -699,15 +698,6 @@ export function App() {
               pinned={Boolean(sessionId && prefs.pinnedSessions.includes(sessionId))}
               onPin={() => sessionId && togglePin("pinnedSessions", sessionId)}
               onFork={sessionId ? () => forkHere(sessionId) : undefined}
-              onHerdr={
-                sessionId
-                  ? () =>
-                      live
-                        ? openInHerdr(sessionId).catch((e) => alert((e as Error).message))
-                        : setHerdrPick({ id: sessionId, title: current ? titleOf(current) : sessionId.slice(0, 8) })
-                  : undefined
-              }
-              herdrLive={Boolean(live)}
             />
             </>
           )}
@@ -752,8 +742,6 @@ export function App() {
           )
         ) : route.page === "bot" ? (
           <BotPage botKey={route.key} sessions={sessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
-        ) : view === "herdr" ? (
-          <HerdrView sessionId={sessionId} cwd={cwd} />
         ) : view === "terminal" ? (
           <>
             <Suspense fallback={<div className="flex-1 bg-term" />}>
@@ -803,6 +791,16 @@ export function App() {
                   <span className="truncate">
                     {remoteTurn ? "A turn is still writing this session" : `${liveWriter?.by === "herdr" ? `herdr pane ${liveWriter.pane}` : "The Terminal view"} is writing this session`}
                   </span>
+                  {liveWriter?.by === "herdr" && (
+                    <button
+                      type="button"
+                      onClick={() => openInHerdr(sessionId).catch((e) => alert((e as Error).message))}
+                      title="Focus that herdr pane and bring its WezTerm window to the front"
+                      className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] text-soft hover:text-ink"
+                    >
+                      <SquareTerminal size={13} /> Focus
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => forkHere(sessionId)}
@@ -820,6 +818,22 @@ export function App() {
               onFolder={setNewCwd}
               model={model}
               busy={busy}
+              footer={
+                sessionId ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      live
+                        ? openInHerdr(sessionId).catch((e) => alert((e as Error).message))
+                        : setHerdrPick({ id: sessionId, title: current ? titleOf(current) : sessionId.slice(0, 8) })
+                    }
+                    title={live ? `Focus this session's herdr pane (${live.hsession} › ${live.pane}) and bring its WezTerm window to the front` : "Fork this session into a new herdr workspace (long run, stays open); this one stays here"}
+                    className="flex shrink-0 items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11.5px] text-soft hover:border-ink/30 hover:text-ink"
+                  >
+                    <SquareTerminal size={12} /> {live ? "Focus in herdr" : "Run in herdr"}
+                  </button>
+                ) : undefined
+              }
               disabledReason={remoteTurn ? "Still answering: new messages appear here as they land. Send again when it is done." : undefined}
               placeholder={
                 liveWriter

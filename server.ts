@@ -677,7 +677,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const live = herdrAgents(true).find((a) => a.sessionId === oh[1]);
         if (!live) return json({ error: "this session is not running in herdr (use Fork → run in herdr)" }, 409);
         try {
-          return json(showInWezterm(live.hsession, live.pane.split(":")[0]));
+          return json(showInWezterm(live.hsession, live.pane.split(":")[0], live.pane));
         } catch (e) {
           return json({ error: (e as Error).message }, 500);
         }

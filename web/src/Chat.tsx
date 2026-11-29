@@ -348,6 +348,7 @@ export function Composer({
   onUnqueue,
   permission,
   onPermission,
+  footer,
 }: {
   folder: string;
   folderEditable: boolean;
@@ -371,6 +372,7 @@ export function Composer({
   onUnqueue?: (i: number) => void;
   permission?: Permission;
   onPermission?: (p: Permission) => void;
+  footer?: React.ReactNode; // a line of session actions under the composer (herdr)
 }) {
   const [showArgs, setShowArgs] = useState(Boolean(args));
   const [text, setText] = useState("");
@@ -620,9 +622,10 @@ export function Composer({
           )}
         </div>
       </div>
-      <p className="mx-auto mt-2 max-w-[760px] text-center text-[12px] text-faint @max-2xl:hidden">
-        Claude Code · runs on this computer · Shift + Enter for a new line
-      </p>
+      <div className="mx-auto mt-2 flex max-w-[760px] items-center justify-center gap-3 text-[12px] text-faint">
+        <span className="@max-2xl:hidden">Claude Code · runs on this computer · Shift + Enter for a new line</span>
+        {footer}
+      </div>
     </div>
   );
 }
