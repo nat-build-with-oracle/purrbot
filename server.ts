@@ -1157,7 +1157,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           if (!l.awake) return { ...l, did: "already asleep" };
           if (!l.local) return { ...l, did: await viaPeer(b, "sleep") };
           const hs = l.herdr ?? b.session ?? "";
-          const r = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "sleep", `${l.pane}=${label(b)}`, "--no-bookmark", ...(hs ? ["--session", hs] : [])], { stdout: "pipe", stderr: "pipe", timeout: 90000 });
+          // other agents in the same herdr space (embedded-team + esp32 / kru32 / lora in one space): keep the space, or
+          // closing it stops them too without a wake card (happened on white 2026-11-29)
+          const space = String(l.pane).split(":")[0];
+          const shared = herdrAgents(true).filter((a) => a.hsession === hs && a.pane.split(":")[0] === space && a.pane !== l.pane).length > 0;
+          const r = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "sleep", `${l.pane}=${label(b)}`, "--no-bookmark", ...(shared ? ["--keep-space"] : []), ...(hs ? ["--session", hs] : [])], { stdout: "pipe", stderr: "pipe", timeout: 90000 });
           dlog("team.sleep", null, { bot: b.id, pane: l.pane, rc: r.exitCode });
           if (r.exitCode === 0 && hs) saveSleptIn(label(b), hs);
           return { ...l, did: r.exitCode === 0 ? "asleep (transcript kept, wake card written)" : `herdr-sleep refused: ${(r.stderr.toString() || r.stdout.toString()).trim().split("\n").pop()?.slice(0, 160)}` };
