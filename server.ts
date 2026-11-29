@@ -1298,7 +1298,13 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       const cf = url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/charter$/);
       if (cf && req.method === "GET") {
         const ws = getWorkspace(cf[1]);
-        if (!ws || ws.source.type !== "charter") return json({ error: "not a charter workspace" }, 400);
+        if (!ws) return json({ error: "no such workspace" }, 404);
+        // a team file (fleet YAML) is its own charter: show that one file as it is
+        if (ws.source.type !== "charter") {
+          const f = ws.source.path ? expandDir(ws.source.path) : "";
+          if (!f || !existsSync(f) || statSync(f).isDirectory()) return json({ error: "this workspace has no team file" }, 404);
+          return json({ repo: f, head: "team file", files: [{ path: f.split("/").pop() ?? f, text: readFileSync(f, "utf8") }] });
+        }
         const root = ws.source.path;
         const team = readTeams(root).teams.find((t) => t.name === ws.teams[0]?.name);
         if (!team) return json({ error: "team not found in the charter" }, 404);

@@ -98,7 +98,7 @@ export function TeamPage() {
         </div>
         <AlsoHere session={rows.map((b) => b.session).find(Boolean) ?? null} memberDirs={rows.map((b) => b.cwd)} onAdd={(x) => setPrefill(x)} />
         {ws.source.type === "charter" && <AddMember key={prefill?.body ?? "new"} wsId={wsId} onDone={(n) => (setNote(n), reloadWs())} prefill={prefill} />}
-        {ws.source.type === "charter" && <CharterFiles wsId={wsId} />}
+        {ws.source.type !== "manual" && <CharterFiles wsId={wsId} />}
         <AuditList />
         <p className="mt-4 text-[12.5px] text-faint">
           Chat works whether a member is awake or asleep. Open keeps it running in herdr for long work; Close puts it back to sleep, so nothing sits in RAM. Worktrees are yours: this page works per session only.
@@ -344,7 +344,7 @@ function CharterFiles({ wsId }: { wsId: string }) {
   return (
     <div className="mt-8">
       <button type="button" onClick={() => setOpen(!open)} className="text-[13px] font-semibold text-soft hover:text-ink">
-        {open ? "▾" : "▸"} Charter file (YAML)
+        {open ? "▾" : "▸"} Team file (YAML)
       </button>
       {open && d && (
         <div className="mt-2 overflow-hidden rounded-xl border border-line">
