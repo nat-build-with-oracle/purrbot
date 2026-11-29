@@ -6,7 +6,7 @@ import { Cat } from "./cat";
 import { ago } from "./util";
 import { type Group, botKeyOf, byWorktree, checkoutLabel, groupByBot, worktreeOf } from "./bots";
 import { go, plainFolders, statusOf, titleOf } from "./lib";
-import { NavItem, PinButton, Segmented } from "./ui";
+import { NavItem, PinButton, Segmented, ArchiveButton } from "./ui";
 import { useWorkspace, WorkspaceSwitcher, WorkspaceTree } from "./workspace";
 import { BotAvatar } from "./identity";
 import { moveFromHerdr } from "./api";
@@ -318,7 +318,8 @@ export function BotTree({
         <span className={liveIds.has(s.sessionId) ? "size-2 shrink-0 rounded-full bg-[#3fae5f]" : "size-2 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklab,var(--ink)_38%,transparent)]"} />
         <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>
                 {s.engine === "omp" && <span className="shrink-0 rounded bg-side px-1 font-mono text-[10px] text-soft">omp</span>}
-        <PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />
+        <ArchiveButton id={s.sessionId} />
+<PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />
         <span className="shrink-0 text-[11px] text-faint tabular">{ago(s.lastModified)}</span>
       </a>
     ));
@@ -507,7 +508,8 @@ export function SessionFlat({
             <span className="flex items-center gap-2">
               {liveIds.has(s.sessionId) && <span className="size-1.5 shrink-0 rounded-full bg-[#4cae6a]" title="Live in a herdr pane" />}
               <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{titleOf(s)}</span>
-              <PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />
+              <ArchiveButton id={s.sessionId} />
+<PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />
             </span>
             <span className={`flex items-center gap-1.5 text-[11.5px] tabular ${s.sessionId === activeId ? "text-bg/75" : "text-faint"}`}>
               <span className="min-w-0 truncate">

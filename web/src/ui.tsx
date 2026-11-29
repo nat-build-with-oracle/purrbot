@@ -30,6 +30,26 @@ export function NavItem({ icon, label, onClick, active = false }: { icon: React.
   );
 }
 
+// Archive in one click, next to the pin (Nat 2026-11-29: "ควรมีปุ่ม archive ซ่อนไปง่ายๆ"). The App listens for the event and
+// saves it to prefs.archivedSessions, the same list the context menu's Archive uses (the eye toggle shows them again).
+export function ArchiveButton({ id }: { id: string }) {
+  return (
+    <button
+      type="button"
+      aria-label="Archive session"
+      title="Archive (hide). The eye at the top shows archived sessions again."
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        window.dispatchEvent(new CustomEvent("purrbot:archive", { detail: id }));
+      }}
+      className="grid size-6 shrink-0 place-items-center rounded-md text-faint opacity-0 group-hover:opacity-100 hover:bg-raise hover:text-ink focus-visible:opacity-100"
+    >
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="5" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></svg>
+    </button>
+  );
+}
+
 export function PinButton({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
   return (
     <button
