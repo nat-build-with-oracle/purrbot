@@ -26,7 +26,7 @@ import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncR
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
-import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { cachedRead, ensureHerdrSession, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
@@ -1098,8 +1098,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           // the herdr session it went to sleep from (purrbot records it: herdr-sleep's card does not), else the charter's
           const slept = sleptIn()[label(b)];
           const running = herdrSessions();
-          const hs = slept && running.includes(slept) ? slept : b.session && running.includes(b.session) ? b.session : running[0];
-          if (!hs) return { ...l, did: "no herdr session is running" };
+          // the charter's session wins; started headless when it is down, never swapped for another team's session
+          const want = slept && running.includes(slept) ? slept : b.session ?? null;
+          const hs = want ? (ensureHerdrSession(want) ? want : "") : running[0];
+          if (!hs) return { ...l, did: want ? `herdr session ${want} would not start` : "no herdr session is running" };
           // a Discord bot body: its own launch script brings the bot key (from pass) and its exact flags. herdr-sleep's
           // card does not carry the key, and a bot woken from it came up with the Discord plugin failed (pigment on white,
           // 2026-11-29, found by white's agent). Same rule as laris-team tools/space-sleep.sh: RESUME=1 <launch.sh>.

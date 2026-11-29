@@ -21,6 +21,21 @@ export function herdrSessions(): string[] {
     .map((c) => c[0]);
 }
 
+// Start a herdr session headless when it is not running (Nat's step 4: "the charter starts up the session").
+// Before this, a member whose charter session was down was opened in whichever session ran first: another team's
+// space (found 2026-11-29: a test member of session "demo" landed in laris-co). Returns false when it did not come up.
+export function ensureHerdrSession(name: string): boolean {
+  if (!name || !/^[\w.-]{1,60}$/.test(name)) return false;
+  if (herdrSessions().includes(name)) return true;
+  const p = Bun.spawn(["herdr", ...herdrArgs(name), "server"], { env: herdrEnv(), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  p.unref();
+  for (let i = 0; i < 20; i++) {
+    Bun.sleepSync(250);
+    if (herdrSessions().includes(name)) return dlog("herdr.session.started", null, { name }), true;
+  }
+  return false;
+}
+
 export const herdrArgs = (hsession: string) => (hsession && hsession !== "default" ? ["--session", hsession] : []);
 
 export function herdrAgents(fresh = false): HerdrAgent[] {

@@ -652,7 +652,7 @@ export function WorkspacesPage() {
   const { id, list, switchTo, reload } = useWorkspace();
   const [type, setType] = useState<"fleet" | "charter" | "openbot">("openbot");
   const filePick = useRef<HTMLInputElement>(null);
-  const [path, setPath] = useState("~/.openmausbot-fleet/laris-full.yaml");
+  const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [preview, setPreview] = useState<Workspace | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -673,9 +673,9 @@ export function WorkspacesPage() {
       .then((c) =>
         setPath(
           type === "fleet"
-            ? (c.teamFilePath ?? "~/.openmausbot-fleet/laris-full.yaml")
+            ? (c.teamFilePath ?? "")
             : type === "charter"
-              ? (c.charterPath ?? "/opt/Code/github.com/laris-co/laris-team")
+              ? (c.charterPath ?? "")
               : "~/Downloads/openbot-export-2026-11-27.zip",
         ),
       )
@@ -770,8 +770,8 @@ export function WorkspacesPage() {
             {(
               [
                 ["openbot", "OpenBot import (.zip or openbot-import.json)", "the file we made for OpenBot: agents with instructions, channels with a lead"],
-                ["fleet", "Team file (fleet YAML)", "bots with soul, model and folder, like laris-full.yaml"],
-                ["charter", "Team charter repo", "teams/ + oracles/ of laris-team; each bot runs in its real body"],
+                ["fleet", "Team file (fleet YAML)", "bots with soul, model and folder in one YAML file"],
+                ["charter", "Team charter repo", "a repo with teams/<team>.yaml and oracles/<name>/config.yaml; each bot runs in its real body"],
               ] as const
             ).map(([t, label, note]) => (
               <label key={t} className="flex items-start gap-2">
