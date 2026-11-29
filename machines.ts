@@ -52,3 +52,39 @@ export function paneText(label: string, pane: string, lines = 60): string {
   if (!/^[\w.-]+$/.test(label) || !/^w\w+:p\w+$/.test(pane)) return "";
   return sh([...(label === "local" ? [] : ["--machine", label]), "pane", "read", pane, "--source", "recent-unwrapped", "--lines", String(Math.min(200, lines))]);
 }
+
+// Peers (Nat 2026-11-29, agent box should see white's nsm): other purrbot servers whose machines are merged into this
+// list, so a box that cannot ssh to white still sees white through a purrbot that can. PURRBOT_PEERS is a comma list
+// of tailnet https URLs (https://m5.follow-rankine.ts.net:4748). A peer lets us in by our tailnet login (pair.ts), or
+// by PURRBOT_PEER_TOKEN. Each peer machine is labelled "<peer>__<label>" (the peer's first host name).
+type PeerMachine = Machine & { via: string };
+let peerCache: { at: number; list: PeerMachine[] } | null = null;
+const peers = () => (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).filter(Boolean);
+const peerName = (u: string) => new URL(u).hostname.split(".")[0];
+const peerHeaders = (): Record<string, string> => (process.env.PURRBOT_PEER_TOKEN ? { authorization: `Bearer ${process.env.PURRBOT_PEER_TOKEN}` } : {});
+export async function peerMachines(): Promise<PeerMachine[]> {
+  if (peerCache && Date.now() - peerCache.at < 10_000) return peerCache.list;
+  const out: PeerMachine[] = [];
+  for (const p of peers()) {
+    try {
+      const r = await fetch(`${p}/api/machines`, { headers: peerHeaders(), signal: AbortSignal.timeout(8000) });
+      if (!r.ok) {
+        out.push({ label: `${peerName(p)}__unreachable`, host: `${p} (HTTP ${r.status})`, agents: [], ok: false, via: p });
+        continue;
+      }
+      for (const m of (await r.json()) as Machine[])
+        if (!m.label.includes("__")) out.push({ ...m, label: `${peerName(p)}__${m.label}`, host: m.label === "local" ? `${peerName(p)} (peer)` : m.host, via: p });
+    } catch (e) {
+      out.push({ label: `${peerName(p)}__unreachable`, host: `${p} (${(e as Error).message})`, agents: [], ok: false, via: p });
+    }
+  }
+  peerCache = { at: Date.now(), list: out };
+  return out;
+}
+export async function peerPaneText(label: string, pane: string, lines = 60): Promise<string> {
+  const [name, rest] = label.split("__");
+  const p = peers().find((u) => peerName(u) === name);
+  if (!p || !rest) return "";
+  const r = await fetch(`${p}/api/machines/${encodeURIComponent(rest)}/pane/${encodeURIComponent(pane)}?lines=${lines}`, { headers: peerHeaders(), signal: AbortSignal.timeout(8000) }).catch(() => null);
+  return r?.ok ? await r.text() : "";
+}
