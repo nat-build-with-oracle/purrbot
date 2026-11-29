@@ -53,6 +53,9 @@ struct PurrWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
+        // sound (Nat: "ใน iPad ไม่มีเสียง"): the chime, the awakening music and the voice play without a tap first
+        cfg.allowsInlineMediaPlayback = true
+        cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.websiteDataStore = .default()                 // keeps the pairing cookie across launches
         cfg.allowsInlineMediaPlayback = true
         let wv = WKWebView(frame: .zero, configuration: cfg)

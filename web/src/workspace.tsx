@@ -468,7 +468,9 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
 // "Awaken all" as the team's orb: every bot of the workspace circles a golden core, as many as there are bots.
 function AwakenAllOrb({ bots }: { bots: WsBot[] }) {
   const n = bots.length;
-  const ring = 60, face = n <= 6 ? 20 : n <= 10 ? 16 : 12, r = ring / 2 - face / 2 - 1;
+  // faces small enough to sit apart on the ring and inside the pill (Nat: "อะไร UI อะไรเนี่ย": 5 faces of 20 px on a
+  // 60 px ring overlapped and stuck out of the button)
+  const ring = 56, face = n <= 3 ? 18 : n <= 6 ? 15 : n <= 10 ? 12 : 10, r = ring / 2 - face / 2 - 1;
   return (
     <a
       href="#/awaken?all=1"
@@ -476,7 +478,7 @@ function AwakenAllOrb({ bots }: { bots: WsBot[] }) {
       className="orb-btn group mt-0.5 flex shrink-0 items-center gap-3 rounded-full border border-[color-mix(in_oklab,var(--ginger-fill)_45%,var(--line))] bg-[radial-gradient(120%_140%_at_0%_50%,color-mix(in_oklab,var(--ginger-fill)_18%,transparent),transparent_70%)] py-1.5 pr-5 pl-1.5 transition-shadow duration-300 hover:shadow-[0_0_28px_-6px_var(--ginger-fill)]"
     >
       <span className="relative grid shrink-0 place-items-center" style={{ width: ring, height: ring }}>
-        <span className="orb-core absolute size-[22px] rounded-full bg-[radial-gradient(circle_at_40%_35%,#fff6dc,#f6b25a_45%,#c4600e_80%)] shadow-[0_0_18px_4px_color-mix(in_oklab,#f6b25a_60%,transparent)]" />
+        <span className="orb-core absolute size-[16px] rounded-full bg-[radial-gradient(circle_at_40%_35%,#fff6dc,#f6b25a_45%,#c4600e_80%)] shadow-[0_0_18px_4px_color-mix(in_oklab,#f6b25a_60%,transparent)]" />
         <span className="orb-ring absolute inset-0">
           {bots.map((b, i) => {
             const a = (360 / Math.max(n, 1)) * i;

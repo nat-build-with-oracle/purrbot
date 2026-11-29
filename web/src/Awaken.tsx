@@ -34,6 +34,37 @@ const NOISE = /* glsl */ `
   float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
 `;
 
+// An icon with a plain background in its corners (black or white, outside its own rounded shape) showed those
+// corners as black squares once cut into pieces (Nat 2026-11-29). Flood from the 4 corners through pixels close to
+// the corner colour and make them transparent; the picture itself is untouched (stops at the first other colour).
+function clearEdgeBackground(g: CanvasRenderingContext2D, n: number) {
+  const im = g.getImageData(0, 0, n, n), d = im.data;
+  const seen = new Uint8Array(n * n);
+  for (const [cx, cy] of [[20, 20], [n - 21, 20], [20, n - 21], [n - 21, n - 21]]) {
+    const i0 = (cy * n + cx) * 4;
+    if (d[i0 + 3] < 10) continue;
+    const r0 = d[i0], g0 = d[i0 + 1], b0 = d[i0 + 2];
+    const plain = (r0 < 40 && g0 < 40 && b0 < 40) || (r0 > 235 && g0 > 235 && b0 > 235);
+    if (!plain) continue;
+    const stack = [cy * n + cx];
+    while (stack.length) {
+      const p = stack.pop()!;
+      if (seen[p]) continue;
+      seen[p] = 1;
+      const k = p * 4;
+      if (d[k + 3] === 0) continue;
+      if (Math.abs(d[k] - r0) + Math.abs(d[k + 1] - g0) + Math.abs(d[k + 2] - b0) > 60) continue;
+      d[k + 3] = 0;
+      const x = p % n, y = (p / n) | 0;
+      if (x > 0) stack.push(p - 1);
+      if (x < n - 1) stack.push(p + 1);
+      if (y > 0) stack.push(p - n);
+      if (y < n - 1) stack.push(p + n);
+    }
+  }
+  g.putImageData(im, 0, 0);
+}
+
 // The bot's face as a texture: its own icon when it has one, else its cat drawn large.
 async function faceTexture(icon: string | undefined, folder: string): Promise<THREE.Texture> {
   const coat = coatFor(folder);
@@ -53,6 +84,7 @@ async function faceTexture(icon: string | undefined, folder: string): Promise<TH
   g.clip();
   g.drawImage(img, 16, 16, 480, 480);
   g.restore();
+  clearEdgeBackground(g, 512);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -411,6 +443,7 @@ export function AwakenScene({
   finish.current = onFinish;
   const skip = useRef(onSkip);
   skip.current = onSkip;
+  const dragged = useRef(false); // a drag that spun the ring is not a click that finishes the scene
   const prog = useRef(progress);
   prog.current = progress;
   const doneRef = useRef(awake);
@@ -614,11 +647,33 @@ export function AwakenScene({
     const NB = BODIES.length;
     const RING = NB > 1 ? 1.6 + 0.42 * NB : 0;
     const G = NB > 1 ? 5 : 8, SIZE = NB > 1 ? Math.max(0.75, 2.1 * Math.min(0.7, 2.6 / Math.sqrt(NB) / 2.1)) : 2.1;
-    const centers = BODIES.map((_, b) => {
-      if (NB === 1) return look.clone();
-      const a = (b / NB) * Math.PI * 2 + Math.PI / 2; // the first bot faces the camera
-      return new THREE.Vector3(Math.cos(a) * RING, look.y + 0.45, Math.sin(a) * RING); // above the title line
-    });
+    const centers = BODIES.map(() => look.clone());
+    // the ring turns: a slow drift, and a mouse / finger drag spins it (Nat: "เอาเมาส์ลาก แล้วหมุนน้องที่ลอยๆ"), with a
+    // little momentum after letting go
+    let spin = 0, spinV = 0;
+    const placeRing = () => {
+      if (NB === 1) return;
+      BODIES.forEach((_, b) => {
+        const a = (b / NB) * Math.PI * 2 + Math.PI / 2 + spin; // the first bot faces the camera
+        centers[b].set(Math.cos(a) * RING, look.y + 0.45, Math.sin(a) * RING); // above the title line
+      });
+    };
+    placeRing();
+    let dragX: number | null = null;
+    const down = (e: PointerEvent) => ((dragX = e.clientX), (dragged.current = false));
+    const move = (e: PointerEvent) => {
+      if (dragX === null || NB === 1) return;
+      const dx = e.clientX - dragX;
+      dragX = e.clientX;
+      if (Math.abs(dx) > 0) dragged.current = true;
+      spin += dx * 0.008;
+      spinV = dx * 0.008 * 60;
+    };
+    const release = () => (dragX = null);
+    renderer.domElement.addEventListener("pointerdown", down);
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", release);
+    disposables.push({ dispose: () => (renderer.domElement.removeEventListener("pointerdown", down), removeEventListener("pointermove", move), removeEventListener("pointerup", release)) });
     type Piece = { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; ox: number; oy: number; delay: number; from: THREE.Vector3; spin: THREE.Quaternion; ang: number; c: THREE.Vector3 };
     const pieces: Piece[] = [];
     const faces = BODIES.map((_, b) => {
@@ -827,7 +882,9 @@ export function AwakenScene({
       // (charge, burst, reveal) only starts when the run is done; without one it is plain time
       if (at !== undefined) st = at;
       else if (prog.current === undefined || st < T.assemble) {
-        st += dt;
+        // many bots: the pieces take longer to come together (Nat: "ให้ scene มันนานๆ อีกนิด"); the finale and its
+        // music still run at normal speed from FINALE on
+        st += NB > 1 && st >= T.assemble && st < FINALE ? dt * 0.35 : dt;
         if (prog.current === undefined && st >= FINALE && !finaleCalled) (finaleCalled = true), score.finale();
       }
       else if (!doneRef.current) {
@@ -839,6 +896,13 @@ export function AwakenScene({
         st = Math.max(st, FINALE) + dt;
       }
       const t = st;
+      if (NB > 1) {
+        if (dragX === null) {
+          spinV *= Math.pow(0.04, dt); // momentum fades in about a second
+          spin += (spinV + 0.12) * dt; // plus a slow drift, so they float around the beam
+        }
+        placeRing();
+      }
       (window as unknown as { __awakenST?: number; __awakenP?: number; __awakenDone?: boolean }).__awakenST = st; // scene time, for recorders and tests
       (window as unknown as { __awakenP?: number }).__awakenP = prog.current;
       (window as unknown as { __awakenDone?: boolean }).__awakenDone = doneRef.current;
@@ -1055,7 +1119,7 @@ export function AwakenScene({
   return (
     <div
       className={`fixed inset-0 z-[100] bg-[#05040a] ${ready ? "cursor-pointer" : ""}`}
-      onClick={() => ready && onFinish()}
+      onClick={() => (dragged.current ? (dragged.current = false) : ready && onFinish())}
       role="dialog"
       aria-label={`Awakening ${name}`}
     >

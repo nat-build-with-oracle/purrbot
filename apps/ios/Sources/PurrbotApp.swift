@@ -3,10 +3,18 @@
 // token once; purrbot answers with a cookie that the web view keeps, so later launches open straight in.
 // Several servers can be kept (e.g. this Mac and an agent box) and switched from the menu.
 import SwiftUI
+import AVFoundation
 
 @main
 struct PurrbotApp: App {
     @StateObject private var store = ServerStore()
+    init() {
+        // play sound even with the iPad's silent switch on, mixed with other apps' audio (the web view's chime and music)
+        #if !os(macOS)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+    }
     var body: some Scene {
         WindowGroup {
             RootView()
