@@ -639,7 +639,7 @@ export function App() {
   return (
     <ActionsProvider value={actions}>
     <IdentityProvider sessions={sessions} extra={(ws?.bots ?? []).map((b) => ({ key: botKeyOf(b.cwd).key, folder: b.cwd }))}>
-    // the whole app has a max width, centred: on a wide screen it does not stretch edge to edge (Nat 2026-11-29)
+    {/* the whole app has a max width, centred: on a wide screen it does not stretch edge to edge (Nat 2026-11-29) */}
     <div className="mx-auto flex h-full max-w-[1360px] bg-bg min-[1361px]:border-x min-[1361px]:border-line">
       {sideOpen && (
         <Sidebar
