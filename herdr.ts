@@ -73,6 +73,43 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
   return agents;
 }
 
+// the same, without stopping the server: every herdr session asked at once (Bun.spawn), the same cache filled
+export async function herdrAgentsAsync(): Promise<HerdrAgent[]> {
+  if (Date.now() - cache.at < 3000) return cache.agents;
+  const run = async (args: string[]) => {
+    const p = Bun.spawn(["herdr", ...args], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });
+    const t = setTimeout(() => p.kill(), 4000);
+    const out = await new Response(p.stdout).text();
+    await p.exited;
+    clearTimeout(t);
+    return out;
+  };
+  const sessions = (await run(["session", "list"])).split("\n").slice(1).map((l) => l.trim().split(/\s+/)).filter((c) => c[1] === "running").map((c) => c[0]);
+  const agents: HerdrAgent[] = [];
+  const waiting: HerdrAgent[] = [];
+  await Promise.all(
+    sessions.map(async (hs) => {
+      const [al, wl] = await Promise.all([run([...herdrArgs(hs), "agent", "list"]), run([...herdrArgs(hs), "workspace", "list"])]);
+      const wsName = new Map<string, { label: string; branch?: string }>();
+      try {
+        for (const w of JSON.parse(wl)?.result?.workspaces ?? []) wsName.set(w.workspace_id, { label: w.label, branch: w.worktree?.branch });
+      } catch {}
+      try {
+        for (const a of JSON.parse(al)?.result?.agents ?? []) {
+          if (a.agent === "claude" && a.agent_session?.kind !== "id")
+            waiting.push({ sessionId: "", pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd });
+          if (a.agent !== "claude" || a.agent_session?.kind !== "id") continue;
+          const w = wsName.get(String(a.pane_id).split(":")[0]);
+          agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace: w?.label, branch: w?.branch });
+        }
+      } catch {}
+    }),
+  );
+  cache = { at: Date.now(), agents };
+  waitingCache = waiting;
+  return agents;
+}
+
 // claude panes with no session id yet (at a first-run prompt), from the last herdrAgents() pass
 let waitingCache: HerdrAgent[] = [];
 export const herdrWaiting = () => waitingCache;

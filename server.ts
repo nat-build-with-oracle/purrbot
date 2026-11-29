@@ -26,7 +26,7 @@ import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncR
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
-import { cachedRead, ensureHerdrSession, herdrAgents, herdrWaiting, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { cachedRead, ensureHerdrSession, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
@@ -1025,7 +1025,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         dlog("plugin.call", null, { name: pg[1], args, code: r.code });
         return json(r, r.code === 403 ? 403 : r.code === 404 ? 404 : 200);
       }
-      if (url.pathname === "/api/machines" && req.method === "GET") return json([...traced("machines()", {}, () => machines()), ...(await peerMachines())]);
+      if (url.pathname === "/api/machines" && req.method === "GET") return json([...(await machines()), ...(await peerMachines())]);
       const mpane = decodeURIComponent(url.pathname).match(/^\/api\/machines\/([\w.-]+)\/pane\/(w\w+:p\w+)$/);
       if (mpane && req.method === "GET") {
         const n = Number(url.searchParams.get("lines") ?? 60);
@@ -1050,10 +1050,13 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       const sst = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/status$/);
       if (sst && req.method === "GET") {
         const id = sst[1];
-        const live = herdrAgents().find((a) => a.sessionId === id);
+        const live = (await herdrAgentsAsync()).find((a) => a.sessionId === id);
         if (live) {
-          const r = Bun.spawnSync(["herdr", ...herdrArgs(live.hsession), "pane", "read", live.pane, "--source", "visible"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
-          const all = r.stdout.toString().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\n").map((l) => l.replace(/\s+$/, ""));
+          const rp = Bun.spawn(["herdr", ...herdrArgs(live.hsession), "pane", "read", live.pane, "--source", "visible"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });
+          const rt = setTimeout(() => rp.kill(), 4000);
+          const rout = await new Response(rp.stdout).text();
+          clearTimeout(rt);
+          const all = rout.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\n").map((l) => l.replace(/\s+$/, ""));
           // Claude Code draws its input box between two rules; the statusline is what follows the last rule
           const rules = all.map((l, i) => (/^[─━]{20,}/.test(l.trim()) ? i : -1)).filter((i) => i >= 0);
           const tail = (rules.length ? all.slice(rules.at(-1)! + 1) : all.slice(-6)).filter((l) => l.trim());
@@ -1126,11 +1129,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       if (tm && (!lm || localWs)) {
         const ws = localWs ?? getWorkspace(tm[1]);
         if (!ws) return json({ error: "no such workspace" }, 404);
-        const ms = machines();
+        const ms = await machines();
         const isLocal = (b: WsBot) => !b.machine || b.machine.toLowerCase() === HOST_NAME;
         // every running herdr session on this machine (machines() "local" sees one), plus claude panes still at a
         // first-run prompt (no session id yet): those are awake and waiting for someone, not asleep
-        const here = [...herdrAgents(true), ...herdrWaiting().map((a) => ({ ...a, status: "needs you" }))];
+        const here = [...(await herdrAgentsAsync()), ...herdrWaiting().map((a) => ({ ...a, status: "needs you" }))];
         const sameDir = (cwd: string | undefined, b: WsBot) => Boolean(cwd) && (cwd === b.cwd || cwd!.split("/").pop() === b.cwd.split("/").pop());
         const liveOf = (b: WsBot) => {
           if (isLocal(b)) {
@@ -1393,7 +1396,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (!url.searchParams.get("live")) return json(r);
         // the charter is the model; herdr is what runs. Each member is matched to a live agent by its folder name on
         // the charter's machine (any herdr session there); a session name that differs from the charter's is flagged.
-        const ms = traced("machines()", {}, () => machines());
+        const ms = await machines();
         const hostOf = (m: string | null) => (m ?? "").toLowerCase();
         for (const t of r.teams)
           for (const m of t.members as (Member & { live?: unknown })[]) {

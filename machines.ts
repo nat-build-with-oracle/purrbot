@@ -11,42 +11,62 @@ const sh = (args: string[], timeout = 15000) => {
 };
 type Agent = { pane: string; status: string; title: string; cwd: string; agent: string; session?: string };
 type Machine = { label: string; host: string; session?: string; agents: Agent[]; ok: boolean };
+// async: a herdr call to another machine can take seconds (ssh), and Bun.spawnSync stopped the whole server meanwhile
+// (Nat 2026-11-29: "UI มันดูค้างบ่อยมาก": /api/info waited 2.7 s while /api/machines ran its 6 s of spawnSync)
+const shA = async (args: string[], timeout = 15000): Promise<string> => {
+  try {
+    const p = Bun.spawn(["herdr", ...args], { stdout: "pipe", stderr: "pipe" });
+    const t = setTimeout(() => p.kill(), timeout);
+    const out = await new Response(p.stdout).text();
+    const code = await p.exited;
+    clearTimeout(t);
+    return code === 0 ? out : "";
+  } catch {
+    return "";
+  }
+};
 let cache: { at: number; list: Machine[] } | null = null;
+let inflight: Promise<Machine[]> | null = null;
 /** the Claude session a pane runs (herdr's agent_session, kind "id"), so the app can open it as a chat */
 function sessionOf(a: Record<string, unknown>): string | undefined {
   const s = a.agent_session as { kind?: string; value?: string } | undefined;
   return s?.kind === "id" && /^[0-9a-f-]{36}$/.test(String(s.value)) ? String(s.value) : undefined;
 }
-export function machines(): Machine[] {
-  if (cache && Date.now() - cache.at < 10_000) return cache.list;
-  const rows = sh(["machine", "list"]).trim().split("\n").filter(Boolean).map((l) => l.split("\t"));
-  const list: Machine[] = [];
-  const seen = new Set<string>();
-  for (const r of rows) {
-    const [, label, host, session, state] = r;
-    if (!label || state !== "enabled" || seen.has(host + "|" + session)) continue;
-    seen.add(host + "|" + session);
-    let agents: Agent[] = [], ok = false;
-    try {
-      const d = JSON.parse(sh(["--machine", label, "agent", "list"]) || "{}") as { result?: { agents?: Record<string, unknown>[] } };
-      agents = (d.result?.agents ?? []).map((a) => ({
-        pane: String(a.pane_id ?? ""), status: String(a.agent_status ?? ""), agent: String(a.agent ?? ""),
-        title: String((a.terminal_title_stripped as string) ?? "").slice(0, 80), cwd: String(a.cwd ?? ""), session: sessionOf(a),
-      }));
-      ok = Boolean(d.result);
-    } catch {}
-    list.push({ label, host, session, agents, ok });
-  }
-  // this Mac first: its own herdr (no --machine)
+const toAgents = (d: { result?: { agents?: Record<string, unknown>[] } }): Agent[] =>
+  (d.result?.agents ?? []).map((a) => ({
+    pane: String(a.pane_id ?? ""), status: String(a.agent_status ?? ""), agent: String(a.agent ?? ""),
+    title: String((a.terminal_title_stripped as string) ?? "").slice(0, 80), cwd: String(a.cwd ?? ""), session: sessionOf(a),
+  }));
+const parse = (t: string) => {
   try {
-    const d = JSON.parse(sh(["agent", "list"]) || "{}") as { result?: { agents?: Record<string, unknown>[] } };
-    list.unshift({ label: "local", host: "this Mac", ok: Boolean(d.result), agents: (d.result?.agents ?? []).map((a) => ({
-      pane: String(a.pane_id ?? ""), status: String(a.agent_status ?? ""), agent: String(a.agent ?? ""),
-      title: String((a.terminal_title_stripped as string) ?? "").slice(0, 80), cwd: String(a.cwd ?? ""), session: sessionOf(a),
-    })) });
-  } catch {}
-  cache = { at: Date.now(), list };
-  return list;
+    return JSON.parse(t || "{}") as { result?: { agents?: Record<string, unknown>[] } };
+  } catch {
+    return {};
+  }
+};
+export async function machines(): Promise<Machine[]> {
+  if (cache && Date.now() - cache.at < 10_000) return cache.list;
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const rows = (await shA(["machine", "list"])).trim().split("\n").filter(Boolean).map((l) => l.split("\t"));
+    const seen = new Set<string>();
+    const todo = rows.filter(([, label, host, session, state]) => {
+      if (!label || state !== "enabled" || seen.has(host + "|" + session)) return false;
+      seen.add(host + "|" + session);
+      return true;
+    });
+    // every machine at once, not one after another
+    const [local, ...remote] = await Promise.all([shA(["agent", "list"]), ...todo.map(([, label]) => shA(["--machine", label, "agent", "list"]))]);
+    const list: Machine[] = todo.map(([, label, host, session], i) => {
+      const d = parse(remote[i]);
+      return { label, host, session, agents: toAgents(d), ok: Boolean(d.result) };
+    });
+    const dl = parse(local);
+    list.unshift({ label: "local", host: "this Mac", ok: Boolean(dl.result), agents: toAgents(dl) });
+    cache = { at: Date.now(), list };
+    return list;
+  })().finally(() => (inflight = null));
+  return inflight;
 }
 export function paneText(label: string, pane: string, lines = 60): string {
   if (!/^[\w.-]+$/.test(label) || !/^w\w+:p\w+$/.test(pane)) return "";
