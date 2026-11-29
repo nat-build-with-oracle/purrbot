@@ -80,9 +80,9 @@ export function deleteWorkspace(id: string) {
 
 function fromFleet(path: string): Omit<Workspace, "id" | "name" | "importedAt"> {
   const d = Bun.YAML.parse(readFileSync(path, "utf8")) as {
-    defaults?: { team?: string };
+    defaults?: { team?: string; session?: string };
     teams?: { name: string; brief?: string }[];
-    bots?: { name: string; title?: string; team?: string; chief?: boolean; soul?: string; model?: string; cwd?: string }[];
+    bots?: { name: string; title?: string; team?: string; chief?: boolean; soul?: string; model?: string; cwd?: string; session?: string }[];
   };
   const seen = new Set<string>();
   const bots: WsBot[] = (d.bots ?? []).map((b) => {
@@ -99,6 +99,8 @@ function fromFleet(path: string): Omit<Workspace, "id" | "name" | "importedAt"> 
       soul: b.soul?.slice(0, SOUL_MAX),
       model: modelAlias(b.model),
       cwd: (b.cwd ?? join(homedir(), ".purrbot-bots", id)).replace(/^~/, homedir()),
+      // the herdr session Open puts it in: its own, else the file's defaults.session
+      session: b.session ?? d.defaults?.session ?? undefined,
     };
   });
   return { kind: "team", source: { type: "fleet", path }, teams: d.teams ?? [], bots };
