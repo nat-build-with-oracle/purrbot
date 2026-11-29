@@ -15,7 +15,7 @@ import { shortPath } from "./util";
 type Live = { bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string };
 
 export function TeamPage() {
-  const { id: wsId, ws } = useWorkspace();
+  const { id: wsId, ws, reload: reloadWs } = useWorkspace();
   const [live, setLive] = useState<Record<string, Live>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -97,7 +97,7 @@ export function TeamPage() {
           ))}
         </div>
         <AlsoHere session={rows.map((b) => b.session).find(Boolean) ?? null} memberDirs={rows.map((b) => b.cwd)} onAdd={(x) => setPrefill(x)} />
-        {ws.source.type === "charter" && <AddMember key={prefill?.body ?? "new"} wsId={wsId} onDone={setNote} prefill={prefill} />}
+        {ws.source.type === "charter" && <AddMember key={prefill?.body ?? "new"} wsId={wsId} onDone={(n) => (setNote(n), reloadWs())} prefill={prefill} />}
         <AuditList />
         <p className="mt-4 text-[12.5px] text-faint">
           Chat works whether a member is awake or asleep. Open keeps it running in herdr for long work; Close puts it back to sleep, so nothing sits in RAM. Worktrees are yours: this page works per session only.
