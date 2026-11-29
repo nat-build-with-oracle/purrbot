@@ -23,6 +23,7 @@ import { SessionList } from "./SessionList";
 import { Cat } from "./cat";
 import { Section } from "./ui";
 import { AwakenAgain } from "./AwakenAgain";
+import { CharterFiles } from "./TeamPage";
 import { BrainCard } from "./Brain";
 import { ago, shortPath } from "./util";
 import { GithubLink } from "./github";
@@ -623,6 +624,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
             <p className={`mt-2 text-[13.5px] whitespace-pre-wrap text-soft ${soulOpen ? "" : "line-clamp-3"}`}>{bot.soul}</p>
           </div>
         )}
+        {ws && ws.source.type !== "manual" && <CharterFiles wsId={ws.id} mark={bot.id} />}
         <h3 className="mt-10 text-[13px] font-semibold text-soft">{live.length ? "Other sessions" : "Sessions in this workspace"}</h3>
         <SessionList className="mt-1" sessions={mine.filter((s) => !live.some((a) => a.sessionId === s.sessionId))} prefs={prefs} herdr={herdr} onPin={onPin} />
         {!mine.length && <p className="mt-6 text-soft">No session yet. New session starts one with this bot's soul.</p>}

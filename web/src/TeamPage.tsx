@@ -348,10 +348,16 @@ function AlsoHere({ session, memberDirs, onAdd }: { session: string | null; memb
 
 // The charter as it is (Nat 2026-11-29: "it should have team charter file display yaml?"): the team file and each
 // member's config.yaml, read-only, straight from the charter repo with its HEAD commit. Edits go through git (or Add member).
-function CharterFiles({ wsId }: { wsId: string }) {
+export function CharterFiles({ wsId, defaultOpen = false, mark }: { wsId: string; defaultOpen?: boolean; mark?: string }) {
   const [d, setD] = useState<{ repo: string; head: string; files: { path: string; text: string }[] } | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [sel, setSel] = useState(0);
+  // on a bot page: the tab of that member's own file when it has one
+  useEffect(() => {
+    if (!d || !mark) return;
+    const i = d.files.findIndex((f) => f.path.includes(mark));
+    if (i >= 0) setSel(i);
+  }, [d, mark]);
   useEffect(() => {
     if (!open) return;
     fetch(`/api/workspaces/${wsId}/charter`).then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => {});
