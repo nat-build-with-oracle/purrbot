@@ -94,8 +94,7 @@ export function TeamPage() {
                   <button type="button" onClick={() => chat(b.cwd, l?.session ?? null)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">
                     <MessagesSquare size={14} /> Chat
                   </button>
-                  {l?.local !== false &&
-                    (l?.awake ? (
+                  {(l?.awake ? (
                       <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/sleep`)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink disabled:opacity-50" title="Close its herdr pane (transcript kept, wake card written)">
                         <Moon size={14} /> {busy === b.id ? "…" : "Close"}
                       </button>
@@ -104,7 +103,7 @@ export function TeamPage() {
                         <SquareTerminal size={14} /> {busy === b.id ? "…" : "Open in herdr"}
                       </button>
                     ))}
-                  {l?.local === false && <span className="text-[12px] text-faint">on {l.machine}: its own agent opens / closes it</span>}
+                  {l?.local === false && <span className="text-[11.5px] text-faint" title="Open / Close go to the purrbot on that machine (PURRBOT_PEERS)">via {l.machine}</span>}
                 </div>
               </div>
             );
