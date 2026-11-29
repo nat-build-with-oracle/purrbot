@@ -1,0 +1,66 @@
+# CLI engines: claude -p and omp -p, resume by session id (plan)
+
+Status: plan, 2026-11-29. Both CLIs tested for real (two turns each, the second with `--resume <id>`).
+
+```
+╔══════════════════════════════════════════════════════════════════════════════╗
+║  PURRBOT + CLI ENGINES - claude -p and omp -p, resume by session id    plan  ║
+║  both tested 2026-11-29: 2 CLIs · 2 turns each · resume kept same id · OK    ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+ 1 ─ PROOF  (ran in /opt/tmp/nexus/ptest)
+   claude -p --output-format stream-json --verbose "...remember 7777"
+        first line system/init session_id e3dbba49    answer PONG2   OK
+   claude -p ... --resume e3dbba49 "what number?"     answer 7777    OK
+        same id, same file ~/.claude/projects/<dir>/<id>.jsonl
+   omp -p --mode json "...remember 4242"
+        first line {"type":"session","id":"01a224fb"} answer PONG1   OK
+   omp -p --mode json --resume 01a224fb "what number?" answer 4242   OK
+        same id, file ~/.omp/agent/sessions/<dir>/<time>_<id>.jsonl
+
+ 2 ─ WHERE IT PLUGS IN  (one new engine kind beside the SDK)
+                         POST /api/turn {engine, sessionId, prompt}
+                                        │
+              ┌─────────────────────────┼─────────────────────────┐
+              ▼                         ▼                         ▼
+       sdk (today)               cli:claude                cli:omp
+       query() pool/oneshot      spawn claude -p           spawn omp -p
+       canUseTool cards          --resume <id>             --resume <id>
+                                 stream-json out           --mode json out
+              │                         │                         │
+              └──────────► one event shape for the page ◄─────────┘
+                           text · thinking · tool start/end · result · id
+                           (adapter per CLI: cli-claude.ts, cli-omp.ts)
+
+ 3 ─ EVENT MAP  (what each adapter translates)
+   page event      claude -p stream-json          omp --mode json
+   session id      system/init .session_id        session .id (line 1)
+   text delta      stream_event (with             message_update
+                   --include-partial-messages)    .assistantMessageEvent
+   tool start      assistant tool_use block       tool_execution_start
+   tool output     user tool_result block         tool_execution_update/end
+   done            result (+cost, usage)          agent_end
+
+ 4 ─ WHAT IS DIFFERENT FROM THE SDK  (the honest gaps)
+   approvals    -p cannot ask a person mid-turn.   claude: --permission-mode
+                Skip all / acceptEdits only, or    omp: --approval-mode
+                a permission-prompt MCP tool  - -  yolo|write
+   warm pool    -p is one process per turn         omp --mode rpc stays up:
+                (= oneshot). omp rpc can be warm - - like the pool, later
+   stop         kill the child (SIGINT)            same for both
+   sessions     claude -p: same jsonl as today,    omp: own store, NOT in
+                sidebar sees it as-is              listSessions  - -  needs
+                                                   an omp session lister
+
+ 5 ─ BUILD ORDER
+   a  engine field per bot/folder: sdk | cli:claude | cli:omp   (prefs)
+   b  cli-claude.ts: spawn, parse stream-json, --resume, kill = Stop
+   c  cli-omp.ts: same for omp (omp-zai env), session id from line 1
+   d  omp sessions in the sidebar: read ~/.omp/agent/sessions/<dir>/
+   e  later: omp --mode rpc as its warm pool; MCP permission prompt
+
+ LEGEND  OK = ran today · - - = named, not built · <dir> = cwd with / -> -
+ omp 19.2.1 · claude via Z.ai glm-5.4 (start-glm env) · ptest/*.jsonl
+```
+
+Both CLIs keep the conversation in a jsonl file named by the session id, and `--resume <id>` continues it with the same id. So purrbot can drive them the way it drives the SDK today: one child process per turn, events parsed from stdout, the id taken from the first line. What -p cannot do is ask a person for approval mid-turn, so these engines run with a permission mode set up front. omp keeps its sessions in its own store, which the sidebar does not read yet.
