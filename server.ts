@@ -26,7 +26,7 @@ import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncR
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
-import { cachedRead, ensureHerdrSession, paneIn, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
@@ -1228,8 +1228,6 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           // herdr only sees an agent it recognises as claude: a bot started by its full versioned path
           // (~/.local/share/claude/versions/2.1.331) is invisible to it, and an Open then started a SECOND copy with
           // Discord on (pigment on white, 2026-11-29). Any claude process already in this folder means awake.
-          const pids = claudeIn(b.cwd);
-          if (pids.length) return { ...l, awake: true, did: `already running here outside herdr's view (pid ${pids.join(", ")}): not started again` };
           // the herdr session it went to sleep from (purrbot records it: herdr-sleep's card does not), else the charter's
           const slept = sleptIn()[label(b)];
           const running = herdrSessions();
@@ -1237,6 +1235,22 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const want = slept && running.includes(slept) ? slept : b.session ?? null;
           const hs = want ? (ensureHerdrSession(want) ? want : "") : running[0];
           if (!hs) return { ...l, did: want ? `herdr session ${want} would not start` : "no herdr session is running" };
+          // a session purrbot just brought up holds panes herdr restored on its own, without the member's keys (token,
+          // provider, Discord bot key). Close that pane and start it below the proper way, resuming the same conversation.
+          const launchFile = [join(b.cwd, ".discord", "launch.sh"), join(b.cwd, "discord", "launch.sh")].find((f) => existsSync(f));
+          const needsKeys = Boolean(paneAuthPrefix(b.cwd, b.token)) || Boolean(b.discord && b.tokenRef) || Boolean(launchFile);
+          let reopened = false;
+          if (isFresh(hs) && needsKeys) {
+            const restored = paneIn(hs, b.cwd);
+            if (restored) {
+              Bun.spawnSync(["herdr", ...herdrArgs(hs), "pane", "close", restored], { env: herdrEnv(), stdout: "ignore", stderr: "ignore", timeout: 5000 });
+              for (let i = 0; i < 20 && claudeIn(b.cwd).length; i++) Bun.sleepSync(250);
+              dlog("team.wake", null, { bot: b.id, via: "restored-without-keys", closed: restored });
+              reopened = true;
+            }
+          }
+          const pids = claudeIn(b.cwd);
+          if (pids.length) return { ...l, awake: true, did: `already running here outside herdr's view (pid ${pids.join(", ")}): not started again` };
           // a pane already in this folder (restored by herdr when its session came back up, or opened by hand): use it
           const there = paneIn(hs, b.cwd);
           if (there) return { ...l, awake: true, pane: there, did: `already open in ${hs} ${there}: not started again` };

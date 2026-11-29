@@ -24,6 +24,11 @@ export function herdrSessions(): string[] {
 // Start a herdr session headless when it is not running (Nat's step 4: "the charter starts up the session").
 // Before this, a member whose charter session was down was opened in whichever session ran first: another team's
 // space (found 2026-11-29: a test member of session "demo" landed in laris-co). Returns false when it did not come up.
+// sessions this purrbot just brought up: herdr restores their panes by itself, re-running each pane's command WITHOUT
+// the keys purrbot read from pass for it (a restored charter member answered "Not logged in", demo 2026-11-29)
+export const freshSessions = new Map<string, number>();
+export const isFresh = (name: string | null | undefined) => Boolean(name) && Date.now() - (freshSessions.get(name!) ?? 0) < 120_000;
+
 export function ensureHerdrSession(name: string): boolean {
   if (!name || !/^[\w.-]{1,60}$/.test(name)) return false;
   if (herdrSessions().includes(name)) return true;
@@ -37,7 +42,7 @@ export function ensureHerdrSession(name: string): boolean {
   p.unref();
   for (let i = 0; i < 20; i++) {
     Bun.sleepSync(250);
-    if (herdrSessions().includes(name)) return dlog("herdr.session.started", null, { name }), true;
+    if (herdrSessions().includes(name)) return freshSessions.set(name, Date.now()), dlog("herdr.session.started", null, { name }), true;
   }
   return false;
 }
