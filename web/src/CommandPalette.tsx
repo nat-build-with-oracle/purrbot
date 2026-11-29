@@ -21,7 +21,9 @@ export function CommandPalette({ sessions, onClose, onSendBar, onNote }: {
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
 
   const go = (hash: string) => () => {
     location.hash = hash;
@@ -68,8 +70,12 @@ export function CommandPalette({ sessions, onClose, onSendBar, onNote }: {
     const r = words.length ? items.filter(hit) : items.filter((i) => !i.id.startsWith("a:open:") && !i.id.startsWith("a:close:"));
     return r.slice(0, 60);
   }, [q, items]);
-  useEffect(() => setSel(0), [q]);
-  useEffect(() => listRef.current?.querySelector(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" }), [sel]);
+  useEffect(() => {
+    setSel(0);
+  }, [q]);
+  useEffect(() => {
+    listRef.current?.querySelector(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
 
   const run = (i: Item | undefined) => {
     if (!i) return;
