@@ -17,7 +17,9 @@ export function IdentityProvider({ sessions, extra = [], children }: { sessions:
   useEffect(() => {
     if (!sessions) return;
     const seen = new Set<string>();
-    const groups = [...groupByBot(sessions).map((g) => ({ key: g.key, folder: g.folder })), ...extra].filter((g) => !seen.has(g.key) && seen.add(g.key));
+    // workspace bots first: their folder is the bot's real home; a session's folder can be a copy with the same
+    // name and no icon (a test run in /opt/tmp/.../fah-fun-oracle hid ฟ้าฝุ่น's icon, Nat 2026-11-29)
+    const groups = [...extra, ...groupByBot(sessions).map((g) => ({ key: g.key, folder: g.folder }))].filter((g) => !seen.has(g.key) && seen.add(g.key));
     setFolders(Object.fromEntries(groups.map((g) => [g.key, g.folder])));
     fetch("/api/bots/identities", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(groups) })
       .then((r) => r.json())

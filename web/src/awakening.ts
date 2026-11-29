@@ -15,7 +15,9 @@ export function useAwakening() {
   const [progress, setProgress] = useState(0);
   const [ask, setAsk] = useState<{ text: string; choices?: string[]; onAnswer: (a: string | null) => void } | null>(null);
 
-  const run = async (b: AwakenBot, mode: "first" | "again", fallback: string) => {
+  // opts (Awaken all): lang = already chosen once for every bot (no language panel); auto = the bot decides its own
+  // answers, so N bots can run at the same time without N question panels waiting on one human
+  const run = async (b: AwakenBot, mode: "first" | "again", fallback: string, opts: { lang?: string | null; auto?: boolean } = {}) => {
     const push = (l: AwakenLine) => setLog((x) => [...x.slice(-80), l]);
     const say = (l: AwakenLine) => setLog((x) => (x.length && x[x.length - 1].kind === l.kind && (l.kind === "think" || l.kind === "say") ? [...x.slice(0, -1), l] : [...x.slice(-80), l]));
     setLog([{ kind: "sys", text: mode === "first" ? `bot folder ready: ${b.folder}` : `awakening ${b.name} again in ${b.folder}` }]);
@@ -68,9 +70,12 @@ export function useAwakening() {
     const LANGS = ["ไทย", "English", "日本語", "中文"];
     const last = localStorage.getItem("purrbot-awaken-lang");
     const langs = last && LANGS.includes(last) ? [last, ...LANGS.filter((l) => l !== last)] : LANGS;
-    const lang = await new Promise<string | null>((resolve) =>
-      setAsk({ text: mode === "first" ? `${b.name} is about to wake up. Which language do you two talk in?` : `${b.name} is waking up again. Which language?`, choices: langs, onAnswer: resolve }),
-    );
+    const lang =
+      opts.lang !== undefined
+        ? opts.lang
+        : await new Promise<string | null>((resolve) =>
+            setAsk({ text: mode === "first" ? `${b.name} is about to wake up. Which language do you two talk in?` : `${b.name} is waking up again. Which language?`, choices: langs, onAnswer: resolve }),
+          );
     setAsk(null);
     if (lang) localStorage.setItem("purrbot-awaken-lang", lang);
     push({ kind: "sys", text: `language: ${lang ?? "the bot decides"}` });
@@ -103,7 +108,7 @@ export function useAwakening() {
     setProgress(0.25);
 
     // 2 · the human answers (or lets it decide)
-    const answer = question ? await new Promise<string | null>((resolve) => setAsk({ text: question, onAnswer: resolve })) : null;
+    const answer = question && !opts.auto ? await new Promise<string | null>((resolve) => setAsk({ text: question, onAnswer: resolve })) : null;
     setAsk(null);
     push({ kind: "sys", text: answer ? `you: ${answer.replace(/\s+/g, " ").slice(0, 160)}` : "you: decide yourself" });
 
@@ -147,7 +152,7 @@ export function useAwakening() {
       const said = words.trim();
       if (round >= 3 || writes > 0 || !/[?？]/.test(said.slice(-600))) break;
       setProgress(0.27);
-      const more = await new Promise<string | null>((resolve) => setAsk({ text: said, onAnswer: resolve }));
+      const more = opts.auto ? null : await new Promise<string | null>((resolve) => setAsk({ text: said, onAnswer: resolve }));
       setAsk(null);
       push({ kind: "sys", text: more ? `you: ${more.replace(/\s+/g, " ").slice(0, 160)}` : "you: decide yourself" });
       prompt = [more ? `My answers:\n${more}` : "Decide the rest yourself.", "", "Now do the steps from before, with your tools, in this folder only. If you truly still need something, ask it in one short message without tools."].join("\n");

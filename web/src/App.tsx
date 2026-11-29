@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getOmpModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWorking, forkSessionApi, openInHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getOmpModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWaitingInfo, getWorking, forkSessionApi, openInHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -27,12 +27,13 @@ import { titleOf } from "./lib";
 import { SendBar } from "./SendBar";
 import { HerdrPicker } from "./HerdrPicker";
 import { chime } from "./chime";
-import { NotificationBell, loadNotes, saveNotes, type Note } from "./Notifications";
+import { NotificationBell, Toasts, loadNotes, saveNotes, type Note } from "./Notifications";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 // If this tab's build is gone (rebuilt and pruned), load the current build once rather than show a blank view.
 import type { AwakenLine } from "./Awaken";
+import { type AwakenBot, useAwakening } from "./awakening";
 const AwakenScene = lazy(() =>
   import("./Awaken").then((m) => {
     if (location.hash.includes("rec=1")) (window as unknown as { __awakenWav: typeof m.scoreWav }).__awakenWav = m.scoreWav;
@@ -50,7 +51,58 @@ const TerminalView = lazy(() =>
     }),
 );
 
-// Replay a bot's awakening (its own face and name), or with all=1 every bot of the workspace in turn.
+// One bot's real awakening inside "Awaken all": runs as soon as it mounts and reports up; draws nothing itself.
+type RunState = { log: AwakenLine[]; progress: number; awake: boolean; ask: ReturnType<typeof useAwakening>["ask"] };
+function AwakenRunner({ bot, lang, onState }: { bot: AwakenBot; lang: string | null; onState: (s: RunState) => void }) {
+  const aw = useAwakening();
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void aw.run(bot, "again", "/", { lang, auto: true });
+  }, []);
+  useEffect(() => onState({ log: aw.log, progress: aw.progress, awake: aw.awake, ask: aw.ask }), [aw.log, aw.progress, aw.awake, aw.ask]);
+  return null;
+}
+
+// "Awaken all" (Nat 2026-11-29: "it should all at once, not queue for n bots"): every bot of the workspace wakes
+// at the same moment. The language is asked once; each bot decides its own answers (no N question panels); the
+// one scene shows all of them: their lines interleaved by name, progress = the average, the burst when all are done.
+function AwakenAll({ bots, ws }: { bots: WsBot[]; ws?: string }) {
+  const LANGS = ["ไทย", "English", "日本語", "中文"];
+  const last = localStorage.getItem("purrbot-awaken-lang");
+  const [lang, setLang] = useState<string | null | undefined>(undefined);
+  const [st, setSt] = useState<Record<string, RunState>>({});
+  const list: AwakenBot[] = bots.map((b) => ({ name: b.name, title: b.title, soul: b.soul, folder: b.cwd, workspace: ws, botId: b.id, model: b.model, token: b.token }));
+  const runs = Object.values(st);
+  const log: AwakenLine[] = list.flatMap((b) => (st[b.folder]?.log ?? []).slice(-12).map((l) => ({ ...l, text: `${b.name.replace(/ Oracle$/i, "")} · ${l.text}` })));
+  const progress = list.length ? list.reduce((a, b) => a + (st[b.folder]?.progress ?? 0), 0) / list.length : 0;
+  const allAwake = list.length > 0 && runs.length === list.length && runs.every((r) => r.awake);
+  const pending = list.find((b) => st[b.folder]?.ask);   // an approval card from one bot; answered one at a time
+  const ask =
+    lang === undefined
+      ? { text: `${list.length} bots are waking up together. Which language?`, choices: last && LANGS.includes(last) ? [last, ...LANGS.filter((l) => l !== last)] : LANGS, onAnswer: (a: string | null) => (a && localStorage.setItem("purrbot-awaken-lang", a), setLang(a)) }
+      : pending ? { ...st[pending.folder].ask!, text: `${pending.name}: ${st[pending.folder].ask!.text}` } : undefined;
+  return (
+    <>
+      {lang !== undefined && list.map((b) => <AwakenRunner key={b.folder} bot={b} lang={lang} onState={(s) => setSt((x) => ({ ...x, [b.folder]: s }))} />)}
+      <AwakenScene
+        name={`${list.length} bots`}
+        title={list.map((b) => b.name.replace(/ Oracle$/i, "")).join(" · ")}
+        folder={ws ?? "workspace"}
+        canFinish={allAwake}
+        log={log}
+        awake={allAwake}
+        progress={lang === undefined ? 0 : Math.max(0.03, progress)}
+        ask={ask}
+        onFinish={() => history.back()}
+        onSkip={() => history.back()}
+      />
+    </>
+  );
+}
+
+// Replay a bot's awakening (its own face and name). all=1 is AwakenAll: every bot at once, for real.
 function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken" }>; bots: WsBot[] }) {
   const list = route.all && bots.length ? bots.map((b) => ({ name: b.name, title: b.title, folder: b.cwd })) : [{ name: route.name, title: route.folder ? undefined : "Preview of the awakening scene", folder: route.folder ?? `${route.name}-oracle` }];
   const [i, setI] = useState(0);
@@ -239,14 +291,22 @@ export function App() {
     const at = Date.now();
     const made = ids.map((sid): Note => {
       const s = sessionsRef.current?.find((x) => x.sessionId === sid);
-      return { id: `${kind}:${sid}:${at}`, kind, sessionId: sid, title: s ? titleOf(s) : sid.slice(0, 8), cwd: s?.cwd ?? "", at, read: false };
+      const w = waitInfo.current.find((x) => x.session === sid);
+      const cwd = s?.cwd ?? w?.cwd ?? "";
+      // a session too new for the list: its bot's name (and the tool it asks for), never a bare id
+      const title = s ? titleOf(s) : cwd ? `${botName(botKeyOf(cwd).key)}${w?.tool ? ` · ${w.tool}` : ""}` : sid.slice(0, 8);
+      return { id: `${kind}:${sid}:${at}`, kind, sessionId: sid, title, cwd, at, read: false };
     });
     setNotesState((prev) => {
       const next = [...made, ...prev].slice(0, 50);
       saveNotes(next);
       return next;
     });
+    setToasts((t) => [...made, ...t].slice(0, 3));
+    for (const n of made) setTimeout(() => setToasts((t) => t.filter((x) => x.id !== n.id)), 8000);
   }, []);
+  const [toasts, setToasts] = useState<Note[]>([]);
+  const waitInfo = useRef<{ session: string | null; cwd?: string; tool: string }[]>([]);
   useEffect(() => {
     const tick = () => (
       getHerdr().then(setHerdr).catch(() => {}),
@@ -258,7 +318,8 @@ export function App() {
           setWorking(w);
         })
         .catch(() => {}),
-      getWaiting()
+      getWaitingInfo()
+        .then((info) => ((waitInfo.current = info), [...new Set(info.map((x) => x.session).filter((x): x is string => Boolean(x)))]))
         .then((w) => {
           const fresh = w.filter((x) => !heard.current.has(x));
           heard.current = new Set(w);
@@ -768,6 +829,11 @@ export function App() {
           <div className="ml-auto flex items-center gap-2">
             {(route.page === "session" || route.page === "new") && <ViewSwitch view={view} onChange={(v) => setHashParam("view", v === "chat" ? null : v)} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
             <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />
+            <Toasts
+              toasts={toasts}
+              onClose={(id) => setToasts((t) => t.filter((x) => x.id !== id))}
+              onOpen={(n) => (setToasts((t) => t.filter((x) => x.id !== n.id)), setNotes(notes.map((x) => (x.id === n.id ? { ...x, read: true } : x))), (location.hash = `#/s/${n.sessionId}`))}
+            />
             <button
               type="button"
               aria-pressed={debugOpen}
@@ -786,7 +852,7 @@ export function App() {
 
         {route.page === "awaken" ? (
           <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#05040a]" />}>
-            <AwakenPreview route={route} bots={ws?.bots ?? []} />
+            {route.all && (ws?.bots ?? []).length ? <AwakenAll bots={ws!.bots} ws={wsId && wsId !== "local" ? wsId : undefined} /> : <AwakenPreview route={route} bots={ws?.bots ?? []} />}
           </Suspense>
         ) : route.page === "newbot" ? (
           <NewBotPage />

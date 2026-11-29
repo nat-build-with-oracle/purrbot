@@ -1003,7 +1003,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       }
       if (url.pathname === "/api/approvals" && req.method === "GET") {
         const sid = url.searchParams.get("session");
-        return json([...approvals.values()].filter((a) => !sid || a.session === sid).map(({ id, session, tool, input, at }) => ({ id, session, tool, input, at })));
+        return json([...approvals.values()].filter((a) => !sid || a.session === sid).map(({ id, session, cwd, tool, input, at }) => ({ id, session, cwd, tool, input, at })));
       }
       const apm = url.pathname.match(/^\/api\/approvals\/([0-9a-f-]{36})$/);
       if (apm && req.method === "POST") {

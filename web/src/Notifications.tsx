@@ -101,3 +101,32 @@ export function NotificationBell({ notes, waiting, onChange }: { notes: Note[]; 
     </div>
   );
 }
+
+// Like Facebook's: the chime also pops a card at the top right, so a sound is never the only sign (Nat 2026-11-29:
+// "no notification like facebook menu? only heard sound"). A click opens the session; it fades after 8 s.
+export function Toasts({ toasts, onOpen, onClose }: { toasts: Note[]; onOpen: (n: Note) => void; onClose: (id: string) => void }) {
+  if (!toasts.length) return null;
+  return (
+    <div className="pointer-events-none fixed top-16 right-4 z-[90] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2">
+      {toasts.map((n) => (
+        <div key={n.id} className="pointer-events-auto flex animate-[pop_160ms_ease-out] items-start gap-3 rounded-2xl border border-line bg-bg p-3 shadow-[0_18px_44px_-14px_rgb(0_0_0/0.4)]">
+          <button type="button" onClick={() => onOpen(n)} className="flex min-w-0 flex-1 items-start gap-3 text-left">
+            <span className="relative mt-0.5 shrink-0">
+              <BotAvatar of={n.cwd} size={34} />
+              <span className={`absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full ring-2 ring-bg ${n.kind === "waiting" ? "bg-ginger-fill text-ginger-ink" : "bg-[#3f9a5a] text-white"}`}>
+                {n.kind === "waiting" ? <Lock size={9} strokeWidth={3} /> : <Check size={10} strokeWidth={3} />}
+              </span>
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className={`block text-[12px] font-semibold ${n.kind === "waiting" ? "text-ginger" : "text-[#3f9a5a]"}`}>{n.kind === "waiting" ? "Needs your OK" : "Finished its turn"}</span>
+              <span className="block truncate text-[13.5px] font-medium">{n.title}</span>
+            </span>
+          </button>
+          <button type="button" aria-label="Close" onClick={() => onClose(n.id)} className="shrink-0 px-1 text-[16px] leading-none text-faint hover:text-ink">
+            ×
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
