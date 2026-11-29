@@ -89,6 +89,7 @@ export function TeamPage() {
             <Moon size={15} /> {busy === "sleep-all" ? "Closing…" : "Sleep all"}
           </button>
         </div>
+        <HerdrCommands rows={rows} live={live} />
         {note && <p className="mt-4 rounded-xl border border-line bg-side px-4 py-3 text-[13.5px] text-soft">{note}</p>}
 
         <div className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-4">
@@ -361,6 +362,49 @@ function CharterFiles({ wsId }: { wsId: string }) {
           <pre className="max-h-[420px] overflow-auto px-4 py-3 font-mono text-[12px] leading-[1.55] text-soft">{d.files[sel]?.text ?? ""}</pre>
         </div>
       )}
+    </div>
+  );
+}
+
+// The one line to open this team in herdr yourself (Nat 2026-11-29: "command herdr?"): `herdr --session <s>` here,
+// `herdr --remote <ssh host> --session <s>` for members on another machine (host from herdr's saved machine list).
+function HerdrCommands({ rows, live }: { rows: WsBot[]; live: Record<string, Live> }) {
+  const [hosts, setHosts] = useState<Record<string, string>>({});
+  const [copied, setCopied] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/machines")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((ms: { label: string; host: string }[]) => {
+        const h: Record<string, string> = {};
+        for (const m of ms) if (m.host && m.host.includes("@")) h[m.host.split("@")[1].split(".")[0].toLowerCase()] = m.host;
+        setHosts(h);
+      })
+      .catch(() => {});
+  }, []);
+  const cmds = new Set<string>();
+  for (const b of rows) {
+    const l = live[b.id];
+    const session = (l?.local ? l?.herdr : l?.liveSession) || b.session;
+    if (!session) continue;
+    const machine = (l?.machine ?? b.machine ?? "").toLowerCase();
+    const remote = l?.local === false ? hosts[machine.split(".")[0]] : null;
+    cmds.add(remote ? `herdr --remote ${remote} --session ${session}` : `herdr --session ${session}`);
+  }
+  if (!cmds.size)
+    return <p className="mt-3 text-[12.5px] text-faint">No herdr session in this team file: add <span className="font-mono">session: &lt;name&gt;</span> to it, then Open puts members there.</p>;
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      {[...cmds].map((c) => (
+        <button
+          key={c}
+          type="button"
+          onClick={() => void navigator.clipboard.writeText(c).then(() => (setCopied(c), setTimeout(() => setCopied(null), 1500)))}
+          title="Copy: open this team's herdr session in your terminal"
+          className="rounded-lg border border-line bg-side px-3 py-1.5 font-mono text-[12.5px] text-soft hover:text-ink"
+        >
+          {copied === c ? "copied ✓" : `$ ${c}`}
+        </button>
+      ))}
     </div>
   );
 }
