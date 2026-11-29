@@ -1034,7 +1034,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           // 2026-11-29, found by white's agent). Same rule as laris-team tools/space-sleep.sh: RESUME=1 <launch.sh>.
           const launch = [join(b.cwd, ".discord", "launch.sh"), join(b.cwd, "discord", "launch.sh")].find((f) => existsSync(f));
           if (launch) {
-            const ran = runInHerdr(hs, b.cwd, b.name, `RESUME=1 '${launch}'`);
+            // RESUME=1 (laris-team .discord/launch.sh) and RESUME_ID=<newest conversation> (discord/launch.sh scripts
+            // resume only with an id: without it pigment would have started a fresh conversation, white's agent 2026-11-29)
+            const rid = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
+            const ran = runInHerdr(hs, b.cwd, b.name, `RESUME=1${rid ? ` RESUME_ID=${rid}` : ""} '${launch}'`);
             dlog("team.wake", null, { bot: b.id, via: "launch.sh", ...ran });
             return { ...l, did: `woke with its launch script (Discord bot key) in ${hs}`, pane: ran.pane };
           }
