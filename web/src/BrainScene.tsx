@@ -65,6 +65,23 @@ export function BrainScene({
   const [hover, setHover] = useState<{ i: number; x: number; y: number } | null>(null);
   const nodeCache = useRef(new Map<number, { title?: string; text?: string; at?: string } | null>());
   const [, bump] = useState(0);
+  // for screen recordings (ui-tutorial-reel): the page position of a node near the middle of the map, so a scripted
+  // cursor can hover a real memory. Read-only; nothing in the app calls it.
+  useEffect(() => {
+    const w = window as unknown as { __brainPoint?: () => number[] | null };
+    w.__brainPoint = () => {
+      const r = card.current?.getBoundingClientRect();
+      if (!r || S.current.stage !== "done") return null;
+      const cx = r.width * 0.33, cy = r.height * 0.5;
+      let best: { x: number; y: number } | null = null, bd = Infinity;
+      nRef.current.forEach((nn) => {
+        const d = Math.hypot(nn.x - cx, nn.y - cy);
+        if (d < bd) (bd = d), (best = nn);
+      });
+      return best ? [r.left + (best as { x: number }).x, r.top + (best as { y: number }).y] : null;
+    };
+    return () => void delete w.__brainPoint;
+  }, []);
   const onMove = (e: React.MouseEvent) => {
     const g = S.current.graph;
     if (!g || S.current.stage !== "done") return;
