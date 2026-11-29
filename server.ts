@@ -30,6 +30,7 @@ import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFro
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
+import { audit, bodyOf, isAction, readAudit, whoIs } from "./audit";
 import { charterAddMember, type NewMember } from "./charter-write";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
 import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot, type WsBot } from "./workspaces";
@@ -693,18 +694,26 @@ const server = Bun.serve<TermSocketData>({
     const url = new URL(req.url);
     // a phone through tailscale serve must be paired (pair.ts); this computer itself is never asked
     const gate = pairGate(req, url, srv.requestIP(req)?.address);
-    if (gate) return gate;
+    if (gate) {
+      // pairing and refused actions are audited too (the gate answers before route())
+      if (url.searchParams.has("pair") || (isAction(req, url) && gate.status === 401))
+        audit({ ...whoIs(req, srv.requestIP(req)?.address), action: url.searchParams.has("pair") ? (gate.status === 302 ? "pair (accepted)" : "pair (refused)") : `${req.method} ${url.pathname} (refused: not paired)`, status: gate.status, machine: HOST_NAME });
+      return gate;
+    }
     if (url.pathname.startsWith("/otel/v1/") && req.method === "POST")
       return otelIngest(url.pathname.endsWith("/logs") ? "logs" : "metrics", req);
     const t0 = performance.now();
     const sid = url.pathname.match(/[0-9a-f]{8}-[0-9a-f-]{27}/)?.[0] ?? url.searchParams.get("session");
     const traceIt = url.pathname.startsWith("/api/") && url.pathname !== "/api/debug" && url.pathname !== "/api/debug/client";
+    const act = isAction(req, url);
+    const actBody = act ? await bodyOf(req) : null;
     const res = traceIt
       ? await traced(`${req.method} ${url.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/, ":id")}`, { query: url.search.slice(0, 200) }, () => route(req, srv, url), sid)
       : await route(req, srv, url);
     // purrbot's own request telemetry (skip the debug stream itself and static files)
     if (url.pathname.startsWith("/api/") && url.pathname !== "/api/debug" && url.pathname !== "/api/debug/client")
       dlog("app.http", null, { method: req.method, path: url.pathname + (url.search.length < 200 ? url.search : ""), status: res?.status ?? 101, ms: Math.round(performance.now() - t0) });
+    if (act) audit({ ...whoIs(req, srv.requestIP(req)?.address), action: `${req.method} ${url.pathname}`, query: url.search.replace(/([?&]pair=)[^&]+/, "$1***").slice(0, 200) || undefined, body: actBody, status: res?.status ?? 101, ms: Math.round(performance.now() - t0), machine: HOST_NAME });
     return res;
   },
 });
@@ -956,6 +965,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       }
       // maw plugins as purrbot's API (plugins.ts): GET /api/plugins lists the allowed ones; POST /api/plugins/<name>
       // {args: [...]} runs the same handler `maw <name> ...` runs, and returns its output
+      // the audit log (audit.ts): newest first
+      if (url.pathname === "/api/audit" && req.method === "GET") return json(readAudit(Number(url.searchParams.get("limit") ?? 200)));
       if (url.pathname === "/api/plugins" && req.method === "GET") return json(listPlugins());
       const pg = url.pathname.match(/^\/api\/plugins\/([\w.-]+)$/);
       if (pg && req.method === "POST") {
@@ -1006,6 +1017,20 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       // Wake: its herdr-sleep card if it has one (same argv, --channels too), else `claude --resume <newest>` in its
       // folder, in the charter's herdr session. Sleep: herdr-sleep (transcript kept; refuses a working agent).
       // Asleep members still answer in purrbot, one turn at a time. Only members on this machine; others: their agent.
+      // status of members on THIS machine, asked by another purrbot's team page: herdr agents in any session here,
+      // plus claude processes in the member's folder that herdr does not recognise
+      if (url.pathname === "/api/local/status" && req.method === "POST") {
+        const ms = (((await req.json().catch(() => ({}))) as { members?: { name: string; cwd: string }[] }).members ?? []).slice(0, 100);
+        const here = herdrAgents(true);
+        return json(
+          ms.map((m) => {
+            const a = here.find((x) => x.cwd && (x.cwd === m.cwd || x.cwd.split("/").pop() === m.cwd.split("/").pop()));
+            if (a) return { name: m.name, awake: true, pane: a.pane, status: a.status, herdr: a.hsession };
+            const pids = claudeIn(m.cwd);
+            return { name: m.name, awake: pids.length > 0, pids, status: pids.length ? `running outside herdr (pid ${pids.join(", ")})` : null };
+          }),
+        );
+      }
       // the same wake / sleep for one member on THIS machine, asked by another purrbot (its team page hands remote
       // members to the purrbot on their own machine: each machine only touches its own agents)
       const lm = url.pathname.match(/^\/api\/local\/(wake|sleep)$/);
@@ -1037,7 +1062,26 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === String(b.machine).toLowerCase()) ?? null;
           return { bot: b.id, name: b.name, machine: String(b.machine), local: false, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.session ?? null, herdr: mc?.label ?? null, liveSession: a ? (mc?.session ?? null) : null, peer };
         };
-        if (tm[2] === "live" && req.method === "GET") return json(ws.bots.map(liveOf));
+        if (tm[2] === "live" && req.method === "GET") {
+          const rows = ws.bots.map(liveOf);
+          // a remote member that looks asleep may be running outside herdr's view (started by its full binary path):
+          // ask the purrbot on its machine, which also checks processes in the member's folder
+          const ask = new Map<string, { name: string; cwd: string; i: number }[]>();
+          rows.forEach((r, i) => {
+            const peer = (r as { peer?: string | null }).peer;
+            if (!r.local && !r.awake && peer) ask.set(peer, [...(ask.get(peer) ?? []), { name: ws.bots[i].name, cwd: ws.bots[i].cwd, i }]);
+          });
+          await Promise.all(
+            [...ask].map(async ([peer, ms]) => {
+              const r = await fetch(`${peer}/api/local/status`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ members: ms.map(({ name, cwd }) => ({ name, cwd })) }), signal: AbortSignal.timeout(8000) }).catch(() => null);
+              const d = r?.ok ? ((await r.json()) as { awake: boolean; pids?: number[]; status?: string | null }[]) : [];
+              d.forEach((x, k) => {
+                if (x?.awake) rows[ms[k].i] = { ...rows[ms[k].i], awake: true, status: x.status ?? `running outside herdr (pid ${(x.pids ?? []).join(", ")})` };
+              });
+            }),
+          );
+          return json(rows);
+        }
         if (req.method !== "POST") return json({ error: "POST" }, 405);
         const label = (b: WsBot) => b.name.replace(/[^\w.-]/g, "-");
         const wake = async (b: WsBot) => {

@@ -125,9 +125,38 @@ export function TeamPage() {
             );
           })}
         </div>
+        <AuditList />
         <p className="mt-4 text-[12.5px] text-faint">
           Chat works whether a member is awake or asleep. Open keeps it running in herdr for long work; Close puts it back to sleep, so nothing sits in RAM. Worktrees are yours: this page works per session only.
         </p>
+      </div>
+    </div>
+  );
+}
+
+// the audit log (Nat 2026-11-29: "we should have audit log all actions"): who did what, newest first
+type AuditRow = { at: string; who: string; from?: string | null; action: string; status?: number; ms?: number; machine?: string };
+function AuditList() {
+  const [rows, setRows] = useState<AuditRow[]>([]);
+  useEffect(() => {
+    const load = () => fetch("/api/audit?limit=30").then((r) => (r.ok ? r.json() : [])).then(setRows).catch(() => {});
+    load();
+    const t = setInterval(load, 10000);
+    return () => clearInterval(t);
+  }, []);
+  if (!rows.length) return null;
+  return (
+    <div className="mt-8">
+      <p className="mb-2 text-[13px] font-semibold text-soft">Recent actions (audit log)</p>
+      <div className="overflow-hidden rounded-xl border border-line font-mono text-[11.5px]">
+        {rows.map((r, i) => (
+          <div key={i} className={`flex gap-3 px-3 py-1.5 ${i ? "border-t border-line" : ""} ${(r.status ?? 200) >= 400 ? "text-[#c4600e]" : "text-soft"}`}>
+            <span className="shrink-0 text-faint">{new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+            <span className="min-w-0 flex-1 truncate">{r.action}</span>
+            <span className="shrink-0 truncate">{r.who}</span>
+            <span className="w-10 shrink-0 text-right">{r.status ?? ""}</span>
+          </div>
+        ))}
       </div>
     </div>
   );
