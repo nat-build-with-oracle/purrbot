@@ -30,7 +30,7 @@ import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFro
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
-import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
+import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot, type WsBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
@@ -954,6 +954,72 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const r = resetPurrbot((await req.json()) as never);
         dlog("app.reset", null, r);
         return json(r);
+      }
+      // Team control from the charter (Nat 2026-11-29): each member is awake (a live herdr agent in its folder) or asleep.
+      // Wake: its herdr-sleep card if it has one (same argv, --channels too), else `claude --resume <newest>` in its
+      // folder, in the charter's herdr session. Sleep: herdr-sleep (transcript kept; refuses a working agent).
+      // Asleep members still answer in purrbot, one turn at a time. Only members on this machine; others: their agent.
+      const tm = url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/(live|wake-all|sleep-all|bots\/([\w.-]+)\/(wake|sleep))$/);
+      if (tm) {
+        const ws = getWorkspace(tm[1]);
+        if (!ws) return json({ error: "no such workspace" }, 404);
+        const ms = machines();
+        const isLocal = (b: WsBot) => !b.machine || b.machine.toLowerCase() === HOST_NAME;
+        const here = herdrAgents(true); // every running herdr session on this machine (machines() "local" sees one)
+        const sameDir = (cwd: string | undefined, b: WsBot) => Boolean(cwd) && (cwd === b.cwd || cwd!.split("/").pop() === b.cwd.split("/").pop());
+        const liveOf = (b: WsBot) => {
+          if (isLocal(b)) {
+            const a = here.find((x) => sameDir(x.cwd, b));
+            return { bot: b.id, name: b.name, machine: b.machine ?? HOST_NAME, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId ?? null, herdr: a?.hsession ?? null };
+          }
+          const mc = ms.find((m) => m.label !== "local" && m.host.toLowerCase().includes(String(b.machine).toLowerCase()));
+          const a = mc?.agents.find((x) => sameDir(x.cwd, b));
+          return { bot: b.id, name: b.name, machine: String(b.machine), local: false, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.session ?? null, herdr: mc?.label ?? null };
+        };
+        if (tm[2] === "live" && req.method === "GET") return json(ws.bots.map(liveOf));
+        if (req.method !== "POST") return json({ error: "POST" }, 405);
+        const label = (b: WsBot) => b.name.replace(/[^\w.-]/g, "-");
+        const wake = async (b: WsBot) => {
+          const l = liveOf(b);
+          if (l.awake) return { ...l, did: "already awake" };
+          if (!l.local) return { ...l, did: `on ${l.machine}: ask that machine's agent to wake it` };
+          const hs = b.session && herdrSessions().includes(b.session) ? b.session : herdrSessions()[0];
+          if (!hs) return { ...l, did: "no herdr session is running" };
+          const card = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "list"], { stdout: "pipe", stderr: "pipe", timeout: 8000 }).stdout.toString();
+          const row = card.split("\n").find((x) => x.startsWith(`${label(b)} `) && /\basleep\b/.test(x));
+          const cardSid = row?.trim().split(/\s+/)[2] ?? "";
+          // a card is usable only if its session has a transcript here: a session that never had a turn was never
+          // saved, and `claude --resume` then fails ("No conversation found", found in the charter test 2026-11-29)
+          const known = (await listSessions({ dir: b.cwd, limit: 50 }).catch(() => [])).some((x) => x.sessionId.startsWith(cardSid));
+          if (row && cardSid && known) {
+            const r = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "wake", label(b), "--session", hs], { stdout: "pipe", stderr: "pipe", timeout: 60000 });
+            dlog("team.wake", null, { bot: b.id, via: "herdr-sleep", rc: r.exitCode });
+            return { ...l, did: r.exitCode === 0 ? `woke from its sleep card in ${hs}` : `herdr-sleep wake failed: ${r.stderr.toString().trim().slice(0, 160)}` };
+          }
+          const newest = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
+          const skip = folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
+          const ran = runInHerdr(hs, b.cwd, b.name, `${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}` : ""}${skip}`);
+          dlog("team.wake", null, { bot: b.id, via: "claude", resume: newest ?? null, ...ran });
+          return { ...l, did: newest ? `started, resuming ${newest.slice(0, 8)} in ${hs}` : `started fresh in ${hs}`, pane: ran.pane };
+        };
+        const sleep = (b: WsBot) => {
+          const l = liveOf(b);
+          if (!l.awake) return { ...l, did: "already asleep" };
+          if (!l.local) return { ...l, did: `on ${l.machine}: ask that machine's agent to put it to sleep` };
+          const hs = l.herdr ?? b.session ?? "";
+          const r = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "sleep", `${l.pane}=${label(b)}`, "--no-bookmark", ...(hs ? ["--session", hs] : [])], { stdout: "pipe", stderr: "pipe", timeout: 90000 });
+          dlog("team.sleep", null, { bot: b.id, pane: l.pane, rc: r.exitCode });
+          return { ...l, did: r.exitCode === 0 ? "asleep (transcript kept, wake card written)" : `herdr-sleep refused: ${(r.stderr.toString() || r.stdout.toString()).trim().split("\n").pop()?.slice(0, 160)}` };
+        };
+        try {
+          if (tm[2] === "wake-all") return json(await Promise.all(ws.bots.map(wake)));
+          if (tm[2] === "sleep-all") return json(ws.bots.map(sleep));
+          const b = ws.bots.find((x) => x.id === tm[3]);
+          if (!b) return json({ error: "no such bot" }, 404);
+          return json(tm[4] === "wake" ? await wake(b) : sleep(b));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 500);
+        }
       }
       if (url.pathname === "/api/workspaces/import" && req.method === "POST") {
         try {

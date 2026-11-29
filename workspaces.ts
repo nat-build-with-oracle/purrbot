@@ -22,6 +22,7 @@ export type WsBot = {
   machine?: string | null;
   aliases?: string[]; // other names it answers to (old name, nickname, Thai name): search, CLI, routing
   mainSession?: string; // the host session: ⌘J and sync talk to it (else the newest session in its own checkout)
+  session?: string; // the herdr session the charter puts it in (team session:), where Wake starts it
 };
 export type Workspace = {
   id: string;
@@ -147,28 +148,31 @@ function fromOpenBot(path: string): Omit<Workspace, "id" | "name" | "importedAt"
   };
 }
 
-function fromCharter(path: string): Omit<Workspace, "id" | "name" | "importedAt"> {
+function fromCharter(path: string, team?: string): Omit<Workspace, "id" | "name" | "importedAt"> {
   const r = readTeams(path);
   if (r.error) throw new Error(r.error);
+  // one team (Nat 2026-11-29: "Team Charter บอกชื่อบริษัท ... ได้ Session ... Session บอก Team Member"), or all of them
+  if (team && !r.teams.some((t) => t.name === team || t.file.replace(/\.yaml$/, "") === team)) throw new Error(`no team "${team}" in ${path}`);
+  const pick = team ? r.teams.filter((t) => t.name === team || t.file.replace(/\.yaml$/, "") === team) : r.teams;
   const bots: WsBot[] = [];
-  for (const t of r.teams)
+  for (const t of pick)
     for (const m of t.members) {
       if (!m.body) continue;
       // the soul is the identity repo's CLAUDE.md "Identity" part, kept short
       const soulFile = join(m.body, "CLAUDE.md");
       const soul = existsSync(soulFile) ? readFileSync(soulFile, "utf8").slice(0, SOUL_MAX) : undefined;
-      bots.push({ id: slug(`${t.name}-${m.name}`), name: m.name, title: m.role, team: t.name, chief: m.lead, soul, cwd: m.body, token: m.token ?? undefined, machine: m.machine });
+      bots.push({ id: slug(`${t.name}-${m.name}`), name: m.name, title: m.role, team: t.name, chief: m.lead, soul, cwd: m.body, token: m.token ?? undefined, machine: m.machine, session: m.session ?? undefined });
     }
-  return { kind: "team", source: { type: "charter", path }, teams: r.teams.map((t) => ({ name: t.name, brief: t.purpose })), bots };
+  return { kind: "team", source: { type: "charter", path }, teams: pick.map((t) => ({ name: t.name, brief: t.purpose })), bots };
 }
 
 // Import (or preview, when save is false). The bot folders are created for a fleet file (they are sandboxes).
-export function importWorkspace(req: { type: "fleet" | "charter" | "openbot"; path: string; name?: string; save?: boolean }) {
+export function importWorkspace(req: { type: "fleet" | "charter" | "openbot"; path: string; name?: string; save?: boolean; team?: string }) {
   const path = req.path.replace(/^~/, homedir());
   if (!existsSync(path)) throw new Error(`not found: ${path}`);
-  const base = req.type === "charter" ? fromCharter(path) : req.type === "openbot" ? fromOpenBot(path) : fromFleet(path);
+  const base = req.type === "charter" ? fromCharter(path, req.team) : req.type === "openbot" ? fromOpenBot(path) : fromFleet(path);
   if (!base.bots.length) throw new Error("no bots in that source");
-  const name = req.name?.trim() || (req.type === "charter" ? path.split("/").pop() : base.teams[0]?.name) || "Imported team";
+  const name = req.name?.trim() || (req.type === "charter" ? (req.team ? base.teams[0]?.name : path.split("/").pop()) : base.teams[0]?.name) || "Imported team";
   const fileId = slug((path.split("/").pop() ?? "").replace(/\.(ya?ml|json|zip)$/, ""), "workspace");
   const ws: Workspace = { id: slug(name, fileId), name, importedAt: new Date().toISOString(), ...base };
   if (req.save) {
