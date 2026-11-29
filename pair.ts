@@ -33,9 +33,33 @@ function cookie(req: Request, name: string) {
   return m ? decodeURIComponent(m[1]) : "";
 }
 
+// Tailnet login, no pairing (Nat 2026-11-29: "can you pair later? just tailnet link?"). `tailscale serve` adds
+// Tailscale-User-Login for a request from a tailnet user and strips any value a client sends; the server listens on
+// 127.0.0.1 only, so serve is the only way in. Trusted: the login that owns this machine's tailnet node, plus
+// PURRBOT_TAILNET_USERS (comma list). Tagged devices and shared-in users have another login: they still pair.
+let owner: string | null | undefined;
+function tailnetOwner(): string | null {
+  if (owner !== undefined) return owner;
+  try {
+    const r = Bun.spawnSync(["tailscale", "status", "--json"], { stdout: "pipe", stderr: "pipe", timeout: 4000 });
+    const d = JSON.parse(r.stdout.toString()) as { Self?: { UserID?: number }; User?: Record<string, { LoginName?: string }> };
+    owner = d.User?.[String(d.Self?.UserID)]?.LoginName?.toLowerCase() ?? null;
+  } catch {
+    owner = null;
+  }
+  return owner;
+}
+export function tailnetTrusted(req: Request): string | null {
+  const login = (req.headers.get("tailscale-user-login") ?? "").trim().toLowerCase();
+  if (!login) return null;
+  const extra = (process.env.PURRBOT_TAILNET_USERS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return login === tailnetOwner() || extra.includes(login) ? login : null;
+}
+
 // null = let the request through; a Response = answer it here (redirect after pairing, or "pair first")
 export function pairGate(req: Request, url: URL, ip: string | undefined): Response | null {
   if (!isRemote(req, ip)) return null;
+  if (tailnetTrusted(req)) return null;
   const token = pairToken();
   const q = url.searchParams.get("pair");
   if (q && same(q, token)) {

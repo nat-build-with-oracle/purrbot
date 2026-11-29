@@ -19,10 +19,10 @@ struct AddServer: View {
                     Text("Point the camera at the QR code from  purrbot pair").font(.footnote).foregroundStyle(.secondary)
                 }
                 #endif
-                TextField("https://your-mac.ts.net:4748/?pair=…", text: $link)
+                TextField("https://your-mac.ts.net:4748  (your own tailnet: no pairing)", text: $link)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     .padding(12).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                Button("Add") { if store.add(link: link) { dismiss() } else { error = "Paste the https link from  purrbot pair." } }
+                Button("Add") { if store.add(link: link) { dismiss() } else { error = "Paste the https tailnet link (or the one from  purrbot pair)." } }
                     .buttonStyle(.borderedProminent).tint(.orange).disabled(link.isEmpty)
                 if let e = error { Text(e).font(.footnote).foregroundStyle(.red) }
                 Spacer()

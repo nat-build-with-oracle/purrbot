@@ -32,7 +32,8 @@ struct Server: Codable, Identifiable, Equatable {
     var pairLink: URL?     // kept only until the first load has set the cookie
     /// the pairing token (Keychain), for the native screens' API calls; nil for a server that is not purrbot
     var token: String? { Keychain.get(id.uuidString) }
-    var client: PurrClient? { token.map { PurrClient(base: base, token: $0) } }
+    /// native screens: with the pairing token, or with none on the tailnet (purrbot trusts the owner's tailnet login)
+    var client: PurrClient? { PurrClient(base: base, token: token ?? "") }
 }
 
 final class ServerStore: ObservableObject {
