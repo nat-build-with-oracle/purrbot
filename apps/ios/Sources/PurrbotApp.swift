@@ -1,0 +1,100 @@
+// purrbot for iPhone / iPad (Nat 2026-11-29: "build mobile app"). One screen: purrbot's own web app in a WKWebView,
+// at a server the user adds by scanning (or pasting) the link that `purrbot pair` prints. The link carries the pairing
+// token once; purrbot answers with a cookie that the web view keeps, so later launches open straight in.
+// Several servers can be kept (e.g. this Mac and an agent box) and switched from the menu.
+import SwiftUI
+
+@main
+struct PurrbotApp: App {
+    @StateObject private var store = ServerStore()
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(store)
+                .preferredColorScheme(.dark)
+                .onOpenURL { url in store.handle(url) }   // purrbot://pair?link=<https link>
+        }
+    }
+}
+
+struct Server: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var base: URL          // https://host.ts.net:4748
+    var pairLink: URL?     // kept only until the first load has set the cookie
+}
+
+final class ServerStore: ObservableObject {
+    @Published var servers: [Server] = []
+    @Published var current: UUID?
+    private let key = "purrbot.servers"
+    init() {
+        if let d = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode([Server].self, from: d) { servers = s }
+        current = UUID(uuidString: UserDefaults.standard.string(forKey: key + ".current") ?? "") ?? servers.first?.id
+    }
+    var active: Server? { servers.first { $0.id == current } ?? servers.first }
+    func save() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(servers), forKey: key)
+        UserDefaults.standard.set(current?.uuidString, forKey: key + ".current")
+    }
+    /// Accepts the full pairing link (https://host:port/?pair=TOKEN) or a bare https address.
+    @discardableResult
+    func add(link raw: String, name: String? = nil) -> Bool {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: t), url.scheme == "https", let host = url.host else { return false }
+        var c = URLComponents(); c.scheme = "https"; c.host = host; c.port = url.port
+        guard let base = c.url else { return false }
+        let hasPair = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "pair" } ?? false
+        let label = name ?? host.components(separatedBy: ".").first ?? host
+        if let i = servers.firstIndex(where: { $0.base == base }) {
+            servers[i].pairLink = hasPair ? url : servers[i].pairLink; current = servers[i].id
+        } else {
+            let s = Server(name: label, base: base, pairLink: hasPair ? url : nil)
+            servers.append(s); current = s.id
+        }
+        save(); return true
+    }
+    func paired(_ id: UUID) {
+        if let i = servers.firstIndex(where: { $0.id == id }) { servers[i].pairLink = nil; save() }
+    }
+    func remove(_ id: UUID) { servers.removeAll { $0.id == id }; if current == id { current = servers.first?.id }; save() }
+    func handle(_ url: URL) {
+        if url.scheme == "purrbot", let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "link" })?.value {
+            add(link: link)
+        } else if url.scheme == "https" { add(link: url.absoluteString) }
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var store: ServerStore
+    @State private var showAdd = false
+    var body: some View {
+        ZStack {
+            Color(red: 0.086, green: 0.075, blue: 0.059).ignoresSafeArea()
+            if let s = store.active {
+                WebScreen(server: s, showAdd: $showAdd).id(s.id)
+            } else {
+                Welcome(showAdd: $showAdd)
+            }
+        }
+        .sheet(isPresented: $showAdd) { AddServer().environmentObject(store) }
+    }
+}
+
+struct Welcome: View {
+    @Binding var showAdd: Bool
+    var body: some View {
+        VStack(spacing: 18) {
+            Image("Mascot").resizable().scaledToFit().frame(width: 120, height: 120).clipShape(RoundedRectangle(cornerRadius: 28))
+            Text("purrbot").font(.system(size: 40, weight: .bold))
+            Text("Your Claude Code bots, from anywhere on your tailnet.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                Label("On your computer, run  purrbot pair", systemImage: "1.circle.fill")
+                Label("Scan its QR code here (or paste the link)", systemImage: "2.circle.fill")
+            }.font(.callout).padding().background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+            Button { showAdd = true } label: {
+                Label("Pair a computer", systemImage: "qrcode.viewfinder").font(.headline).frame(maxWidth: 280).padding(.vertical, 14)
+            }.buttonStyle(.borderedProminent).tint(Color(red: 0.91, green: 0.54, blue: 0.17))
+        }.padding(28).frame(maxWidth: 520)
+    }
+}
