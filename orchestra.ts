@@ -186,7 +186,7 @@ export async function startSync(wsId: string, bot: WsBot, opts: { ask?: string; 
         session: ses.id,
         branch: n.branch,
         cwd: n.cwd,
-        where: { machine: hostname().replace(/\.local$/, ""), ...(w?.by === "herdr" ? { herdr: w.hsession, pane: w.pane } : w?.by === "terminal" ? { terminal: true } : {}) },
+        where: { machine: machineName(), ...(w?.by === "herdr" ? { herdr: w.hsession, pane: w.pane } : w?.by === "terminal" ? { terminal: true } : {}) },
         via: "turn",
         text: null,
         at: null,
