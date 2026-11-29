@@ -386,6 +386,7 @@ export function AwakenScene({
   awake = true,
   progress,
   ask,
+  bodies,
 }: {
   name: string;
   title?: string;
@@ -399,7 +400,9 @@ export function AwakenScene({
   awake?: boolean; // that run has finished
   progress?: number; // 0..1 of the real run; when given, the assembly follows it and the burst waits for awake
   ask?: { text: string; choices?: string[]; onAnswer: (answer: string | null) => void }; // the bot's questions to its human (choices = quick select)
+  bodies?: { icon?: string; folder: string }[]; // Awaken all: one body per bot, on a ring around the beam (Nat: "5 bots should 5 circle")
 }) {
+  const bodiesKey = (bodies ?? []).map((b) => `${b.folder}|${b.icon ?? ""}`).join(",");
   const host = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<"run" | "title" | "ready">("run");
   const flashEl = useRef<HTMLDivElement>(null);
@@ -605,24 +608,36 @@ export function AwakenScene({
     const coreLight = add(new THREE.PointLight(gold, 0, 14, 1.6));
     coreLight.position.copy(look);
 
-    // the body: the bot's face cut into pieces that come through the rift and lock together
-    const G = 8, SIZE = 2.1;
-    type Piece = { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; ox: number; oy: number; delay: number; from: THREE.Vector3; spin: THREE.Quaternion; ang: number };
+    // the body: the bot's face cut into pieces that come through the rift and lock together.
+    // Awaken all: one body per bot, standing on a ring around the beam, all assembling at the same time
+    const BODIES = bodies && bodies.length > 1 ? bodies : [{ icon, folder }];
+    const NB = BODIES.length;
+    const RING = NB > 1 ? 1.6 + 0.42 * NB : 0;
+    const G = NB > 1 ? 5 : 8, SIZE = NB > 1 ? Math.max(0.75, 2.1 * Math.min(0.7, 2.6 / Math.sqrt(NB) / 2.1)) : 2.1;
+    const centers = BODIES.map((_, b) => {
+      if (NB === 1) return look.clone();
+      const a = (b / NB) * Math.PI * 2 + Math.PI / 2; // the first bot faces the camera
+      return new THREE.Vector3(Math.cos(a) * RING, look.y + 0.45, Math.sin(a) * RING); // above the title line
+    });
+    type Piece = { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; ox: number; oy: number; delay: number; from: THREE.Vector3; spin: THREE.Quaternion; ang: number; c: THREE.Vector3 };
     const pieces: Piece[] = [];
-    const faceMat = keep(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false, color: new THREE.Color(1, 1, 1) }));
-    const face = addFace(new THREE.Sprite(faceMat));
-    face.position.copy(look);
-    face.scale.setScalar(SIZE);
-    face.renderOrder = 10;
-    faceTexture(icon, folder).then((tex) => {
+    const faces = BODIES.map((_, b) => {
+      const mat = keep(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false, color: new THREE.Color(1, 1, 1) }));
+      const sp = addFace(new THREE.Sprite(mat));
+      sp.position.copy(centers[b]);
+      sp.scale.setScalar(SIZE);
+      sp.renderOrder = 10;
+      return { sp, mat };
+    });
+    BODIES.forEach((body, b) => faceTexture(body.icon, body.folder).then((tex) => {
       if (disposed) return tex.dispose();
       keep(tex);
-      faceMat.map = tex;
-      faceMat.needsUpdate = true;
-      const cell = SIZE / G;
+      faces[b].mat.map = tex;
+      faces[b].mat.needsUpdate = true;
+      const cell = SIZE / G, mid = (G - 1) / 2;
       const geo = keep(new THREE.PlaneGeometry(cell * 1.02, cell * 1.02));
       // centre first, edges last: the body builds outward from the heart
-      const order = [...Array(G * G).keys()].sort((a, b) => Math.hypot((a % G) - 3.5, Math.floor(a / G) - 3.5) - Math.hypot((b % G) - 3.5, Math.floor(b / G) - 3.5));
+      const order = [...Array(G * G).keys()].sort((a, c) => Math.hypot((a % G) - mid, Math.floor(a / G) - mid) - Math.hypot((c % G) - mid, Math.floor(c / G) - mid));
       order.forEach((idx, n) => {
         const gx = idx % G, gy = Math.floor(idx / G);
         const t = tex.clone();
@@ -636,13 +651,13 @@ export function AwakenScene({
         // a turn in the screen plane plus a small tilt: never edge-on, never flipped (full 3-axis spins strobed)
         const spin = new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 5));
         pieces.push({
-          m, mat, spin, ang: Math.random() * Math.PI * 2,
+          m, mat, spin, ang: Math.random() * Math.PI * 2, c: centers[b],
           ox: (gx + 0.5) * cell - SIZE / 2, oy: SIZE / 2 - (gy + 0.5) * cell,
-          delay: (n / (G * G)) * 1.1,
+          delay: (n / (G * G)) * 1.1 + (NB > 1 ? (b / NB) * 0.25 : 0),
           from: portalAt.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 1.2)),
         });
       });
-    });
+    }));
 
     // lightning around the assembled body
     const boltGeo = keep(new THREE.BufferGeometry());
@@ -884,7 +899,7 @@ export function AwakenScene({
       for (const pc of pieces) {
         const k = span(t, T.assemble + pc.delay, T.assemble + pc.delay + 0.95);
         const spread = 1 + 0.55 * (1 - easeOut(span(t, T.charge - 0.5, T.charge + 0.35))); // mosaic gaps close before the charge
-        target.copy(look).addScaledVector(right, pc.ox * spread).addScaledVector(up, pc.oy * spread);
+        target.copy(pc.c).addScaledVector(right, pc.ox * spread).addScaledVector(up, pc.oy * spread);
         const trying = following && k >= 1 && spread > 1.01 ? 1 : 0;
         if (trying) {
           // placed, not yet fused: a small searching motion
@@ -893,8 +908,8 @@ export function AwakenScene({
         if (following && t >= T.assemble) {
           const entry = easeOut(span(idle + (t - T.assemble), pc.delay * 0.7, pc.delay * 0.7 + 1.1)); // out of the rift, one after another
           const oa = pc.ang + idle * (0.7 + (pc.ox + 1.2) * 0.25) + t * 0.2;
-          const orad = 1.55 + Math.abs(pc.oy) * 0.5 + (pc.delay % 0.37) * 0.8;
-          from.copy(look).addScaledVector(right, Math.cos(oa) * orad).addScaledVector(up, Math.sin(oa * 1.3 + pc.ang) * 0.75).addScaledVector(fwd, Math.sin(oa) * orad * 0.55);
+          const orad = (1.55 + Math.abs(pc.oy) * 0.5 + (pc.delay % 0.37) * 0.8) * (SIZE / 2.1);
+          from.copy(pc.c).addScaledVector(right, Math.cos(oa) * orad).addScaledVector(up, Math.sin(oa * 1.3 + pc.ang) * 0.75).addScaledVector(fwd, Math.sin(oa) * orad * 0.55);
           from.lerpVectors(pc.from, from, entry);
           pc.m.position.lerpVectors(from, target, easeBack(k));
           pc.m.visible = entry > 0.01 && t < T.burst + 0.1;
@@ -980,13 +995,15 @@ export function AwakenScene({
 
       // the whole body, once it has burst into being
       const rev = span(t, T.burst - 0.02, T.burst + 0.1);
-      faceMat.opacity = rev;
       const fb = 1 + bright(t); // the face carries the same charge brightness as the pieces it replaces, then settles
-      faceMat.color.setRGB(fb, fb, fb);
       const pop = t > T.burst ? 1 + Math.max(0, 0.14 - (t - T.burst) * 0.35) : 1;
-      face.scale.setScalar(SIZE * pop);
-      face.position.copy(look);
-      face.position.y += Math.sin(t * 1.6) * 0.05 * rev;
+      faces.forEach(({ sp, mat }, b) => {
+        mat.opacity = rev;
+        mat.color.setRGB(fb, fb, fb);
+        sp.scale.setScalar(SIZE * pop);
+        sp.position.copy(centers[b]);
+        sp.position.y += Math.sin(t * 1.6 + b * 1.3) * 0.05 * rev; // each bot breathes on its own beat
+      });
       for (const [n, m] of pulses.entries()) {
         const ph = ((t - T.assemble) / 2.4 + n * 0.5) % 1;
         const on = t > T.assemble && t < T.burst ? Math.min(1, (t - T.assemble) / 1.5) : 0;
@@ -1023,7 +1040,7 @@ export function AwakenScene({
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [folder, icon, at]);
+  }, [folder, icon, at, bodiesKey]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

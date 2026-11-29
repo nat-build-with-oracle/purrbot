@@ -14,7 +14,7 @@ import { DebugPanel } from "./DebugPanel";
 import { Composer, Transcript } from "./Chat";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { report } from "./telemetry";
-import { BotAvatar, IdentityProvider, useIdentity } from "./identity";
+import { BotAvatar, IdentityProvider, useIdentities, useIdentity } from "./identity";
 import { SettingsPage } from "./SettingsPage";
 import { ProofPage } from "./ProofPage";
 import { NewBotPage } from "./NewBot";
@@ -51,6 +51,9 @@ const TerminalView = lazy(() =>
     }),
 );
 
+// a title as plain text: no markdown marks, one line (the bell and its cards are not a markdown view)
+const plain = (t: string) => t.replace(/```[\s\S]*?```/g, " ").replace(/`([^`]*)`/g, "$1").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^[#>\-*\s]+/gm, "").replace(/[*_~]{1,3}([^*_~]+)[*_~]{1,3}/g, "$1").replace(/\s+/g, " ").trim();
+
 // One bot's real awakening inside "Awaken all": runs as soon as it mounts and reports up; draws nothing itself.
 type RunState = { log: AwakenLine[]; progress: number; awake: boolean; ask: ReturnType<typeof useAwakening>["ask"] };
 function AwakenRunner({ bot, lang, onState }: { bot: AwakenBot; lang: string | null; onState: (s: RunState) => void }) {
@@ -73,6 +76,7 @@ function AwakenAll({ bots, ws }: { bots: WsBot[]; ws?: string }) {
   const last = localStorage.getItem("purrbot-awaken-lang");
   const [lang, setLang] = useState<string | null | undefined>(undefined);
   const [st, setSt] = useState<Record<string, RunState>>({});
+  const { ids } = useIdentities();
   const list: AwakenBot[] = bots.map((b) => ({ name: b.name, title: b.title, soul: b.soul, folder: b.cwd, workspace: ws, botId: b.id, model: b.model, token: b.token }));
   const runs = Object.values(st);
   const log: AwakenLine[] = list.flatMap((b) => (st[b.folder]?.log ?? []).slice(-12).map((l) => ({ ...l, text: `${b.name.replace(/ Oracle$/i, "")} · ${l.text}` })));
@@ -93,10 +97,11 @@ function AwakenAll({ bots, ws }: { bots: WsBot[]; ws?: string }) {
         canFinish={allAwake}
         log={log}
         awake={allAwake}
-        progress={lang === undefined ? 0 : Math.max(0.03, progress)}
+        progress={undefined /* many bots: the scene is an animation on its own clock (Nat), the runs go on behind it */}
         ask={ask}
         onFinish={() => history.back()}
         onSkip={() => history.back()}
+        bodies={list.map((b) => ({ folder: b.folder, icon: ids[botKeyOf(b.folder).key]?.iconUrl }))}
       />
     </>
   );
@@ -297,6 +302,22 @@ export function App() {
       const title = s ? titleOf(s) : cwd ? `${botName(botKeyOf(cwd).key)}${w?.tool ? ` · ${w.tool}` : ""}` : sid.slice(0, 8);
       return { id: `${kind}:${sid}:${at}`, kind, sessionId: sid, title, cwd, at, read: false };
     });
+    // a session too new for the page's list: ask the server for its folder and title, then rename the note
+    for (const n of made)
+      if (!sessionsRef.current?.some((x) => x.sessionId === n.sessionId))
+        fetch(`/api/sessions/${n.sessionId}/meta`)
+          .then((r) => (r.ok ? (r.json() as Promise<{ cwd: string; title: string }>) : null))
+          .then((m) => {
+            if (!m) return;
+            const fix = (x: Note) => (x.id === n.id ? { ...x, cwd: x.cwd || m.cwd, title: m.title ? `${botName(botKeyOf(m.cwd).key)} · ${plain(m.title).slice(0, 70)}` : x.title } : x);
+            setNotesState((prev) => {
+              const next = prev.map(fix);
+              saveNotes(next);
+              return next;
+            });
+            setToasts((t) => t.map(fix));
+          })
+          .catch(() => {});
     setNotesState((prev) => {
       const next = [...made, ...prev].slice(0, 50);
       saveNotes(next);

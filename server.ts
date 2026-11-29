@@ -954,7 +954,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         dlog(`app.${String(e.kind ?? "client").replace(/[^\w.-]/g, "").slice(0, 40)}`, e.session ?? null, e.data ?? {});
         return json({ ok: true });
       }
-      const w = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/(writer|send)$/);
+      const w = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/(writer|send|meta)$/);
       const rn = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/rename$/);
       if (rn && req.method === "POST") {
         const title = String(((await req.json()) as { title?: string }).title ?? "").trim().slice(0, 200);
@@ -963,6 +963,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (busy) return json({ error: `this session is being written by ${busy.by}; rename it when that ends` }, 409);
         await renameSession(rn[1], title);
         return json({ ok: true, title });
+      }
+      // a session's folder and title in one small call (the bell names a session too new for the page's list)
+      if (w && w[2] === "meta") {
+        const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === w[1]);
+        return info ? json({ cwd: info.cwd ?? "", title: info.customTitle || info.summary || info.firstPrompt || "" }) : json({ error: "no such session" }, 404);
       }
       if (w && w[2] === "writer") return json({ writer: traced("sessionWriter()", { id: w[1] }, () => sessionWriter(w[1])) });
       if (w && w[2] === "send" && req.method === "POST") {
