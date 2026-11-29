@@ -788,10 +788,10 @@ export function App() {
           ws ? (
             <WorkspaceHome sessions={wsSessions} />
           ) : (
-            <Home sessions={sessions} error={listError} prefs={prefs} herdr={herdr} onPin={togglePin} />
+            <Home sessions={visible} error={listError} prefs={prefs} herdr={herdr} onPin={togglePin} />
           )
         ) : route.page === "bot" ? (
-          <BotPage botKey={route.key} sessions={sessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
+          <BotPage botKey={route.key} sessions={visible} prefs={prefs} herdr={herdr} onPin={togglePin} />
         ) : view === "terminal" ? (
           <>
             <Suspense fallback={<div className="flex-1 bg-term" />}>
