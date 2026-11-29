@@ -1267,7 +1267,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const known = (await listSessions({ dir: b.cwd, limit: 50 }).catch(() => [])).some((x) => x.sessionId.startsWith(cardSid));
           // a folder with its own credentials (prefs / Settings: a provider or a token) resumes the card's session through
           // runInHerdr, so the pane gets those credentials; herdr-sleep wake would start it with the herdr server's env
-          const prefix = paneAuthPrefix(b.cwd);
+          const prefix = paneAuthPrefix(b.cwd, b.token);
           if (row && cardSid && known && prefix) {
             const sid = (await listSessions({ dir: b.cwd, limit: 50 }).catch(() => [])).find((x) => x.sessionId.startsWith(cardSid))?.sessionId ?? cardSid;
             const skip = folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
@@ -1282,7 +1282,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           }
           const newest = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
           const skip = folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, b.cwd, b.name, `${paneAuthPrefix(b.cwd)}${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}${paneModel(b.cwd, newest)}` : ""}${skip}`);
+          const ran = runInHerdr(hs, b.cwd, b.name, `${paneAuthPrefix(b.cwd, b.token)}${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}${paneModel(b.cwd, newest)}` : ""}${skip}`);
           dlog("team.wake", null, { bot: b.id, via: "claude", resume: newest ?? null, ...ran });
           return { ...l, did: newest ? `started, resuming ${newest.slice(0, 8)} in ${hs}` : `started fresh in ${hs}`, pane: ran.pane };
         };

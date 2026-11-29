@@ -174,8 +174,10 @@ export function machineName(): string {
 // This prefix gives it the folder's chosen credentials (prefs.auth, else Settings' default): a provider's door and
 // models, or a named Claude token. Keys are read by pass INSIDE the pane, so purrbot never holds them and no key is
 // typed into the pane's scrollback (the same rule as the charter start). "" = the pane's own shell login.
-export function paneAuthPrefix(cwd: string): string {
-  const auth = (readPrefs() as { auth?: Record<string, string> }).auth?.[cwd] ?? readConfig().defaultAuth ?? "";
+// memberToken: the token a team charter names for this member (claude_token: t2). The charter starts the code
+// with its token (Nat's design, step 5), so it wins over the folder's choice and the default.
+export function paneAuthPrefix(cwd: string, memberToken?: string | null): string {
+  const auth = (memberToken ? `token:${memberToken}` : undefined) ?? (readPrefs() as { auth?: Record<string, string> }).auth?.[cwd] ?? readConfig().defaultAuth ?? "";
   const q = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
   const unset = "env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL";
   if (auth.startsWith("provider:")) {
