@@ -991,6 +991,21 @@ export function App() {
                       <SquareTerminal size={13} /> Focus
                     </button>
                   )}
+                  {liveWriter?.by === "herdr" && (
+                    <ConfirmButton
+                      onConfirm={() =>
+                        fetch(`/api/sessions/${sessionId}/release`, { method: "POST" })
+                          .then((r) => r.json())
+                          .then((d: { error?: string }) => (d.error ? alert(d.error) : setTimeout(() => location.reload(), 800)))
+                      }
+                      confirm="Close the pane? click again"
+                      title="Close the herdr pane (the transcript stays); from then on each message here is one claude -p turn that resumes this session"
+                      className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] text-soft hover:text-ink"
+                      armedClassName="flex shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-[12.5px] font-semibold text-bg"
+                    >
+                      Close pane · chat here
+                    </ConfirmButton>
+                  )}
                   <ConfirmButton
                     onConfirm={() => forkHere(sessionId)}
                     confirm="Fork → new session? click again"

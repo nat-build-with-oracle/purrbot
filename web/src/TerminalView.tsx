@@ -113,14 +113,30 @@ export function TerminalView({
       setStatus({ s: "connecting" });
       const dec = new TextDecoder();
       let screen = "";
+      // a burst of output (herdr attach flushing on Detach, a long tool result) arrives as hundreds of chunks: looking for a
+      // question and setting React state on every chunk froze the page (Nat 2026-11-29: "when detach it freezed").
+      // Look once per frame, and only touch state when the answer changes.
+      let looking = false;
+      let lastAsk = "";
+      const look = () => {
+        looking = false;
+        if (disposed) return;
+        const a = askIn(screen);
+        const key = a ? JSON.stringify(a) : "";
+        if (key === lastAsk) return;
+        lastAsk = key;
+        setAsk((cur) => (a ? (answered.current ? cur : a) : null));
+        if (!a) answered.current = false;
+      };
       ws.onmessage = (e) => {
         if (typeof e.data !== "string") {
           const bytes = new Uint8Array(e.data);
           term?.write(bytes);
           screen = (screen + strip(dec.decode(bytes, { stream: true }))).slice(-6000);
-          const a = askIn(screen);
-          setAsk((cur) => (a ? (answered.current ? cur : a) : null));
-          if (!a) answered.current = false;
+          if (!looking) {
+            looking = true;
+            requestAnimationFrame(look);
+          }
           return;
         }
         const m = JSON.parse(e.data);

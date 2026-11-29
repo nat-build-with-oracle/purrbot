@@ -1032,6 +1032,19 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const text = mpane[1].includes("__") ? await peerPaneText(mpane[1], mpane[2], n) : paneText(mpane[1], mpane[2], n);
         return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } });
       }
+      // give a session back to the web (Nat 2026-11-29: "i need it close and adhoc claude -p for each session"): close the
+      // herdr pane that holds it (the transcript stays), so the next chat turn is claude -p resuming the same session.
+      // A pane that is working is not closed.
+      const rel = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/release$/);
+      if (rel && req.method === "POST") {
+        const live = herdrAgents(true).find((a) => a.sessionId === rel[1]);
+        if (!live) return json({ released: "free", note: "no herdr pane holds this session" });
+        if (live.status === "working") return json({ error: `herdr pane ${live.pane} is working: wait for it to finish, or stop it there` }, 409);
+        const r = Bun.spawnSync(["herdr", ...herdrArgs(live.hsession), "pane", "close", live.pane], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
+        summoned.delete(rel[1]);
+        dlog("session.release", rel[1], { hsession: live.hsession, pane: live.pane, rc: r.exitCode });
+        return r.exitCode === 0 ? json({ released: "closed", hsession: live.hsession, pane: live.pane }) : json({ error: r.stderr.toString().trim().slice(0, 200) || "herdr pane close failed" }, 500);
+      }
       // what really runs a session now (Nat 2026-11-29: "can you show current like this", Claude Code's statusline):
       // a herdr pane that holds it → that pane's own bottom lines (its statusline, model, ctx); else the last turn's proof
       const sst = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/status$/);
