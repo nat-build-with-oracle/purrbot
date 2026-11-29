@@ -5,7 +5,7 @@ import { Cat } from "./cat";
 import { ago, shortPath } from "./util";
 import { botKeyOf, worktreeOf } from "./bots";
 import { titleOf } from "./lib";
-import { HerdrBadge, PinButton } from "./ui";
+import { HerdrBadge, PinButton, WhereLine, useWhere } from "./ui";
 import { BotAvatar } from "./identity";
 
 export function SessionList({
@@ -23,6 +23,7 @@ export function SessionList({
 }) {
   const menu = useMenu();
   const actions = useActions();
+  const where = useWhere(sessions.map((s) => s.cwd));
   return (
     <ul className={`${className} divide-y divide-line`}>
       {sessions.map((s) => {
@@ -33,9 +34,9 @@ export function SessionList({
               <BotAvatar of={s.cwd ?? ""} size={34} live={Boolean(a)} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-medium">{titleOf(s)}</span>
-                <span className="block truncate text-[12.5px] text-faint">
-                  {botKeyOf(s.cwd).kind === "oracle" ? `${botKeyOf(s.cwd).name}${worktreeOf(s.cwd) ? ` · ${worktreeOf(s.cwd)}` : ""}` : shortPath(s.cwd)}
-                  {s.gitBranch ? ` · ${s.gitBranch}` : ""}
+                <span className="flex min-w-0 items-center gap-2 text-[12.5px] text-faint">
+                  <span className="truncate">{botKeyOf(s.cwd).kind === "oracle" ? botKeyOf(s.cwd).name : shortPath(s.cwd)}</span>
+                  <WhereLine className="shrink-0" w={{ ...(where[s.cwd ?? ""] ?? {}), ...(s.gitBranch && s.gitBranch !== "HEAD" ? { branch: s.gitBranch } : {}), ws: a?.workspace }} />
                 </span>
               </span>
               {a && <HerdrBadge agent={a} />}

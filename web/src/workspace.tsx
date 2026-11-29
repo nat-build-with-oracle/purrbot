@@ -21,7 +21,7 @@ import { setHashParam, statusOf, titleOf } from "./lib";
 import { byWorktree, checkoutLabel } from "./bots";
 import { SessionList } from "./SessionList";
 import { Cat } from "./cat";
-import { Section } from "./ui";
+import { Section, WhereLine, useWhere } from "./ui";
 import { AwakenAgain } from "./AwakenAgain";
 import { CharterFiles } from "./TeamPage";
 import { BrainCard } from "./Brain";
@@ -154,6 +154,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
   const dim = (id: string) => (arch.has(id) ? " opacity-50" : "");
   const sessions = showArchived ? allSessions : allSessions.filter((x) => !arch.has(x.sessionId) || x.sessionId === activeSession);
   const [allRecent, setAllRecent] = useState(false);
+  const whereOf = useWhere((ws?.bots ?? []).map((b) => b.cwd));
   if (!ws) return <p className="px-2 py-2 text-[13px] text-faint">Loading workspace…</p>;
   const q = filter.trim().toLowerCase();
   const teams = [...new Set(ws.bots.map((b) => b.team ?? ws.name))];
@@ -282,7 +283,9 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                         const busy = c.sessions.some((x) => live.has(x.sessionId));
                         const working = c.sessions.some((x) => work.has(x.sessionId));
                         const asking = c.sessions.some((x) => wait.has(x.sessionId));
-                        const label = c.worktree === null ? (c.sessions[0]?.gitBranch || "main") : checkoutLabel(c.worktree, c.sessions, owner);
+                        // the main checkout's real branch from git; a folder that is not a git repo says so instead of Claude's "HEAD"
+                        const gw = whereOf[b.cwd];
+                        const label = c.worktree === null ? (gw?.git === false ? "no git" : gw?.branch || (c.sessions[0]?.gitBranch !== "HEAD" && c.sessions[0]?.gitBranch) || "main") : checkoutLabel(c.worktree, c.sessions, owner);
                         const list = [...c.sessions].sort((x, y) => y.lastModified - x.lastModified);
                         const newest = Math.max(...c.sessions.map((x) => x.lastModified));
                         const dot = asking ? alert(c.sessions.some((x) => x.sessionId === activeSession)) : !working && !busy && asleep(newest) ? zzz(c.sessions.some((x) => x.sessionId === activeSession)) : working ? spin(c.sessions.some((x) => x.sessionId === activeSession && work.has(x.sessionId))) : <span title={busy ? "running" : "idle"} className={busy ? "size-2 shrink-0 rounded-full bg-[#3fae5f]" : "size-2 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklab,var(--ink)_38%,transparent)]"} />;
@@ -639,6 +642,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
 // and the command to attach from a terminal.
 function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: { sessionId: string; summary?: string; firstPrompt?: string }[] }) {
   const [copied, setCopied] = useState("");
+  const where = useWhere(agents.map((a) => a.cwd));
   return (
     <div className="mt-8 space-y-3">
       {agents.map((a) => {
@@ -661,6 +665,7 @@ function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: { sessi
             <p className="mt-1 font-mono text-[12.5px] text-soft" title={`herdr session ${hs} · workspace ${a.workspace ?? "?"} · pane ${a.pane}`}>
               herdr:{hs} {a.pane} · session {a.sessionId.slice(0, 8)}
             </p>
+            <WhereLine className="mt-2" w={{ ...(where[a.cwd ?? ""] ?? {}), ws: a.workspace }} />
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <a href={`#/s/${a.sessionId}`} className="flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[13px] font-medium text-bg">
                 <MessageSquare size={14} /> Chat

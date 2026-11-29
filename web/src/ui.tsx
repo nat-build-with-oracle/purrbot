@@ -300,3 +300,32 @@ export function ConfirmButton({ onConfirm, confirm, className, armedClassName, t
     </button>
   );
 }
+
+// where a session or member stands: git branch (or "no git"), worktree (main or its name), herdr workspace
+export type Where = { git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null };
+export function WhereLine({ w, className = "" }: { w: Where; className?: string }) {
+  const chip = "rounded bg-side px-1.5 py-px";
+  return (
+    <span className={`inline-flex flex-wrap items-center gap-1 font-mono text-[11px] text-faint ${className}`}>
+      <span className={chip} title="git branch">{w.git === false ? "no git" : `⎇ ${w.branch ?? "?"}`}</span>
+      {w.git !== false && <span className={chip} title="git worktree">wt {w.worktree ?? "main"}</span>}
+      {w.ws && <span className={chip} title="herdr workspace">ws {w.ws}</span>}
+    </span>
+  );
+}
+
+// branch + worktree for a set of folders, from the server (cached there 30 s)
+const whereMemo = new Map<string, Where>();
+export function useWhere(cwds: (string | undefined)[]) {
+  const key = [...new Set(cwds.filter(Boolean) as string[])].sort().join("\n");
+  const [m, setM] = useState<Record<string, Where>>(() => Object.fromEntries(key.split("\n").filter((c) => whereMemo.has(c)).map((c) => [c, whereMemo.get(c)!])));
+  useEffect(() => {
+    if (!key) return;
+    const q = key.split("\n").map((c) => `cwd=${encodeURIComponent(c)}`).join("&");
+    fetch(`/api/where?${q}`).then((r) => (r.ok ? r.json() : {})).then((d: Record<string, Where>) => {
+      for (const [c, w] of Object.entries(d)) whereMemo.set(c, w);
+      setM(d);
+    }).catch(() => {});
+  }, [key]);
+  return m;
+}

@@ -8,11 +8,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FileCode, GitCommitHorizontal, MessagesSquare, Moon, Power, RefreshCw, SquareTerminal, UserPlus } from "lucide-react";
 import { BotAvatar, useTint } from "./identity";
 import { Crown } from "lucide-react";
+import { WhereLine } from "./ui";
 import type { WsBot } from "./api";
 import { useWorkspace } from "./workspace";
 import { shortPath } from "./util";
 
-type Live = { bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string };
+type Live = { git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null; bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string };
 
 export function TeamPage() {
   const { id: wsId, ws, reload: reloadWs } = useWorkspace();
@@ -250,6 +251,7 @@ function MemberCard({ b, l, busy, act, chat }: {
           {awake && l?.pane ? ` · ${`${l.herdr ?? ""} ${l.pane}`.trim()}` : b.session ? ` · session ${b.session}` : ""}
           {b.token ? ` · ${b.token}` : ""}
         </p>
+        {l?.local && <WhereLine w={l} />}
         {awake && !l?.session && l?.pane && (
           <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#b86e0a]" title="claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)">
             waiting at a prompt in herdr pane {l.pane}

@@ -31,7 +31,9 @@ export function ensureHerdrSession(name: string): boolean {
   // on that one account instead of the token its charter names (the charter start reads that key with pass, in the pane)
   const env = herdrEnv();
   for (const k of ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_TOKEN_NAME"]) delete env[k];
-  const p = Bun.spawn(["herdr", ...herdrArgs(name), "server"], { env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  // detached: its own process group, so a Ctrl-C or restart of purrbot does not take the team's panes down with it
+  // (2026-11-29: restarting purrbot in its pane stopped governor-sim and every member in it)
+  const p = Bun.spawn(["herdr", ...herdrArgs(name), "server"], { env, detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
   p.unref();
   for (let i = 0; i < 20; i++) {
     Bun.sleepSync(250);

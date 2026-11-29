@@ -33,6 +33,21 @@ import { callPlugin, listPlugins } from "./plugins";
 import { audit, bodyOf, isAction, readAudit, whoIs } from "./audit";
 import { charterAddMember, type NewMember } from "./charter-write";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
+
+// where a folder stands in git: its branch (null = not a git repo, "detached" = no branch) and its worktree (null = the
+// main checkout). Every card and row shows it (Nat 2026-11-29: "all should show branch + wt ws"). Cached 30 s.
+const whereCache = new Map<string, { at: number; v: { git: boolean; branch: string | null; worktree: string | null } }>();
+function gitWhere(cwd: string) {
+  const c = whereCache.get(cwd);
+  if (c && Date.now() - c.at < 30_000) return c.v;
+  const r = Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", "--git-dir", "--git-common-dir", "--show-toplevel"], { stdout: "pipe", stderr: "pipe", timeout: 3000 });
+  const [head, gitDir, common, top] = r.stdout.toString().trim().split("\n");
+  const v = r.exitCode !== 0 || !top
+    ? { git: false, branch: null, worktree: null }
+    : { git: true, branch: head === "HEAD" ? "detached" : head, worktree: gitDir !== common ? top.split("/").pop() ?? null : null };
+  whereCache.set(cwd, { at: Date.now(), v });
+  return v;
+}
 import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot, type WsBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
@@ -829,6 +844,12 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       if (url.pathname === "/api/working")
         // this server's turns, and any other purrbot server's (from the lock files)
         return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
+      if (url.pathname === "/api/where") {
+        // branch + worktree of folders, for the cards and rows: ?cwd=a&cwd=b
+        const out: Record<string, ReturnType<typeof gitWhere>> = {};
+        for (const c of url.searchParams.getAll("cwd").slice(0, 200)) if (c.startsWith("/")) out[c] = gitWhere(c);
+        return json(out);
+      }
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
       // the herdr tab: the gang's layout in herdr, and "bring it to the front" (WezTerm attached, workspace focused)
       if (url.pathname === "/api/herdr/layout") {
@@ -1152,7 +1173,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const liveOf = (b: WsBot) => {
           if (isLocal(b)) {
             const a = here.find((x) => sameDir(x.cwd, b));
-            return { bot: b.id, name: b.name, machine: b.machine ?? HOST_NAME, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId || null, herdr: a?.hsession ?? null, liveSession: a?.hsession ?? null };
+            return { bot: b.id, name: b.name, machine: b.machine ?? HOST_NAME, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId || null, herdr: a?.hsession ?? null, liveSession: a?.hsession ?? null, ws: a?.workspace ?? null, ...gitWhere(b.cwd) };
           }
           // every saved machine on that host (white has one per herdr session: laris-co, phonebooth-team, nsm ...);
           // the first one only missed pigment, awake in phonebooth-team (2026-11-29)
