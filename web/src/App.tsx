@@ -150,7 +150,22 @@ export function App() {
   const [newCwd, setNewCwd] = useState("");
   const [info, setInfo] = useState<Info | null>(null);
   const [dark, setDark] = useState(() => localStorage.getItem("purrbot-theme") === "dark");
-  const [sideOpen, setSideOpen] = useState(true);
+  // phone (< 768 px): the sidebar is a drawer, closed by default, and closes after a pick (mobile app, Nat 2026-11-29)
+  const narrowQ = typeof window !== "undefined" ? window.matchMedia("(max-width: 767px)") : null;
+  const [narrow, setNarrow] = useState(() => Boolean(narrowQ?.matches));
+  useEffect(() => {
+    if (!narrowQ) return;
+    const on = () => setNarrow(narrowQ.matches);
+    narrowQ.addEventListener("change", on);
+    return () => narrowQ.removeEventListener("change", on);
+  }, []);
+  const [sideOpen, setSideOpen] = useState(() => !narrowQ?.matches);
+  useEffect(() => {
+    if (!narrow) return;
+    const close = () => setSideOpen(false);
+    window.addEventListener("hashchange", close);
+    return () => window.removeEventListener("hashchange", close);
+  }, [narrow]);
   const [inject, setInject] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Prefs>({ pinnedSessions: [], pinnedFolders: [], auth: {}, model: {}, args: {} });
   const [herdr, setHerdr] = useState<HerdrAgent[]>([]);
@@ -682,7 +697,9 @@ export function App() {
     <IdentityProvider sessions={sessions} extra={(ws?.bots ?? []).map((b) => ({ key: botKeyOf(b.cwd).key, folder: b.cwd }))}>
     {/* the whole app has a max width, centred: on a wide screen it does not stretch edge to edge (Nat 2026-11-29) */}
     <div className="mx-auto flex h-full max-w-[1360px] bg-bg min-[1361px]:border-x min-[1361px]:border-line">
+      {sideOpen && narrow && <button type="button" aria-label="Close menu" onClick={() => setSideOpen(false)} className="fixed inset-0 z-40 bg-black/40" />}
       {sideOpen && (
+        <div className={narrow ? "fixed inset-y-0 left-0 z-50 flex w-[86vw] max-w-[320px] shadow-2xl [&>aside]:w-full" : "contents"}>
         <Sidebar
           sessions={wsSessions}
           wsActiveBot={wsBot?.id ?? null}
@@ -696,6 +713,7 @@ export function App() {
           waiting={waiting}
           onPin={togglePin}
         />
+        </div>
       )}
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="@container flex h-[60px] shrink-0 items-center border-b border-line px-4">
