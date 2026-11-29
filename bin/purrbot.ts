@@ -114,9 +114,10 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
 const cmd = pos[0] ?? "help";
 
 if (cmd === "help" || flags.help) {
-  // the header comment up to its first empty "//" line (a fixed slice cut off commands added later: send, report, reply)
+  // the whole header comment, up to the first line that is not a comment (a fixed slice cut off commands added
+  // later: send, report, reply)
   const head = readFileSync(import.meta.path, "utf8").split("\n").slice(1);
-  const end = head.findIndex((l) => l.trim() === "//");
+  const end = head.findIndex((l) => !l.startsWith("//"));
   console.log(head.slice(0, end < 0 ? head.length : end).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
 } else if (cmd === "status") {
   const info = await api<Record<string, unknown>>("/api/info");
