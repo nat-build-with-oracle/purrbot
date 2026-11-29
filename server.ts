@@ -557,6 +557,20 @@ const chatBusy = {
     return this.local[Symbol.iterator]();
   },
 };
+// where a team member went to sleep (herdr session), so Open wakes it in the same session (~/.config/purrbot/slept.json)
+const SLEPT = join(homedir(), ".config", "purrbot", "slept.json");
+function sleptIn(): Record<string, string> {
+  try {
+    return JSON.parse(readFileSync(SLEPT, "utf8")) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+function saveSleptIn(label: string, hs: string) {
+  const m = sleptIn();
+  m[label] = hs;
+  writeFileSync(SLEPT, JSON.stringify(m, null, 2));
+}
 // sessions this server summoned into herdr: session id -> its pane (see /summon)
 const summoned = new Map<string, { hsession: string; pane: string }>();
 function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: string; hsession?: string } | null {
@@ -993,7 +1007,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
             const a = here.find((x) => sameDir(x.cwd, b));
             return { bot: b.id, name: b.name, machine: b.machine ?? HOST_NAME, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId ?? null, herdr: a?.hsession ?? null };
           }
-          const mc = ms.find((m) => m.label !== "local" && m.host.toLowerCase().includes(String(b.machine).toLowerCase()));
+          // every saved machine on that host (white has one per herdr session: laris-co, phonebooth-team, nsm ...);
+          // the first one only missed pigment, awake in phonebooth-team (2026-11-29)
+          const onHost = ms.filter((m) => m.label !== "local" && m.host.toLowerCase().includes(String(b.machine).toLowerCase()));
+          const mc = onHost.find((m) => m.agents.some((x) => sameDir(x.cwd, b))) ?? onHost[0];
           const a = mc?.agents.find((x) => sameDir(x.cwd, b));
           // the purrbot on that machine (PURRBOT_PEERS), so Chat runs there, in the member's own session
           const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === String(b.machine).toLowerCase()) ?? null;
@@ -1006,7 +1023,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const l = liveOf(b);
           if (l.awake) return { ...l, did: "already awake" };
           if (!l.local) return { ...l, did: await viaPeer(b, "wake") };
-          const hs = b.session && herdrSessions().includes(b.session) ? b.session : herdrSessions()[0];
+          // the herdr session it went to sleep from (purrbot records it: herdr-sleep's card does not), else the charter's
+          const slept = sleptIn()[label(b)];
+          const running = herdrSessions();
+          const hs = slept && running.includes(slept) ? slept : b.session && running.includes(b.session) ? b.session : running[0];
           if (!hs) return { ...l, did: "no herdr session is running" };
           const card = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "list"], { stdout: "pipe", stderr: "pipe", timeout: 8000 }).stdout.toString();
           const row = card.split("\n").find((x) => x.startsWith(`${label(b)} `) && /\basleep\b/.test(x));
@@ -1040,6 +1060,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const hs = l.herdr ?? b.session ?? "";
           const r = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "sleep", `${l.pane}=${label(b)}`, "--no-bookmark", ...(hs ? ["--session", hs] : [])], { stdout: "pipe", stderr: "pipe", timeout: 90000 });
           dlog("team.sleep", null, { bot: b.id, pane: l.pane, rc: r.exitCode });
+          if (r.exitCode === 0 && hs) saveSleptIn(label(b), hs);
           return { ...l, did: r.exitCode === 0 ? "asleep (transcript kept, wake card written)" : `herdr-sleep refused: ${(r.stderr.toString() || r.stdout.toString()).trim().split("\n").pop()?.slice(0, 160)}` };
         };
         try {
