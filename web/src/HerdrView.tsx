@@ -30,7 +30,11 @@ export function HerdrView({ sessionId, cwd }: { sessionId: string | null; cwd: s
 
   const front = (hsession: string, workspace: string) =>
     fetch("/api/herdr/show", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hsession, workspace }) })
-      .then(() => setShown(`${hsession} › ${workspace}`))
+      .then((r) => r.json())
+      .then((b: { how?: string; error?: string }) => {
+        if (b.error || b.how === "failed") throw new Error(b.error ?? "could not start WezTerm");
+        setShown(`${b.how === "opened" ? "Opened a new WezTerm window on" : "Brought to front:"} ${hsession} › ${workspace}`);
+      })
       .catch((e) => setError((e as Error).message));
 
   const botCount = data?.sessions.reduce((n, s) => n + s.workspaces.filter((w) => w.bot).length, 0) ?? 0;
@@ -49,7 +53,7 @@ export function HerdrView({ sessionId, cwd }: { sessionId: string | null; cwd: s
           </button>
         </div>
         {error && <p className="mt-3 text-[13px] text-danger">{error}</p>}
-        {shown && <p className="mt-2 text-[12.5px] text-soft">WezTerm opened on {shown}.</p>}
+        {shown && <p className="mt-2 text-[12.5px] text-soft">{shown}</p>}
         {data?.sessions.map((s) => {
           const list = [...s.workspaces].sort((a, b) => Number(b.bot) - Number(a.bot)).filter((w) => !onlyBot || w.bot);
           if (!list.length) return null;

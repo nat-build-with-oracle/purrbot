@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs";
 // Which Claude Code sessions are live in herdr panes right now, across every running herdr session
 // (herdr runs several at once: laris-co, nexus, ...). Pane ids repeat between herdr sessions, so a live
 // pane is always (herdr session, pane).
@@ -99,18 +100,64 @@ export function runInHerdr(hs: string, cwd: string, label: string, command: stri
 }
 
 // bring a herdr workspace forward and open a WezTerm window attached to that herdr session
+// WezTerm's own binary: /opt/homebrew/bin/wezterm is a symlink, and wezterm looks for wezterm-gui next to the path
+// it was called by, so the symlink path fails ("failed to exec /opt/homebrew/bin/wezterm-gui"). Resolve it.
+function wezBin() {
+  const app = "/Applications/WezTerm.app/Contents/MacOS/wezterm";
+  if (existsSync(app)) return app;
+  const w = Bun.which("wezterm");
+  return w ? realpathSync(w) : app;
+}
+
+// the WezTerm pane whose tty runs a herdr client for this session (`herdr --session X`, `herdr session attach X`,
+// a bare `herdr` = default), or null
+function wezPaneFor(wez: string, hs: string): number | null {
+  const r = Bun.spawnSync([wez, "cli", "list", "--format", "json"], { stdout: "pipe", stderr: "pipe", timeout: 3000 });
+  if (r.exitCode !== 0) return null;
+  let panes: { pane_id: number; tty_name?: string }[] = [];
+  try {
+    panes = JSON.parse(r.stdout.toString());
+  } catch {
+    return null;
+  }
+  for (const p of panes) {
+    if (!p.tty_name) continue;
+    const ps = Bun.spawnSync(["ps", "-o", "command=", "-t", p.tty_name.replace("/dev/", "")], { stdout: "pipe", stderr: "ignore", timeout: 2000 }).stdout.toString();
+    for (const line of ps.split("\n")) {
+      const m = line.trim().match(/^(?:\S*\/)?herdr(?:\s+--session\s+(\S+)|\s+session\s+attach\s+(\S+))?\s*$/);
+      if (m && (m[1] ?? m[2] ?? "default") === hs) return p.pane_id;
+    }
+  }
+  return null;
+}
+
+// bring herdr session `hs` to the front: focus the workspace in herdr, then raise the WezTerm window already attached
+// to it; only when none is attached, open a new WezTerm window on it
 export function showInWezterm(hs: string, workspace?: string) {
+  hs = hs || "default";
   if (workspace) {
     try {
       herdrJson(hs, ["workspace", "focus", workspace]);
     } catch {}
   }
-  const wez = Bun.which("wezterm") ?? "/opt/homebrew/bin/wezterm";
-  const herdr = Bun.which("herdr") ?? "herdr";
-  const p = Bun.spawn([wez, "start", "--", herdr, "session", "attach", hs || "default"], { env: herdrEnv(), stdout: "ignore", stderr: "ignore", stdin: "ignore" });
-  p.unref();
-  dlog("herdr.wezterm", null, { hsession: hs, workspace });
-  return { hsession: hs, workspace };
+  const wez = wezBin();
+  const pane = wezPaneFor(wez, hs);
+  let how: "raised" | "opened" | "failed" = "raised";
+  if (pane !== null) {
+    Bun.spawnSync([wez, "cli", "activate-pane", "--pane-id", String(pane)], { stdout: "ignore", stderr: "ignore", timeout: 3000 });
+    Bun.spawnSync(["open", "-a", "WezTerm"], { stdout: "ignore", stderr: "ignore", timeout: 3000 });
+  } else {
+    const herdr = Bun.which("herdr", { PATH: herdrEnv().PATH }) ?? "herdr";
+    try {
+      const p = Bun.spawn([wez, "start", "--", herdr, "session", "attach", hs], { env: herdrEnv(), stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+      p.unref();
+      how = "opened";
+    } catch {
+      how = "failed";
+    }
+  }
+  dlog("herdr.wezterm", null, { hsession: hs, workspace, how, pane });
+  return { hsession: hs, workspace, how, pane };
 }
 
 // ── where a session could run: every herdr session on this machine (with what is in it) and the remote ones ──
