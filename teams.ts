@@ -14,7 +14,7 @@ const GHQ = (() => {
   }
 })();
 export const CHARTER = (process.env.PURRBOT_CHARTER || join(GHQ, "github.com/laris-co/laris-team")).replace("{ghq}", GHQ);
-const HOST = hostname().split(".")[0];
+const HOST = process.env.PURRBOT_MACHINE || hostname().split(".")[0];
 
 export type Member = {
   name: string;

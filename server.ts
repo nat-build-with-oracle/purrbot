@@ -16,7 +16,7 @@ import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
-import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
+import { authOptions, envFor, herdrEnv, machineName, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
@@ -731,7 +731,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       if (fh && req.method === "POST") {
         if (ompSessionFile(fh[1])) return json({ error: "an omp session: Fork and Run in herdr copy Claude Code transcripts only (not built for omp yet). Open it in Terminal, or keep chatting here." }, 409);
         const b = (await req.json().catch(() => ({}))) as { hsession?: string; target?: string; show?: boolean };
-        const here = Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim();
+        const here = machineName();
         const tSession = b.target?.startsWith(`${here}:`) ? b.target.slice(here.length + 1) : b.hsession;
         // another machine: its claude cannot resume a session whose transcript lives here; the transcript (and
         // the repo state) must travel first, which the herdr board's move/fork does. Not done from purrbot yet.

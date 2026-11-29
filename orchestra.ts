@@ -3,7 +3,7 @@
 // herdr's ⌘L (herdr-wtcast) reaches the whole repo. Nat 2026-11-28: "1 call cli to sync one shot to center main".
 import { getSessionMessages, listSessions, type SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync, realpathSync } from "node:fs";
-import { hostname } from "node:os";
+import { machineName } from "./env";
 import { getWorkspace, sessionTag, botForPath, type WsBot } from "./workspaces";
 
 type Writer = { by: "chat" | "terminal" | "herdr"; pane?: string; hsession?: string } | null;
@@ -174,7 +174,7 @@ export async function startSync(wsId: string, bot: WsBot, opts: { ask?: string; 
   };
   syncs.set(id, s);
   const wts = tree.nodes.filter((n) => !n.main);
-  const host = hostname().replace(/\.local$/, "");
+  const host = machineName();
   const header = (sid: string) =>
     `[purrbot sync ${id} · from ${opts.from ? `${opts.from} via purrbot ⌘J` : `${bot.name} main`} on ${host} → all ${bot.name} worktrees] ${ask}\n(Your answer is collected by purrbot and handed to ${bot.name}'s main session with the others; main sums up for Nat and sends next steps.)`;
   // the asks go out in the background: the caller gets the sync id at once and polls /api/orchestra/sync/<id>
@@ -302,7 +302,7 @@ export async function sendTo(wsId: string, bot: WsBot, to: string, text: string,
   if (!chosen.length) throw new Error("no such session in this bot");
   const label = to === "all" ? `all ${bot.name}` : to === "main" ? `${bot.name} main` : "you";
   // who sent it, from which machine, and where an answer goes: the agent reading the line must know all three
-  const host = hostname().replace(/\.local$/, "");
+  const host = machineName();
   const who = (sender ?? "").replace(/[\[\]\n]/g, "").slice(0, 40);
   const from = !replyTo
     ? `${who || "Nat"} via purrbot ⌘J on ${host}`

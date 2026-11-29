@@ -115,3 +115,9 @@ export function authOptions(cwd: string | null) {
     server: { gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null },
   };
 }
+
+// this machine's short name, as shown to people (⌘J headers, the herdr picker, team files). PURRBOT_MACHINE overrides
+// it (a demo instance shows "demo-mac" instead of the real host name).
+export function machineName(): string {
+  return process.env.PURRBOT_MACHINE || Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim();
+}

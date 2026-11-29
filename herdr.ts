@@ -3,7 +3,7 @@ import { existsSync, realpathSync, writeFileSync } from "node:fs";
 // (herdr runs several at once: laris-co, nexus, ...). Pane ids repeat between herdr sessions, so a live
 // pane is always (herdr session, pane).
 import { dlog, traced } from "./debug";
-import { herdrEnv } from "./env";
+import { herdrEnv, machineName } from "./env";
 
 export type HerdrAgent = { sessionId: string; pane: string; hsession: string; status: string; title: string; name?: string; cwd?: string; workspace?: string; branch?: string };
 
@@ -218,7 +218,7 @@ export function herdrTargets(repo: string | undefined, session: string | undefin
     .filter((c) => c.length >= 4 && c[4]?.trim() === "enabled")
     .map((c) => ({ label: c[1], host: c[2], session: c[3] }));
   const pick = local.find((t) => t.originalHere) ?? local.filter((t) => t.status === "running").sort((a, b) => b.botHere - a.botHere)[0];
-  return { machine: Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim(), local, remote, suggested: pick?.name ?? null };
+  return { machine: machineName(), local, remote, suggested: pick?.name ?? null };
 }
 
 // ── where a session can run, read straight from herdr (what the herdr board reads, without its server):
@@ -238,7 +238,7 @@ const hjsonA = async (args: string[], timeout = 5000) => {
 };
 type Target = { ref: string; machine: string; name: string; local: boolean; ok: boolean; error?: string; spaces: number; agents: number; botSpaces: string[]; originalHere: boolean };
 export async function nativeTargets(repo: string | undefined, session: string | undefined) {
-  const here = Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim();
+  const here = machineName();
   const [sl, ml] = await Promise.all([hjsonA(["session", "list", "--json"]), hjsonA(["machine", "list", "--json"])]);
   const live = herdrAgents();
   const inside = async (via: string[]) => {
