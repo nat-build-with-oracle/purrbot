@@ -867,7 +867,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json({ token: pairToken(Boolean(b.renew)), port: PORT });
       }
       if (url.pathname === "/api/machines" && req.method === "GET") return json(traced("machines()", {}, () => machines()));
-      const mpane = url.pathname.match(/^\/api\/machines\/([\w.-]+)\/pane\/(w\w+:p\w+)$/);
+      const mpane = decodeURIComponent(url.pathname).match(/^\/api\/machines\/([\w.-]+)\/pane\/(w\w+:p\w+)$/);
       if (mpane && req.method === "GET") return new Response(paneText(mpane[1], mpane[2], Number(url.searchParams.get("lines") ?? 60)), { headers: { "content-type": "text/plain; charset=utf-8" } });
       if (url.pathname === "/api/proof" && req.method === "GET") return json(readProofs(Number(url.searchParams.get("limit") ?? 200)));
       if (url.pathname === "/api/proof/run" && req.method === "POST") {
