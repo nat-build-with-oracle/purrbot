@@ -22,11 +22,17 @@ struct Server: Codable, Identifiable, Equatable {
     var name: String
     var base: URL          // https://host.ts.net:4748
     var pairLink: URL?     // kept only until the first load has set the cookie
+    /// the pairing token (Keychain), for the native screens' API calls; nil for a server that is not purrbot
+    var token: String? { Keychain.get(id.uuidString) }
+    var client: PurrClient? { token.map { PurrClient(base: base, token: $0) } }
 }
 
 final class ServerStore: ObservableObject {
     @Published var servers: [Server] = []
     @Published var current: UUID?
+    /// purrbot://open?session=<id>&cwd=<folder>[&terminal=1]: open one session straight away (links, testing)
+    struct OpenRequest: Identifiable { let id = UUID(); let session: String; let cwd: String; let terminal: Bool }
+    @Published var open: OpenRequest?
     private let key = "purrbot.servers"
     init() {
         if let d = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode([Server].self, from: d) { servers = s }
@@ -44,21 +50,29 @@ final class ServerStore: ObservableObject {
         guard let url = URL(string: t), url.scheme == "https", let host = url.host else { return false }
         var c = URLComponents(); c.scheme = "https"; c.host = host; c.port = url.port
         guard let base = c.url else { return false }
-        let hasPair = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "pair" } ?? false
+        let pairValue = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "pair" }?.value
+        let hasPair = pairValue != nil
         let label = name ?? host.components(separatedBy: ".").first ?? host
         if let i = servers.firstIndex(where: { $0.base == base }) {
             servers[i].pairLink = hasPair ? url : servers[i].pairLink; current = servers[i].id
+            if let p = pairValue { Keychain.set(p, servers[i].id.uuidString) }
         } else {
             let s = Server(name: label, base: base, pairLink: hasPair ? url : nil)
             servers.append(s); current = s.id
+            if let p = pairValue { Keychain.set(p, s.id.uuidString) }
         }
         save(); return true
     }
     func paired(_ id: UUID) {
         if let i = servers.firstIndex(where: { $0.id == id }) { servers[i].pairLink = nil; save() }
     }
-    func remove(_ id: UUID) { servers.removeAll { $0.id == id }; if current == id { current = servers.first?.id }; save() }
+    func remove(_ id: UUID) { Keychain.delete(id.uuidString); servers.removeAll { $0.id == id }; if current == id { current = servers.first?.id }; save() }
     func handle(_ url: URL) {
+        let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if url.scheme == "purrbot", url.host == "open", let s = q.first(where: { $0.name == "session" })?.value {
+            open = OpenRequest(session: s, cwd: q.first(where: { $0.name == "cwd" })?.value ?? "", terminal: q.contains { $0.name == "terminal" && $0.value == "1" })
+            return
+        }
         if url.scheme == "purrbot", let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "link" })?.value {
             add(link: link)
         } else if url.scheme == "https" { add(link: url.absoluteString) }
@@ -71,13 +85,26 @@ struct RootView: View {
     var body: some View {
         ZStack {
             Color(red: 0.086, green: 0.075, blue: 0.059).ignoresSafeArea()
-            if let s = store.active {
-                WebScreen(server: s, showAdd: $showAdd).id(s.id)
+            if let s = store.active, let c = s.client {
+                MainTabs(server: s, client: c, showAdd: $showAdd).id(s.id)   // purrbot: native screens + the web app as a tab
+            } else if let s = store.active {
+                WebScreen(server: s, showAdd: $showAdd).id(s.id)              // any other server (e.g. the agent box): its web page
             } else {
                 Welcome(showAdd: $showAdd)
             }
         }
         .sheet(isPresented: $showAdd) { AddServer().environmentObject(store) }
+        .fullScreenCover(item: $store.open) { r in
+            if let c = store.active?.client {
+                if r.terminal { TerminalScreen(client: c, sessionId: r.session) }
+                else {
+                    NavigationStack {
+                        ChatView(client: c, title: "Session", sessionId: r.session, cwd: r.cwd)
+                            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Done") { store.open = nil } } }
+                    }
+                }
+            }
+        }
     }
 }
 

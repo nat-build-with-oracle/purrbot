@@ -629,8 +629,12 @@ poolLog((kind, session, data) => dlog(kind, session, data));
 function sameOrigin(req: Request) {
   const origin = req.headers.get("origin");
   if (!origin) return true; // curl and other non-browser clients
-  const host = new URL(origin).hostname;
-  return host === "127.0.0.1" || host === "localhost";
+  const o = new URL(origin);
+  if (o.hostname === "127.0.0.1" || o.hostname === "localhost") return true;
+  // the page's own address (a paired phone through tailscale serve: Origin = Host). Pairing (pair.ts) already
+  // decided this request may come in; this only refuses pages from OTHER sites (cross-site requests).
+  const own = [req.headers.get("host"), req.headers.get("x-forwarded-host")].filter(Boolean);
+  return own.includes(o.host);
 }
 
 // a session's folder never changes: remember it (listSessions over 3000 transcripts is the slow part)

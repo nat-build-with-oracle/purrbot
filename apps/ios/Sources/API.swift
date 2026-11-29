@@ -1,0 +1,129 @@
+import Foundation
+import Security
+
+// purrbot's HTTP API from the phone (Bearer = the pairing token, see pair.ts on the server).
+struct SessionInfo: Decodable, Identifiable, Hashable {
+    let sessionId: String
+    let summary: String?
+    let customTitle: String?
+    let firstPrompt: String?
+    let cwd: String?
+    let lastModified: Double
+    let tag: String?
+    var id: String { sessionId }
+    var title: String {
+        let t = (customTitle?.isEmpty == false ? customTitle : summary?.isEmpty == false ? summary : firstPrompt) ?? "Untitled session"
+        return t.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+    }
+    /// the bot a session belongs to: the "-oracle" folder in its path, else the folder name
+    var bot: String {
+        let parts = (cwd ?? "").split(separator: "/").map(String.init)
+        return parts.first(where: { $0.hasSuffix("-oracle") }) ?? parts.last ?? "?"
+    }
+    var date: Date { Date(timeIntervalSince1970: lastModified / 1000) }
+}
+
+struct Block: Decodable { let type: String; let text: String?; let name: String?; let input: JSONValue?; let toolUseId: String?; let isError: Bool? }
+struct HistoryMessage: Decodable { let role: String; let blocks: [Block] }
+
+enum JSONValue: Decodable, CustomStringConvertible {
+    case s(String), n(Double), b(Bool), o([String: JSONValue]), a([JSONValue]), null
+    init(from d: Decoder) throws {
+        let c = try d.singleValueContainer()
+        if c.decodeNil() { self = .null } else if let v = try? c.decode(String.self) { self = .s(v) } else if let v = try? c.decode(Double.self) { self = .n(v) }
+        else if let v = try? c.decode(Bool.self) { self = .b(v) } else if let v = try? c.decode([String: JSONValue].self) { self = .o(v) } else { self = .a((try? c.decode([JSONValue].self)) ?? []) }
+    }
+    var description: String {
+        switch self { case .s(let v): return v; case .n(let v): return String(v); case .b(let v): return String(v); case .null: return "null"
+        case .a(let v): return "[" + v.map(\.description).joined(separator: ", ") + "]"
+        case .o(let v): return v.map { "\($0.key): \($0.value)" }.sorted().joined(separator: "  ") }
+    }
+    subscript(k: String) -> JSONValue? { if case .o(let v) = self { return v[k] }; return nil }
+}
+
+/// one line of the /api/turn NDJSON stream
+struct TurnEvent: Decodable {
+    let type: String
+    let text: String?
+    let sessionId: String?
+    let id: String?
+    let tool: String?
+    let input: JSONValue?
+    let allow: Bool?
+    let message: String?
+    let blocks: [Block]?
+    let subtype: String?
+    let ms: Double?
+    let hits: [JSONValue]?
+}
+
+final class PurrClient {
+    let base: URL; let token: String
+    init(base: URL, token: String) { self.base = base; self.token = token }
+    private func req(_ path: String, method: String = "GET", body: Any? = nil) -> URLRequest {
+        var r = URLRequest(url: URL(string: path, relativeTo: base)!)
+        r.httpMethod = method
+        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body { r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try? JSONSerialization.data(withJSONObject: body) }
+        return r
+    }
+    private func get<T: Decodable>(_ path: String) async throws -> T {
+        let (d, resp) = try await URLSession.shared.data(for: req(path))
+        if let h = resp as? HTTPURLResponse, h.statusCode == 401 { throw URLError(.userAuthenticationRequired) }
+        return try JSONDecoder().decode(T.self, from: d)
+    }
+    func sessions() async throws -> [SessionInfo] { try await get("/api/sessions?limit=300") }
+    func history(_ id: String) async throws -> [HistoryMessage] { try await get("/api/sessions/\(id)") }
+    func working() async throws -> [String] { try await get("/api/working") }
+    struct Waiting: Decodable { let session: String? }
+    func waiting() async throws -> [String] { (try await get("/api/approvals") as [Waiting]).compactMap(\.session) }
+    /// the bot's own icon (as in purrbot's web app); nil when it has none (the app then draws its fallback)
+    static let iconCache = NSCache<NSString, NSData>()
+    func icon(key: String, folder: String) async -> Data? {
+        let ck = "\(base.absoluteString)|\(key)" as NSString
+        if let d = Self.iconCache.object(forKey: ck) { return d.length > 0 ? d as Data : nil }
+        var c = URLComponents(); c.path = "/api/bots/icon"; c.queryItems = [URLQueryItem(name: "key", value: key), URLQueryItem(name: "folder", value: folder)]
+        guard let path = c.string, let (d, r) = try? await URLSession.shared.data(for: req(path)), (r as? HTTPURLResponse)?.statusCode == 200 else {
+            Self.iconCache.setObject(NSData(), forKey: ck); return nil
+        }
+        Self.iconCache.setObject(d as NSData, forKey: ck); return d
+    }
+    func approve(_ id: String, allow: Bool, always: Bool = false) async { _ = try? await URLSession.shared.data(for: req("/api/approvals/\(id)", method: "POST", body: ["allow": allow, "always": always])) }
+    func stop(_ sessionId: String) async { _ = try? await URLSession.shared.data(for: req("/api/turn/stop", method: "POST", body: ["sessionId": sessionId])) }
+    /// a turn, streamed: every NDJSON line as it arrives
+    func turn(prompt: String, cwd: String, sessionId: String?) -> AsyncThrowingStream<TurnEvent, Error> {
+        var body: [String: Any] = ["prompt": prompt, "cwd": cwd]
+        if let sessionId { body["sessionId"] = sessionId }
+        let r = req("/api/turn", method: "POST", body: body)
+        return AsyncThrowingStream { cont in
+            let task = Task {
+                do {
+                    let (bytes, _) = try await URLSession.shared.bytes(for: r)
+                    for try await line in bytes.lines {
+                        guard let d = line.data(using: .utf8), let e = try? JSONDecoder().decode(TurnEvent.self, from: d) else { continue }
+                        cont.yield(e)
+                    }
+                    cont.finish()
+                } catch { cont.finish(throwing: error) }
+            }
+            cont.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+enum Keychain {
+    static func set(_ v: String, _ k: String) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot"]
+        SecItemDelete(q as CFDictionary)
+        var a = q; a[kSecValueData as String] = Data(v.utf8); a[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(a as CFDictionary, nil)
+    }
+    static func get(_ k: String) -> String? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot",
+                                kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+    static func delete(_ k: String) { SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot"] as CFDictionary) }
+}
