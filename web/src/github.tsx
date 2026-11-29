@@ -25,11 +25,13 @@ function flush() {
     });
 }
 
-export function useGithub(path: string | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(() => (path ? (known.get(path) ?? null) : null));
+// undefined while asking, null when the folder is not on GitHub
+export function useGithub(path: string | undefined): string | null | undefined {
+  const [url, setUrl] = useState<string | null | undefined>(() => (path ? known.get(path) : null));
   useEffect(() => {
     if (!path) return setUrl(null);
     if (known.has(path)) return setUrl(known.get(path) ?? null);
+    setUrl(undefined);
     let live = true;
     const list = waiting.get(path) ?? [];
     if (list.length === 0) queued.push(path);
@@ -50,8 +52,16 @@ export const GithubMark = ({ size = 14 }: { size?: number }) => (
 
 // "owner/repo" (plus the path inside it, when there is one) linking to GitHub; nothing when the folder has no GitHub remote.
 // Inside a card that is itself a link, pass inCard: it opens with window.open so no <a> sits inside an <a>.
-export function GithubLink({ path, inCard, className = "" }: { path: string | undefined; inCard?: boolean; className?: string }) {
+// showMissing: say "local only · not on GitHub" when the folder has no GitHub remote (the truth is missing, say so).
+export function GithubLink({ path, inCard, showMissing, className = "" }: { path: string | undefined; inCard?: boolean; showMissing?: boolean; className?: string }) {
   const url = useGithub(path);
+  if (url === null && showMissing)
+    return (
+      <span title="This folder is not a git repository with a GitHub remote, so it exists only on this computer" className={`inline-flex min-w-0 items-center gap-1.5 text-faint opacity-70 ${className}`}>
+        <GithubMark size={13} />
+        <span className="truncate">local only · not on GitHub</span>
+      </span>
+    );
   if (!url) return null;
   const label = url.replace("https://github.com/", "").replace(/\/(tree|blob)\/[^/]+/, " /");
   const cls = `inline-flex min-w-0 items-center gap-1.5 text-faint hover:text-ink ${className}`;

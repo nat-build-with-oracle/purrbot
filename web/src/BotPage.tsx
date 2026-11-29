@@ -10,6 +10,7 @@ import { BotAvatar, useIdentities } from "./identity";
 import { BotIconEditor } from "./BotIconEditor";
 import { BrainCard } from "./Brain";
 import { AwakenAgain } from "./AwakenAgain";
+import { GithubLink } from "./github";
 
 export function BotPage({
   botKey,
@@ -59,6 +60,7 @@ export function BotPage({
               </span>
             </p>
             <p className="mt-1 truncate font-mono text-[12px] text-faint">{shortPath(bot.folder)}</p>
+            <GithubLink path={bot.folder} showMissing className="mt-1.5 font-mono text-[12px]" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <BotIconEditor botKey={botKey} folder={bot.folder} />

@@ -531,7 +531,7 @@ function WsBotCard({ bot, count, onMenu }: { bot: WsBot; count: number; onMenu: 
           <span className="mt-1 block truncate text-[13px] text-faint">{bot.title}</span>
         </span>
         <span className="line-clamp-2 text-[13px] leading-relaxed text-soft">{bot.soul ?? "No soul text."}</span>
-        <GithubLink path={bot.cwd} inCard className="mt-auto pt-1 font-mono text-[11.5px]" />
+        <GithubLink path={bot.cwd} inCard showMissing className="mt-auto pt-1 font-mono text-[11.5px]" />
         <span className="truncate font-mono text-[11.5px] text-faint">
           {bot.model ?? "default model"}
           {bot.token ? ` · token ${bot.token}` : ""}
@@ -577,7 +577,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
               {shortPath(bot.cwd)} · {bot.model ?? "default model"}
               {bot.token ? ` · token ${bot.token}` : ""}
             </p>
-            <GithubLink path={bot.cwd} className="mt-1.5 font-mono text-[12px]" />
+            <GithubLink path={bot.cwd} showMissing className="mt-1.5 font-mono text-[12px]" />
           </div>
           <button
             type="button"
