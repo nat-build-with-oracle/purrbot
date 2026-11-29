@@ -2,7 +2,7 @@ import { useActions, useMenu } from "./ContextMenu";
 import { BotSettings } from "./BotSettings";
 // The signed-in workspace, like an account: "This computer" (every session here) or an imported team.
 // Switching reloads the app into that workspace; nothing from the other one shows.
-import { Check, ChevronDown, Crown, Download, Eye, EyeOff, Plus, Settings2, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Copy, Crown, Download, Eye, EyeOff, MessageSquare, Plus, Settings2, SquareTerminal, Trash2 } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   deleteWorkspace,
@@ -568,6 +568,8 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
   }, [bot.id]);
   const showSettings = (v: boolean) => setHashParam("settings", v ? "1" : null);
   const mine = (sessions ?? []).filter((s) => ws && s.tag === `${tagPrefix(ws.id)}${bot.id}`).sort((a, b) => b.lastModified - a.lastModified);
+  // the session running in herdr right now is the bot's prime one: its own card on top (Nat 2026-11-29: "it should special? and prime?")
+  const live = (herdr ?? []).filter((a) => a.sessionId && (a.cwd === bot.cwd || mine.some((s) => s.sessionId === a.sessionId)));
   const newHref = `#/new?cwd=${encodeURIComponent(bot.cwd)}&bot=${bot.id}${bot.token ? `&auth=${encodeURIComponent(`token:${bot.token}`)}` : ""}`;
   return (
     <div className="flex min-h-0 flex-1">
@@ -598,6 +600,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
             <Plus size={16} strokeWidth={2.4} /> New session
           </a>
         </div>
+        {live.length > 0 && <LiveNow agents={live} sessions={mine} />}
         <div className="mt-6 flex items-center gap-4">
           <AwakenAgain
             bot={{ name: bot.name, title: bot.title, soul: bot.soul, folder: bot.cwd, workspace: ws?.id, botId: bot.id, model: bot.model, token: bot.token }}
@@ -615,12 +618,61 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
             <p className={`mt-2 text-[13.5px] whitespace-pre-wrap text-soft ${soulOpen ? "" : "line-clamp-3"}`}>{bot.soul}</p>
           </div>
         )}
-        <h3 className="mt-10 text-[13px] font-semibold text-soft">Sessions in this workspace</h3>
-        <SessionList className="mt-1" sessions={mine} prefs={prefs} herdr={herdr} onPin={onPin} />
+        <h3 className="mt-10 text-[13px] font-semibold text-soft">{live.length ? "Other sessions" : "Sessions in this workspace"}</h3>
+        <SessionList className="mt-1" sessions={mine.filter((s) => !live.some((a) => a.sessionId === s.sessionId))} prefs={prefs} herdr={herdr} onPin={onPin} />
         {!mine.length && <p className="mt-6 text-soft">No session yet. New session starts one with this bot's soul.</p>}
       </div>
     </div>
     {settings && <BotSettings bot={bot} onClose={() => showSettings(false)} />}
+    </div>
+  );
+}
+
+// A bot's live herdr pane(s): where it runs (herdr session › workspace › pane), what it's doing, one click to chat or watch,
+// and the command to attach from a terminal.
+function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: { sessionId: string; summary?: string; firstPrompt?: string }[] }) {
+  const [copied, setCopied] = useState("");
+  return (
+    <div className="mt-8 space-y-3">
+      {agents.map((a) => {
+        const s = sessions.find((x) => x.sessionId === a.sessionId);
+        const hs = a.hsession ?? "default";
+        const cmd = `herdr --session ${hs}`;
+        const working = a.status === "working";
+        return (
+          <div key={a.pane + a.sessionId} className="rounded-2xl border-2 border-[#2f8a4c]/40 bg-[#e8f3ea]/50 p-5 dark:bg-[#1f3424]/40">
+            <div className="flex items-center gap-2 text-[12px] font-semibold tracking-wide text-[#24683a] uppercase dark:text-[#9ad7a8]">
+              <span className="relative flex size-2.5">
+                {working && <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#2f8a4c] opacity-60" />}
+                <span className="relative inline-flex size-2.5 rounded-full bg-[#2f8a4c]" />
+              </span>
+              Live now · {a.status}
+            </div>
+            <a href={`#/s/${a.sessionId}`} className="mt-2 block truncate text-[18px] font-semibold hover:underline">
+              {s?.summary || s?.firstPrompt || a.title || a.sessionId.slice(0, 8)}
+            </a>
+            <p className="mt-1 font-mono text-[12.5px] text-soft" title={`herdr session ${hs} · workspace ${a.workspace ?? "?"} · pane ${a.pane}`}>
+              herdr:{hs} {a.pane} · session {a.sessionId.slice(0, 8)}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <a href={`#/s/${a.sessionId}`} className="flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[13px] font-medium text-bg">
+                <MessageSquare size={14} /> Chat
+              </a>
+              <a href={`#/s/${a.sessionId}?view=terminal`} className="flex items-center gap-1.5 rounded-full border border-line bg-bg px-4 py-1.5 text-[13px] font-medium hover:bg-side" title={`Watch herdr pane ${a.pane} live here (the same pane, nothing restarts)`}>
+                <SquareTerminal size={14} /> Watch
+              </a>
+              <button
+                type="button"
+                onClick={() => navigator.clipboard?.writeText(cmd).then(() => { setCopied(cmd); setTimeout(() => setCopied(""), 1500); })}
+                className="flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1.5 font-mono text-[12px] text-soft hover:text-ink"
+                title="Attach from a terminal on this machine"
+              >
+                {copied === cmd ? <Check size={13} /> : <Copy size={13} />} {cmd}
+              </button>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
