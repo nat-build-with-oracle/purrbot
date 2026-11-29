@@ -220,8 +220,8 @@ function MemberCard({ b, l, busy, act, chat }: {
           </span>
         )}
         <span className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium text-soft">
-          <span className={`size-2 rounded-full ${awake ? (l?.status === "working" ? "animate-pulse bg-[#3f9a5a]" : "bg-[#3f9a5a]") : "bg-[#9a948a]"}`} />
-          {awake ? (l?.status === "working" ? "working" : "awake") : "asleep"}
+          <span className={`size-2 rounded-full ${awake ? (l?.status === "working" ? "animate-pulse bg-[#3f9a5a]" : l?.status === "needs you" || l?.status === "blocked" ? "bg-[#d98a1c]" : "bg-[#3f9a5a]") : "bg-[#9a948a]"}`} />
+          {awake ? (l?.status === "working" ? "working" : l?.status === "needs you" || l?.status === "blocked" ? "needs you" : "awake") : "asleep"}
         </span>
       </a>
       <div className="flex flex-1 flex-col gap-1.5 p-5">
@@ -232,6 +232,11 @@ function MemberCard({ b, l, busy, act, chat }: {
           {awake && l?.pane ? ` · ${`${l.herdr ?? ""} ${l.pane}`.trim()}` : b.session ? ` · session ${b.session}` : ""}
           {b.token ? ` · ${b.token}` : ""}
         </p>
+        {awake && !l?.session && l?.pane && (
+          <p className="text-[11.5px] text-[#b86e0a]" title="claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)">
+            waiting at a prompt in herdr pane {l.pane}: answer it there
+          </p>
+        )}
         {drift && (
           <p className="text-[11.5px] text-[#c4600e]" title="The charter names one herdr session, the bot runs in another. Fix the charter or move the bot.">
             charter says {b.session}, live in {l?.liveSession}

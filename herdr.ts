@@ -43,6 +43,7 @@ export const herdrArgs = (hsession: string) => (hsession && hsession !== "defaul
 export function herdrAgents(fresh = false): HerdrAgent[] {
   if (!fresh && Date.now() - cache.at < 3000) return cache.agents;
   const agents: HerdrAgent[] = [];
+  const waiting: HerdrAgent[] = [];
   for (const hs of traced("herdrSessions()", {}, () => herdrSessions())) {
     const r = Bun.spawnSync(["herdr", ...herdrArgs(hs), "agent", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
     // workspace names, so a pane reads like a person would say it: "laris-co › viral-oracle", not "wPZ:p1"
@@ -53,6 +54,10 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
     } catch {}
     try {
       for (const a of JSON.parse(r.stdout.toString())?.result?.agents ?? []) {
+        // a claude still at a first-run prompt (trust this folder?) has no session id yet: kept apart, so the team page
+        // can say it is running and waiting, instead of "asleep" (2026-11-29: Wake all left two members there)
+        if (a.agent === "claude" && a.agent_session?.kind !== "id")
+          waiting.push({ sessionId: "", pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd });
         if (a.agent !== "claude" || a.agent_session?.kind !== "id") continue;
         const w = wsName.get(String(a.pane_id).split(":")[0]);
         agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace: w?.label, branch: w?.branch });
@@ -62,8 +67,13 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
     }
   }
   cache = { at: Date.now(), agents };
+  waitingCache = waiting;
   return agents;
 }
+
+// claude panes with no session id yet (at a first-run prompt), from the last herdrAgents() pass
+let waitingCache: HerdrAgent[] = [];
+export const herdrWaiting = () => waitingCache;
 
 // Move sessions out of herdr: close their panes so purrbot becomes the only writer and can continue them.
 // A pane whose Claude Code is still working is never closed; nothing is lost when a pane closes, because the

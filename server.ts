@@ -26,7 +26,7 @@ import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncR
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
-import { cachedRead, ensureHerdrSession, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { cachedRead, ensureHerdrSession, herdrAgents, herdrWaiting, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
@@ -1054,12 +1054,14 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (!ws) return json({ error: "no such workspace" }, 404);
         const ms = machines();
         const isLocal = (b: WsBot) => !b.machine || b.machine.toLowerCase() === HOST_NAME;
-        const here = herdrAgents(true); // every running herdr session on this machine (machines() "local" sees one)
+        // every running herdr session on this machine (machines() "local" sees one), plus claude panes still at a
+        // first-run prompt (no session id yet): those are awake and waiting for someone, not asleep
+        const here = [...herdrAgents(true), ...herdrWaiting().map((a) => ({ ...a, status: "needs you" }))];
         const sameDir = (cwd: string | undefined, b: WsBot) => Boolean(cwd) && (cwd === b.cwd || cwd!.split("/").pop() === b.cwd.split("/").pop());
         const liveOf = (b: WsBot) => {
           if (isLocal(b)) {
             const a = here.find((x) => sameDir(x.cwd, b));
-            return { bot: b.id, name: b.name, machine: b.machine ?? HOST_NAME, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId ?? null, herdr: a?.hsession ?? null, liveSession: a?.hsession ?? null };
+            return { bot: b.id, name: b.name, machine: b.machine ?? HOST_NAME, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId || null, herdr: a?.hsession ?? null, liveSession: a?.hsession ?? null };
           }
           // every saved machine on that host (white has one per herdr session: laris-co, phonebooth-team, nsm ...);
           // the first one only missed pigment, awake in phonebooth-team (2026-11-29)
