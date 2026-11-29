@@ -103,6 +103,9 @@ async function history(id: string) {
 }
 
 // approvals waiting for the human: a tool call Claude Code wants to make, held until Allow / Deny (or 15 min)
+// "Always allow <tool>" lasts for the SESSION, not just the turn it was clicked in (EP3 recording 2026-11-29: the next
+// turn of the same session asked for Write again). Kept in memory: a server restart forgets it, as the card says.
+const sessionAllow = new Map<string, Set<string>>();
 type Approval = { id: string; session: string | null; cwd: string; tool: string; input: unknown; at: number; resolve: (a: { allow: boolean; always?: boolean; reason?: string }) => void };
 const approvals = new Map<string, Approval>();
 function newApproval(session: string | null, tool: string, input: unknown, cwd = ""): Approval {
@@ -281,7 +284,7 @@ async function turn(
     : prompt;
   if (attachments.length) dlog("turn.attachments", body.sessionId ?? null, attachments.map((a) => ({ path: a.path, mediaType: a.mediaType })));
   const canUse = async (toolName: string, input: Record<string, unknown>, opts: { signal: AbortSignal; suggestions?: unknown[]; toolUseID?: string }) => {
-    if (alwaysAllow.has(toolName) || folderSkips(cwd)) return { behavior: "allow" as const, updatedInput: input };
+    if (alwaysAllow.has(toolName) || (id && sessionAllow.get(id)?.has(toolName)) || folderSkips(cwd)) return { behavior: "allow" as const, updatedInput: input };
     const ap = newApproval(id ?? body.sessionId ?? null, toolName, input, cwd);
     sendLive?.({ type: "approval", id: ap.id, tool: toolName, input, toolUseId: opts.toolUseID });
     dlog("approval.ask", id, { approval: ap.id, tool: toolName });
@@ -289,7 +292,11 @@ async function turn(
     dlog("approval.answer", id, { approval: ap.id, tool: toolName, answer });
     sendLive?.({ type: "approval_done", id: ap.id, allow: answer.allow });
     if (answer.allow) {
-      if (answer.always) alwaysAllow.add(toolName);
+      if (answer.always) {
+        alwaysAllow.add(toolName);
+        const sid = id ?? body.sessionId;
+        if (sid) sessionAllow.set(sid, new Set([...(sessionAllow.get(sid) ?? []), toolName]));
+      }
       return { behavior: "allow" as const, updatedInput: input, ...(answer.always && opts.suggestions ? { updatedPermissions: opts.suggestions as never } : {}) };
     }
     return { behavior: "deny" as const, message: answer.reason ?? "The human said no." };
