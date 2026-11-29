@@ -239,6 +239,11 @@ export const setMainSession = (ws: string, bot: string, session: string | null) 
 // herdr: show a live session in WezTerm, or fork it into a new herdr workspace and show that
 export const openInHerdr = (id: string) =>
   fetch(`/api/sessions/${id}/open-herdr`, { method: "POST" }).then((r) => asJson<{ hsession: string; workspace?: string }>(r));
+// Summon: the SAME session moves into a persistent herdr pane (claude --resume <id>), or comes to the front if it is there
+export const summonToHerdr = (id: string) =>
+  fetch(`/api/sessions/${id}/summon`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) =>
+    asJson<{ summoned: "new" | "already"; hsession: string; workspace?: string; pane: string }>(r),
+  );
 export const forkToHerdr = (id: string) =>
   fetch(`/api/sessions/${id}/fork-herdr`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) =>
     asJson<{ sessionId: string; hsession: string; workspace: string; pane: string }>(r),

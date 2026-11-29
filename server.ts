@@ -555,6 +555,8 @@ const chatBusy = {
     return this.local[Symbol.iterator]();
   },
 };
+// sessions this server summoned into herdr: session id -> its pane (see /summon)
+const summoned = new Map<string, { hsession: string; pane: string }>();
 function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: string; hsession?: string } | null {
   if (chatBusy.has(id)) return { by: "chat" };
   if (termRunning(id)) return { by: "terminal" };
@@ -760,6 +762,55 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (!live) return json({ error: "this session is not running in herdr (use Fork → run in herdr)" }, 409);
         try {
           return json(showInWezterm(live.hsession, live.pane.split(":")[0], live.pane));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 500);
+        }
+      }
+      // Summon (Nat 2026-11-29: "the summon like open in herdr"): the SAME session moves to a persistent herdr pane.
+      // live in herdr already -> brought to the front; a chat turn running -> 409 (one writer); otherwise the warm
+      // process lets go and `claude --resume <id>` starts in a new workspace of the bot's herdr session, in its folder.
+      const sm = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/summon$/);
+      if (sm && req.method === "POST") {
+        const id = sm[1];
+        // herdr learns a pane's session id only once claude has started (a trust prompt can hold it for a while), so
+        // a second Summon in that gap opened a duplicate: remember the pane we summoned into while it still exists
+        const mine = summoned.get(id);
+        const agents = herdrAgents(true);
+        const stillThere = (m: { hsession: string; pane: string }) => {
+          const r = Bun.spawnSync(["herdr", ...herdrArgs(m.hsession), "pane", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
+          try {
+            return (JSON.parse(r.stdout.toString())?.result?.panes ?? []).some((p: { pane_id: string }) => p.pane_id === m.pane);
+          } catch {
+            return false;
+          }
+        };
+        const live = agents.find((a) => a.sessionId === id) ?? (mine && stillThere(mine) ? { ...mine } : undefined);
+        if (mine && !live) summoned.delete(id);
+        if (live) {
+          try {
+            showInWezterm(live.hsession, live.pane.split(":")[0], live.pane);
+          } catch {}
+          return json({ summoned: "already", hsession: live.hsession, pane: live.pane });
+        }
+        const w = sessionWriter(id);
+        if (w) return json({ error: w.by === "chat" ? "a chat turn is running: Summon when it ends" : `the ${w.by} view is writing this session: close it first` }, 409);
+        if (ompSessionFile(id)) return json({ error: "an omp session: Summon runs Claude Code sessions only" }, 409);
+        const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id);
+        if (!info?.cwd) return json({ error: "no such session" }, 404);
+        const b = (await req.json().catch(() => ({}))) as { hsession?: string; show?: boolean };
+        const running = herdrSessions();
+        const repo = info.cwd.split("/").find((x) => x.endsWith("-oracle"));
+        const near = herdrAgents(true).find((a) => a.cwd && repo && a.cwd.includes(repo));
+        const hs = b.hsession ?? near?.hsession ?? running[0];
+        if (!hs) return json({ error: "no herdr session is running" }, 409);
+        releaseWarm(id, "summoned into herdr");
+        try {
+          const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
+          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "summon").slice(0, 40), `${CLAUDE ?? "claude"} --resume ${id}${skip}`);
+          if (b.show !== false) showInWezterm(hs, ran.workspace);
+          summoned.set(id, { hsession: ran.hsession, pane: ran.pane });
+          dlog("session.summon", id, ran);
+          return json({ summoned: "new", sessionId: id, ...ran });
         } catch (e) {
           return json({ error: (e as Error).message }, 500);
         }

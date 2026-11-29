@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getOmpModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWaitingInfo, getWorking, forkSessionApi, openInHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getOmpModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWaitingInfo, getWorking, forkSessionApi, openInHerdr, summonToHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -670,6 +670,16 @@ export function App() {
               } as MenuItem,
             ]
           : []),
+        ...(!inHerdr
+          ? [
+              {
+                label: "Summon into herdr",
+                icon: <Sparkles size={14} />,
+                hint: "same session · stays open · WezTerm",
+                onSelect: () => summonToHerdr(s.sessionId).catch((e) => alert((e as Error).message)),
+              } as MenuItem,
+            ]
+          : []),
         {
           label: "Fork → run in herdr",
           icon: <GitFork size={14} />,
@@ -986,6 +996,17 @@ export function App() {
                   >
                     <GitFork size={12} /> Fork
                   </ConfirmButton>
+                  {!live && (
+                    <ConfirmButton
+                      onConfirm={() => void summonToHerdr(sessionId).catch((e) => alert((e as Error).message))}
+                      title="Summon: this same session moves into a herdr pane and stays open (long runs, Discord, a main). Chat here keeps working: it types into that pane."
+                      confirm="Summon?"
+                      className="flex shrink-0 items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11.5px] text-soft hover:border-ink/30 hover:text-ink"
+                      armedClassName="flex shrink-0 items-center gap-1 rounded-md bg-ginger-fill px-1.5 py-0.5 text-[11.5px] font-semibold text-ginger-ink"
+                    >
+                      <Sparkles size={12} /> Summon
+                    </ConfirmButton>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
