@@ -656,10 +656,12 @@ export function App() {
         />
       )}
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="@container flex h-[60px] shrink-0 items-center gap-3 border-b border-line px-4">
+        <header className="@container flex h-[60px] shrink-0 items-center border-b border-line px-4">
+          {/* the content is capped and centred: on a wide screen the title and the tabs stay near the chat column */}
           <IconButton label={sideOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSideOpen(!sideOpen)}>
             <PanelLeft size={18} />
           </IconButton>
+          <div className="mx-auto flex w-full max-w-[1100px] min-w-0 items-center gap-3 pl-3">
           {route.page === "newbot" ? (
             <h1 className="text-[15px] font-semibold">New bot</h1>
           ) : route.page === "settings" ? (
@@ -715,6 +717,7 @@ export function App() {
             <IconButton label={dark ? "Light theme" : "Dark theme"} onClick={() => setDark(!dark)}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </IconButton>
+          </div>
           </div>
         </header>
 
