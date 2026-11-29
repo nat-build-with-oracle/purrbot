@@ -5,7 +5,7 @@
 //   Open   wake it in its herdr session (its sleep card when it has one, else claude --resume <newest>)
 //   Close  put it to sleep (herdr-sleep: transcript kept, a wake card written)
 import { useCallback, useEffect, useState } from "react";
-import { MessagesSquare, Moon, Power, RefreshCw, SquareTerminal } from "lucide-react";
+import { GitCommitHorizontal, MessagesSquare, Moon, Power, RefreshCw, SquareTerminal, UserPlus } from "lucide-react";
 import { BotAvatar } from "./identity";
 import { useWorkspace } from "./workspace";
 import { shortPath } from "./util";
@@ -125,6 +125,7 @@ export function TeamPage() {
             );
           })}
         </div>
+        {ws.source.type === "charter" && <AddMember wsId={wsId} onDone={setNote} />}
         <AuditList />
         <p className="mt-4 text-[12.5px] text-faint">
           Chat works whether a member is awake or asleep. Open keeps it running in herdr for long work; Close puts it back to sleep, so nothing sits in RAM. Worktrees are yours: this page works per session only.
@@ -157,6 +158,65 @@ function AuditList() {
             <span className="w-10 shrink-0 text-right">{r.status ?? ""}</span>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// Charter build (Nat 2026-11-29: "ตอนสร้าง bot ใหม่มันก็ต้องไปอัปเดตใน Charter File ด้วย ... จะได้ migrate ไปมาหรือ commit ได้").
+// The new member is committed to the charter on a branch of its own (nothing pushed); push / PR it to make it everyone's.
+function AddMember({ wsId, onDone }: { wsId: string; onDone: (s: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ name: "", role: "", body: "", machine: "", token: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const submit = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const body = Object.fromEntries(Object.entries(f).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
+      const r = await fetch(`/api/workspaces/${wsId}/charter/members`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const d = (await r.json()) as { error?: string; branch?: string; commit?: string; worktree?: string; inWorkspace?: boolean };
+      if (d.error) return setErr(d.error);
+      onDone(`${f.name} added to the charter: commit ${d.commit?.slice(0, 7)} on branch ${d.branch} (not pushed)${d.inWorkspace ? " · in this team now" : ""}`);
+      setF({ name: "", role: "", body: "", machine: "", token: "" });
+      setOpen(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-4 flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink">
+        <UserPlus size={15} /> Add a member to the charter
+      </button>
+    );
+  const field = (k: keyof typeof f, label: string, ph: string) => (
+    <label className="flex flex-col gap-1 text-[12.5px] text-soft">
+      {label}
+      <input value={f[k]} onChange={set(k)} placeholder={ph} className="rounded-lg border border-line bg-bg px-3 py-2 font-mono text-[13px] text-ink" />
+    </label>
+  );
+  return (
+    <div className="mt-4 rounded-2xl border border-line p-5">
+      <p className="text-[15px] font-semibold">Add a member to the charter</p>
+      <p className="mt-1 text-[12.5px] text-faint">Written as a git commit on a new branch of the charter repo. Nothing is pushed: push it or open a PR to share it.</p>
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {field("name", "Name", "mali-oracle")}
+        {field("role", "Role", "barista, answers the shop chat")}
+        {field("body", "Folder (body)", "/opt/Code/github.com/org/mali-oracle")}
+        {field("machine", "Machine", "m5")}
+        {field("token", "Claude token name", "t2")}
+      </div>
+      {err && <p className="mt-3 text-[13px] text-[#c4600e]">{err}</p>}
+      <div className="mt-4 flex gap-2">
+        <button type="button" disabled={busy || !f.name.trim()} onClick={() => void submit()} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink disabled:opacity-50">
+          <GitCommitHorizontal size={15} /> {busy ? "Committing…" : "Commit to charter"}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="rounded-full border border-line px-4 py-2 text-[14px] text-soft hover:text-ink">
+          Cancel
+        </button>
       </div>
     </div>
   );
