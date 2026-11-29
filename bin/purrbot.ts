@@ -9,7 +9,8 @@
 //   purrbot sessions [--ws <id>] [--limit 20]
 //   purrbot ask <bot-id|folder> "<message>" [--ws <id>] [--session <id>] [--model <m>] [--edits|--skip|--ask] [--json]
 //                                       permission: the folder's own choice unless a flag says otherwise
-//   purrbot stop <session-id>
+//   purrbot stop <session-id|bot>      a session, or every running turn of a bot
+//   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
 //   purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
 //   purrbot file <session-id> [--ws <id>]
@@ -111,6 +112,15 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   return { cwd: p };
 }
 
+// maw's verbs, so muscle memory works here too (Nat 2026-11-29): hey / wake / stop / serve map onto purrbot's own.
+//   hey <bot> "<msg>"       = send <bot> "<msg>" --to main --no-reply   (fire and forget, like maw hey)
+//   wake <bot> [--prompt t] = ask <bot> "<t>"   (a turn on the bot's main; default: read your soul and say you are up)
+//   stop <bot|session>      = stop that session, or every running turn of that bot
+//   serve                   = status (purrbot IS the server: bun server.ts)
+const MAW_WAKE = "Wake up: read your soul (ψ/memory/resonance) and say in one line what you are ready to do.";
+if (pos[0] === "hey") (pos[0] = "send"), (flags["no-reply"] ??= true);
+else if (pos[0] === "wake" && pos[1]) (pos[0] = "ask"), pos.splice(2, pos.length - 2, typeof flags.prompt === "string" ? flags.prompt : pos.slice(2).join(" ") || MAW_WAKE);
+else if (pos[0] === "serve") (pos[0] = "status"), process.stderr.write("purrbot is the server (bun server.ts); this is its status. maw's own: maw herdr serve\n");
 const cmd = pos[0] ?? "help";
 
 if (cmd === "help" || flags.help) {
@@ -192,9 +202,18 @@ if (cmd === "help" || flags.help) {
     else if (e.type === "error") die(e.message);
   }
 } else if (cmd === "stop") {
-  if (!pos[1]) die("stop <session-id>");
-  const r = await api<{ stopped: boolean }>("/api/turn/stop", { sessionId: pos[1] });
-  out(r, () => console.log(r.stopped ? "stopped" : "nothing running for that session"));
+  if (!pos[1]) die("stop <session-id|bot>");
+  // a session id, or a bot: every turn running in that bot's folder (maw stop <oracle>)
+  const ids = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(pos[1])
+    ? [pos[1]]
+    : await (async () => {
+        const { cwd } = await resolveBot(pos[1]);
+        const working = new Set(await api<string[]>("/api/working"));
+        const all = await api<{ sessionId: string; cwd?: string }[]>("/api/sessions?limit=500");
+        return all.filter((s) => working.has(s.sessionId) && s.cwd === cwd).map((s) => s.sessionId);
+      })();
+  const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await api<{ stopped: boolean }>("/api/turn/stop", { sessionId })) })));
+  out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? "stopped" : "nothing running"}`)) : console.log("nothing running for that bot")));
 } else if (cmd === "herdr") {
   const live = await api<{ sessionId: string; pane: string; hsession?: string; status: string; title: string; cwd?: string }[]>("/api/herdr");
   out(live, () => live.forEach((a) => console.log(`${(a.hsession ?? "").padEnd(10)} ${a.pane.padEnd(8)} ${a.status.padEnd(8)} ${a.sessionId}  ${(a.cwd ?? "").replace(homedir(), "~")}`)));
