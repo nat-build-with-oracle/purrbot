@@ -10,7 +10,7 @@ import type { BrainStatus } from "./api";
 type Stage = "start" | "scan" | "chunks" | "embed" | "layout" | "links" | "done" | "error";
 type Neuron = { x: number; y: number; tx: number; ty: number; r: number; born: number; hue: number; z?: number };
 type Bolt = { a: number; b: number; path: [number, number][]; born: number; life: number; strength: number };
-type Graph = { n: number; points: number[][]; links: [number, number, number][] };
+type Graph = { n: number; points: number[][]; links: [number, number, number][]; ids?: number[]; grp?: number[]; rooms?: string[] };
 
 const STAGE_TEXT: Record<Stage, string> = {
   start: "Reading the notes",
@@ -59,6 +59,34 @@ export function BrainScene({
   const [error, setError] = useState<string | null>(null);
   const S = useRef({ stage: "start" as Stage, target: 6, graph: null as Graph | null, doneAt: 0 });
   const logBox = useRef<HTMLDivElement>(null);
+  // hover: which memory a node is (room at once, the note's title and text fetched and kept)
+  const nRef = useRef<Neuron[]>([]);
+  const hoverRef = useRef<number | null>(null);
+  const [hover, setHover] = useState<{ i: number; x: number; y: number } | null>(null);
+  const nodeCache = useRef(new Map<number, { title?: string; text?: string; at?: string } | null>());
+  const [, bump] = useState(0);
+  const onMove = (e: React.MouseEvent) => {
+    const g = S.current.graph;
+    if (!g || S.current.stage !== "done") return;
+    const r = card.current!.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = -1, bd = 14;
+    nRef.current.forEach((nn, i) => {
+      const d = Math.hypot(nn.x - x, nn.y - y);
+      if (d < bd) (bd = d), (best = i);
+    });
+    hoverRef.current = best >= 0 ? best : null;
+    if (best < 0) return setHover(null);
+    setHover({ i: best, x, y });
+    const id = g.ids?.[best] ?? best;
+    if (!nodeCache.current.has(id)) {
+      nodeCache.current.set(id, null);
+      fetch(`/api/brain/node?cwd=${encodeURIComponent(cwd)}&i=${id}`)
+        .then((x) => x.json())
+        .then((d) => (nodeCache.current.set(id, d), bump((n) => n + 1)))
+        .catch(() => {});
+    }
+  };
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ where: string; score: number; text: string }[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -199,6 +227,7 @@ export function BrainScene({
     const g = cv.getContext("2d")!;
     let raf = 0, last = performance.now();
     const neurons: Neuron[] = [];
+    nRef.current = neurons;
     const bolts: Bolt[] = [];
     let lastBolt = 0, angle = 0, cascade = 0;
     let Wd = 800, Hd = 500; // the card's drawing size in CSS px
@@ -244,7 +273,7 @@ export function BrainScene({
 
       // done: neurons move to the real layout, turning slowly
       if (st.graph) {
-        angle += dt * 0.18;
+        if (hoverRef.current === null) angle += dt * 0.18; // holds still while a node is hovered, so it stays under the cursor
         const ca = Math.cos(angle), sa = Math.sin(angle);
         st.graph.points.forEach((p, i) => {
           if (!neurons[i]) spawn(now);
@@ -362,6 +391,14 @@ export function BrainScene({
         g.arc(nn.x, nn.y, r, 0, Math.PI * 2);
         g.fill();
       }
+      const hv = hoverRef.current !== null ? neurons[hoverRef.current] : null;
+      if (hv) {
+        g.strokeStyle = "rgba(255,207,74,0.95)";
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(hv.x, hv.y, 9, 0, Math.PI * 2);
+        g.stroke();
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -379,8 +416,28 @@ export function BrainScene({
 
   return (
     <div className="fixed inset-0 z-[100] grid place-items-center bg-black/55 p-6 animate-[aw-fade_200ms_ease-out_both]" role="dialog" aria-label={`${name}'s brain`} onMouseDown={(e) => e.target === e.currentTarget && (stage === "done" || view) && onClose()}>
-      <div ref={card} className="relative h-[min(680px,86vh)] w-[min(1120px,94vw)] animate-[pop_260ms_cubic-bezier(.2,.9,.3,1.2)_both] overflow-hidden rounded-3xl border border-[#ffcf4a]/25 bg-[#040306] shadow-[0_40px_120px_-30px_rgb(0_0_0/0.9),0_0_80px_-30px_rgb(255_190_60/0.35)]">
-        <canvas ref={canvas} className="absolute inset-0 size-full" />
+      <div ref={card} onMouseMove={onMove} onMouseLeave={() => ((hoverRef.current = null), setHover(null))} className="relative h-[min(680px,86vh)] w-[min(1120px,94vw)] animate-[pop_260ms_cubic-bezier(.2,.9,.3,1.2)_both] overflow-hidden rounded-3xl border border-[#ffcf4a]/25 bg-[#040306] shadow-[0_40px_120px_-30px_rgb(0_0_0/0.9),0_0_80px_-30px_rgb(255_190_60/0.35)]">
+        <canvas ref={canvas} className={`absolute inset-0 size-full ${hover ? "cursor-pointer" : ""}`} />
+        {hover && (() => {
+          const g = S.current.graph;
+          const id = g?.ids?.[hover.i] ?? hover.i;
+          const room = g?.rooms?.[g?.grp?.[hover.i] ?? -1];
+          const d = nodeCache.current.get(id);
+          return (
+            <div className="pointer-events-none absolute z-10 w-[300px] rounded-xl border border-[#ffcf4a]/30 bg-[#0b0910]/95 p-3 text-[12px] text-[#e9dcc0] shadow-xl" style={{ left: Math.min(hover.x + 16, (card.current?.clientWidth ?? 800) * 0.6 - 300), top: Math.max(8, hover.y - 20) }}>
+              <p className="font-mono text-[11px] text-[#ffcf4a]/85">{room ?? "memory"} · #{id}</p>
+              {d ? (
+                <>
+                  <p className="mt-1 font-semibold text-white">{d.title}</p>
+                  <p className="mt-1 line-clamp-5 whitespace-pre-wrap text-white/70">{d.text}</p>
+                  {d.at && <p className="mt-1 text-[11px] text-white/40">{d.at}</p>}
+                </>
+              ) : (
+                <p className="mt-1 text-white/40">reading…</p>
+              )}
+            </div>
+          );
+        })()}
         <div className="pointer-events-none absolute top-6 left-7 max-w-[46%] text-[#fff3d6]">
           <p className="text-[11.5px] font-semibold tracking-[0.4em] text-[#ffcf4a] uppercase">{view ? "Brain" : stage === "done" ? "Brain ready" : stage === "error" ? "Stopped" : "Building a brain"}</p>
           <h2 className="mt-2 truncate text-[clamp(24px,2.6vw,36px)] leading-tight font-bold">{name}</h2>

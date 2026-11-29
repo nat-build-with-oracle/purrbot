@@ -279,5 +279,32 @@ export function brainGraph(cwd: string) {
       const a = at.get(i), b = at.get(t);
       if (a !== undefined && b !== undefined && a < b) links.push([a, b, cos ? cos[i * k + j] : 0.5]);
     }
-  return { n: points.length, total: n, points, links };
+  // what each drawn point is: its room (meta.json groups via grp.u32), so the map can say it on hover
+  let rooms: string[] = [], grp: number[] = [];
+  try {
+    const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")) as { groups?: { title: string }[] };
+    rooms = (meta.groups ?? []).map((x) => x.title);
+    const gb = readFileSync(join(dir, "grp.u32"));
+    const ga = new Uint32Array(gb.buffer.slice(gb.byteOffset, gb.byteOffset + gb.byteLength));
+    grp = pick.map((i) => ga[i] ?? 0);
+  } catch {}
+  return { n: points.length, total: n, points, links, ids: pick, grp, rooms };
+}
+
+// one memory of the map: maw brain keeps the text in shards (.brain/p/<i / shard>.json), each entry
+// [t0, t1, _, [[t, title, text, _], ...]]
+export function brainNode(cwd: string, i: number) {
+  const dir = join(cwd, ".brain");
+  const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")) as { shard?: number; groups?: { title: string }[] };
+  const shard = meta.shard ?? 64;
+  const rows = JSON.parse(readFileSync(join(dir, "p", `${Math.floor(i / shard)}.json`), "utf8")) as [number, number, unknown, [number, string, string, unknown][]][];
+  const row = rows[i % shard];
+  if (!row) return null;
+  const parts = row[3] ?? [];
+  let room: string | undefined;
+  try {
+    const gb = readFileSync(join(dir, "grp.u32"));
+    room = meta.groups?.[new Uint32Array(gb.buffer.slice(gb.byteOffset, gb.byteOffset + gb.byteLength))[i]]?.title;
+  } catch {}
+  return { i, room, title: parts[0]?.[1], text: parts.map((x) => x[2]).join("\n").slice(0, 600), at: row[0] ? new Date(row[0]).toISOString().slice(0, 10) : undefined };
 }
