@@ -4,8 +4,8 @@
 //   Chat   one turn at a time through purrbot; works asleep or awake, nothing is left running
 //   Open   wake it in its herdr session (its sleep card when it has one, else claude --resume <newest>)
 //   Close  put it to sleep (herdr-sleep: transcript kept, a wake card written)
-import { useCallback, useEffect, useState } from "react";
-import { GitCommitHorizontal, MessagesSquare, Moon, Power, RefreshCw, SquareTerminal, UserPlus } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FileCode, GitCommitHorizontal, MessagesSquare, Moon, Power, RefreshCw, SquareTerminal, UserPlus } from "lucide-react";
 import { BotAvatar, useTint } from "./identity";
 import { Crown } from "lucide-react";
 import type { WsBot } from "./api";
@@ -88,6 +88,11 @@ export function TeamPage() {
           <button type="button" disabled={!!busy} onClick={() => void act("sleep-all", "sleep-all")} className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink disabled:opacity-50">
             <Moon size={15} /> {busy === "sleep-all" ? "Closing…" : "Sleep all"}
           </button>
+          {ws.source.type !== "manual" && (
+            <button type="button" onClick={() => dispatchEvent(new Event("purrbot-team-yaml"))} className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink" title="Open the team file (YAML) this page reads">
+              <FileCode size={15} /> YAML
+            </button>
+          )}
         </div>
         <HerdrCommands rows={rows} live={live} />
         {note && <p className="mt-4 rounded-xl border border-line bg-side px-4 py-3 text-[13.5px] text-soft">{note}</p>}
@@ -351,6 +356,16 @@ function AlsoHere({ session, memberDirs, onAdd }: { session: string | null; memb
 export function CharterFiles({ wsId, defaultOpen = false, mark }: { wsId: string; defaultOpen?: boolean; mark?: string }) {
   const [d, setD] = useState<{ repo: string; head: string; files: { path: string; text: string }[] } | null>(null);
   const [open, setOpen] = useState(defaultOpen);
+  const box = useRef<HTMLDivElement>(null);
+  // the YAML button in the Team header opens it and scrolls here
+  useEffect(() => {
+    const on = () => {
+      setOpen(true);
+      setTimeout(() => box.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    };
+    addEventListener("purrbot-team-yaml", on);
+    return () => removeEventListener("purrbot-team-yaml", on);
+  }, []);
   const [sel, setSel] = useState(0);
   // on a bot page: the tab of that member's own file when it has one
   useEffect(() => {
@@ -363,9 +378,9 @@ export function CharterFiles({ wsId, defaultOpen = false, mark }: { wsId: string
     fetch(`/api/workspaces/${wsId}/charter`).then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => {});
   }, [wsId, open]);
   return (
-    <div className="mt-8">
-      <button type="button" onClick={() => setOpen(!open)} className="text-[13px] font-semibold text-soft hover:text-ink">
-        {open ? "▾" : "▸"} Team file (YAML)
+    <div className="mt-8 scroll-mt-6" ref={box}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink">
+        <FileCode size={15} /> {open ? "Hide team file (YAML)" : "Show team file (YAML)"}
       </button>
       {open && d && (
         <div className="mt-2 overflow-hidden rounded-xl border border-line">
