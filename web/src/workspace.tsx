@@ -571,6 +571,10 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
   const mine = (sessions ?? []).filter((s) => ws && s.tag === `${tagPrefix(ws.id)}${bot.id}`).sort((a, b) => b.lastModified - a.lastModified);
   // the session running in herdr right now is the bot's prime one: its own card on top (Nat 2026-11-29: "it should special? and prime?")
   const live = (herdr ?? []).filter((a) => a.sessionId && (a.cwd === bot.cwd || mine.some((s) => s.sessionId === a.sessionId)));
+  // two panes on one session (a restore beside a wake) are one card: the pane herdr knows the state of wins
+  const seen = new Set<string>();
+  live.sort((x, y) => Number(x.status === "unknown") - Number(y.status === "unknown"));
+  live.splice(0, live.length, ...live.filter((a) => !seen.has(a.sessionId) && seen.add(a.sessionId)));
   const newHref = `#/new?cwd=${encodeURIComponent(bot.cwd)}&bot=${bot.id}${bot.token ? `&auth=${encodeURIComponent(`token:${bot.token}`)}` : ""}`;
   return (
     <div className="flex min-h-0 flex-1">

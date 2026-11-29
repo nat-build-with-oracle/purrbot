@@ -26,7 +26,7 @@ import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncR
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
-import { cachedRead, ensureHerdrSession, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { cachedRead, ensureHerdrSession, paneIn, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
@@ -1201,6 +1201,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const want = slept && running.includes(slept) ? slept : b.session ?? null;
           const hs = want ? (ensureHerdrSession(want) ? want : "") : running[0];
           if (!hs) return { ...l, did: want ? `herdr session ${want} would not start` : "no herdr session is running" };
+          // a pane already in this folder (restored by herdr when its session came back up, or opened by hand): use it
+          const there = paneIn(hs, b.cwd);
+          if (there) return { ...l, awake: true, pane: there, did: `already open in ${hs} ${there}${running.includes(hs) ? "" : " (restored by herdr)"}: not started again` };
           // a Discord bot body: its own launch script brings the bot key (from pass) and its exact flags. herdr-sleep's
           // card does not carry the key, and a bot woken from it came up with the Discord plugin failed (pigment on white,
           // 2026-11-29, found by white's agent). Same rule as laris-team tools/space-sleep.sh: RESUME=1 <launch.sh>.

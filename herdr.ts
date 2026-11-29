@@ -40,6 +40,18 @@ export function ensureHerdrSession(name: string): boolean {
   return false;
 }
 
+// a pane of this herdr session sitting in this folder (herdr restores its panes, with their commands, when a stopped
+// session's server starts again: after a reboot, Wake started a SECOND claude beside the restored one, 2026-11-29)
+export function paneIn(hs: string, cwd: string): string | null {
+  const r = Bun.spawnSync(["herdr", ...herdrArgs(hs), "pane", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
+  try {
+    const p = (JSON.parse(r.stdout.toString())?.result?.panes ?? []).find((x: { cwd?: string; foreground_cwd?: string }) => x.cwd === cwd || x.foreground_cwd === cwd);
+    return p?.pane_id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export const herdrArgs = (hsession: string) => (hsession && hsession !== "default" ? ["--session", hsession] : []);
 
 export function herdrAgents(fresh = false): HerdrAgent[] {
