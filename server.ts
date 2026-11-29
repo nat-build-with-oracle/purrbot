@@ -251,6 +251,11 @@ async function turn(
   const cwd = expandDir(body.cwd);
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return json({ error: `no such folder: ${cwd}` }, 400);
 
+  // no credentials chosen: a charter member brings its own token (claude_token), as its herdr pane does
+  if (!body.auth && body.workspace && body.bot) {
+    const t = getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot)?.token;
+    if (t) body.auth = `token:${t}`;
+  }
   let env: Record<string, string>;
   let args: ReturnType<typeof parseArgs>;
   try {

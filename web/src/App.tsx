@@ -469,6 +469,9 @@ export function App() {
   const auth =
     prefs.auth[cwd] ??
     (route.page === "new" ? route.auth : undefined) ?? // Team charter: the member's own token
+    // an existing session of a charter member keeps the member's token (claude_token): after "Close pane · chat here"
+    // the claude -p turns go on the same key the pane used (Viral team on t2, 2026-11-29)
+    (wsBot?.token ? `token:${wsBot.token}` : undefined) ??
     config.defaultAuth ??
     (authOpts?.folder.status === "allowed" && authOpts.folder.hasClaudeAuth ? "folder" : "server");
   const setAuth = (a: string) => savePrefs({ ...prefs, auth: { ...prefs.auth, [cwd]: a } });
