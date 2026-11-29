@@ -10,6 +10,7 @@ export type SessionInfo = {
   cwd?: string;
   tag?: string;
   createdAt?: number;
+  engine?: "omp"; // an omp session (its own store), not Claude Code's
 };
 
 export type Block =
@@ -84,6 +85,7 @@ export type Prefs = {
   hiddenSessions?: string[];
   archivedSessions?: string[];
   perm?: Record<string, string>;
+  engine?: Record<string, string>; // per folder: pool | oneshot | cli | omp
 };
 
 export type ModelOption = { value: string; displayName: string; description: string };

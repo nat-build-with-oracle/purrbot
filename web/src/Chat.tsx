@@ -1,4 +1,4 @@
-import { ArrowUp, BookMarked, Brain, Check, ChevronRight, CircleAlert, Cpu, FileText, FolderOpen, KeyRound, Lock, Paperclip, ShieldOff, SlidersHorizontal, Square, X } from "lucide-react";
+import { ArrowUp, BookMarked, Brain, Check, ChevronRight, CircleAlert, Cpu, FileText, FolderOpen, KeyRound, Lock, Paperclip, ShieldOff, SlidersHorizontal, Square, Workflow, X } from "lucide-react";
 import { answerApproval, type Attachment, type AuthOptions, type ModelOption, type Permission, upload } from "./api";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "./transcript";
@@ -187,6 +187,8 @@ function Recall({ item }: { item: Extract<Item, { kind: "recall" }> }) {
 }
 
 // Open/close by animating the row height instead of mounting, so boxes slide instead of popping.
+const ENGINE_LABEL: Record<string, string> = { "": "Engine: default", pool: "SDK pool", oneshot: "SDK one-shot", cli: "claude -p", omp: "omp -p" };
+
 function Fold({ open, children }: { open: boolean; children: React.ReactNode }) {
   return (
     <div className="grid transition-[grid-template-rows,opacity] duration-300 ease-out" style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0 }}>
@@ -349,6 +351,8 @@ export function Composer({
   permission,
   onPermission,
   footer,
+  engine,
+  onEngine,
 }: {
   folder: string;
   folderEditable: boolean;
@@ -373,6 +377,8 @@ export function Composer({
   permission?: Permission;
   onPermission?: (p: Permission) => void;
   footer?: React.ReactNode; // a line of session actions under the composer (herdr)
+  engine?: string; // "" = Settings' engine; pool | oneshot | cli | omp
+  onEngine?: (e: string) => void; // absent: fixed (an omp session stays omp)
 }) {
   const [showArgs, setShowArgs] = useState(Boolean(args));
   const [text, setText] = useState("");
@@ -552,6 +558,29 @@ export function Composer({
             </span>
           )}
           {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} />}
+          {engine !== undefined &&
+            (onEngine ? (
+              <Picker
+                ariaLabel="Engine"
+                title="How this folder's turns run"
+                icon={<Workflow size={13} />}
+                width={330}
+                value={engine}
+                onChange={onEngine}
+                label={ENGINE_LABEL[engine] ?? "Engine"}
+                options={[
+                  { value: "", label: "Settings default", note: "Whatever Settings → Engine says (warm pool unless changed)" },
+                  { value: "pool", label: "SDK · warm pool", note: "Agent SDK, the process stays 5 min after a turn. Approval cards" },
+                  { value: "oneshot", label: "SDK · one-shot", note: "Agent SDK, one process per turn. Approval cards" },
+                  { value: "cli", label: "claude -p", note: "The plain claude CLI per turn. No cards: tools follow the permission" },
+                  { value: "omp", label: "omp -p", note: "oh-my-pi (omp-zai, GLM) per turn, its own sessions. No cards" },
+                ]}
+              />
+            ) : (
+              <span className="flex items-center gap-1.5 pl-1 text-faint" title="This session belongs to omp, so it continues with omp">
+                <Workflow size={13} /> omp
+              </span>
+            ))}
           {onModel ? (
             <Picker
               className="ml-auto"

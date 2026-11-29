@@ -19,6 +19,7 @@ import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debu
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { cliTurn } from "./cli-claude";
+import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./omp";
 import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
@@ -87,10 +88,14 @@ async function sessionsInner(url: URL) {
   const dir = url.searchParams.get("dir") || undefined;
   const limit = Number(url.searchParams.get("limit") ?? 50);
   const list = await traced("sdk.listSessions()", { dir: dir ?? "(all)", limit }, () => listSessions({ dir: dir ? expandDir(dir) : undefined, limit }));
-  return json(list);
+  // omp sessions live in their own store; merged in by time, marked engine: "omp"
+  const omp = traced("omp.listSessions()", { dir: dir ?? "(all)" }, () => listOmpSessions(dir ? expandDir(dir) : undefined, limit));
+  return json([...list, ...omp].sort((a, b) => b.lastModified - a.lastModified).slice(0, limit));
 }
 
 async function history(id: string) {
+  const om = ompHistory(id);
+  if (om) return json(om.map((m) => ({ role: m.type, uuid: m.uuid, model: m.message.model, blocks: blocks(m.message) })));
   const messages = await traced("sdk.getSessionMessages()", { id }, () => getSessionMessages(id));
   return json(messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })));
 }
@@ -304,12 +309,21 @@ async function turn(
   // engine: "pool" (default) keeps this session's process warm for 5 min after the turn; "oneshot" = one per turn.
   // A debug turn always runs one-shot (its debug file belongs to one process).
   // "cli": the plain `claude -p` command (cli-claude.ts), one process per turn, approvals by permission mode only
-  const cfgEngine = (body as { engine?: string }).engine ?? readConfig().engine ?? "pool"; // a turn may ask for one (tests, hub)
-  const engine = cfgEngine === "cli" ? "cli" : cfgEngine === "oneshot" || debugOn ? "oneshot" : "pool";
+  // which engine: the turn's own (tests, hub) > an omp session stays omp > the folder's (prefs.engine) > Settings
+  const cfgEngine =
+    (body as { engine?: string }).engine ??
+    (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
+    readPrefs().engine?.[cwd] ??
+    readConfig().engine ??
+    "pool";
+  const engine = cfgEngine === "omp" ? "omp" : cfgEngine === "cli" ? "cli" : cfgEngine === "oneshot" || debugOn ? "oneshot" : "pool";
+  dlog("turn.engine", body.sessionId ?? null, { engine });
   const warmKey = JSON.stringify({ cwd, model: model ?? "", permissionMode, auth: body.auth ?? "", append, extra: args.extraArgs, bot: wsBot?.id ?? "" });
   let warm: Warm | null = null;
   let q: AsyncIterable<SDKMessage>;
-  if (engine === "cli") {
+  if (engine === "omp") {
+    q = ompTurn({ cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, append, signal: abort.signal, onStderr, log: body.sessionId ?? null });
+  } else if (engine === "cli") {
     q = cliTurn({
       bin: CLAUDE ?? "claude",
       cwd,
@@ -653,7 +667,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
             : undefined;
           if (tb?.soul && !sessionId) extra = ["--append-system-prompt", tb.soul, ...extra];
           if (tb?.model && !extra.includes("--model")) extra = ["--model", tb.model, ...extra];
-          const argv = [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
+          // an omp session opens in omp (claude cannot resume it); claude's extra flags do not apply there
+          const argv = sessionId && ompSessionFile(sessionId) ? [ompBin(), "--resume", sessionId] : [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
           data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
         }
         dlog("term.request", sessionId, { argv: data.argv.map((a, i) => (i === 0 ? a : a)), cwd, cols, rows, env: envNames(data.env) });
@@ -704,6 +719,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       // of the bot's herdr session (where its other agents live), then shown in WezTerm. The original stays here.
       const fh = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/fork-herdr$/);
       if (fh && req.method === "POST") {
+        if (ompSessionFile(fh[1])) return json({ error: "an omp session: Fork and Run in herdr copy Claude Code transcripts only (not built for omp yet). Open it in Terminal, or keep chatting here." }, 409);
         const b = (await req.json().catch(() => ({}))) as { hsession?: string; target?: string; show?: boolean };
         const here = Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim();
         const tSession = b.target?.startsWith(`${here}:`) ? b.target.slice(here.length + 1) : b.hsession;
@@ -736,6 +752,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       // (a herdr pane, a terminal, a running chat turn): the copy has no writer, so it can continue here at once.
       const fk = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/fork$/);
       if (fk && req.method === "POST") {
+        if (ompSessionFile(fk[1])) return json({ error: "an omp session: Fork and Run in herdr copy Claude Code transcripts only (not built for omp yet). Open it in Terminal, or keep chatting here." }, 409);
         const b = (await req.json().catch(() => ({}))) as { title?: string };
         const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === fk[1]);
         if (!info) return json({ error: "no such session" }, 404);

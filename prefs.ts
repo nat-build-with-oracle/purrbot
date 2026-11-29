@@ -12,6 +12,7 @@ export type Prefs = {
   bots?: Record<string, { name?: string; icon?: string; color?: string }>;
   hiddenSessions?: string[];
   archivedSessions?: string[]; // folded away in the sidebar until the eye shows them; nothing is deleted
+  engine?: Record<string, string>; // engine per folder: pool | oneshot | cli | omp (none = Settings' engine)
   perm?: Record<string, string>; // permission per folder: default | acceptEdits | bypassPermissions (hub turns use it too)
 };
 
@@ -66,6 +67,7 @@ export function writePrefs(input: unknown): Prefs {
     hiddenSessions: strs(p.hiddenSessions),
     archivedSessions: strs(p.archivedSessions).slice(-2000),
     perm: Object.fromEntries(Object.entries(map(p.perm)).filter(([, v]) => ["default", "acceptEdits", "bypassPermissions"].includes(v))),
+    engine: Object.fromEntries(Object.entries(map(p.engine)).filter(([, v]) => ["pool", "oneshot", "cli", "omp"].includes(v))),
   };
   if (!existsSync(dirname(FILE))) mkdirSync(dirname(FILE), { recursive: true });
   writeFileSync(`${FILE}.tmp`, JSON.stringify(next, null, 2));

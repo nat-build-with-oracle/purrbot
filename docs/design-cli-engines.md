@@ -73,4 +73,20 @@ Both CLIs keep the conversation in a jsonl file named by the session id, and `--
   (text or image blocks) on stdin, and yields the JSON lines into the same turn loop as the SDK.
 - Tested through purrbot: turn 1 `CLI-PONG.` (new id d13b8628), turn 2 with `--resume d13b8628` answered
   `banana`, Stop killed the child (1 process before, 0 after, result `error_during_execution`).
-- Not built yet: per-bot engine (c/d/e of the plan, and omp).
+
+
+## Built (2026-11-29): c + d, and the engine per folder
+
+- `omp.ts`: engine `omp` spawns `omp-zai` (or `omp`) `-p --mode json --no-title --approval-mode
+  always-ask|write|yolo --cwd <dir> [--resume <id>] [--append-system-prompt]` with stdin closed, and turns omp's
+  events into the SDK's shapes (session -> system/init, text/thinking deltas -> stream_event, message_end ->
+  assistant / tool_result, agent_end -> result).
+- Sessions: `listOmpSessions` reads ~/.omp/agent/sessions/<dir>/*.jsonl (head only, cached by mtime: 124 sessions
+  in 11 ms cold, 2 ms warm) and `/api/sessions` merges them by time with `engine: "omp"`; `/api/sessions/:id`
+  reads an omp transcript into the same blocks. The sidebar marks them `omp`; Terminal opens them with omp;
+  Fork / Run in herdr refuse them (409, Claude transcripts only).
+- Engine per folder: `prefs.engine[cwd]` (pool | oneshot | cli | omp), picked in the composer ("Engine"); an omp
+  session always continues with omp. Order: the turn's own engine > omp session > folder > Settings.
+- Tested through purrbot: OMP-PONG (new id 01a2250a), resume with no engine given -> omp again -> "Teal.", a bash
+  tool call in Skip all (tool_use + tool_result shown), Stop (1 omp process before, 0 after), history in the page.
+- Still open: e (omp --mode rpc as a warm pool, an MCP permission prompt for -p).

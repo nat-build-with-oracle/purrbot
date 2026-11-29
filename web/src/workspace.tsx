@@ -344,6 +344,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                                     {wait.has(x.sessionId) ? alert(x.sessionId === activeSession) : work.has(x.sessionId) && spin(x.sessionId === activeSession)}
                                     {wait.has(x.sessionId) ? alert(x.sessionId === activeSession) : work.has(x.sessionId) && spin(x.sessionId === activeSession)}
                                 <span className="min-w-0 flex-1 truncate">{titleOf(x)}</span>
+                                {x.engine === "omp" && <span className="shrink-0 rounded bg-side px-1 font-mono text-[10px] text-soft">omp</span>}
                                     <span className={`shrink-0 text-[11px] tabular ${x.sessionId === activeSession ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
                                   </a>
                                 ))}
@@ -373,6 +374,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                               >
                                 {wait.has(x.sessionId) ? alert(x.sessionId === activeSession) : work.has(x.sessionId) && spin(x.sessionId === activeSession)}
                                 <span className="min-w-0 flex-1 truncate">{titleOf(x)}</span>
+                                {x.engine === "omp" && <span className="shrink-0 rounded bg-side px-1 font-mono text-[10px] text-soft">omp</span>}
                                 <span className={`shrink-0 text-[11px] tabular ${x.sessionId === activeSession ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
                               </a>
                             ))}
@@ -405,6 +407,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
           >
             <BotAvatar of={b.cwd} size={18} live={live.has(x.sessionId)} />
             <span className="min-w-0 flex-1 truncate text-[13px]">{titleOf(x)}</span>
+                                {x.engine === "omp" && <span className="shrink-0 rounded bg-side px-1 font-mono text-[10px] text-soft">omp</span>}
             <span className={`shrink-0 text-[11px] tabular ${on ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
           </a>
         );

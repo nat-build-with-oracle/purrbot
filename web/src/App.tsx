@@ -339,6 +339,15 @@ export function App() {
     const local = cwd ? localStorage.getItem(`purrbot-perm:${cwd}`) : null;
     if (cwd && local && !prefs.perm?.[cwd] && prefs.pinnedSessions) savePrefs({ ...prefs, perm: { ...(prefs.perm ?? {}), [cwd]: local } });
   }, [cwd, prefs.perm?.[cwd ?? ""]]);
+  // engine per folder (prefs.engine): "" = Settings' engine. An omp session is fixed to omp.
+  const engineChoice = cwd ? (prefs.engine?.[cwd] ?? "") : "";
+  const setEngine = (e: string) => {
+    if (!cwd) return;
+    const next = { ...(prefs.engine ?? {}) };
+    if (e) next[cwd] = e;
+    else delete next[cwd];
+    savePrefs({ ...prefs, engine: next });
+  };
   const setPermission = (p: Permission) => {
     if (!cwd) return;
     localStorage.setItem(`purrbot-perm:${cwd}`, p);
@@ -871,6 +880,8 @@ export function App() {
               onUnqueue={(i) => setQueue((q) => q.filter((_, j) => j !== i))}
               permission={permission}
               onPermission={setPermission}
+              engine={current?.engine === "omp" ? "omp" : engineChoice}
+              onEngine={current?.engine === "omp" ? undefined : setEngine}
               onStop={() => {
                 const t = turn.current;
                 if (t) stopTurn({ turnId: t.id, sessionId: t.sessionId }).catch(() => {});
