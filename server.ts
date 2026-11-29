@@ -980,7 +980,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (!m.name || !m.cwd) return json({ error: "name and cwd" }, 400);
         localWs = { id: "__local__", name: "local", bots: [{ id: "m", name: m.name, cwd: m.cwd, session: m.session }] } as unknown as ReturnType<typeof getWorkspace>;
       }
-      const tm = lm ? ["", "__local__", `bots/m/${lm[1]}`, "m", lm[1]] : url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/(live|wake-all|sleep-all|bots\/([\w.-]+)\/(wake|sleep))$/);
+      const tm = lm ? ["", "__local__", `bots/m/${lm[1]}`, "m", lm[1]] : url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/(live|wake-all|sleep-all|room-in|room-out|bots\/([\w.-]+)\/(wake|sleep))$/);
       if (tm && (!lm || localWs)) {
         const ws = localWs ?? getWorkspace(tm[1]);
         if (!ws) return json({ error: "no such workspace" }, 404);
@@ -1045,6 +1045,24 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         try {
           if (tm[2] === "wake-all") return json(await Promise.all(ws.bots.map(wake)));
           if (tm[2] === "sleep-all") return json(await Promise.all(ws.bots.map(sleep)));
+          // the awake members on this machine side by side in one herdr space (herdr-room: real panes move, nothing
+          // restarts), and back to spaces of their own. One room per herdr session (panes cannot cross sessions).
+          if (tm[2] === "room-in" || tm[2] === "room-out") {
+            const bySession = new Map<string, string[]>();
+            for (const b of ws.bots) {
+              const l = liveOf(b);
+              if (l.local && l.awake && l.herdr) bySession.set(l.herdr, [...(bySession.get(l.herdr) ?? []), b.cwd]);
+            }
+            if (!bySession.size) return json([{ did: "no awake member on this machine" }]);
+            const out = [];
+            for (const [hs, cwds] of bySession) {
+              const argv = [`${homedir()}/.local/bin/herdr-room`, tm[2] === "room-in" ? "in" : "out", ws.id, ...(tm[2] === "room-in" ? cwds : []), "--session", hs];
+              const r = Bun.spawnSync(argv, { stdout: "pipe", stderr: "pipe", timeout: 60000 });
+              dlog("team.room", null, { ws: ws.id, what: tm[2], session: hs, n: cwds.length, rc: r.exitCode });
+              out.push({ session: hs, members: cwds.length, did: r.exitCode === 0 ? (tm[2] === "room-in" ? `room "${ws.id}" open in ${hs}` : `back to their own spaces in ${hs}`) : `herdr-room: ${(r.stderr.toString() || r.stdout.toString()).trim().split("\n").pop()?.slice(0, 160)}` });
+            }
+            return json(out);
+          }
           const b = ws.bots.find((x) => x.id === tm[3]);
           if (!b) return json({ error: "no such bot" }, 404);
           return json(tm[4] === "wake" ? await wake(b) : await sleep(b));

@@ -34,7 +34,7 @@ export function TeamPage() {
       const r = await fetch(`/api/workspaces/${wsId}/${path}`, { method: "POST" });
       const d = (await r.json()) as Live | Live[] | { error: string };
       const rows = Array.isArray(d) ? d : "error" in d ? [] : [d];
-      setNote("error" in d ? d.error : rows.map((x) => `${x.name}: ${x.did}`).join(" · "));
+      setNote("error" in d ? d.error : rows.map((x) => `${x.name ?? (x as unknown as { session?: string }).session ?? ""}: ${x.did}`).join(" · "));
     } finally {
       setBusy(null);
       void load();
@@ -69,6 +69,12 @@ export function TeamPage() {
           </button>
           <button type="button" disabled={!!busy} onClick={() => void act("wake-all", "wake-all")} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink disabled:opacity-50">
             <Power size={15} /> {busy === "wake-all" ? "Waking…" : "Wake all"}
+          </button>
+          <button type="button" disabled={!!busy} onClick={() => void act("room-in", "room-in")} className="rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink disabled:opacity-50" title="Show the awake members side by side in one herdr space (herdr-room); nothing restarts">
+            {busy === "room-in" ? "Opening…" : "Open as room"}
+          </button>
+          <button type="button" disabled={!!busy} onClick={() => void act("room-out", "room-out")} className="rounded-full border border-line px-4 py-2 text-[14px] text-soft hover:text-ink disabled:opacity-50" title="Each back to a space of its own">
+            {busy === "room-out" ? "…" : "Back to own spaces"}
           </button>
           <button type="button" disabled={!!busy} onClick={() => void act("sleep-all", "sleep-all")} className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink disabled:opacity-50">
             <Moon size={15} /> {busy === "sleep-all" ? "Closing…" : "Sleep all"}
