@@ -68,11 +68,11 @@ export function BrainScene({
   // for screen recordings (ui-tutorial-reel): the page position of a node near the middle of the map, so a scripted
   // cursor can hover a real memory. Read-only; nothing in the app calls it.
   useEffect(() => {
-    const w = window as unknown as { __brainPoint?: () => number[] | null };
-    w.__brainPoint = () => {
+    const w = window as unknown as { __brainPoint?: (fx?: number, fy?: number) => number[] | null };
+    w.__brainPoint = (fx = 0.33, fy = 0.5) => {
       const r = card.current?.getBoundingClientRect();
       if (!r || S.current.stage !== "done") return null;
-      const cx = r.width * 0.33, cy = r.height * 0.5;
+      const cx = r.width * fx, cy = r.height * fy;
       let best: { x: number; y: number } | null = null, bd = Infinity;
       nRef.current.forEach((nn) => {
         const d = Math.hypot(nn.x - cx, nn.y - cy);
