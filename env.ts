@@ -55,7 +55,11 @@ export function direnvFor(cwd: string): Direnv {
 }
 function direnvInner(cwd: string): Direnv {
   if (!Bun.which("direnv")) return { status: "none", vars: {} };
-  const r = Bun.spawnSync(["direnv", "export", "json"], { cwd, env: baseEnv(), stdout: "pipe", stderr: "pipe" });
+  // direnv reports only what CHANGES against the env it runs in: run it without the server's gateway variables, or a
+  // folder that sets the same gateway as the server would report nothing and lose it when the gateway is dropped
+  const clean = baseEnv();
+  for (const k of Object.keys(clean)) if (GATEWAY.test(k)) delete clean[k];
+  const r = Bun.spawnSync(["direnv", "export", "json"], { cwd, env: clean, stdout: "pipe", stderr: "pipe" });
   const err = r.stderr.toString();
   if (/is blocked/.test(err)) return { status: "blocked", vars: {}, message: "The folder's .envrc is not allowed yet (run `direnv allow`)." };
   const out = r.stdout.toString().trim();
@@ -84,6 +88,11 @@ export function envFor(cwd: string, auth: Auth): Record<string, string> {
   const env = baseEnv();
   if (auth === "server") return env;
   const d = direnvFor(cwd);
+  // A folder that brings its own Claude credentials (a subscription token or an API key, or its own gateway) must not
+  // keep the server's gateway: before this, a folder with only CLAUDE_CODE_OAUTH_TOKEN still carried the server's
+  // ANTHROPIC_BASE_URL / AUTH_TOKEN / MODEL (Z.ai), so a turn meant for Claude went to Z.ai.
+  const ownAuth = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"].some((k) => typeof d.vars[k] === "string");
+  if (ownAuth) for (const k of Object.keys(env)) if (GATEWAY.test(k)) delete env[k];
   for (const [k, v] of Object.entries(d.vars)) {
     if (k.startsWith("DIRENV_")) continue;
     if (v === null) delete env[k];
@@ -111,7 +120,14 @@ export function authOptions(cwd: string | null) {
   const folderHasClaude = "CLAUDE_CODE_OAUTH_TOKEN" in d.vars || "ANTHROPIC_API_KEY" in d.vars || "ANTHROPIC_AUTH_TOKEN" in d.vars;
   return {
     tokens: tokenNames(),
-    folder: { status: d.status, token: folderToken, hasClaudeAuth: folderHasClaude, message: "message" in d ? d.message : undefined },
+    folder: {
+      status: d.status,
+      token: folderToken,
+      hasClaudeAuth: folderHasClaude,
+      // where a folder turn really goes: its own gateway, Claude (its own login, the server gateway dropped), or the server's
+      gateway: typeof d.vars.ANTHROPIC_BASE_URL === "string" ? new URL(d.vars.ANTHROPIC_BASE_URL).host : folderHasClaude ? null : process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null,
+      message: "message" in d ? d.message : undefined,
+    },
     server: { gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null },
   };
 }

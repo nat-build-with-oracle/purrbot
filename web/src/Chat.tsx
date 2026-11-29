@@ -661,6 +661,9 @@ export function Composer({
 
 // Which credentials the Claude Code process gets: the server's own env, the folder's .envrc (direnv),
 // or one of the `maw token` names kept in pass under claude/. Values never reach the browser.
+// where a turn really goes, said in words: a gateway host ("api.z.ai") or Claude itself (null = its own login)
+const dest = (gateway: string | null | undefined) => (gateway ? (gateway.includes("z.ai") ? "Z.ai (GLM)" : gateway) : "Claude");
+
 function AuthPicker({ value, options, onChange }: { value: string; options: AuthOptions; onChange: (a: string) => void }) {
   const f = options.folder;
   const folderLabel =
@@ -669,20 +672,24 @@ function AuthPicker({ value, options, onChange }: { value: string; options: Auth
       : f.status === "blocked"
         ? "Folder .envrc (blocked)"
         : null;
+  const serverTo = dest(options.server.gateway);
+  const folderTo = dest(f.gateway);
   return (
     <Picker
       className="shrink"
       ariaLabel="Credentials"
-      title={f.message ?? "Credentials for this folder"}
+      title={f.message ?? "Credentials for this folder, and where its turns go"}
       icon={<KeyRound size={13} />}
-      width={300}
+      width={330}
       value={value}
       onChange={onChange}
-      label={value === "server" ? "Server env" : value === "folder" ? (folderLabel ?? "Folder .envrc") : `maw token ${value.slice(6)}`}
+      label={value === "server" ? `Server env → ${serverTo}` : value === "folder" ? `${folderLabel ?? "Folder .envrc"} → ${folderTo}` : `Claude · ${value.slice(6)}`}
       options={[
-        { value: "server", label: "Server env", hint: options.server.gateway ?? undefined, note: "The environment purrbot itself started with" },
-        ...(folderLabel ? [{ value: "folder", label: folderLabel, disabled: f.status === "blocked", note: f.status === "blocked" ? "Run direnv allow in the folder first" : "This folder's .envrc, through direnv" }] : []),
-        ...options.tokens.map((t) => ({ value: `token:${t}`, label: t, group: "maw tokens", note: "Read from pass when the session starts" })),
+        { value: "server", label: `Server env → ${serverTo}`, hint: options.server.gateway ?? undefined, note: "The environment purrbot itself started with" },
+        ...(folderLabel
+          ? [{ value: "folder", label: `${folderLabel} → ${folderTo}`, disabled: f.status === "blocked", note: f.status === "blocked" ? "Run direnv allow in the folder first" : f.hasClaudeAuth && !f.gateway ? "This folder's own Claude login; the server's gateway is dropped" : "This folder's .envrc, through direnv" }]
+          : []),
+        ...options.tokens.map((t) => ({ value: `token:${t}`, label: `Claude · ${t}`, group: "maw tokens", note: "A Claude subscription token from pass; the server's gateway is dropped" })),
       ]}
     />
   );

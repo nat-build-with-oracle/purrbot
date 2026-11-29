@@ -252,9 +252,9 @@ export function Sidebar({
           <p className="flex items-center gap-2 font-medium text-soft">
             <span className="size-2 rounded-full bg-[#4cae6a]" /> Local on this computer
           </p>
-          <p className="mt-0.5 truncate font-mono" title={gateway ? `Model gateway: ${gateway}` : "Claude Code login on this computer"}>
+          <p className="mt-0.5 truncate font-mono" title={gateway ? `Server default: ${gateway}. Turns with "Server env" go there; a Claude token or a folder with its own Claude login goes to Claude.` : "Claude Code login on this computer"}>
             {location.host}
-            {gateway ? ` · ${gateway}` : ""}
+            {gateway ? ` · default ${gateway.includes("z.ai") ? "Z.ai" : gateway}` : " · Claude"}
           </p>
         </div>
         <a

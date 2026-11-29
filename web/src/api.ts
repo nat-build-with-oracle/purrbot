@@ -100,7 +100,7 @@ export const putPrefs = (p: Prefs) =>
 
 export type AuthOptions = {
   tokens: string[];
-  folder: { status: "none" | "allowed" | "blocked" | "error"; token: string | null; hasClaudeAuth: boolean; message?: string };
+  folder: { status: "none" | "allowed" | "blocked" | "error"; token: string | null; hasClaudeAuth: boolean; gateway?: string | null; message?: string };
   server: { gateway: string | null };
 };
 export type BrainStatus = { here?: boolean; project: boolean; built: boolean; on: boolean; points?: number; builtAt?: string; seconds?: number; port?: number; pending?: number; newest?: string };
