@@ -61,7 +61,7 @@ struct ChatView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showTerminal) { TerminalScreen(client: client, sessionId: sessionId ?? "") }
+        .fullScreenCover(isPresented: $showTerminal) { NativeTerminalScreen(client: client, title: title, sessionId: sessionId, cwd: cwd) }
         .task { await loadHistory() }
         .onDisappear { task?.cancel() }
     }

@@ -108,7 +108,7 @@ struct RootView: View {
                         }
                         .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Done") { store.open = nil } } }
                     }
-                } else if r.terminal { TerminalScreen(client: c, sessionId: r.session) }
+                } else if r.terminal { NativeTerminalScreen(client: c, title: "Terminal", sessionId: r.session, cwd: r.cwd) }
                 else {
                     NavigationStack {
                         ChatView(client: c, title: "Session", sessionId: r.session, cwd: r.cwd)
