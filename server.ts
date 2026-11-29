@@ -983,7 +983,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           }
           const mc = ms.find((m) => m.label !== "local" && m.host.toLowerCase().includes(String(b.machine).toLowerCase()));
           const a = mc?.agents.find((x) => sameDir(x.cwd, b));
-          return { bot: b.id, name: b.name, machine: String(b.machine), local: false, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.session ?? null, herdr: mc?.label ?? null };
+          // the purrbot on that machine (PURRBOT_PEERS), so Chat runs there, in the member's own session
+          const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === String(b.machine).toLowerCase()) ?? null;
+          return { bot: b.id, name: b.name, machine: String(b.machine), local: false, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.session ?? null, herdr: mc?.label ?? null, peer };
         };
         if (tm[2] === "live" && req.method === "GET") return json(ws.bots.map(liveOf));
         if (req.method !== "POST") return json({ error: "POST" }, 405);

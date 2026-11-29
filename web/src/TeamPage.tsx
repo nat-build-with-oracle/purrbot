@@ -10,7 +10,7 @@ import { BotAvatar } from "./identity";
 import { useWorkspace } from "./workspace";
 import { shortPath } from "./util";
 
-type Live = { bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; did?: string };
+type Live = { bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; did?: string };
 
 export function TeamPage() {
   const { id: wsId, ws } = useWorkspace();
@@ -41,7 +41,12 @@ export function TeamPage() {
     }
   };
   // chat: the member's newest session in its folder, else a new one there (one turn per message, nothing kept running)
-  const chat = (cwd: string, session: string | null) => (location.hash = session ? `#/s/${session}` : `#/new?cwd=${encodeURIComponent(cwd)}`);
+  // a member on another machine: its own purrbot (the turn runs there, in the live bot's session)
+  const chat = (cwd: string, session: string | null, peer?: string | null) => {
+    const hash = session ? `#/s/${session}` : `#/new?cwd=${encodeURIComponent(cwd)}`;
+    if (peer) window.open(`${peer}/${hash}`, "_blank", "noopener");
+    else location.hash = hash;
+  };
 
   if (!ws || wsId === "local")
     return <div className="grid flex-1 place-items-center p-10 text-center text-soft">Pick a team workspace first (Workspaces → Import → Team charter).</div>;
@@ -91,7 +96,7 @@ export function TeamPage() {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <button type="button" onClick={() => chat(b.cwd, l?.session ?? null)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">
+                  <button type="button" onClick={() => chat(b.cwd, l?.session ?? null, l?.peer)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">
                     <MessagesSquare size={14} /> Chat
                   </button>
                   {(l?.awake ? (
