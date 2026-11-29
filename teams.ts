@@ -25,8 +25,9 @@ export type Member = {
   local: boolean; // runs on this computer (or no machine pinned)
   exists: boolean; // the body folder is here
   token: string | null; // claude_token name from config.yaml
+  session: string | null; // herdr session the charter puts it in (member config, else the team's session:)
 };
-export type Team = { name: string; file: string; purpose?: string; repo?: string; lead?: string; members: Member[] };
+export type Team = { name: string; file: string; purpose?: string; repo?: string; lead?: string; machine?: string; session?: string; members: Member[] };
 
 const g = (s: unknown) => (typeof s === "string" ? s.replace("{ghq}", GHQ) : undefined);
 
@@ -56,10 +57,14 @@ export function readTeams(charter = CHARTER): { charter: string; host: string; t
     if (!t || !Array.isArray(t.members)) continue;
     const members: Member[] = (t.members as Record<string, unknown>[]).map((m) => {
       const name = String(m.name);
+      // the bot's config: laris-team oracles/<o>/config.yaml, else the team's own repo oracles/<o>/charter.yaml
+      // (nsm-team keeps its charter canonical in its own repo, Nat 2026-11-11)
       const cfgPath = join(charter, "oracles", name, "config.yaml");
-      const cfg = existsSync(cfgPath) ? yaml(cfgPath) : null;
+      const teamCfg = t.repo ? join(GHQ, "github.com", String(t.repo), "oracles", name, "charter.yaml") : "";
+      const cfg = existsSync(cfgPath) ? yaml(cfgPath) : teamCfg && existsSync(teamCfg) ? yaml(teamCfg) : null;
       const body = bodyOf(m, cfg, t);
-      const machine = (cfg?.machine as string) ?? (m.machine as string) ?? null;
+      // machine: the bot's own config, the member line, then the team default (nsm-team: machine: white)
+      const machine = (cfg?.machine as string) ?? (m.machine as string) ?? (t.machine as string) ?? null;
       const local = !machine || machine === HOST;
       return {
         name,
@@ -70,9 +75,10 @@ export function readTeams(charter = CHARTER): { charter: string; host: string; t
         local,
         exists: Boolean(body && local && existsSync(body)),
         token: typeof cfg?.claude_token === "string" ? cfg.claude_token : null,
+        session: (typeof cfg?.session === "string" ? cfg.session : typeof t.session === "string" ? t.session : null) as string | null,
       };
     });
-    teams.push({ name: String(t.name ?? f.replace(/\.yaml$/, "")), file: f, purpose: t.purpose as string, repo: t.repo as string, lead: t.lead as string, members });
+    teams.push({ name: String(t.name ?? f.replace(/\.yaml$/, "")), file: f, purpose: t.purpose as string, repo: t.repo as string, lead: t.lead as string, machine: t.machine as string | undefined, session: t.session as string | undefined, members });
   }
   return { charter, host: HOST, teams };
 }

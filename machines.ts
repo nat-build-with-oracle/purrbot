@@ -10,7 +10,7 @@ const sh = (args: string[], timeout = 15000) => {
   }
 };
 type Agent = { pane: string; status: string; title: string; cwd: string; agent: string; session?: string };
-type Machine = { label: string; host: string; agents: Agent[]; ok: boolean };
+type Machine = { label: string; host: string; session?: string; agents: Agent[]; ok: boolean };
 let cache: { at: number; list: Machine[] } | null = null;
 /** the Claude session a pane runs (herdr's agent_session, kind "id"), so the app can open it as a chat */
 function sessionOf(a: Record<string, unknown>): string | undefined {
@@ -35,7 +35,7 @@ export function machines(): Machine[] {
       }));
       ok = Boolean(d.result);
     } catch {}
-    list.push({ label, host, agents, ok });
+    list.push({ label, host, session, agents, ok });
   }
   // this Mac first: its own herdr (no --machine)
   try {

@@ -28,7 +28,8 @@ import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
 import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
-import { readTeams } from "./teams";
+import { readTeams, type Member } from "./teams";
+const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
 import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
@@ -996,7 +997,28 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         deleteWorkspace(wsm[1]);
         return json({ ok: true });
       }
-      if (url.pathname === "/api/teams") return json(traced("readTeams()", {}, () => readTeams()));
+      if (url.pathname === "/api/teams") {
+        const r = traced("readTeams()", {}, () => readTeams());
+        if (!url.searchParams.get("live")) return json(r);
+        // the charter is the model; herdr is what runs. Each member is matched to a live agent by its folder name on
+        // the charter's machine (any herdr session there); a session name that differs from the charter's is flagged.
+        const ms = traced("machines()", {}, () => machines());
+        const hostOf = (m: string | null) => (m ?? "").toLowerCase();
+        for (const t of r.teams)
+          for (const m of t.members as (Member & { live?: unknown })[]) {
+            const want = hostOf(m.machine);
+            for (const mc of ms) {
+              const onIt = mc.label === "local" ? !want || want === HOST_NAME : want && mc.host.toLowerCase().includes(want);
+              if (!onIt) continue;
+              const a = mc.agents.find((x) => x.cwd.split("/").pop() === m.name);
+              if (a) {
+                m.live = { machine: mc.label, pane: a.pane, status: a.status, session: a.session ?? null, herdrSession: mc.session ?? null, drift: m.session && mc.session && m.session !== mc.session ? `charter says ${m.session}, live is ${mc.session}` : null };
+                break;
+              }
+            }
+          }
+        return json(r);
+      }
       if (url.pathname === "/api/upload" && req.method === "POST") return json(await saveUpload(req, url));
       if (url.pathname === "/api/debug") return debugStream(req, url.searchParams.get("session"));
       if (url.pathname === "/api/debug/client" && req.method === "POST") {
