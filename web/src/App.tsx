@@ -26,6 +26,7 @@ import { titleOf } from "./lib";
 import { SendBar } from "./SendBar";
 import { HerdrPicker } from "./HerdrPicker";
 import { chime } from "./chime";
+import { NotificationBell, loadNotes, saveNotes, type Note } from "./Notifications";
 import { botOfSession, sessionsOf, useWorkspace, WorkspaceHome, WorkspacesPage, WsBotPage } from "./workspace";
 
 // ghostty-web (WASM) loads only when someone opens the Terminal view
@@ -210,15 +211,41 @@ export function App() {
   // sessions waiting for the human (an approval card): their dot becomes "!" and a short chime plays once
   const [waiting, setWaiting] = useState<string[]>([]);
   const heard = useRef(new Set<string>());
+  // the bell: every chime and every finished turn leaves a note (Notifications.tsx)
+  const [notes, setNotesState] = useState<Note[]>(loadNotes);
+  const setNotes = useCallback((n: Note[]) => (setNotesState(n), saveNotes(n)), []);
+  const sessionsRef = useRef<SessionInfo[] | null>(null);
+  sessionsRef.current = sessions;
+  const wasWorking = useRef<Set<string> | null>(null);
+  const addNotes = useCallback((ids: string[], kind: Note["kind"]) => {
+    if (!ids.length) return;
+    const at = Date.now();
+    const made = ids.map((sid): Note => {
+      const s = sessionsRef.current?.find((x) => x.sessionId === sid);
+      return { id: `${kind}:${sid}:${at}`, kind, sessionId: sid, title: s ? titleOf(s) : sid.slice(0, 8), cwd: s?.cwd ?? "", at, read: false };
+    });
+    setNotesState((prev) => {
+      const next = [...made, ...prev].slice(0, 50);
+      saveNotes(next);
+      return next;
+    });
+  }, []);
   useEffect(() => {
     const tick = () => (
       getHerdr().then(setHerdr).catch(() => {}),
-      getWorking().then(setWorking).catch(() => {}),
+      getWorking()
+        .then((w) => {
+          // a session that was being written and is not any more: its turn ended
+          if (wasWorking.current) addNotes([...wasWorking.current].filter((x) => !w.includes(x)), "done");
+          wasWorking.current = new Set(w);
+          setWorking(w);
+        })
+        .catch(() => {}),
       getWaiting()
         .then((w) => {
           const fresh = w.filter((x) => !heard.current.has(x));
           heard.current = new Set(w);
-          if (fresh.length) chime();
+          if (fresh.length) (chime(), addNotes(fresh, "waiting"));
           setWaiting(w);
         })
         .catch(() => {})
@@ -718,6 +745,7 @@ export function App() {
           )}
           <div className="ml-auto flex items-center gap-2">
             {(route.page === "session" || route.page === "new") && <ViewSwitch view={view} onChange={(v) => setHashParam("view", v === "chat" ? null : v)} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
+            <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />
             <button
               type="button"
               aria-pressed={debugOpen}
