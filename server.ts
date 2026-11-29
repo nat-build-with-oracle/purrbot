@@ -959,9 +959,18 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       // Wake: its herdr-sleep card if it has one (same argv, --channels too), else `claude --resume <newest>` in its
       // folder, in the charter's herdr session. Sleep: herdr-sleep (transcript kept; refuses a working agent).
       // Asleep members still answer in purrbot, one turn at a time. Only members on this machine; others: their agent.
-      const tm = url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/(live|wake-all|sleep-all|bots\/([\w.-]+)\/(wake|sleep))$/);
-      if (tm) {
-        const ws = getWorkspace(tm[1]);
+      // the same wake / sleep for one member on THIS machine, asked by another purrbot (its team page hands remote
+      // members to the purrbot on their own machine: each machine only touches its own agents)
+      const lm = url.pathname.match(/^\/api\/local\/(wake|sleep)$/);
+      let localWs: ReturnType<typeof getWorkspace> = null;
+      if (lm && req.method === "POST") {
+        const m = (await req.json().catch(() => ({}))) as { name?: string; cwd?: string; session?: string };
+        if (!m.name || !m.cwd) return json({ error: "name and cwd" }, 400);
+        localWs = { id: "__local__", name: "local", bots: [{ id: "m", name: m.name, cwd: m.cwd, session: m.session }] } as unknown as ReturnType<typeof getWorkspace>;
+      }
+      const tm = lm ? ["", "__local__", `bots/m/${lm[1]}`, "m", lm[1]] : url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/(live|wake-all|sleep-all|bots\/([\w.-]+)\/(wake|sleep))$/);
+      if (tm && (!lm || localWs)) {
+        const ws = localWs ?? getWorkspace(tm[1]);
         if (!ws) return json({ error: "no such workspace" }, 404);
         const ms = machines();
         const isLocal = (b: WsBot) => !b.machine || b.machine.toLowerCase() === HOST_NAME;
@@ -982,7 +991,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const wake = async (b: WsBot) => {
           const l = liveOf(b);
           if (l.awake) return { ...l, did: "already awake" };
-          if (!l.local) return { ...l, did: `on ${l.machine}: ask that machine's agent to wake it` };
+          if (!l.local) return { ...l, did: await viaPeer(b, "wake") };
           const hs = b.session && herdrSessions().includes(b.session) ? b.session : herdrSessions()[0];
           if (!hs) return { ...l, did: "no herdr session is running" };
           const card = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "list"], { stdout: "pipe", stderr: "pipe", timeout: 8000 }).stdout.toString();
@@ -1002,10 +1011,18 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           dlog("team.wake", null, { bot: b.id, via: "claude", resume: newest ?? null, ...ran });
           return { ...l, did: newest ? `started, resuming ${newest.slice(0, 8)} in ${hs}` : `started fresh in ${hs}`, pane: ran.pane };
         };
-        const sleep = (b: WsBot) => {
+        const viaPeer = async (b: WsBot, what: "wake" | "sleep") => {
+          const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === String(b.machine).toLowerCase());
+          if (!peer) return `on ${b.machine}: no purrbot peer for that machine (PURRBOT_PEERS), ask its agent`;
+          const r = await fetch(`${peer}/api/local/${what}`, { method: "POST", headers: { "content-type": "application/json", ...(process.env.PURRBOT_PEER_TOKEN ? { authorization: `Bearer ${process.env.PURRBOT_PEER_TOKEN}` } : {}) }, body: JSON.stringify({ name: b.name, cwd: b.cwd, session: b.session }), signal: AbortSignal.timeout(100000) }).catch((e) => e as Error);
+          if (r instanceof Error) return `${b.machine}: ${r.message}`;
+          const d = (await r.json().catch(() => ({}))) as { did?: string; error?: string };
+          return `${b.machine} (its purrbot): ${d.did ?? d.error ?? `HTTP ${r.status}`}`;
+        };
+        const sleep = async (b: WsBot) => {
           const l = liveOf(b);
           if (!l.awake) return { ...l, did: "already asleep" };
-          if (!l.local) return { ...l, did: `on ${l.machine}: ask that machine's agent to put it to sleep` };
+          if (!l.local) return { ...l, did: await viaPeer(b, "sleep") };
           const hs = l.herdr ?? b.session ?? "";
           const r = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "sleep", `${l.pane}=${label(b)}`, "--no-bookmark", ...(hs ? ["--session", hs] : [])], { stdout: "pipe", stderr: "pipe", timeout: 90000 });
           dlog("team.sleep", null, { bot: b.id, pane: l.pane, rc: r.exitCode });
@@ -1013,10 +1030,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         };
         try {
           if (tm[2] === "wake-all") return json(await Promise.all(ws.bots.map(wake)));
-          if (tm[2] === "sleep-all") return json(ws.bots.map(sleep));
+          if (tm[2] === "sleep-all") return json(await Promise.all(ws.bots.map(sleep)));
           const b = ws.bots.find((x) => x.id === tm[3]);
           if (!b) return json({ error: "no such bot" }, 404);
-          return json(tm[4] === "wake" ? await wake(b) : sleep(b));
+          return json(tm[4] === "wake" ? await wake(b) : await sleep(b));
         } catch (e) {
           return json({ error: (e as Error).message }, 500);
         }
