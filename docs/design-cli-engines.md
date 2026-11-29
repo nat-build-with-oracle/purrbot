@@ -90,3 +90,15 @@ Both CLIs keep the conversation in a jsonl file named by the session id, and `--
 - Tested through purrbot: OMP-PONG (new id 01a2250a), resume with no engine given -> omp again -> "Teal.", a bash
   tool call in Skip all (tool_use + tool_result shown), Stop (1 omp process before, 0 after), history in the page.
 - Still open: e (omp --mode rpc as a warm pool, an MCP permission prompt for -p).
+
+## Built (2026-11-29): approval cards for claude -p
+
+- With Ask me / Accept edits, `claude -p` runs with `--permission-prompts host --permission-prompt-tool
+  mcp__purrbot__approve --mcp-config {...}`: `mcp/approve.ts` (a stdio MCP server, one tool) POSTs each question to
+  `/api/approvals/ask` with the turn id; purrbot answers with the turn's own approval handler, so the page shows the
+  same Allow / Deny card (and Skip all / "always" work as in the SDK engines).
+- claude 2.1.3xx has no `default` permission mode (manual | acceptEdits | auto | ...). `default` fell back to the
+  settings' mode (auto) and nothing was asked; purrbot's Ask me now maps to `manual`.
+- Tested: Write in a folder set to Ask -> card -> Allow -> file written; again -> Deny -> "The human said no.",
+  no file. (echo ran without a card: claude treats it as read-only.)
+- Still open: omp approvals (its -p mode refuses instead of asking; --mode acp/rpc could ask) and an omp warm process.

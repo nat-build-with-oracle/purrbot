@@ -572,7 +572,7 @@ export function Composer({
                   { value: "", label: "Settings default", note: "Whatever Settings → Engine says (warm pool unless changed)" },
                   { value: "pool", label: "SDK · warm pool", note: "Agent SDK, the process stays 5 min after a turn. Approval cards" },
                   { value: "oneshot", label: "SDK · one-shot", note: "Agent SDK, one process per turn. Approval cards" },
-                  { value: "cli", label: "claude -p", note: "The plain claude CLI per turn. No cards: tools follow the permission" },
+                  { value: "cli", label: "claude -p", note: "The plain claude CLI per turn. Approval cards through a small MCP prompt" },
                   { value: "omp", label: "omp -p", note: "oh-my-pi (omp-zai, GLM) per turn, its own sessions. No cards" },
                 ]}
               />

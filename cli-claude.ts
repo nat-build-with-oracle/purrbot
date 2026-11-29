@@ -2,7 +2,8 @@
 // claude -p --input-format stream-json --output-format stream-json speaks the same JSON messages the SDK yields
 // (system/init with the session id, stream_event deltas, assistant, user tool results, result), so the turn loop in
 // server.ts reads them unchanged. Resume is `--resume <id>`: the same ~/.claude/projects/<dir>/<id>.jsonl.
-// What -p cannot do: ask a person mid-turn. Tools that need approval follow --permission-mode (Ask = denied).
+// Approvals: with Ask / Accept edits, --permission-prompt-tool sends each permission question to mcp/approve.ts,
+// which asks purrbot, so the page shows the same Allow / Deny card as the SDK engines.
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { dlog } from "./debug";
 
@@ -21,10 +22,19 @@ export type CliTurn = {
   log: string | null; // turn id for the debug log
 };
 
-export function cliArgs(t: Omit<CliTurn, "content" | "signal" | "onStderr" | "env" | "cwd" | "log">) {
+const APPROVE = new URL("./mcp/approve.ts", import.meta.url).pathname;
+
+export function cliArgs(t: Omit<CliTurn, "content" | "signal" | "onStderr" | "cwd" | "log">) {
   const a = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
   if (t.permissionMode === "bypassPermissions") a.push("--dangerously-skip-permissions");
-  else a.push("--permission-mode", t.permissionMode);
+  else {
+    // ask the person: tool calls that need permission go to mcp/approve.ts, which shows purrbot's Allow / Deny card
+    const mcp = { mcpServers: { purrbot: { command: process.execPath, args: [APPROVE], env: { PURRBOT_URL: t.env.PURRBOT_URL ?? "", PURRBOT_TURN: t.env.PURRBOT_TURN ?? "" } } } };
+    // claude 2.1.3xx has no "default" mode any more (manual | acceptEdits | auto | ...); "default" fell back to the
+    // settings' mode (auto here), which approved on its own. purrbot's Ask me = manual: every prompt asks.
+    const mode = t.permissionMode === "default" ? "manual" : t.permissionMode;
+    a.push("--permission-mode", mode, "--permission-prompts", "host", "--permission-prompt-tool", "mcp__purrbot__approve", "--mcp-config", JSON.stringify(mcp));
+  }
   if (t.resume) a.push("--resume", t.resume);
   if (t.model) a.push("--model", t.model);
   if (t.append) a.push("--append-system-prompt", t.append);
@@ -35,7 +45,8 @@ export function cliArgs(t: Omit<CliTurn, "content" | "signal" | "onStderr" | "en
 export async function* cliTurn(t: CliTurn): AsyncGenerator<SDKMessage> {
   const args = cliArgs(t);
   dlog("cli.spawn", t.log, { bin: t.bin, args: args.map((x) => (x.length > 200 ? `${x.slice(0, 200)}…` : x)) });
-  const p = Bun.spawn([t.bin, ...args], { cwd: t.cwd, env: t.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  // MCP_TOOL_TIMEOUT: an approval may wait for the person (purrbot gives up after 15 min)
+  const p = Bun.spawn([t.bin, ...args], { cwd: t.cwd, env: { ...t.env, MCP_TOOL_TIMEOUT: "960000" }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   // Stop: SIGINT ends the turn the way Ctrl-C does; what was written so far stays in the jsonl
   const stop = () => {
     try {

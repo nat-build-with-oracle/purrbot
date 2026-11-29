@@ -134,6 +134,9 @@ function settleSkipped() {
 
 // running chat turns, by turn id and by session id: what Stop aborts
 const turns = new Map<string, AbortController>();
+// a running turn's approval handler, by turn id: the claude -p engine asks through mcp/approve.ts -> /api/approvals/ask
+type CanUseFn = (tool: string, input: Record<string, unknown>, opts: { signal: AbortSignal; toolUseID?: string }) => Promise<{ behavior: string; updatedInput?: unknown; message?: string }>;
+const turnAsk = new Map<string, { canUse: CanUseFn; signal: AbortSignal }>();
 
 // one id per turn, fixed before the turn starts (so it can go into the turn's env)
 const turnIds = new WeakMap<object, string>();
@@ -289,6 +292,7 @@ async function turn(
     }
     return { behavior: "deny" as const, message: answer.reason ?? "The human said no." };
   };
+  turnAsk.set(turnId, { canUse: canUse as CanUseFn, signal: abort.signal });
   const onStderr = (data: string) => {
     for (const line of data.split("\n")) if (line.trim()) dlog("claude.stderr", id, line.slice(0, 2000));
   };
@@ -425,6 +429,7 @@ async function turn(
         if (warm) (turnFailed ? closeWarm(warm, "turn failed") : parkWarm(warm));
         if (id) chatBusy.delete(id);
         turns.delete(turnId);
+        turnAsk.delete(turnId);
         if (id && turns.get(id) === abort) turns.delete(id);
         try {
           ctrl.close();
@@ -924,6 +929,14 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);
       if (m && req.method === "GET") return await history(m[1]);
       if (url.pathname === "/api/turn" && req.method === "POST") return await turn(req, await req.json());
+      // the claude -p engine's permission prompt (mcp/approve.ts): the same card as the SDK engines
+      if (url.pathname === "/api/approvals/ask" && req.method === "POST") {
+        const b = (await req.json()) as { turn?: string; tool?: string; input?: Record<string, unknown>; toolUseId?: string };
+        const t = b.turn ? turnAsk.get(b.turn) : undefined;
+        if (!t || !b.tool) return json({ behavior: "deny", message: "that turn is not running in purrbot" });
+        const r = await t.canUse(b.tool, b.input ?? {}, { signal: t.signal, toolUseID: b.toolUseId });
+        return json({ behavior: r.behavior, updatedInput: r.updatedInput, message: r.message });
+      }
       if (url.pathname === "/api/approvals" && req.method === "GET") {
         const sid = url.searchParams.get("session");
         return json([...approvals.values()].filter((a) => !sid || a.session === sid).map(({ id, session, tool, input, at }) => ({ id, session, tool, input, at })));
