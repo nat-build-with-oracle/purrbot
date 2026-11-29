@@ -25,19 +25,31 @@ export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: 
   const [done, setDone] = useState<string | null>(null);
   const [showStopped, setShowStopped] = useState(false);
 
+  const [updating, setUpdating] = useState(true);
   useEffect(() => {
-    fetch(`/api/herdr/targets?session=${sessionId}`)
-      .then((r) => r.json())
-      .then((x: Targets) => {
-        // without the board: the local herdr sessions in the same shape
-        if (!x.sessions && x.local)
-          x.sessions = x.local.map((l) => ({ ref: `${x.machine}:${l.name}`, machine: x.machine, name: l.name, local: true, ok: l.status === "running", error: l.status === "running" ? undefined : "stopped", spaces: l.workspaces.length, agents: l.agents, botSpaces: l.botHere ? [`${l.botHere} agent(s)`] : [], originalHere: l.originalHere }));
-        setT(x);
+    // the last answer at once (server cache), then a fresh read replaces it
+    const shape = (x: Targets) => {
+      // without the board: the local herdr sessions in the same shape
+      if (!x.sessions && x.local)
+        x.sessions = x.local.map((l) => ({ ref: `${x.machine}:${l.name}`, machine: x.machine, name: l.name, local: true, ok: l.status === "running", error: l.status === "running" ? undefined : "stopped", spaces: l.workspaces.length, agents: l.agents, botSpaces: l.botHere ? [`${l.botHere} agent(s)`] : [], originalHere: l.originalHere }));
+      return x;
+    };
+    let live = true;
+    const get = (fresh: boolean) => fetch(`/api/herdr/targets?session=${sessionId}${fresh ? "&fresh=1" : ""}`).then((r) => r.json() as Promise<Targets & { stale?: boolean }>);
+    get(false)
+      .then((x) => {
+        if (!live) return;
+        setT(shape(x));
+        if (!x.stale) return setUpdating(false);
+        return get(true).then((y) => live && (setT(shape(y)), setUpdating(false)));
       })
-      .catch((e) => setError((e as Error).message));
+      .catch((e) => live && (setError((e as Error).message), setUpdating(false)));
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
+    return () => {
+      live = false;
+      window.removeEventListener("keydown", k);
+    };
   }, [sessionId]);
 
   const run = async (target: Target) => {
@@ -67,12 +79,13 @@ export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: 
         <div className="flex items-center gap-2 border-b border-line px-4 py-3">
           <span className="text-[14px] font-semibold">Run in herdr</span>
           <span className="min-w-0 truncate text-[12.5px] text-faint">fork of “{title}” · a new session id, this one stays here</span>
+          {updating && t && <span className="flex shrink-0 items-center gap-1 text-[11.5px] text-faint"><span className="size-2.5 animate-spin rounded-full border-2 border-faint border-t-transparent" /> updating</span>}
           <button type="button" onClick={onClose} aria-label="Close" className="ml-auto grid size-7 place-items-center rounded-md text-faint hover:bg-side hover:text-ink">
             <X size={15} />
           </button>
         </div>
         <div className="max-h-[60vh] overflow-y-auto px-2 py-2">
-          {!t && !error && <p className="px-3 py-3 text-[13px] text-faint">Asking the herdr board…</p>}
+          {!t && !error && <p className="px-3 py-3 text-[13px] text-faint">Reading herdr on every machine…</p>}
           
           {machines.map((m) => (
             <div key={m} className="mb-2">

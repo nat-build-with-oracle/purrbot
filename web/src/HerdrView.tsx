@@ -3,7 +3,7 @@
 // workspace has "Bring to front": WezTerm attached to that herdr session, the workspace focused.
 import { AppWindow, Crosshair, Crown, RefreshCw } from "lucide-react";
 import { setHashParam } from "./lib";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Agent = { pane: string; kind: string; status: string; name: string | null; sessionId: string | null; current: boolean };
 type Ws = { id: string; label: string; branch: string | null; worktree: boolean; cwd: string; panes: number; status: string; focused: boolean; bot: boolean; agents: Agent[] };
@@ -24,10 +24,17 @@ export function HerdrView({ sessionId, cwd }: { sessionId: string | null; cwd: s
   }, []);
   const setOnlyBot = (v: boolean) => setHashParam("all", v ? null : "1");
   const [shown, setShown] = useState<string | null>(null);
+  // first paint from the server cache, every later read fresh
+  const first = useRef(true);
   const load = useCallback(() => {
-    fetch(`/api/herdr/layout?${sessionId ? `session=${sessionId}` : `cwd=${encodeURIComponent(cwd)}`}`)
+    const fresh = !first.current;
+    first.current = false;
+    fetch(`/api/herdr/layout?${sessionId ? `session=${sessionId}` : `cwd=${encodeURIComponent(cwd)}`}${fresh ? "&fresh=1" : ""}`)
       .then((r) => r.json())
-      .then(setData)
+      .then((d: Layout & { stale?: boolean }) => {
+        setData(d);
+        if (d.stale) load();
+      })
       .catch((e) => setError((e as Error).message));
   }, [sessionId, cwd]);
   useEffect(() => {

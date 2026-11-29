@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 // Which Claude Code sessions are live in herdr panes right now, across every running herdr session
 // (herdr runs several at once: laris-co, nexus, ...). Pane ids repeat between herdr sessions, so a live
 // pane is always (herdr session, pane).
@@ -111,10 +111,10 @@ function wezBin() {
 
 // the WezTerm pane whose tty runs a herdr client for this session (`herdr --session X`, `herdr session attach X`,
 // a bare `herdr` = default), or null
-function wezPaneFor(wez: string, hs: string): number | null {
+function wezPaneFor(wez: string, hs: string): { id: number; tty: string } | null {
   const r = Bun.spawnSync([wez, "cli", "list", "--format", "json"], { stdout: "pipe", stderr: "pipe", timeout: 3000 });
   if (r.exitCode !== 0) return null;
-  let panes: { pane_id: number; tty_name?: string }[] = [];
+  let panes: { pane_id: number; tty_name?: string; title?: string }[] = [];
   try {
     panes = JSON.parse(r.stdout.toString());
   } catch {
@@ -125,10 +125,21 @@ function wezPaneFor(wez: string, hs: string): number | null {
     const ps = Bun.spawnSync(["ps", "-o", "command=", "-t", p.tty_name.replace("/dev/", "")], { stdout: "pipe", stderr: "ignore", timeout: 2000 }).stdout.toString();
     for (const line of ps.split("\n")) {
       const m = line.trim().match(/^(?:\S*\/)?herdr(?:\s+--session\s+(\S+)|\s+session\s+attach\s+(\S+))?\s*$/);
-      if (m && (m[1] ?? m[2] ?? "default") === hs) return p.pane_id;
+      if (m && (m[1] ?? m[2] ?? "default") === hs) return { id: p.pane_id, tty: p.tty_name };
     }
   }
   return null;
+}
+
+// ask WezTerm itself to raise the window holding this pane: write the user var purrbot_focus into the pane's tty
+// (OSC 1337 SetUserVar); ~/.wezterm.lua answers with window:focus(). wezterm cli focuses panes, not windows.
+function wezFocusWindow(tty: string) {
+  try {
+    writeFileSync(tty, `\x1b]1337;SetUserVar=purrbot_focus=${Buffer.from(String(Date.now())).toString("base64")}\x07`);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // bring herdr session `hs` to the front: focus the workspace in herdr, then raise the WezTerm window already attached
@@ -149,7 +160,9 @@ export function showInWezterm(hs: string, workspace?: string, pane?: string) {
   const wpane = wezPaneFor(wez, hs);
   let how: "raised" | "opened" | "failed" = "raised";
   if (wpane !== null) {
-    Bun.spawnSync([wez, "cli", "activate-pane", "--pane-id", String(wpane)], { stdout: "ignore", stderr: "ignore", timeout: 3000 });
+    Bun.spawnSync([wez, "cli", "activate-pane", "--pane-id", String(wpane.id)], { stdout: "ignore", stderr: "ignore", timeout: 3000 });
+    // raise THAT window (WezTerm has several: laris-co, nexus, ...), then make WezTerm the active app
+    if (!wezFocusWindow(wpane.tty)) dlog("herdr.wezterm.raise", null, { tty: wpane.tty, error: "tty not writable" });
     Bun.spawnSync(["open", "-a", "WezTerm"], { stdout: "ignore", stderr: "ignore", timeout: 3000 });
   } else {
     const herdr = Bun.which("herdr", { PATH: herdrEnv().PATH }) ?? "herdr";
@@ -161,7 +174,7 @@ export function showInWezterm(hs: string, workspace?: string, pane?: string) {
       how = "failed";
     }
   }
-  dlog("herdr.wezterm", null, { hsession: hs, workspace, pane, how, wezPane: wpane });
+  dlog("herdr.wezterm", null, { hsession: hs, workspace, pane, how, wezPane: wpane?.id });
   return { hsession: hs, workspace, pane, how };
 }
 
@@ -287,4 +300,25 @@ export async function herdrLayout(repo: string | undefined, session: string | un
     }),
   );
   return { sessions };
+}
+
+// ── cache for the slow herdr reads (picker targets, the herdr tab): answer at once from the last result and
+// refresh behind it. fresh=true waits for a new read (one read at a time per key).
+const swr = new Map<string, { at: number; data: unknown; pending: Promise<unknown> | null }>();
+export async function cachedRead<T>(key: string, fresh: boolean, read: () => Promise<T>): Promise<T & { cachedAt: number; stale: boolean }> {
+  let e = swr.get(key);
+  const refresh = () => {
+    if (!e) swr.set(key, (e = { at: 0, data: null, pending: null }));
+    const entry = e;
+    entry.pending ??= read()
+      .then((d) => ((entry.data = d), (entry.at = Date.now()), d))
+      .finally(() => (entry.pending = null));
+    return entry.pending as Promise<T>;
+  };
+  if (!fresh && e?.data) {
+    void refresh().catch(() => {});
+    return { ...(e.data as T), cachedAt: e.at, stale: true };
+  }
+  const d = await refresh();
+  return { ...d, cachedAt: Date.now(), stale: false };
 }

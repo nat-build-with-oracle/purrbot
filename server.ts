@@ -18,7 +18,7 @@ import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
-import { herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
 import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot } from "./workspaces";
@@ -561,6 +561,13 @@ function sameOrigin(req: Request) {
   return host === "127.0.0.1" || host === "localhost";
 }
 
+// a session's folder never changes: remember it (listSessions over 3000 transcripts is the slow part)
+const cwdBySession = new Map<string, string>();
+async function cwdOfSession(id: string) {
+  if (!cwdBySession.has(id)) for (const x of await listSessions({ limit: 3000 })) if (x.cwd) cwdBySession.set(x.sessionId, x.cwd);
+  return cwdBySession.get(id);
+}
+
 const server = Bun.serve<TermSocketData>({
   hostname: HOST,
   port: PORT,
@@ -647,8 +654,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       // the herdr tab: the gang's layout in herdr, and "bring it to the front" (WezTerm attached, workspace focused)
       if (url.pathname === "/api/herdr/layout") {
         const sid = url.searchParams.get("session") ?? undefined;
-        const cwd = url.searchParams.get("cwd") ?? (sid ? (await listSessions({ limit: 3000 })).find((x) => x.sessionId === sid)?.cwd : undefined);
-        return json(await herdrLayout(cwd?.split("/").find((x) => x.endsWith("-oracle")), sid));
+        const cwd = url.searchParams.get("cwd") ?? (sid ? await cwdOfSession(sid) : undefined);
+        const repo = cwd?.split("/").find((x) => x.endsWith("-oracle"));
+        return json(await cachedRead(`layout:${repo}:${sid}`, url.searchParams.get("fresh") === "1", () => herdrLayout(repo, sid)));
       }
       if (url.pathname === "/api/herdr/show" && req.method === "POST") {
         const b = (await req.json()) as { hsession?: string; workspace?: string; pane?: string };
@@ -658,9 +666,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       // where Fork → run in herdr can go: herdr sessions on this machine (and what is in them), remote machines
       if (url.pathname === "/api/herdr/targets") {
         const sid = url.searchParams.get("session") ?? undefined;
-        const cwd = sid ? (await listSessions({ limit: 3000 })).find((x) => x.sessionId === sid)?.cwd : undefined;
+        const cwd = sid ? await cwdOfSession(sid) : undefined;
         const repo = cwd?.split("/").find((x) => x.endsWith("-oracle"));
-        return json(await nativeTargets(repo, sid));
+        // the bot's last answer at once (any of its sessions), then the client asks again with fresh=1
+        return json(await cachedRead(`targets:${repo}`, url.searchParams.get("fresh") === "1", () => nativeTargets(repo, sid)));
       }
       // Open in herdr: a session live in a herdr pane -> focus its workspace and open WezTerm attached to it
       const oh = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/open-herdr$/);
