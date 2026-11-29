@@ -9,6 +9,7 @@ import { FileCode, GitCommitHorizontal, MessagesSquare, Moon, Power, RefreshCw, 
 import { BotAvatar, useTint } from "./identity";
 import { Crown } from "lucide-react";
 import { WhereLine } from "./ui";
+import { GithubLink } from "./github";
 import type { WsBot } from "./api";
 import { useWorkspace } from "./workspace";
 import { shortPath } from "./util";
@@ -73,6 +74,12 @@ export function TeamPage() {
               {rows.length} {rows.length === 1 ? "member" : "members"} · <span className="font-semibold text-[#3f9a5a]">{awake} awake</span> · {rows.length - awake} asleep
             </p>
             {ws.source.type !== "manual" && <p className="mt-0.5 truncate font-mono text-[12.5px] text-faint">{shortPath(ws.source.path)}</p>}
+            {/* the charter's own repo on GitHub (a team file outside git says "local only"); a hand-made workspace has none */}
+            {ws.source.type === "charter" ? (
+              <GithubLink path={ws.source.path} showMissing className="mt-1 font-mono text-[12.5px]" />
+            ) : ws.source.type === "manual" ? (
+              <p className="mt-1 text-[12.5px] text-faint">Made by hand: no charter repo. A team charter in git (Workspaces → Import → Team charter) gives it one.</p>
+            ) : null}
           </div>
           <button type="button" onClick={() => void load()} className="rounded-lg border border-line p-2 text-soft hover:text-ink" title="Refresh">
             <RefreshCw size={16} />
@@ -246,6 +253,7 @@ function MemberCard({ b, l, busy, act, chat }: {
       <div className="flex flex-1 flex-col gap-1.5 p-5">
         <p className="truncate text-[17px] leading-tight font-semibold">{b.name}</p>
         <p className="truncate text-[13px] text-faint">{b.title}</p>
+        <GithubLink path={b.cwd} showMissing className="font-mono text-[11.5px]" />
         <p className="mt-1 truncate font-mono text-[11.5px] text-faint" title="machine · herdr session · Claude token">
           {l?.machine ?? b.machine ?? "this machine"}
           {awake && l?.pane ? ` · ${`${l.herdr ?? ""} ${l.pane}`.trim()}` : b.session ? ` · session ${b.session}` : ""}
