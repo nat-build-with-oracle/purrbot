@@ -26,10 +26,17 @@ final class TermLink: ObservableObject {
     }
 
     /// connect once the surface knows its grid, so the PTY starts at the right size
+    private var pending: DispatchWorkItem?
     private func resized(_ cols: Int, _ rows: Int) {
         guard cols > 0, rows > 0 else { return }
         size = (cols, rows)
-        if started { send(["type": "resize", "cols": cols, "rows": rows]) } else { connect() }
+        if started { send(["type": "resize", "cols": cols, "rows": rows]); return }
+        // the first sizes arrive while the page is still laying out (a half-width grid); start the PTY once the
+        // size has been still for 250 ms, so claude draws at the real width from its first frame
+        pending?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.connect() }
+        pending = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
     }
 
     func connect() {
