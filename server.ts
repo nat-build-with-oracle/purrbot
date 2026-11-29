@@ -30,6 +30,7 @@ import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFro
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
+import { charterAddMember, type NewMember } from "./charter-write";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
 import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot, type WsBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
@@ -1089,6 +1090,27 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           return json(tm[4] === "wake" ? await wake(b) : await sleep(b));
         } catch (e) {
           return json({ error: (e as Error).message }, 500);
+        }
+      }
+      // Charter build: a new member goes into the charter as a commit on its own branch (charter-write.ts), and into this
+      // workspace right away (when its folder exists here). POST {name, role?, body?, machine?, token?}
+      const cm = url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/charter\/members$/);
+      if (cm && req.method === "POST") {
+        const ws = getWorkspace(cm[1]);
+        if (!ws) return json({ error: "no such workspace" }, 404);
+        if (ws.source.type !== "charter") return json({ error: "not a charter workspace" }, 400);
+        const m = (await req.json().catch(() => ({}))) as NewMember;
+        const team = ws.teams[0]?.name;
+        const teamFile = readTeams(ws.source.path).teams.find((t) => t.name === team)?.file;
+        if (!teamFile) return json({ error: `team ${team} not in ${ws.source.path}` }, 400);
+        try {
+          const r = charterAddMember(ws.source.path, teamFile, m, `purrbot on ${HOST_NAME}`);
+          let added: unknown = null;
+          if (m.body && existsSync(m.body)) added = addExistingBot(ws.id, { cwd: m.body, name: m.name, title: m.role, token: m.token });
+          dlog("charter.add", null, { ws: ws.id, name: m.name, branch: r.branch, commit: r.commit });
+          return json({ ...r, inWorkspace: Boolean(added) });
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
         }
       }
       if (url.pathname === "/api/workspaces/import" && req.method === "POST") {
