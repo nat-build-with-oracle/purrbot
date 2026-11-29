@@ -4,6 +4,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { providerById, readConfig } from "./config";
+import { readPrefs } from "./prefs";
 import { traced } from "./debug";
 
 export type Auth = "server" | "folder" | `token:${string}` | `provider:${string}`;
@@ -167,4 +168,32 @@ export function authOptions(cwd: string | null) {
 // it (a demo instance shows "demo-mac" instead of the real host name).
 export function machineName(): string {
   return process.env.PURRBOT_MACHINE || Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim();
+}
+
+// A herdr pane started for a folder (Open, Summon, Run in herdr) runs in the herdr server's shell, not through envFor.
+// This prefix gives it the folder's chosen credentials (prefs.auth, else Settings' default): a provider's door and
+// models, or a named Claude token. Keys are read by pass INSIDE the pane, so purrbot never holds them and no key is
+// typed into the pane's scrollback (the same rule as the charter start). "" = the pane's own shell login.
+export function paneAuthPrefix(cwd: string): string {
+  const auth = (readPrefs() as { auth?: Record<string, string> }).auth?.[cwd] ?? readConfig().defaultAuth ?? "";
+  const q = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
+  const unset = "env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL";
+  if (auth.startsWith("provider:")) {
+    const p = providerById(auth.slice(9));
+    if (!p) return "";
+    const m = p.models ?? {};
+    const vars = [
+      `ANTHROPIC_BASE_URL=${q(p.baseUrl)}`,
+      `ANTHROPIC_AUTH_TOKEN="$(pass show ${q(p.keyRef)} | head -1)"`,
+      ...(m.default ? [`ANTHROPIC_MODEL=${q(m.default)}`] : []),
+      ...(m.opus ? [`ANTHROPIC_DEFAULT_OPUS_MODEL=${q(m.opus)}`] : []),
+      ...(m.sonnet ? [`ANTHROPIC_DEFAULT_SONNET_MODEL=${q(m.sonnet)}`] : []),
+      ...(m.haiku ? [`ANTHROPIC_DEFAULT_HAIKU_MODEL=${q(m.haiku)}`] : []),
+      "API_TIMEOUT_MS=3000000",
+    ];
+    return `${unset} ${vars.join(" ")} `;
+  }
+  if (auth.startsWith("token:") && NAME.test(auth.slice(6)))
+    return `${unset} CLAUDE_CODE_OAUTH_TOKEN="$(pass show ${q(`claude/token-${auth.slice(6)}`)} | head -1)" CLAUDE_TOKEN_NAME=${q(auth.slice(6))} `;
+  return "";
 }

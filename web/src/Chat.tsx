@@ -351,9 +351,11 @@ export function Composer({
   permission,
   onPermission,
   footer,
+  status,
   engine,
   onEngine,
 }: {
+  status?: React.ReactNode;
   folder: string;
   folderEditable: boolean;
   onFolder: (f: string) => void;
@@ -576,11 +578,11 @@ export function Composer({
                   { value: "omp", label: "omp", note: "oh-my-pi over ACP: approval cards, warm 5 min, its own sessions and models" },
                 ]}
               />
-            ) : (
+            ) : engine === "omp" ? (
               <span className="flex items-center gap-1.5 pl-1 text-faint" title="This session belongs to omp, so it continues with omp">
                 <Workflow size={13} /> omp
               </span>
-            ))}
+            ) : null)}
           {onModel ? (
             <Picker
               className="ml-auto"
@@ -651,6 +653,7 @@ export function Composer({
           )}
         </div>
       </div>
+      {status}
       <div className="mx-auto mt-2 flex max-w-[760px] items-center justify-center gap-3 text-[12px] text-faint">
         <span className="@max-2xl:hidden">Claude Code · runs on this computer · Shift + Enter for a new line</span>
         {footer}
@@ -701,5 +704,41 @@ function AuthPicker({ value, options, onChange }: { value: string; options: Auth
         ...(options.providers ?? []).map((p) => ({ value: `provider:${p.id}`, label: p.name, hint: p.host, group: "Providers", note: "Settings → Providers: its own door, key from pass, its own models" })),
       ]}
     />
+  );
+}
+
+// What really runs this session now, like Claude Code's own statusline (Nat 2026-11-29: "can you show current like
+// this"): when a herdr pane holds the session, that pane's bottom lines (its model, context, account) — the composer's
+// pickers do not apply there, the message is typed into the pane; otherwise the last turn's proof (engine → where, model).
+type SessionStatusData =
+  | { kind: "pane"; hsession: string; pane: string; status: string; lines: string[] }
+  | { kind: "turn"; engine: string | null; dest: string | null; model: string | null; creds: string[]; ctx?: number | null };
+export function SessionStatus({ id }: { id: string }) {
+  const [st, setSt] = useState<SessionStatusData | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetch(`/api/sessions/${id}/status`).then((r) => (r.ok ? r.json() : null)).then((d) => alive && setSt(d)).catch(() => {});
+    load();
+    const t = setInterval(load, 5000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [id]);
+  if (!st) return null;
+  if (st.kind === "pane")
+    return (
+      <div className="mx-auto mt-2 max-w-[760px] overflow-x-auto rounded-xl border border-line bg-side px-3 py-2 font-mono text-[11.5px] leading-[1.55] text-soft" title={`herdr ${st.hsession} ${st.pane} · the pane's own status line`}>
+        {st.lines.map((l, i) => (
+          <div key={i} className="whitespace-pre">{l.replace(/\\~/g, "~")}</div>
+        ))}
+      </div>
+    );
+  if (!st.engine && !st.model) return null;
+  return (
+    <div className="mx-auto mt-2 max-w-[760px] break-words rounded-xl border border-line bg-side px-3 py-1.5 font-mono text-[11.5px] text-soft" title="the last turn of this session, as purrbot ran it (Proof)">
+      📡 {id.slice(0, 8)} • {st.model ?? "?"} • {st.engine ?? "?"} → {st.dest ?? "?"} · 🔐 {st.creds.includes("CLAUDE_CODE_OAUTH_TOKEN") ? "Claude token" : st.creds.includes("ANTHROPIC_AUTH_TOKEN") ? "provider key" : st.creds.includes("ANTHROPIC_API_KEY") ? "API key" : "Claude login"}
+      {st.ctx ? ` · ctx ${Math.round(st.ctx / 1000)}k` : ""}
+    </div>
   );
 }

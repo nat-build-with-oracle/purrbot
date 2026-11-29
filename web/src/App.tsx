@@ -11,7 +11,7 @@ import { Sidebar } from "./Sidebar";
 import { Home } from "./Home";
 import { BotPage } from "./BotPage";
 import { DebugPanel } from "./DebugPanel";
-import { Composer, Transcript } from "./Chat";
+import { Composer, Transcript, SessionStatus } from "./Chat";
 import { addBlocks, fromHistory, type Item, lastModel } from "./transcript";
 import { report } from "./telemetry";
 import { BotAvatar, IdentityProvider, useIdentities, useIdentity } from "./identity";
@@ -1004,6 +1004,7 @@ export function App() {
               </div>
             )}
             <Composer
+              status={sessionId ? <SessionStatus id={sessionId} /> : undefined}
               folder={cwd}
               folderEditable={route.page === "new"}
               onFolder={setNewCwd}
@@ -1056,11 +1057,13 @@ export function App() {
                     : "Reply to this session"
               }
               auth={auth}
-              authOptions={authOpts}
-              onAuth={setAuth}
+              // a pane or the Terminal view holds the session: the message is typed there, so credentials / engine / model
+              // pickers would not apply; the status line under the composer shows what really runs it
+              authOptions={liveWriter ? undefined : authOpts}
+              onAuth={liveWriter ? undefined : setAuth}
               models={models}
               modelChoice={modelChoice}
-              onModel={setModelChoice}
+              onModel={liveWriter ? undefined : setModelChoice}
               args={args}
               onArgs={setArgs}
               onSend={send}
@@ -1069,7 +1072,7 @@ export function App() {
               permission={permission}
               onPermission={setPermission}
               engine={current?.engine === "omp" ? "omp" : engineChoice}
-              onEngine={current?.engine === "omp" ? undefined : setEngine}
+              onEngine={current?.engine === "omp" || liveWriter ? undefined : setEngine}
               onStop={() => {
                 const t = turn.current;
                 if (t) stopTurn({ turnId: t.id, sessionId: t.sessionId }).catch(() => {});

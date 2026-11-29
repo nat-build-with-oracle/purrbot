@@ -21,7 +21,7 @@ import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
-import { authOptions, envFor, herdrEnv, machineName, parseAuth } from "./env";
+import { authOptions, envFor, herdrEnv, machineName, paneAuthPrefix, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
@@ -103,6 +103,22 @@ export const paneModel = (cwd: string, id: string | null | undefined) => {
   const last = id ? lastModel(cwd, id) : null;
   return last && !/^claude-/.test(last) ? " --model default" : "";
 };
+
+// how much context a session's last answer carried (input + cache read + cache written), from its transcript
+export function lastContext(cwd: string, sessionId: string): number | null {
+  if (!/^[0-9a-f-]{36}$/.test(sessionId)) return null;
+  const f = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`);
+  if (!existsSync(f)) return null;
+  const lines = readFileSync(f, "utf8").slice(-400_000).split("\n").reverse();
+  for (const l of lines) {
+    if (!l.includes('"usage"')) continue;
+    try {
+      const u = JSON.parse(l)?.message?.usage;
+      if (u && typeof u.input_tokens === "number") return u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+    } catch {}
+  }
+  return null;
+}
 
 // the model a session's last answer came from (its transcript in ~/.claude/projects), or null
 export function lastModel(cwd: string, sessionId: string): string | null {
@@ -885,7 +901,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         releaseWarm(id, "summoned into herdr");
         try {
           const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "summon").slice(0, 40), `${CLAUDE ?? "claude"} --resume ${id}${paneModel(info.cwd, id)}${skip}`);
+          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "summon").slice(0, 40), `${paneAuthPrefix(info.cwd)}${CLAUDE ?? "claude"} --resume ${id}${paneModel(info.cwd, id)}${skip}`);
           if (b.show !== false) showInWezterm(hs, ran.workspace);
           summoned.set(id, { hsession: ran.hsession, pane: ran.pane });
           dlog("session.summon", id, ran);
@@ -919,7 +935,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const hs = b.hsession ?? near?.hsession ?? running[0];
           if (!hs) return json({ error: "no herdr session is running" }, 409);
           const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "fork").slice(0, 40), `${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`);
+          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "fork").slice(0, 40), `${paneAuthPrefix(info.cwd)}${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`);
           if (b.show !== false) showInWezterm(hs, ran.workspace);
           dlog("session.fork-herdr", fh[1], { to: r.sessionId, ...ran });
           return json({ sessionId: r.sessionId, ...ran });
@@ -1015,6 +1031,24 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const n = Number(url.searchParams.get("lines") ?? 60);
         const text = mpane[1].includes("__") ? await peerPaneText(mpane[1], mpane[2], n) : paneText(mpane[1], mpane[2], n);
         return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } });
+      }
+      // what really runs a session now (Nat 2026-11-29: "can you show current like this", Claude Code's statusline):
+      // a herdr pane that holds it → that pane's own bottom lines (its statusline, model, ctx); else the last turn's proof
+      const sst = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/status$/);
+      if (sst && req.method === "GET") {
+        const id = sst[1];
+        const live = herdrAgents().find((a) => a.sessionId === id);
+        if (live) {
+          const r = Bun.spawnSync(["herdr", ...herdrArgs(live.hsession), "pane", "read", live.pane, "--source", "visible"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
+          const all = r.stdout.toString().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\n").map((l) => l.replace(/\s+$/, ""));
+          // Claude Code draws its input box between two rules; the statusline is what follows the last rule
+          const rules = all.map((l, i) => (/^[─━]{20,}/.test(l.trim()) ? i : -1)).filter((i) => i >= 0);
+          const tail = (rules.length ? all.slice(rules.at(-1)! + 1) : all.slice(-6)).filter((l) => l.trim());
+          return json({ kind: "pane", hsession: live.hsession, pane: live.pane, status: live.status, lines: tail.slice(0, 8) });
+        }
+        const p = (readProofs(400) as { session?: string; cwd?: string; engine?: string; engineName?: string; dest?: string; model?: string; creds?: string[]; at?: number }[]).find((x) => x.session === id);
+        const ctx = p?.cwd ? lastContext(p.cwd, id) : null;
+        return json({ kind: "turn", engine: p?.engineName ?? p?.engine ?? null, dest: p?.dest ?? null, model: p?.model ?? null, creds: p?.creds ?? [], ctx, at: p?.at ?? null });
       }
       if (url.pathname === "/api/proof" && req.method === "GET") return json(readProofs(Number(url.searchParams.get("limit") ?? 200)));
       if (url.pathname === "/api/proof/run" && req.method === "POST") {
@@ -1170,6 +1204,16 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           // a card is usable only if its session has a transcript here: a session that never had a turn was never
           // saved, and `claude --resume` then fails ("No conversation found", found in the charter test 2026-11-29)
           const known = (await listSessions({ dir: b.cwd, limit: 50 }).catch(() => [])).some((x) => x.sessionId.startsWith(cardSid));
+          // a folder with its own credentials (prefs / Settings: a provider or a token) resumes the card's session through
+          // runInHerdr, so the pane gets those credentials; herdr-sleep wake would start it with the herdr server's env
+          const prefix = paneAuthPrefix(b.cwd);
+          if (row && cardSid && known && prefix) {
+            const sid = (await listSessions({ dir: b.cwd, limit: 50 }).catch(() => [])).find((x) => x.sessionId.startsWith(cardSid))?.sessionId ?? cardSid;
+            const skip = folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
+            const ran = runInHerdr(hs, b.cwd, b.name, `${prefix}${CLAUDE ?? "claude"} --resume ${sid}${paneModel(b.cwd, sid)}${skip}`);
+            dlog("team.wake", null, { bot: b.id, via: "card+credentials", resume: sid, ...ran });
+            return { ...l, did: `woke from its sleep card with its own credentials in ${hs}`, pane: ran.pane };
+          }
           if (row && cardSid && known) {
             const r = Bun.spawnSync([fleetTool("herdr-sleep"), "wake", label(b), "--session", hs], { stdout: "pipe", stderr: "pipe", timeout: 60000 });
             dlog("team.wake", null, { bot: b.id, via: "herdr-sleep", rc: r.exitCode });
@@ -1177,7 +1221,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           }
           const newest = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
           const skip = folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, b.cwd, b.name, `${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}${paneModel(b.cwd, newest)}` : ""}${skip}`);
+          const ran = runInHerdr(hs, b.cwd, b.name, `${paneAuthPrefix(b.cwd)}${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}${paneModel(b.cwd, newest)}` : ""}${skip}`);
           dlog("team.wake", null, { bot: b.id, via: "claude", resume: newest ?? null, ...ran });
           return { ...l, did: newest ? `started, resuming ${newest.slice(0, 8)} in ${hs}` : `started fresh in ${hs}`, pane: ran.pane };
         };
