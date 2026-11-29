@@ -166,6 +166,8 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
   // working now: a herdr agent that says "working", or a purrbot chat turn writing it (spins, like herdr)
   const work = new Set([...working, ...herdr.filter((h) => h.status === "working").map((h) => h.sessionId)]);
   const wait = new Set(waiting);
+  // open in a herdr pane, idle: the same green dot a one-session checkout shows
+  const liveDot = (id: string) => (live.has(id) ? <span title="running in herdr" className="size-2 shrink-0 rounded-full bg-[#3fae5f]" /> : null);
   // waiting for the human (approval): an amber "!" that pulses
   const alert = (on = false) => (
     <span
@@ -319,7 +321,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                                   title={`main session\n${titleOf(head)}\n${head.cwd ?? ""}`}
                                   className="flex min-w-0 flex-1 items-center gap-2 py-1 pl-2"
                                 >
-                                  {wait.has(head.sessionId) ? alert(on) : work.has(head.sessionId) && spin(on)}
+                                  {wait.has(head.sessionId) ? alert(on) : work.has(head.sessionId) ? spin(on) : liveDot(head.sessionId)}
                                   <Crown size={12} className={`shrink-0 ${on ? "text-bg" : "text-ginger"}`} aria-label="main session" />
                                   <span className={`max-w-[55%] shrink-0 truncate font-mono ${on ? "" : "text-soft"}`}>{label}</span>
                                   <span className={`min-w-0 flex-1 truncate ${on ? "text-bg/75" : "text-faint"}`}>· {titleOf(head)}</span>
@@ -343,8 +345,7 @@ export function WorkspaceTree({ sessions: allSessions, herdr, filter, activeBot,
                                     onContextMenu={(e) => menu.open(e, actions.forSession(x))}
                                     className={`flex items-center gap-2 rounded-md py-1 pr-2 pl-5 text-[12.5px] ${x.sessionId === activeSession ? "bg-ink text-bg" : "text-soft hover:bg-raise hover:text-ink"}${dim(x.sessionId)}`}
                                   >
-                                    {wait.has(x.sessionId) ? alert(x.sessionId === activeSession) : work.has(x.sessionId) && spin(x.sessionId === activeSession)}
-                                    {wait.has(x.sessionId) ? alert(x.sessionId === activeSession) : work.has(x.sessionId) && spin(x.sessionId === activeSession)}
+                                    {wait.has(x.sessionId) ? alert(x.sessionId === activeSession) : work.has(x.sessionId) ? spin(x.sessionId === activeSession) : liveDot(x.sessionId)}
                                 <span className="min-w-0 flex-1 truncate">{titleOf(x)}</span>
                                 {x.engine === "omp" && <span className="shrink-0 rounded bg-side px-1 font-mono text-[10px] text-soft">omp</span>}
                                     <span className={`shrink-0 text-[11px] tabular ${x.sessionId === activeSession ? "text-bg/75" : "text-faint"}`}>{ago(x.lastModified)}</span>
