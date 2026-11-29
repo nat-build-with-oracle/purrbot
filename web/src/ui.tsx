@@ -70,11 +70,13 @@ export function HerdrBadge({ agent }: { agent: HerdrAgent }) {
         : "bg-side text-soft";
   return (
     <span
-      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium tabular ${tone}`}
+      className={`inline-flex max-w-[180px] shrink-0 items-center gap-1 truncate whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium tabular ${tone}`}
       // for people: herdr session › workspace; for agents (hover): the exact ids to address it
       title={`herdr session ${agent.hsession ?? "default"} · workspace ${agent.workspace ?? "?"}${agent.branch ? ` (${agent.branch})` : ""} · pane ${agent.pane}${agent.name ? ` · ${agent.name}` : ""}\nherdr --session ${agent.hsession ?? "default"} agent prompt ${agent.pane} "…"`}
     >
-      {agent.hsession ?? "herdr"} › {agent.workspace ?? agent.pane} · {agent.status}
+      {/* short on screen (one line, never wraps the header); session › workspace › pane in the tooltip */}
+      <span className={`size-1.5 shrink-0 rounded-full ${agent.status === "working" ? "bg-[#2f8a4c]" : agent.status === "blocked" ? "bg-ginger" : "bg-faint"}`} />
+      <span className="truncate">herdr · {agent.status}</span>
     </span>
   );
 }
