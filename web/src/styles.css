@@ -231,3 +231,14 @@ select:disabled {
 @keyframes aw-title { 0% { opacity: 0; letter-spacing: 0.7em; filter: blur(8px); transform: translateY(12px); } 100% { opacity: 1; letter-spacing: 0.14em; filter: blur(0); transform: none; } }
 @keyframes aw-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes aw-sheen { from { transform: translateX(-120%) skewX(-20deg); } to { transform: translateX(380%) skewX(-20deg); } }
+
+/* "Awaken all" orb ring (Nat 2026-11-29: "มีกี่ตัวเราก็ควรทำเป็นเท่านั้นวง ... เป็นชาวแก๊ง"): one avatar per bot circling a
+   golden core, the whole team in the button. The ring turns, each avatar turns back so faces stay upright; hover speeds up. */
+@keyframes orb-spin { to { transform: rotate(360deg); } }
+@keyframes orb-unspin { to { transform: rotate(-360deg); } }
+@keyframes orb-core { 0%, 100% { transform: scale(0.92); opacity: 0.85; } 50% { transform: scale(1.08); opacity: 1; } }
+.orb-ring { --orb-t: 16s; position: relative; animation: orb-spin var(--orb-t) linear infinite; }
+.orb-ring .orb-face { animation: orb-unspin var(--orb-t) linear infinite; }
+.orb-btn:hover .orb-ring { --orb-t: 5s; }
+.orb-core { animation: orb-core 2.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .orb-ring, .orb-ring .orb-face, .orb-core { animation: none; } }

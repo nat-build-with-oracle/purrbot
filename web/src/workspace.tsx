@@ -25,6 +25,7 @@ import { Section } from "./ui";
 import { AwakenAgain } from "./AwakenAgain";
 import { BrainCard } from "./Brain";
 import { ago, shortPath } from "./util";
+import { GithubLink } from "./github";
 import type { Prefs } from "./api";
 
 const KEY = "purrbot-workspace";
@@ -434,9 +435,7 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
       <div className="mx-auto max-w-[1080px] px-8 pt-12 pb-16">
         <div className="flex items-start gap-4">
           <h2 className="min-w-0 flex-1 text-[44px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
-          <a href="#/awaken?all=1" className="mt-2 flex shrink-0 items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side">
-            ✦ Awaken all
-          </a>
+          <AwakenAllOrb bots={ws.bots} />
           <a href="#/newbot" className="mt-2 flex shrink-0 items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
             <Plus size={16} strokeWidth={2.4} /> New bot
           </a>
@@ -448,6 +447,7 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
           ) : (
             <>
               imported from {ws.source.type === "charter" ? "the team charter" : ws.source.type === "openbot" ? "an OpenBot import" : "a team file"} <span className="font-mono text-[13px]">{shortPath(ws.source.path)}</span>
+              <GithubLink path={ws.source.path} className="ml-2 align-middle font-mono text-[13px]" />
             </>
           )}
         </p>
@@ -462,6 +462,43 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
         ))}
       </div>
     </div>
+  );
+}
+
+// "Awaken all" as the team's orb: every bot of the workspace circles a golden core, as many as there are bots.
+function AwakenAllOrb({ bots }: { bots: WsBot[] }) {
+  const n = bots.length;
+  const ring = 60, face = n <= 6 ? 20 : n <= 10 ? 16 : 12, r = ring / 2 - face / 2 - 1;
+  return (
+    <a
+      href="#/awaken?all=1"
+      title={`Awaken all ${n} bots`}
+      className="orb-btn group mt-0.5 flex shrink-0 items-center gap-3 rounded-full border border-[color-mix(in_oklab,var(--ginger-fill)_45%,var(--line))] bg-[radial-gradient(120%_140%_at_0%_50%,color-mix(in_oklab,var(--ginger-fill)_18%,transparent),transparent_70%)] py-1.5 pr-5 pl-1.5 transition-shadow duration-300 hover:shadow-[0_0_28px_-6px_var(--ginger-fill)]"
+    >
+      <span className="relative grid shrink-0 place-items-center" style={{ width: ring, height: ring }}>
+        <span className="orb-core absolute size-[22px] rounded-full bg-[radial-gradient(circle_at_40%_35%,#fff6dc,#f6b25a_45%,#c4600e_80%)] shadow-[0_0_18px_4px_color-mix(in_oklab,#f6b25a_60%,transparent)]" />
+        <span className="orb-ring absolute inset-0">
+          {bots.map((b, i) => {
+            const a = (360 / Math.max(n, 1)) * i;
+            return (
+              <span
+                key={b.id}
+                className="absolute top-1/2 left-1/2"
+                style={{ width: face, height: face, margin: -face / 2, transform: `rotate(${a}deg) translateY(${-r}px) rotate(${-a}deg)` }}
+              >
+                <span className="orb-face block size-full">
+                  <BotAvatar of={b.cwd} size={face} className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
+                </span>
+              </span>
+            );
+          })}
+        </span>
+      </span>
+      <span className="flex flex-col leading-tight">
+        <span className="text-[14.5px] font-semibold">✦ Awaken all</span>
+        <span className="text-[12px] text-faint tabular">{n} {n === 1 ? "bot" : "bots"} together</span>
+      </span>
+    </a>
   );
 }
 
@@ -494,7 +531,8 @@ function WsBotCard({ bot, count, onMenu }: { bot: WsBot; count: number; onMenu: 
           <span className="mt-1 block truncate text-[13px] text-faint">{bot.title}</span>
         </span>
         <span className="line-clamp-2 text-[13px] leading-relaxed text-soft">{bot.soul ?? "No soul text."}</span>
-        <span className="mt-auto truncate pt-1 font-mono text-[11.5px] text-faint">
+        <GithubLink path={bot.cwd} inCard className="mt-auto pt-1 font-mono text-[11.5px]" />
+        <span className="truncate font-mono text-[11.5px] text-faint">
           {bot.model ?? "default model"}
           {bot.token ? ` · token ${bot.token}` : ""}
           {bot.machine ? ` · ${bot.machine}` : ""}
@@ -539,6 +577,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
               {shortPath(bot.cwd)} · {bot.model ?? "default model"}
               {bot.token ? ` · token ${bot.token}` : ""}
             </p>
+            <GithubLink path={bot.cwd} className="mt-1.5 font-mono text-[12px]" />
           </div>
           <button
             type="button"

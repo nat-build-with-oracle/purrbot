@@ -5,6 +5,7 @@
 //   GET  /api/info              -> server facts for the footer
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
+import { githubUrls } from "./github";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Server } from "bun";
@@ -820,6 +821,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (url.pathname === "/api/bots/icon" && req.method === "GET") return serveIcon(key, folder);
         if (url.pathname === "/api/bots/icon" && req.method === "PUT") return json(await setIcon(req, key, folder, scope));
         if (url.pathname === "/api/bots/icon" && req.method === "DELETE") return json(clearIcon(key, folder, scope));
+      }
+      if (url.pathname === "/api/github" && req.method === "POST") {
+        const b = (await req.json()) as { paths?: string[] };
+        return json(githubUrls(Array.isArray(b.paths) ? b.paths.filter((x) => typeof x === "string") : []));
       }
       if (url.pathname === "/api/workspaces" && req.method === "GET")
         return json([{ id: "local", name: "This computer", kind: "local" }, ...listWorkspaces()]);
