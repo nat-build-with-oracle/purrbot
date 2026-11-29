@@ -52,7 +52,7 @@ async function lastWords(id: string, cwd: string) {
   return null;
 }
 
-// by id, name or any alias ("calliope", "Calliope Oracle", "สายสมร")
+// by id, name or any alias ("mali", "Mali Oracle", "มะลิ")
 export function findBot(wsId: string, ref: string): WsBot | null {
   const bots = getWorkspace(wsId)?.bots ?? [];
   const low = ref.trim().toLowerCase();
