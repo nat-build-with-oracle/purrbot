@@ -71,7 +71,13 @@ export function listWorkspaces(): Pick<Workspace, "id" | "name" | "kind" | "sour
 
 export function getWorkspace(id: string): Workspace | null {
   const f = join(DIR, `${slug(id)}.json`);
-  return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as Workspace) : null;
+  if (!existsSync(f)) return null;
+  const ws = JSON.parse(readFileSync(f, "utf8")) as Workspace;
+  // a workspace made by hand has no charter to name its herdr session: it is the workspace's own id ("viral"),
+  // so Open / Wake all put its bots together there instead of borrowing whatever session runs (Nat 2026-11-29:
+  // "we should create viral session? and i want to bring it up")
+  if (ws.source?.type === "manual") ws.bots = ws.bots.map((b) => ({ ...b, session: b.session ?? slug(ws.id) }));
+  return ws;
 }
 
 export function deleteWorkspace(id: string) {

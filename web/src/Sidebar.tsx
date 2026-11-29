@@ -57,7 +57,8 @@ export function Sidebar({
   );
   useEffect(() => localStorage.setItem("purrbot-session-order", order), [order]);
   const { ws } = useWorkspace();
-  const teamCharter = Boolean(ws && ws.source.type !== "manual");
+  // every workspace has a Team page (a hand-made one too: its herdr session is named after it)
+  const teamCharter = Boolean(ws);
   useEffect(() => localStorage.setItem("purrbot-sidebar", mode), [mode]);
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase();
