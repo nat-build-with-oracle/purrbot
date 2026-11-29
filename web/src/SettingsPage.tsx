@@ -87,10 +87,11 @@ export function SettingsPage({ dark, setDark }: { dark: boolean; setDark: (v: bo
             label="Engine"
             note="How a chat turn runs Claude Code. Warm pool: the session's process stays up 5 minutes after a turn, so the next message skips the start (at most 3 kept idle). One-shot: a new process every turn, nothing kept."
           >
-            <select className={input} value={cfg.engine ?? "pool"} onChange={(e) => set("engine", e.target.value as "pool" | "oneshot" | "cli")}>
+            <select className={input} value={cfg.engine ?? "pool"} onChange={(e) => set("engine", e.target.value as "pool" | "oneshot" | "cli" | "omp")}>
               <option value="pool">Warm pool · 5 min (default)</option>
               <option value="oneshot">One-shot · one process per turn</option>
               <option value="cli">claude -p · the plain CLI per turn (approval cards through an MCP prompt)</option>
+              <option value="omp">omp -p · oh-my-pi per turn, its own sessions and models (no approval cards yet)</option>
             </select>
           </Row>
           <Row label="Default model" note="For a folder or bot with no model chosen.">

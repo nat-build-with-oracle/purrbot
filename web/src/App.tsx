@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWorking, forkSessionApi, openInHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getOmpModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWorking, forkSessionApi, openInHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
@@ -328,7 +328,10 @@ export function App() {
 
   // model and Claude Code arguments, remembered per bot (Heeler: kind + Arguments field)
   const botKey = cwd ? botKeyOf(cwd).key : "";
-  const modelChoice = prefs.model[botKey] ?? wsBot?.model ?? config.defaultModel ?? ""; // chosen here > the bot's own > Settings default
+  // omp turns pick omp models (provider/id), kept apart from the Claude choice under "omp:<bot>"
+  const ompEngine = current?.engine === "omp" || (cwd ? (prefs.engine?.[cwd] ?? config.engine) === "omp" : false);
+  const modelKey = ompEngine ? `omp:${botKey}` : botKey;
+  const modelChoice = prefs.model[modelKey] ?? (ompEngine ? "" : (wsBot?.model ?? config.defaultModel ?? "")); // chosen here > the bot's own > Settings default
   const args = prefs.args[botKey] ?? config.defaultArgs ?? "";
   // permissions, remembered per folder on the server (prefs.perm), so turns started by ⌘J, sync or another bot
   // use the same choice; an older choice kept only in this browser still counts until it is saved there
@@ -355,18 +358,18 @@ export function App() {
     setPermTick(permTick + 1);
   };
 
-  const setModelChoice = (m: string) => savePrefs({ ...prefs, model: { ...prefs.model, [botKey]: m } });
+  const setModelChoice = (m: string) => savePrefs({ ...prefs, model: { ...prefs.model, [modelKey]: m } });
   const setArgs = (a: string) => savePrefs({ ...prefs, args: { ...prefs.args, [botKey]: a } });
   useEffect(() => {
     if (!cwd) return setModels(null);
     let stop = false;
-    getModels(cwd, auth)
+    (ompEngine ? getOmpModels() : getModels(cwd, auth))
       .then((m) => !stop && setModels(m))
       .catch(() => !stop && setModels(null));
     return () => {
       stop = true;
     };
-  }, [cwd, auth]);
+  }, [cwd, auth, ompEngine]);
 
   const loadHistory = useCallback(async (id: string) => {
     setLoading(true);

@@ -19,7 +19,7 @@ import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debu
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { cliTurn } from "./cli-claude";
-import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./omp";
+import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
 import { cachedRead, herdrAgents, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams } from "./teams";
@@ -326,7 +326,7 @@ async function turn(
   let warm: Warm | null = null;
   let q: AsyncIterable<SDKMessage>;
   if (engine === "omp") {
-    q = ompTurn({ cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, append, signal: abort.signal, onStderr, log: body.sessionId ?? null });
+    q = ompTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, append, signal: abort.signal, onStderr, log: body.sessionId ?? null });
   } else if (engine === "cli") {
     q = cliTurn({
       bin: CLAUDE ?? "claude",
@@ -906,6 +906,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const text = String(((await req.json()) as { text?: string }).text ?? "").trim();
         return text ? await traced("sendToLive()", { id: w[1] }, () => sendToLive(w[1], text)) : json({ error: "empty" }, 400);
       }
+      if (url.pathname === "/api/omp/models") return json(await traced("omp.models()", {}, () => ompModels()));
       if (url.pathname === "/api/models") {
         const dir = expandDir(url.searchParams.get("cwd") ?? undefined);
         try {

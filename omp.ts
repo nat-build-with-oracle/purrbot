@@ -37,6 +37,7 @@ export function ompToSdk(m: OmpMessage): { type: "assistant" | "user"; message: 
 }
 
 export type OmpTurn = {
+  model?: string; // an omp selector (provider/id[:thinking]); anything else (a Claude alias) is left out
   cwd: string;
   env: Record<string, string>;
   prompt: string;
@@ -48,10 +49,11 @@ export type OmpTurn = {
   log: string | null;
 };
 
-export function ompArgs(t: Pick<OmpTurn, "cwd" | "resume" | "permissionMode" | "append" | "prompt">) {
+export function ompArgs(t: Pick<OmpTurn, "cwd" | "resume" | "permissionMode" | "append" | "prompt" | "model">) {
   const mode = t.permissionMode === "bypassPermissions" ? "yolo" : t.permissionMode === "acceptEdits" ? "write" : "always-ask";
   const a = ["-p", "--mode", "json", "--no-title", "--approval-mode", mode, "--cwd", t.cwd];
   if (t.resume) a.push("--resume", t.resume);
+  if (t.model?.includes("/")) a.push("--model", t.model);
   if (t.append) a.push("--append-system-prompt", t.append);
   a.push(t.prompt);
   return a;
@@ -203,4 +205,32 @@ export function ompHistory(id: string) {
     } catch {}
   }
   return out;
+}
+
+// ── omp's models for the picker: its roles (config.yml modelRoles, e.g. default = zai/glm-5.4:high) first, then every
+// model `omp models ls` knows (models.yml providers like zcredit, built-ins like zai). Cached 10 minutes.
+let modelsCache: { at: number; list: { value: string; displayName: string; description: string }[] } | null = null;
+export async function ompModels() {
+  if (modelsCache && Date.now() - modelsCache.at < 600_000) return modelsCache.list;
+  const run = async (args: string[]) => {
+    const p = Bun.spawn([Bun.which("omp") ?? "omp", ...args], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+    const out = await new Response(p.stdout).text();
+    await p.exited;
+    return out;
+  };
+  const [rolesOut, modelsOut] = await Promise.all([run(["config", "get", "modelRoles", "--json"]), run(["models", "ls", "--json"])]);
+  const list: { value: string; displayName: string; description: string }[] = [];
+  try {
+    const roles = (JSON.parse(rolesOut).value ?? {}) as Record<string, string>;
+    for (const [role, sel] of Object.entries(roles)) list.push({ value: sel, displayName: sel, description: `omp role: ${role} (config.yml modelRoles)` });
+  } catch {}
+  try {
+    const models = (JSON.parse(modelsOut).models ?? []) as { selector: string; name: string; provider: string; kind?: string; contextWindow?: number; reasoning?: boolean }[];
+    const order = (p: string) => (p === "zai" ? 0 : p === "zcredit" ? 1 : p === "github-copilot" ? 3 : 2);
+    for (const m of models.filter((x) => (x.kind ?? "chat") === "chat").sort((a, b) => order(a.provider) - order(b.provider)))
+      if (!list.some((x) => x.value === m.selector))
+        list.push({ value: m.selector, displayName: m.name, description: `${m.provider}${m.contextWindow ? ` · ${Math.round(m.contextWindow / 1000)}k context` : ""}${m.reasoning ? " · reasoning" : ""}` });
+  } catch {}
+  modelsCache = { at: Date.now(), list };
+  return list;
 }

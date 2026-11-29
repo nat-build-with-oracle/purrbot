@@ -102,3 +102,17 @@ Both CLIs keep the conversation in a jsonl file named by the session id, and `--
 - Tested: Write in a folder set to Ask -> card -> Allow -> file written; again -> Deny -> "The human said no.",
   no file. (echo ran without a card: claude treats it as read-only.)
 - Still open: omp approvals (its -p mode refuses instead of asking; --mode acp/rpc could ask) and an omp warm process.
+
+## Built (2026-11-29): omp models in the picker
+
+- `/api/omp/models` (cached 10 min): omp's roles first (`omp config get modelRoles`, e.g. default =
+  `zai/glm-5.4:high` from ~/.omp/agent/config.yml), then every chat model `omp models ls` knows (models.yml
+  providers such as zcredit, built-ins such as zai, copilot): 92 entries in ~1 s.
+- When the engine is omp (an omp session, or the folder / Settings engine), the composer's model picker lists
+  them and the choice is kept under `omp:<bot>`, apart from the Claude choice. `ompTurn` passes `--model` only
+  for an omp selector (provider/id[:thinking]).
+- omp-zai fix: with `--model`, `"${model[@]}"` of an empty array failed under bash 3.2 `set -u`
+  ("model[@]: unbound variable"); now `${model[@]+"${model[@]}"}` (backup omp-zai.bak-20261129).
+- Tested: turn on the omp session with model zai/glm-5.4:low -> `--model zai/glm-5.4:low` in omp.spawn,
+  answer PICKED-MODEL-OK; the picker shows the role and the zai models. zcredit timed out: its local proxy
+  (127.0.0.1:8231) did not answer, outside purrbot.

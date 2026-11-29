@@ -91,6 +91,7 @@ export type Prefs = {
 export type ModelOption = { value: string; displayName: string; description: string };
 export const getModels = (cwd: string, auth: string) =>
   fetch(`/api/models?cwd=${encodeURIComponent(cwd)}&auth=${encodeURIComponent(auth)}`).then((r) => asJson<ModelOption[]>(r));
+export const getOmpModels = () => fetch("/api/omp/models").then((r) => asJson<ModelOption[]>(r));
 export const getPrefs = () => fetch("/api/prefs").then((r) => asJson<Prefs>(r));
 export const putPrefs = (p: Prefs) =>
   fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(p) }).then((r) =>
@@ -216,7 +217,7 @@ export type Config = {
   charterPath?: string;
   teamFilePath?: string;
   orphanSeconds?: number;
-  engine?: "pool" | "oneshot" | "cli";
+  engine?: "pool" | "oneshot" | "cli" | "omp";
 };
 export const getConfig = () => fetch("/api/config").then((r) => asJson<Config>(r));
 export const putConfig = (c: Config) =>
