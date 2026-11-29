@@ -4,7 +4,7 @@ import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type S
 import { Cat } from "./cat";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
-import { type Info, type Route, type View, botName } from "./lib";
+import { type Info, type Route, type View, botName, setHashParam } from "./lib";
 import { Crumb, IconButton } from "./ui";
 import { SessionHeading, ViewSwitch } from "./Header";
 import { Sidebar } from "./Sidebar";
@@ -90,6 +90,11 @@ function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken"
   );
 }
 
+// the view (Chat / Terminal / herdr) lives in the hash too (?view=), so back and refresh keep it
+function viewOf(): View {
+  const v = new URLSearchParams(location.hash.split("?")[1] ?? "").get("view");
+  return v === "terminal" || v === "herdr" ? v : "chat";
+}
 function readRoute(): Route {
   const h = location.hash.slice(1);
   const m = h.match(/^\/s\/([0-9a-f-]{36})/);
@@ -131,7 +136,7 @@ export function App() {
   useEffect(() => {
     getConfig().then(setConfig).catch(() => {});
   }, [route]);
-  const [view, setView] = useState<View>("chat");
+  const [view, setView] = useState<View>(viewOf);
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -168,7 +173,12 @@ export function App() {
   }, [dark]);
 
   useEffect(() => {
-    const on = () => setRoute(readRoute());
+    // a hash change that only moves the view (or another query flag) keeps the same route object: no reload
+    const on = () => {
+      const r = readRoute();
+      setRoute((old) => (JSON.stringify(old) === JSON.stringify(r) ? old : r));
+      setView(viewOf());
+    };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
@@ -373,9 +383,7 @@ export function App() {
       setModel(undefined);
     }
     if (route.page === "new") setNewCwd(route.cwd || "");
-    if (route.page !== "session" && route.page !== "new") setView("chat");
-    else if (location.hash.includes("view=terminal")) setView("terminal");
-    else if (location.hash.includes("view=herdr")) setView("herdr");
+    setView(route.page === "session" || route.page === "new" ? viewOf() : "chat");
   }, [route, loadHistory]);
 
   // coming back from the terminal: the TUI may have added turns
@@ -704,7 +712,7 @@ export function App() {
             </>
           )}
           <div className="ml-auto flex items-center gap-2">
-            {(route.page === "session" || route.page === "new") && <ViewSwitch view={view} onChange={setView} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
+            {(route.page === "session" || route.page === "new") && <ViewSwitch view={view} onChange={(v) => setHashParam("view", v === "chat" ? null : v)} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
             <button
               type="button"
               aria-pressed={debugOpen}

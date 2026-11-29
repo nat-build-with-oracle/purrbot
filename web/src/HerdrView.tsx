@@ -1,7 +1,8 @@
 // The herdr tab: a guide to the gang's layout in herdr on this machine. Every running herdr session, its
 // workspaces (this bot's first) and the agents in them with their state; the open session is marked. Each
 // workspace has "Bring to front": WezTerm attached to that herdr session, the workspace focused.
-import { AppWindow, Crown, RefreshCw } from "lucide-react";
+import { AppWindow, Crosshair, Crown, RefreshCw } from "lucide-react";
+import { setHashParam } from "./lib";
 import { useCallback, useEffect, useState } from "react";
 
 type Agent = { pane: string; kind: string; status: string; name: string | null; sessionId: string | null; current: boolean };
@@ -14,7 +15,14 @@ const tone = (s: string) =>
 export function HerdrView({ sessionId, cwd }: { sessionId: string | null; cwd: string }) {
   const [data, setData] = useState<Layout | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [onlyBot, setOnlyBot] = useState(true);
+  // "this bot only" lives in the hash (?all=1 = whole layout), so refresh and Back keep it
+  const [onlyBot, setOnly] = useState(() => !location.hash.includes("all=1"));
+  useEffect(() => {
+    const on = () => setOnly(!location.hash.includes("all=1"));
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, []);
+  const setOnlyBot = (v: boolean) => setHashParam("all", v ? null : "1");
   const [shown, setShown] = useState<string | null>(null);
   const load = useCallback(() => {
     fetch(`/api/herdr/layout?${sessionId ? `session=${sessionId}` : `cwd=${encodeURIComponent(cwd)}`}`)
@@ -28,12 +36,12 @@ export function HerdrView({ sessionId, cwd }: { sessionId: string | null; cwd: s
     return () => clearInterval(t);
   }, [load]);
 
-  const front = (hsession: string, workspace: string) =>
-    fetch("/api/herdr/show", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hsession, workspace }) })
+  const front = (hsession: string, workspace: string, pane?: string, label?: string) =>
+    fetch("/api/herdr/show", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hsession, workspace, pane }) })
       .then((r) => r.json())
       .then((b: { how?: string; error?: string }) => {
         if (b.error || b.how === "failed") throw new Error(b.error ?? "could not start WezTerm");
-        setShown(`${b.how === "opened" ? "Opened a new WezTerm window on" : "Brought to front:"} ${hsession} › ${workspace}`);
+        setShown(`${b.how === "opened" ? "Opened a new WezTerm window on" : pane ? "Focused" : "Brought to front:"} ${hsession} › ${label ?? workspace}${pane ? ` › ${pane}` : ""}`);
       })
       .catch((e) => setError((e as Error).message));
 
@@ -78,7 +86,7 @@ export function HerdrView({ sessionId, cwd }: { sessionId: string | null; cwd: s
                       </div>
                       <button
                         type="button"
-                        onClick={() => front(s.name, w.id)}
+                        onClick={() => front(s.name, w.id, undefined, w.label)}
                         title={`Open WezTerm on herdr ${s.name}, workspace ${w.label}`}
                         className="flex shrink-0 items-center gap-1 rounded-md border border-line px-2 py-1 text-[11.5px] text-soft hover:border-ink/30 hover:text-ink"
                       >
@@ -94,6 +102,14 @@ export function HerdrView({ sessionId, cwd }: { sessionId: string | null; cwd: s
                           {a.name && <span className="truncate text-soft">· {a.name}</span>}
                           <span className={tone(a.status)}>{a.status}</span>
                           <span className="ml-auto font-mono text-[11px] text-faint">{a.pane}</span>
+                          <button
+                            type="button"
+                            onClick={() => front(s.name, w.id, a.pane, w.label)}
+                            title={`Focus this ${a.kind} in herdr (${a.pane}) and bring WezTerm to the front`}
+                            className="flex items-center gap-1 rounded-md border border-line px-1.5 py-px text-[11px] text-soft hover:border-ink/30 hover:text-ink"
+                          >
+                            <Crosshair size={11} /> Focus
+                          </button>
                         </p>
                       ))}
                     </div>

@@ -133,18 +133,23 @@ function wezPaneFor(wez: string, hs: string): number | null {
 
 // bring herdr session `hs` to the front: focus the workspace in herdr, then raise the WezTerm window already attached
 // to it; only when none is attached, open a new WezTerm window on it
-export function showInWezterm(hs: string, workspace?: string) {
+export function showInWezterm(hs: string, workspace?: string, pane?: string) {
   hs = hs || "default";
-  if (workspace) {
+  if (pane) {
+    // one agent: herdr switches to its workspace and focuses its pane
+    try {
+      herdrJson(hs, ["agent", "focus", pane]);
+    } catch {}
+  } else if (workspace) {
     try {
       herdrJson(hs, ["workspace", "focus", workspace]);
     } catch {}
   }
   const wez = wezBin();
-  const pane = wezPaneFor(wez, hs);
+  const wpane = wezPaneFor(wez, hs);
   let how: "raised" | "opened" | "failed" = "raised";
-  if (pane !== null) {
-    Bun.spawnSync([wez, "cli", "activate-pane", "--pane-id", String(pane)], { stdout: "ignore", stderr: "ignore", timeout: 3000 });
+  if (wpane !== null) {
+    Bun.spawnSync([wez, "cli", "activate-pane", "--pane-id", String(wpane)], { stdout: "ignore", stderr: "ignore", timeout: 3000 });
     Bun.spawnSync(["open", "-a", "WezTerm"], { stdout: "ignore", stderr: "ignore", timeout: 3000 });
   } else {
     const herdr = Bun.which("herdr", { PATH: herdrEnv().PATH }) ?? "herdr";
@@ -156,8 +161,8 @@ export function showInWezterm(hs: string, workspace?: string) {
       how = "failed";
     }
   }
-  dlog("herdr.wezterm", null, { hsession: hs, workspace, how, pane });
-  return { hsession: hs, workspace, how, pane };
+  dlog("herdr.wezterm", null, { hsession: hs, workspace, pane, how, wezPane: wpane });
+  return { hsession: hs, workspace, pane, how };
 }
 
 // ── where a session could run: every herdr session on this machine (with what is in it) and the remote ones ──

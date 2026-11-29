@@ -651,9 +651,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(await herdrLayout(cwd?.split("/").find((x) => x.endsWith("-oracle")), sid));
       }
       if (url.pathname === "/api/herdr/show" && req.method === "POST") {
-        const b = (await req.json()) as { hsession?: string; workspace?: string };
-        if (!b.hsession || !/^[\w.-]+$/.test(b.hsession) || (b.workspace && !/^\w+$/.test(b.workspace))) return json({ error: "bad herdr session or workspace" }, 400);
-        return json(showInWezterm(b.hsession, b.workspace));
+        const b = (await req.json()) as { hsession?: string; workspace?: string; pane?: string };
+        if (!b.hsession || !/^[\w.-]+$/.test(b.hsession) || (b.workspace && !/^\w+$/.test(b.workspace)) || (b.pane && !/^\w+:\w+$/.test(b.pane))) return json({ error: "bad herdr session, workspace or pane" }, 400);
+        return json(showInWezterm(b.hsession, b.workspace, b.pane));
       }
       // where Fork → run in herdr can go: herdr sessions on this machine (and what is in them), remote machines
       if (url.pathname === "/api/herdr/targets") {

@@ -69,3 +69,13 @@ export function statusOf(sessions: SessionInfo[], herdr: HerdrAgent[]) {
   if (live.length) return { glyph: "○", cls: "text-[#4cae6a]", label: "idle in herdr" };
   return { glyph: "○", cls: "text-faint", label: "not running" };
 }
+
+// set one hash query key (null removes it); a new history entry, so Back returns
+export function setHashParam(key: string, value: string | null) {
+  const [base, qs] = location.hash.split("?");
+  const q = new URLSearchParams(qs ?? "");
+  if (value === null) q.delete(key);
+  else q.set(key, value);
+  const next = `${base}${q.toString() ? `?${q}` : ""}`;
+  if (next !== location.hash) location.hash = next;
+}

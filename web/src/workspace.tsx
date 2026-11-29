@@ -17,7 +17,7 @@ import {
   type WsBot,
 } from "./api";
 import { BotAvatar, useTint } from "./identity";
-import { statusOf, titleOf } from "./lib";
+import { setHashParam, statusOf, titleOf } from "./lib";
 import { byWorktree, checkoutLabel } from "./bots";
 import { SessionList } from "./SessionList";
 import { Cat } from "./cat";
@@ -511,7 +511,13 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
   const { ws } = useWorkspace();
   const [soulOpen, setSoulOpen] = useState(false);
   const [settings, setSettings] = useState(() => location.hash.includes("settings=1"));
-  useEffect(() => setSettings(location.hash.includes("settings=1")), [bot.id]);
+  useEffect(() => {
+    const on = () => setSettings(location.hash.includes("settings=1"));
+    on();
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, [bot.id]);
+  const showSettings = (v: boolean) => setHashParam("settings", v ? "1" : null);
   const mine = (sessions ?? []).filter((s) => ws && s.tag === `${tagPrefix(ws.id)}${bot.id}`).sort((a, b) => b.lastModified - a.lastModified);
   const newHref = `#/new?cwd=${encodeURIComponent(bot.cwd)}&bot=${bot.id}${bot.token ? `&auth=${encodeURIComponent(`token:${bot.token}`)}` : ""}`;
   return (
@@ -532,7 +538,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
           </div>
           <button
             type="button"
-            onClick={() => setSettings(!settings)}
+            onClick={() => showSettings(!settings)}
             aria-pressed={settings}
             className={`flex items-center gap-2 rounded-full border px-4 py-2 text-[14px] font-medium ${settings ? "border-ink bg-ink text-bg" : "border-line hover:bg-side"}`}
           >
@@ -564,7 +570,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
         {!mine.length && <p className="mt-6 text-soft">No session yet. New session starts one with this bot's soul.</p>}
       </div>
     </div>
-    {settings && <BotSettings bot={bot} onClose={() => setSettings(false)} />}
+    {settings && <BotSettings bot={bot} onClose={() => showSettings(false)} />}
     </div>
   );
 }
