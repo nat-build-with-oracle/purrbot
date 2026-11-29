@@ -1,5 +1,7 @@
 import SwiftUI
+#if !targetEnvironment(macCatalyst)
 import VisionKit
+#endif
 
 // Pair a computer: scan the QR code `purrbot pair` prints, or paste its link.
 struct AddServer: View {
@@ -10,11 +12,13 @@ struct AddServer: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
+                #if !targetEnvironment(macCatalyst)
                 if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
                     QRScanner { code in if store.add(link: code) { dismiss() } else { error = "That QR code is not a purrbot link." } }
                         .frame(height: 300).clipShape(RoundedRectangle(cornerRadius: 18))
                     Text("Point the camera at the QR code from  purrbot pair").font(.footnote).foregroundStyle(.secondary)
                 }
+                #endif
                 TextField("https://your-mac.ts.net:4748/?pair=…", text: $link)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     .padding(12).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
@@ -28,6 +32,7 @@ struct AddServer: View {
     }
 }
 
+#if !targetEnvironment(macCatalyst)
 struct QRScanner: UIViewControllerRepresentable {
     var found: (String) -> Void
     func makeUIViewController(context: Context) -> DataScannerViewController {
@@ -47,3 +52,4 @@ struct QRScanner: UIViewControllerRepresentable {
         }
     }
 }
+#endif

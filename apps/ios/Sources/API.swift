@@ -120,18 +120,36 @@ final class PurrClient {
 }
 
 enum Keychain {
+    // On the Mac (Catalyst) an app without a keychain-access-group entitlement gets errSecMissingEntitlement
+    // (-34018) and the token was silently lost, so the native screens never appeared. There the token falls
+    // back to a 0600 file in the app's own Application Support folder.
     static func set(_ v: String, _ k: String) {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot"]
         SecItemDelete(q as CFDictionary)
         var a = q; a[kSecValueData as String] = Data(v.utf8); a[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(a as CFDictionary, nil)
+        let st = SecItemAdd(a as CFDictionary, nil)
+        if st != errSecSuccess { fileSet(v, k) }
     }
     static func get(_ k: String) -> String? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot",
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return fileGet(k) }
         return String(data: d, encoding: .utf8)
     }
-    static func delete(_ k: String) { SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot"] as CFDictionary) }
+    static func delete(_ k: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot"] as CFDictionary)
+        if let u = fileURL(k) { try? FileManager.default.removeItem(at: u) }
+    }
+    private static func fileURL(_ k: String) -> URL? {
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("purrbot-tokens") else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return dir.appendingPathComponent(k)
+    }
+    private static func fileSet(_ v: String, _ k: String) {
+        guard let u = fileURL(k) else { return }
+        try? Data(v.utf8).write(to: u, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: u.path)
+    }
+    private static func fileGet(_ k: String) -> String? { fileURL(k).flatMap { try? String(contentsOf: $0, encoding: .utf8) } }
 }
