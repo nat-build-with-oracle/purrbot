@@ -45,7 +45,13 @@ export function TeamPage() {
   };
   // chat: the member's newest session in its folder, else a new one there (one turn per message, nothing kept running)
   // a member on another machine: its own purrbot (the turn runs there, in the live bot's session)
-  const chat = (cwd: string, session: string | null, peer?: string | null) => {
+  const chat = async (cwd: string, session: string | null, peer?: string | null) => {
+    // asleep: continue its newest conversation in that folder (it keeps the thread), a new one only when there is none
+    if (!session && !peer) {
+      const r = await fetch(`/api/sessions?dir=${encodeURIComponent(cwd)}&limit=1`).catch(() => null);
+      const s = r?.ok ? ((await r.json()) as { sessionId: string }[])[0]?.sessionId : undefined;
+      if (s) session = s;
+    }
     const hash = session ? `#/s/${session}` : `#/new?cwd=${encodeURIComponent(cwd)}`;
     if (peer) window.open(`${peer}/${hash}`, "_blank", "noopener");
     else location.hash = hash;
@@ -64,8 +70,8 @@ export function TeamPage() {
             <h2 className="text-[40px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
             <p className="mt-2 text-[14.5px] text-soft tabular">
               {rows.length} {rows.length === 1 ? "member" : "members"} · <span className="font-semibold text-[#3f9a5a]">{awake} awake</span> · {rows.length - awake} asleep
-              {ws.source.type !== "manual" && <span className="ml-2 font-mono text-[12.5px] text-faint">{shortPath(ws.source.path)}</span>}
             </p>
+            {ws.source.type !== "manual" && <p className="mt-0.5 truncate font-mono text-[12.5px] text-faint">{shortPath(ws.source.path)}</p>}
           </div>
           <button type="button" onClick={() => void load()} className="rounded-lg border border-line p-2 text-soft hover:text-ink" title="Refresh">
             <RefreshCw size={16} />
@@ -196,7 +202,7 @@ function MemberCard({ b, l, busy, act, chat }: {
   l: Live | undefined;
   busy: string | null;
   act: (what: string, path: string) => Promise<void>;
-  chat: (cwd: string, session: string | null, peer?: string | null) => void;
+  chat: (cwd: string, session: string | null, peer?: string | null) => Promise<void>;
 }) {
   const tint = useTint(b.cwd) ?? "var(--ginger-fill)";
   const awake = Boolean(l?.awake);
@@ -232,7 +238,7 @@ function MemberCard({ b, l, busy, act, chat }: {
           </p>
         )}
         <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
-          <button type="button" onClick={() => chat(b.cwd, l?.session ?? null, l?.peer)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">
+          <button type="button" onClick={() => void chat(b.cwd, l?.session ?? null, l?.peer)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">
             <MessagesSquare size={13} /> Chat
           </button>
           {awake && l?.session && l.pane && (
