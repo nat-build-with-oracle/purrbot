@@ -569,7 +569,7 @@ export function Composer({
                 onChange={onEngine}
                 label={ENGINE_LABEL[engine] ?? "Engine"}
                 options={[
-                  { value: "", label: "Settings default", note: "Whatever Settings → Engine says (warm pool unless changed)" },
+                  { value: "", label: "Settings default", note: "Whatever Settings → Engine says (claude -p unless changed)" },
                   { value: "pool", label: "SDK · warm pool", note: "Agent SDK, the process stays 5 min after a turn. Approval cards" },
                   { value: "oneshot", label: "SDK · one-shot", note: "Agent SDK, one process per turn. Approval cards" },
                   { value: "cli", label: "claude -p", note: "The plain claude CLI per turn. Approval cards through a small MCP prompt" },
@@ -590,9 +590,9 @@ export function Composer({
               width={320}
               value={modelChoice ?? ""}
               onChange={onModel}
-              label={modelChoice ? modelLabel(modelChoice, models) : model ? `Default (${model})` : "Default model"}
+              label={modelChoice ? modelLabel(modelChoice, models) : "Default model"}
               options={[
-                { value: "", label: "Default", hint: model ?? undefined, note: "Whatever this bot, Settings or Claude Code picks" },
+                { value: "", label: "Default", note: `Whatever these credentials, this bot or Settings pick${model ? ` (the last answer here came from ${model})` : ""}` },
                 ...(models ?? [])
                   .filter((m) => m.value !== "default")
                   .map((m) => ({
@@ -683,13 +683,22 @@ function AuthPicker({ value, options, onChange }: { value: string; options: Auth
       width={330}
       value={value}
       onChange={onChange}
-      label={value === "server" ? `Server env → ${serverTo}` : value === "folder" ? `${folderLabel ?? "Folder .envrc"} → ${folderTo}` : `Claude · ${value.slice(6)}`}
+      label={
+        value === "server"
+          ? `Server env → ${serverTo}`
+          : value === "folder"
+            ? `${folderLabel ?? "Folder .envrc"} → ${folderTo}`
+            : value.startsWith("provider:")
+              ? (options.providers ?? []).find((p) => `provider:${p.id}` === value)?.name ?? value.slice(9)
+              : `Claude · ${value.slice(6)}`
+      }
       options={[
         { value: "server", label: `Server env → ${serverTo}`, hint: options.server.gateway ?? undefined, note: "The environment purrbot itself started with" },
         ...(folderLabel
           ? [{ value: "folder", label: `${folderLabel} → ${folderTo}`, disabled: f.status === "blocked", note: f.status === "blocked" ? "Run direnv allow in the folder first" : f.hasClaudeAuth && !f.gateway ? "This folder's own Claude login; the server's gateway is dropped" : "This folder's .envrc, through direnv" }]
           : []),
         ...options.tokens.map((t) => ({ value: `token:${t}`, label: `Claude · ${t}`, group: "maw tokens", note: "A Claude subscription token from pass; the server's gateway is dropped" })),
+        ...(options.providers ?? []).map((p) => ({ value: `provider:${p.id}`, label: p.name, hint: p.host, group: "Providers", note: "Settings → Providers: its own door, key from pass, its own models" })),
       ]}
     />
   );

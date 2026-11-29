@@ -3,9 +3,10 @@
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { providerById, readConfig } from "./config";
 import { traced } from "./debug";
 
-export type Auth = "server" | "folder" | `token:${string}`;
+export type Auth = "server" | "folder" | `token:${string}` | `provider:${string}`;
 
 // Variables that tie a process to the terminal purrbot was started from. A child that inherits them
 // reports itself as that pane (herdr) or as a child of that Claude Code session.
@@ -71,6 +72,16 @@ function direnvInner(cwd: string): Direnv {
   }
 }
 
+// one pass entry's first line (a provider's key), by its full name
+function readPass(ref: string): string {
+  return traced("readPass() pass show", { ref }, () => {
+    const r = Bun.spawnSync(["pass", "show", ref], { stdout: "pipe", stderr: "pipe" });
+    const value = r.stdout.toString().split("\n")[0].trim();
+    if (r.exitCode !== 0 || !value) throw new Error(`could not read "${ref}" from pass`);
+    return value;
+  });
+}
+
 function readToken(name: string): string {
   return traced("readToken() pass show", { name }, () => readTokenInner(name));
 }
@@ -98,6 +109,23 @@ export function envFor(cwd: string, auth: Auth): Record<string, string> {
     if (v === null) delete env[k];
     else env[k] = v;
   }
+  // a provider from Settings (Z.ai GLM ...): its door, its key (read from pass now, never stored), its model names.
+  // Claude's own login and the server's gateway are dropped, so the turn can only go to that provider.
+  if (auth.startsWith("provider:")) {
+    const p = providerById(auth.slice(9));
+    if (!p) throw new Error(`no provider "${auth.slice(9)}" in Settings → Providers`);
+    for (const k of Object.keys(env)) if (GATEWAY.test(k) || k === "CLAUDE_CODE_OAUTH_TOKEN" || k === "CLAUDE_TOKEN_NAME") delete env[k];
+    env.ANTHROPIC_BASE_URL = p.baseUrl;
+    env.ANTHROPIC_AUTH_TOKEN = readPass(p.keyRef);
+    const m = p.models ?? {};
+    if (m.default) env.ANTHROPIC_MODEL = m.default;
+    if (m.opus) env.ANTHROPIC_DEFAULT_OPUS_MODEL = m.opus;
+    if (m.sonnet) env.ANTHROPIC_DEFAULT_SONNET_MODEL = m.sonnet;
+    if (m.haiku) env.ANTHROPIC_DEFAULT_HAIKU_MODEL = m.haiku;
+    env.API_TIMEOUT_MS = "3000000";
+    env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+    return env;
+  }
   if (auth.startsWith("token:")) {
     const name = auth.slice(6);
     for (const k of Object.keys(env)) if (GATEWAY.test(k)) delete env[k];
@@ -110,6 +138,7 @@ export function envFor(cwd: string, auth: Auth): Record<string, string> {
 export function parseAuth(v: unknown): Auth {
   if (v === "server" || v === "folder") return v;
   if (typeof v === "string" && v.startsWith("token:") && NAME.test(v.slice(6))) return v as Auth;
+  if (typeof v === "string" && v.startsWith("provider:") && /^[a-z0-9][a-z0-9-]{0,30}$/.test(v.slice(9))) return v as Auth;
   return "server";
 }
 
@@ -120,6 +149,8 @@ export function authOptions(cwd: string | null) {
   const folderHasClaude = "CLAUDE_CODE_OAUTH_TOKEN" in d.vars || "ANTHROPIC_API_KEY" in d.vars || "ANTHROPIC_AUTH_TOKEN" in d.vars;
   return {
     tokens: tokenNames(),
+    // providers from Settings: id, name and the door's host only (the key stays in pass)
+    providers: (readConfig().providers ?? []).map((p) => ({ id: p.id, name: p.name, host: new URL(p.baseUrl).host })),
     folder: {
       status: d.status,
       token: folderToken,

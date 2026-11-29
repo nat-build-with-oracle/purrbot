@@ -1,0 +1,32 @@
+# providers — todo
+
+Status as of 2026-11-29. `[x]` means verified by running it, not by assuming.
+Tracking: TODO.md only.
+
+## Done — verified
+
+- [x] Baseline. Verified: `/api/models` → 4747 `opus=Opus, sonnet=Sonnet…`; demo :4795 (start.sh with Z.ai env) `opus=glm-5.4, sonnet=glm-5.4, haiku=glm-5.3-flash`.
+- [x] `provider:<id>` in env.ts + providers[] in config.ts (validated: https door, id, pass ref). Verified: `bunx tsc --noEmit` clean; `/api/models?auth=provider:zai` → `opus=glm-5.4 … haiku=glm-5.3-flash`, `auth=server` → `Opus, Sonnet, Fable, Haiku`.
+- [x] `/api/auth` lists providers, names only. Verified: `{"providers":[{"id":"zai","name":"Z.ai (GLM)","host":"api.z.ai"}]}`.
+- [x] Composer picker + model list follow the provider. Verified: screenshots P03/P04 (Z.ai → glm list), P08 (Claude list).
+- [x] Settings → Providers, "Add Z.ai (GLM)" preset, Save. Verified: P01/P02, config.json holds `keyRef: glm/zai-2` (no key).
+- [x] Demo starts plainly (no model env). Verified: `/api/auth` `server.gateway: null`; turn on Z.ai → proof `pool | api.z.ai | glm-5.4`.
+      Surprise: plain Claude Code in a purrbot with its own HOME is "Not logged in · Please run /login" (no login in that HOME);
+      the demo uses `defaultAuth: token:t2` (pass entry copied encrypted into its own store).
+- [x] Default engine = claude -p (Nat: "default to claude -p"). Verified: proof `cli | api.anthropic.com | claude-sonnet-5-5 | CLAUDE_CODE_OAUTH_TOKEN`
+      ("ฉันรันบน Claude Sonnet 5.5"), and `cli | api.z.ai | glm-5.4 | ANTHROPIC_AUTH_TOKEN` for `provider:zai`.
+- [x] `scripts/start-glm.sh` retired: prints the Settings path and exits 1.
+      Surprise: the model label said "Default (glm-5.4)" from the session's LAST answer, not the current default; now "Default model".
+
+## Now — in flight
+
+- [ ] Restart the real purrbot (4747) on this code: its config has no engine, so it moves to claude -p.
+
+## Deferred — decided, not scheduled
+
+- [ ] Provider env for herdr panes (Open / Watch). Blocked on: `pass show` for ANTHROPIC_AUTH_TOKEN inside a pane.
+      Revisit when a charter member needs GLM in herdr.
+
+## Open questions
+
+- Per-bot default provider: bot settings already store `auth`; `provider:zai` should just be another value there. Provisionally yes, no new field.

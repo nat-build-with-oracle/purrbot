@@ -356,7 +356,7 @@ async function turn(
     (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
     readPrefs().engine?.[cwd] ??
     readConfig().engine ??
-    "pool";
+    "cli"; // plain `claude -p` per turn by default (Nat 2026-11-29: "default to claude -p"); the SDK pool is a choice
   const engine = cfgEngine === "omp" ? "omp" : cfgEngine === "cli" ? "cli" : cfgEngine === "oneshot" || debugOn ? "oneshot" : "pool";
   dlog("turn.engine", body.sessionId ?? null, { engine });
   const warmKey = JSON.stringify({ cwd, model: model ?? "", permissionMode, auth: body.auth ?? "", append, extra: args.extraArgs, bot: wsBot?.id ?? "" });
@@ -782,7 +782,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       }
       // sessions a purrbot chat turn is writing right now (the sidebar spins their dot)
       if (url.pathname === "/api/pool/omp") return json(ompWarm());
-      if (url.pathname === "/api/pool") return json({ engine: readConfig().engine ?? "pool", warm: poolStatus() });
+      if (url.pathname === "/api/pool") return json({ engine: readConfig().engine ?? "cli", warm: poolStatus() });
       if (url.pathname === "/api/working")
         // this server's turns, and any other purrbot server's (from the lock files)
         return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);

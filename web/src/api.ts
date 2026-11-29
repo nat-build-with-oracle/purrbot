@@ -100,6 +100,7 @@ export const putPrefs = (p: Prefs) =>
 
 export type AuthOptions = {
   tokens: string[];
+  providers?: { id: string; name: string; host: string }[];
   folder: { status: "none" | "allowed" | "blocked" | "error"; token: string | null; hasClaudeAuth: boolean; gateway?: string | null; message?: string };
   server: { gateway: string | null };
 };
@@ -221,7 +222,9 @@ export type Config = {
   teamFilePath?: string;
   orphanSeconds?: number;
   engine?: "pool" | "oneshot" | "cli" | "omp";
+  providers?: Provider[];
 };
+export type Provider = { id: string; name: string; baseUrl: string; keyRef: string; models?: { default?: string; opus?: string; sonnet?: string; haiku?: string } };
 export const getConfig = () => fetch("/api/config").then((r) => asJson<Config>(r));
 export const putConfig = (c: Config) =>
   fetch("/api/config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(c) }).then((r) => asJson<Config>(r));
