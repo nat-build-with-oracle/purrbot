@@ -191,6 +191,7 @@ export type WsBot = {
   machine?: string | null;
   aliases?: string[];
   mainSession?: string;
+  session?: string; // herdr session the charter puts it in
 };
 export type Workspace = {
   id: string;
