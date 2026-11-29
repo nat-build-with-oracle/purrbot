@@ -42,12 +42,14 @@ export function BrainScene({
   body,
   onClose,
   onDone,
+  view,
 }: {
   name: string;
   cwd: string;
   body: Record<string, unknown>; // what /api/brain/build gets (cwd, name, title, model, workspace)
   onClose: () => void;
   onDone: (s: BrainStatus) => void;
+  view?: BrainStatus; // just look: the brain as it is now, no build; the right side becomes a search box
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -57,12 +59,43 @@ export function BrainScene({
   const [error, setError] = useState<string | null>(null);
   const S = useRef({ stage: "start" as Stage, target: 6, graph: null as Graph | null, doneAt: 0 });
   const logBox = useRef<HTMLDivElement>(null);
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<{ where: string; score: number; text: string }[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const search = async () => {
+    if (!q.trim()) return;
+    setSearching(true);
+    try {
+      const r = await fetch("/api/brain/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd, q, k: 8 }) }).then((x) => x.json());
+      setHits(r.hits ?? []);
+    } catch {
+      setHits([]);
+    } finally {
+      setSearching(false);
+    }
+  };
 
-  // the build, streamed
+  // the build, streamed (or, in view mode, the brain as it is)
   useEffect(() => {
     let alive = true;
     const set = (s: Stage) => ((S.current.stage = s), setStage(s));
     (async () => {
+      if (view) {
+        try {
+          const g = (await fetch(`/api/brain/graph?cwd=${encodeURIComponent(cwd)}`).then((x) => x.json())) as Graph & { error?: string };
+          if (g.error) throw new Error(g.error);
+          if (!alive) return;
+          S.current.graph = g;
+          S.current.target = g.n;
+          S.current.doneAt = performance.now();
+          setResult({ ...view, links: g.links.length });
+          set("done");
+        } catch (err) {
+          setError((err as Error).message);
+          set("error");
+        }
+        return;
+      }
       try {
         const r = await fetch("/api/brain/build?stream=1", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
         if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
@@ -304,21 +337,40 @@ export function BrainScene({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-[100] grid place-items-center bg-black/55 p-6 animate-[aw-fade_200ms_ease-out_both]" role="dialog" aria-label={`Building ${name}'s brain`} onMouseDown={(e) => e.target === e.currentTarget && stage === "done" && onClose()}>
+    <div className="fixed inset-0 z-[100] grid place-items-center bg-black/55 p-6 animate-[aw-fade_200ms_ease-out_both]" role="dialog" aria-label={`${name}'s brain`} onMouseDown={(e) => e.target === e.currentTarget && (stage === "done" || view) && onClose()}>
       <div ref={card} className="relative h-[min(680px,86vh)] w-[min(1120px,94vw)] animate-[pop_260ms_cubic-bezier(.2,.9,.3,1.2)_both] overflow-hidden rounded-3xl border border-[#ffcf4a]/25 bg-[#040306] shadow-[0_40px_120px_-30px_rgb(0_0_0/0.9),0_0_80px_-30px_rgb(255_190_60/0.35)]">
         <canvas ref={canvas} className="absolute inset-0 size-full" />
         <div className="pointer-events-none absolute top-6 left-7 max-w-[46%] text-[#fff3d6]">
-          <p className="text-[11.5px] font-semibold tracking-[0.4em] text-[#ffcf4a] uppercase">{stage === "done" ? "Brain ready" : stage === "error" ? "Stopped" : "Building a brain"}</p>
+          <p className="text-[11.5px] font-semibold tracking-[0.4em] text-[#ffcf4a] uppercase">{view ? "Brain" : stage === "done" ? "Brain ready" : stage === "error" ? "Stopped" : "Building a brain"}</p>
           <h2 className="mt-2 truncate text-[clamp(24px,2.6vw,36px)] leading-tight font-bold">{name}</h2>
           <p className="mt-1.5 text-[14px] text-white/70">{STAGE_TEXT[stage]}</p>
           {result && (
             <p className="mt-3 text-[14px] text-white/85 tabular">
-              {result.points} memories · {result.links} links by meaning · built in {result.seconds ?? "?"} s
+              {result.points} memories · {result.links} links by meaning · {view ? `built ${result.builtAt?.slice(0, 16).replace("T", " ") ?? ""}` : `built in ${result.seconds ?? "?"} s`}
             </p>
           )}
           {error && <p className="mt-3 text-[13.5px] text-[#ff9b8f]">{error}</p>}
         </div>
-        <div className="absolute top-5 right-5 bottom-20 flex w-[38%] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/85 font-mono text-[11.5px] leading-[1.55] text-white/80 [transform:translateZ(0)]">
+        {view ? (
+          // look inside: ask the brain something and see what it would recall before a chat turn
+          <div className="absolute top-5 right-5 bottom-20 flex w-[38%] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/85 text-[12.5px] text-white/85 [transform:translateZ(0)]">
+            <form onSubmit={(e) => (e.preventDefault(), search())} className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
+              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the brain: what does it remember about…" className="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/40" />
+              <button type="submit" className="rounded-full bg-[#ffcf4a] px-3 py-1 text-[12px] font-semibold text-[#2b1a03]">{searching ? "…" : "Search"}</button>
+            </form>
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2.5">
+              {hits === null && <p className="text-white/45">This is what purrbot looks up before every chat turn. Type a question to see what it would recall.</p>}
+              {hits?.length === 0 && <p className="text-white/45">Nothing close enough.</p>}
+              {hits?.map((h, i) => (
+                <div key={i} className="rounded-lg border border-white/10 p-2">
+                  <p className="flex gap-2 font-mono text-[11px] text-[#ffcf4a]/80"><span className="truncate">{h.where}</span><span className="ml-auto shrink-0">{h.score.toFixed(2)}</span></p>
+                  <p className="mt-1 line-clamp-4 text-[12px] text-[#e9dcc0]">{h.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="absolute top-5 right-5 bottom-20 flex w-[38%] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/85 font-mono text-[11.5px] leading-[1.55] text-white/80 [transform:translateZ(0)]">
           <div className="flex items-center gap-2 border-b border-white/10 px-3.5 py-2 text-[11px] text-white/55">
             <span className={`size-2 rounded-full ${stage === "done" ? "bg-[#4cae6a]" : stage === "error" ? "bg-[#ff9b8f]" : "animate-pulse bg-[#ffcf4a]"}`} />
             <span className="truncate">maw brain build · {cwd}</span>
@@ -331,13 +383,14 @@ export function BrainScene({
             ))}
           </div>
         </div>
+        )}
         <div className="absolute inset-x-0 bottom-5 flex justify-center">
           <button
             type="button"
             onClick={onClose}
             className={`flex items-center gap-2 rounded-full border px-5 py-2 text-[13.5px] ${stage === "done" ? "border-[#ffcf4a]/50 bg-[#ffcf4a] font-semibold text-[#2b1a03]" : "border-white/20 text-white/70 hover:bg-white/10"}`}
           >
-            {stage === "done" ? "Done" : <><X size={14} /> Close (the build keeps going)</>}
+            {view ? "Close" : stage === "done" ? "Done" : <><X size={14} /> Close (the build keeps going)</>}
           </button>
         </div>
       </div>

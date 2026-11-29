@@ -9,7 +9,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
   const [st, setSt] = useState<BrainStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [scene, setScene] = useState(false);
+  const [scene, setScene] = useState<false | "build" | "view">(false);
   useEffect(() => {
     if (cwd) getBrain(cwd).then(setSt).catch(() => setSt(null));
   }, [cwd]);
@@ -18,7 +18,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
   const build = () => {
     setBusy(true);
     setMsg(null);
-    setScene(true);
+    setScene("build");
   };
   const toggle = async () => st && setSt(await setBrain(cwd, !st.on));
   const builtAt = st?.builtAt ? Date.parse(st.builtAt) : NaN;
@@ -31,6 +31,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
           body={{ cwd, name, title, model, workspace }}
           onDone={(s2) => (setSt(s2), setBusy(false), setMsg(`${s2.points} memories · built in ${s2.seconds ?? "?"} s`))}
           onClose={() => (setScene(false), setBusy(false), getBrain(cwd).then(setSt).catch(() => {}))}
+          view={scene === "view" && st ? st : undefined}
         />
       )}
       <div className="flex flex-wrap items-center gap-3">
@@ -51,6 +52,11 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
             title={st.on ? "Recall on: purrbot looks up what this bot knows before each turn" : "Recall off"}
           >
             <span className={`absolute top-0.5 size-5 rounded-full bg-bg shadow transition-[left] ${st.on ? "left-[22px]" : "left-0.5"}`} />
+          </button>
+        )}
+        {st?.built && st.here !== false && (
+          <button type="button" onClick={() => setScene("view")} className="rounded-full bg-ink px-4 py-1.5 text-[13.5px] font-medium text-bg hover:opacity-85">
+            View brain
           </button>
         )}
         <button type="button" onClick={build} disabled={busy || st?.here === false} className="rounded-full border border-line px-4 py-1.5 text-[13.5px] font-medium hover:bg-side disabled:text-faint">
