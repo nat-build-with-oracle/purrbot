@@ -844,6 +844,13 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       if (url.pathname === "/api/working")
         // this server's turns, and any other purrbot server's (from the lock files)
         return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
+      if (url.pathname === "/api/peer") {
+        // which purrbot runs a machine's bots: this one (local) or a peer from PURRBOT_PEERS (the CLI asks there)
+        const m = (url.searchParams.get("machine") ?? "").toLowerCase();
+        if (!m || m === HOST_NAME) return json({ local: true, host: HOST_NAME });
+        const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === m);
+        return json({ local: false, machine: m, url: peer ?? null });
+      }
       if (url.pathname === "/api/where") {
         // branch + worktree of folders, for the cards and rows: ?cwd=a&cwd=b
         const out: Record<string, ReturnType<typeof gitWhere>> = {};

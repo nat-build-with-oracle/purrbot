@@ -62,8 +62,8 @@ for (let i = 0; i < argv.length; i++) {
 const wsId = () => String(flags.ws ?? cfg().workspace ?? "local");
 const asJson = Boolean(flags.json);
 
-async function api<T = unknown>(path: string, body?: unknown, method?: string): Promise<T> {
-  const r = await fetch(BASE + path, {
+async function api<T = unknown>(path: string, body?: unknown, method?: string, base = BASE): Promise<T> {
+  const r = await fetch(base + path, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -78,9 +78,9 @@ async function api<T = unknown>(path: string, body?: unknown, method?: string): 
   return data as T;
 }
 
-async function* ndjson(path: string, body: unknown) {
-  const r = await fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-  if (!r) die(`purrbot server is not answering at ${BASE}`);
+async function* ndjson(path: string, body: unknown, base = BASE) {
+  const r = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r) die(`purrbot server is not answering at ${base}`);
   if (!r.ok || !r.body) die(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
   const dec = new TextDecoder();
   let buf = "";
@@ -228,18 +228,34 @@ if (cmd === "help" || flags.help) {
     ...(flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
   };
+  // a member that lives on another machine is asked on that machine, through its purrbot (never a copy of its
+  // folder here: hermes-oracle has a checkout on m5 too, and the first ask ran there, 2026-11-29)
+  let base = BASE;
+  if (bot?.machine) {
+    const pe = await api<{ local: boolean; machine?: string; url?: string | null }>(`/api/peer?machine=${encodeURIComponent(bot.machine)}`);
+    if (!pe.local) {
+      if (!pe.url) die(`${bot.name} lives on ${bot.machine}, and no purrbot peer is set for it (PURRBOT_PEERS)`);
+      base = pe.url;
+      delete (body as { workspace?: string }).workspace;
+      delete (body as { bot?: string }).bot;
+      process.stderr.write(`· on ${bot.machine} (its purrbot ${base})\n`);
+    }
+  }
   let session = "";
-  for await (const e of ndjson("/api/turn", body)) {
+  let said = false;
+  for await (const e of ndjson("/api/turn", body, base)) {
     if (asJson) console.log(JSON.stringify(e));
     else if (e.type === "init") (session = e.sessionId), process.stderr.write(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
     else if (e.type === "recall") process.stderr.write(`· remembered ${e.hits.length} notes\n`);
-    else if (e.type === "delta") process.stdout.write(e.text);
+    else if (e.type === "delta") (said = true), process.stdout.write(e.text);
     else if (e.type === "assistant") {
       for (const b of e.blocks) if (b.type === "tool_use") process.stderr.write(`\n· ${b.name}\n`);
+      // a message that never streamed (an API error such as a usage limit arrives whole): print it
+      if (!said) for (const b of e.blocks) if (b.type === "text" && b.text) process.stdout.write(b.text);
     } else if (e.type === "result") {
       const id = e.sessionId ?? session;
       // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
-      const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[] }[]>("/api/proof?limit=50").catch(() => [])).find((x) => x.session === id);
+      const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[] }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
       const file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`).replace(homedir(), "~");
       process.stderr.write(
         `\n· ${e.subtype} · ${e.turns} turns · ${Math.round(e.ms / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}` +
