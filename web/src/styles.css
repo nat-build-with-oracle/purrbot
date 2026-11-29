@@ -65,7 +65,7 @@ body,
 }
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--side); /* shows beside the app on screens wider than its max width */
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 15px;
