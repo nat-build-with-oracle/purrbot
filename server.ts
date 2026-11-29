@@ -1125,6 +1125,20 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const okName = (x?: string) => (x && /^[\w./@-]{1,120}$/.test(x) ? x : undefined);
         localWs = { id: "__local__", name: "local", bots: [{ id: "m", name: m.name, cwd: m.cwd, session: m.session, token: okName(m.token), tokenRef: okName(m.tokenRef), stateDir: m.stateDir?.startsWith("/") ? m.stateDir : undefined, discord: m.discord === true }] } as unknown as ReturnType<typeof getWorkspace>;
       }
+      // answer Claude Code's first-run "trust this folder?" for a member waiting on it (Nat pressed Wake all and four sat
+      // at the question, 2026-11-29). Only when the pane really shows that question; a person clicks it, nothing automatic.
+      const tr = url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/bots\/([\w.-]+)\/trust$/);
+      if (tr && req.method === "POST") {
+        const b = getWorkspace(tr[1])?.bots.find((x) => x.id === tr[2]);
+        if (!b) return json({ error: "no such member" }, 404);
+        await herdrAgentsAsync();
+        const w = herdrWaiting().find((a) => a.cwd && (a.cwd === b.cwd || a.cwd.startsWith(`${b.cwd}/`)));
+        if (!w) return json({ error: "no pane of this member is waiting at a prompt" }, 409);
+        const read = Bun.spawnSync(["herdr", ...herdrArgs(w.hsession), "pane", "read", w.pane, "--source", "recent-unwrapped", "--lines", "12"], { env: herdrEnv(), stdout: "pipe", timeout: 4000 }).stdout.toString();
+        if (!/trust this folder/i.test(read)) return json({ error: `pane ${w.pane} is waiting, but not at the trust question: answer it there` }, 409);
+        Bun.spawnSync(["herdr", ...herdrArgs(w.hsession), "pane", "send-keys", w.pane, "Down", "Enter"], { env: herdrEnv(), timeout: 4000 });
+        return json({ did: `trusted ${b.cwd} in ${w.hsession} ${w.pane}` });
+      }
       const tm = lm ? ["", "__local__", `bots/m/${lm[1]}`, "m", lm[1]] : url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/(live|wake-all|sleep-all|room-in|room-out|bots\/([\w.-]+)\/(wake|sleep))$/);
       if (tm && (!lm || localWs)) {
         const ws = localWs ?? getWorkspace(tm[1]);

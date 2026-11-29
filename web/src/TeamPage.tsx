@@ -221,7 +221,18 @@ function MemberCard({ b, l, busy, act, chat }: {
             <Crown size={11} /> Lead
           </span>
         )}
-        <span className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium text-soft">
+        <span
+          onClick={(e) => {
+            // "needs you" is a button: answer the trust question in one click
+            if (awake && !l?.session && l?.pane) {
+              e.preventDefault();
+              e.stopPropagation();
+              void act(b.id, `bots/${b.id}/trust`);
+            }
+          }}
+          title={awake && !l?.session && l?.pane ? "Click: answer Claude Code's 'trust this folder?' with Yes" : undefined}
+          className={`absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium text-soft ${awake && !l?.session && l?.pane ? "cursor-pointer ring-1 ring-[#d98a1c] hover:bg-bg" : ""}`}
+        >
           <span className={`size-2 rounded-full ${awake ? (l?.status === "working" ? "animate-pulse bg-[#3f9a5a]" : l?.status === "needs you" || l?.status === "blocked" ? "bg-[#d98a1c]" : "bg-[#3f9a5a]") : "bg-[#9a948a]"}`} />
           {awake ? (l?.status === "working" ? "working" : l?.status === "needs you" || l?.status === "blocked" ? "needs you" : "awake") : "asleep"}
         </span>
@@ -235,8 +246,11 @@ function MemberCard({ b, l, busy, act, chat }: {
           {b.token ? ` · ${b.token}` : ""}
         </p>
         {awake && !l?.session && l?.pane && (
-          <p className="text-[11.5px] text-[#b86e0a]" title="claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)">
-            waiting at a prompt in herdr pane {l.pane}: answer it there
+          <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#b86e0a]" title="claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)">
+            waiting at a prompt in herdr pane {l.pane}
+            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/trust`)} className="rounded-md border border-[#b86e0a]/40 px-2 py-0.5 font-semibold hover:bg-[#b86e0a]/10 disabled:opacity-50" title="Answer Claude Code's 'trust this folder?' with Yes (only if that is the question on screen)">
+              Trust folder
+            </button>
           </p>
         )}
         {drift && (

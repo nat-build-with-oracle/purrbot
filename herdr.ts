@@ -155,6 +155,27 @@ const herdrJson = (hs: string, args: string[]) => {
 
 // a new herdr workspace in <cwd>, labelled, running <command> in its first pane (the pane's shell loads the
 // folder's .envrc, so no credentials ever pass through argv)
+// Open / Wake all already say "start this bot in this folder": answer Claude Code's first-run "trust this folder?"
+// for the pane purrbot just opened (Nat 2026-11-29: four members sat at "needs you" after Wake all; "anything easier?").
+// Looks at that one pane for 20 s, answers only that question, never another prompt.
+export function autoTrust(hs: string, pane: string) {
+  let tries = 0;
+  const look = async () => {
+    tries++;
+    try {
+      const p = Bun.spawn(["herdr", ...herdrArgs(hs), "pane", "read", pane, "--source", "recent-unwrapped", "--lines", "12"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });
+      const text = await new Response(p.stdout).text();
+      if (/trust this folder/i.test(text) && /No, exit/.test(text)) {
+        Bun.spawn(["herdr", ...herdrArgs(hs), "pane", "send-keys", pane, "Down", "Enter"], { env: herdrEnv(), stdout: "ignore", stderr: "ignore" });
+        dlog("herdr.autotrust", null, { hsession: hs, pane });
+        return;
+      }
+    } catch {}
+    if (tries < 10) setTimeout(look, 2000);
+  };
+  setTimeout(look, 1500);
+}
+
 export function runInHerdr(hs: string, cwd: string, label: string, command: string) {
   const made = herdrJson(hs, ["workspace", "create", "--cwd", cwd, "--label", label.slice(0, 60), "--no-focus"]);
   const pane = made.result?.root_pane?.pane_id as string | undefined;
@@ -162,6 +183,7 @@ export function runInHerdr(hs: string, cwd: string, label: string, command: stri
   if (!pane || !workspace) throw new Error("herdr did not return the new pane");
   herdrJson(hs, ["pane", "run", pane, command]);
   dlog("herdr.run", null, { hsession: hs, workspace, pane, command });
+  autoTrust(hs, pane);
   return { hsession: hs, workspace, pane };
 }
 
