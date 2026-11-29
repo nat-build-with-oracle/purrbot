@@ -10,7 +10,7 @@ import { logProof, readProofs, runProof, turnProof } from "./proof";
 import { isRemote, pairGate, pairToken } from "./pair";
 import { loadRecall, saveRecall } from "./brain";
 import { machines, paneText, peerMachines, peerPaneText } from "./machines";
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Server } from "bun";
 import { homedir } from "node:os";
@@ -558,6 +558,26 @@ const chatBusy = {
     return this.local[Symbol.iterator]();
   },
 };
+// claude processes whose working folder is cwd (Linux /proc, macOS lsof): the guard against a second copy of a bot
+function claudeIn(cwd: string): number[] {
+  const out: number[] = [];
+  const ps = Bun.spawnSync(["ps", "-axo", "pid=,command="], { stdout: "pipe", stderr: "pipe", timeout: 5000 }).stdout.toString();
+  for (const line of ps.split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+(.*)$/);
+    if (!m || !/(^|\/)(claude)(\s|$)|claude\/versions\//.test(m[2])) continue;
+    const pid = Number(m[1]);
+    let dir = "";
+    try {
+      dir = realpathSync(`/proc/${pid}/cwd`);
+    } catch {
+      const l = Bun.spawnSync(["lsof", "-a", "-p", String(pid), "-d", "cwd", "-Fn"], { stdout: "pipe", stderr: "pipe", timeout: 3000 }).stdout.toString();
+      dir = l.split("\n").find((x) => x.startsWith("n"))?.slice(1) ?? "";
+    }
+    if (dir && (dir === cwd || dir.replace(/\/$/, "") === cwd.replace(/\/$/, ""))) out.push(pid);
+  }
+  return out;
+}
+
 // where a team member went to sleep (herdr session), so Open wakes it in the same session (~/.config/purrbot/slept.json)
 const SLEPT = join(homedir(), ".config", "purrbot", "slept.json");
 function sleptIn(): Record<string, string> {
@@ -1024,6 +1044,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const l = liveOf(b);
           if (l.awake) return { ...l, did: "already awake" };
           if (!l.local) return { ...l, did: await viaPeer(b, "wake") };
+          // herdr only sees an agent it recognises as claude: a bot started by its full versioned path
+          // (~/.local/share/claude/versions/2.1.331) is invisible to it, and an Open then started a SECOND copy with
+          // Discord on (pigment on white, 2026-11-29). Any claude process already in this folder means awake.
+          const pids = claudeIn(b.cwd);
+          if (pids.length) return { ...l, awake: true, did: `already running here outside herdr's view (pid ${pids.join(", ")}): not started again` };
           // the herdr session it went to sleep from (purrbot records it: herdr-sleep's card does not), else the charter's
           const slept = sleptIn()[label(b)];
           const running = herdrSessions();
