@@ -1,6 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 // Which Claude Code sessions are live in herdr panes right now, across every running herdr session
 // (herdr runs several at once: laris-co, nexus, ...). Pane ids repeat between herdr sessions, so a live
 // pane is always (herdr session, pane).
@@ -29,7 +27,11 @@ export function herdrSessions(): string[] {
 export function ensureHerdrSession(name: string): boolean {
   if (!name || !/^[\w.-]{1,60}$/.test(name)) return false;
   if (herdrSessions().includes(name)) return true;
-  const p = Bun.spawn(["herdr", ...herdrArgs(name), "server"], { env: herdrEnv(), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  // the new session's panes inherit this env: never purrbot's own account key, or every bot opened there would run
+  // on that one account instead of the token its charter names (the charter start reads that key with pass, in the pane)
+  const env = herdrEnv();
+  for (const k of ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_TOKEN_NAME"]) delete env[k];
+  const p = Bun.spawn(["herdr", ...herdrArgs(name), "server"], { env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
   p.unref();
   for (let i = 0; i < 20; i++) {
     Bun.sleepSync(250);
@@ -116,24 +118,7 @@ const herdrJson = (hs: string, args: string[]) => {
 
 // a new herdr workspace in <cwd>, labelled, running <command> in its first pane (the pane's shell loads the
 // folder's .envrc, so no credentials ever pass through argv)
-// A purrbot started with its own HOME (a demo or test instance) opens its bots in THAT home, with the model settings
-// it runs on: the herdr server's shell has the user's real HOME, so without this a pane resumed a session id that only
-// the other home knows ("No conversation found"). The settings go to a 0600 file the pane sources, so no key is ever
-// typed into a pane (and seen in its scrollback). A normal purrbot (HOME = the user's home) changes nothing.
-function paneEnvPrefix(): string {
-  const home = process.env.HOME ?? "";
-  if (!home || home === userInfo().homedir) return "";
-  const keep = Object.entries(process.env).filter(([k, v]) => v !== undefined && (k === "HOME" || /^(ANTHROPIC_|CLAUDE_CODE_|API_TIMEOUT_MS$|ZAI_)/.test(k)));
-  const q = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
-  const file = join(home, ".config", "purrbot", "pane-env.sh");
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, keep.map(([k, v]) => `export ${k}=${q(v!)}`).join("\n") + "\n", { mode: 0o600 });
-  chmodSync(file, 0o600);
-  return `. ${q(file)}; `;
-}
-
 export function runInHerdr(hs: string, cwd: string, label: string, command: string) {
-  command = paneEnvPrefix() + command;
   const made = herdrJson(hs, ["workspace", "create", "--cwd", cwd, "--label", label.slice(0, 60), "--no-focus"]);
   const pane = made.result?.root_pane?.pane_id as string | undefined;
   const workspace = made.result?.workspace?.workspace_id as string | undefined;
