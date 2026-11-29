@@ -66,7 +66,12 @@ async function faceTexture(icon: string | undefined, folder: string): Promise<TH
 // versioned names: /awaken/* was served immutable for a year, so a changed file under the same name never reached the browser
 const CUE = { url: "/awaken/awaken.mp3?v=2", powerup: "/awaken/powerup.mp3?v=2", wait: "/awaken/wait-loop-v3.m4a", introEnd: 3.2 };
 type Score = { stop: () => void; finale: () => void };
-function playScore(mode: "linear" | "follow"): Score {
+// several bots can awaken at once (several people, several tabs): each bot's waiting loop sits in its own key, a
+// few semitones apart, picked from its name, so two loops together sound like two parts, not one song doubled.
+// Only the loop moves (detune also changes speed a little); the intro and the burst stay in time with the scene.
+const LOOP_KEYS = [0, 2, -2, 3, -3, 5, -5, 4]; // semitones
+export const loopKeyOf = (name: string) => LOOP_KEYS[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % LOOP_KEYS.length];
+function playScore(mode: "linear" | "follow", name = ""): Score {
   const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!AC) return { stop: () => {}, finale: () => {} };
   const ac = new AC();
@@ -82,6 +87,7 @@ function playScore(mode: "linear" | "follow"): Score {
     loopSrc = ac.createBufferSource();
     loopSrc.buffer = wait;
     loopSrc.loop = true;
+    loopSrc.detune.value = loopKeyOf(name) * 100;
     loopGain = ac.createGain();
     loopGain.gain.setValueAtTime(0, now);
     loopGain.gain.linearRampToValueAtTime(0.8, now + 1.2);
@@ -415,7 +421,7 @@ export function AwakenScene({
     const coat = new THREE.Color(coatFor(folder));
     let disposed = false;
     let raf = 0;
-    const score: Score = at !== undefined || location.hash.includes("rec=1") ? { stop: () => {}, finale: () => {} } : playScore(prog.current === undefined ? "linear" : "follow");
+    const score: Score = at !== undefined || location.hash.includes("rec=1") ? { stop: () => {}, finale: () => {} } : playScore(prog.current === undefined ? "linear" : "follow", name);
     let finaleCalled = false;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });

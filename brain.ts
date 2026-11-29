@@ -2,7 +2,7 @@
 // EmbeddingGemma on this machine). Built at the end of an awakening, rebuilt on demand. Before a chat turn,
 // purrbot searches the brain with the user's message and hands the hits to Claude Code as context.
 // Whether a bot uses its brain is kept in its folder: .purrbot/bot.json { "brain": false } turns it off.
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { baseEnv } from "./env";
 import { dlog } from "./debug";
@@ -37,6 +37,43 @@ export function brainStatus(cwd: string): BrainStatus {
     seconds: meta?.last_build?.total_seconds,
     port: meta?.serve?.port,
   };
+}
+
+// Notes written or changed since the last build (what a rebuild would add): .md files under the brain's inputs
+// (.brain/brain.json "inputs", usually ψ) newer than last_build.built. Cached a minute per folder; a big vault
+// is walked in the background and answered from the last count.
+const pendingCache = new Map<string, { at: number; built: string; n: number; newest?: string }>();
+export function brainPending(cwd: string): { pending: number; newest?: string } | null {
+  let meta: { inputs?: string[]; last_build?: { built?: string } } | null = null;
+  try {
+    meta = JSON.parse(readFileSync(join(cwd, ".brain", "brain.json"), "utf8"));
+  } catch {
+    return null;
+  }
+  const built = meta?.last_build?.built;
+  if (!built) return null;
+  const c = pendingCache.get(cwd);
+  if (c && c.built === built && Date.now() - c.at < 60_000) return { pending: c.n, newest: c.newest };
+  const since = Date.parse(built.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
+  let n = 0, newestT = 0, newest: string | undefined;
+  for (const input of meta?.inputs?.length ? meta.inputs : ["ψ"]) {
+    let root = join(cwd, input);
+    if (!existsSync(root)) continue;
+    try {
+      root = realpathSync(root); // ψ is often a symlink to a vault; links inside it (ψ/learn/*/origin = whole repos) are not followed
+    } catch {}
+    for (const f of new Bun.Glob("**/*.md").scanSync({ cwd: root, followSymlinks: false, onlyFiles: true })) {
+      try {
+        const t = statSync(join(root, f)).mtimeMs;
+        if (t > since) {
+          n++;
+          if (t > newestT) (newestT = t), (newest = join(input, f));
+        }
+      } catch {}
+    }
+  }
+  pendingCache.set(cwd, { at: Date.now(), built, n, newest });
+  return { pending: n, newest };
 }
 
 export function setBrainOn(cwd: string, on: boolean) {

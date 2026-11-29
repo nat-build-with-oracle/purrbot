@@ -54,10 +54,23 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
           </button>
         )}
         <button type="button" onClick={build} disabled={busy || st?.here === false} className="rounded-full border border-line px-4 py-1.5 text-[13.5px] font-medium hover:bg-side disabled:text-faint">
-          {busy ? "Building…" : st?.built ? "Rebuild" : "Build brain"}
+          {busy ? "Building…" : !st?.built ? "Build brain" : st.pending ? `Add ${st.pending} pending` : "Rebuild"}
         </button>
       </div>
       {msg && <p className="mt-3 font-mono text-[12px] text-faint">{msg}</p>}
+      {st?.built && st.here !== false && (
+        // what a rebuild would change, so nobody has to press it just to find out
+        <div className={`mt-3 flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] ${st.pending ? "bg-ginger-wash text-ink" : "bg-side text-soft"}`}>
+          <span className={`size-2 shrink-0 rounded-full ${st.pending ? "bg-ginger-fill" : "bg-[#3fae5f]"}`} />
+          {st.pending ? (
+            <span className="min-w-0 truncate" title={st.newest}>
+              <b>{st.pending} pending</b> · notes written since the last build, not searchable yet{st.newest ? ` · newest ${st.newest}` : ""}
+            </span>
+          ) : (
+            <span>Up to date · every note is in the brain</span>
+          )}
+        </div>
+      )}
       <p className="mt-3 text-[12px] text-faint">maw brain · EmbeddingGemma on this machine · nothing leaves it</p>
     </section>
   );

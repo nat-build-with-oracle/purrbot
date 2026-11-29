@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
-import { brainBuild, brainGraph, brainSearch, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
+import { brainBuild, brainGraph, brainSearch, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { CONFIG_FILE, readConfig, writeConfig } from "./config";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, parseAuth } from "./env";
@@ -919,7 +919,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       }
       if (url.pathname === "/api/brain") {
         try {
-          if (req.method === "GET") return json(brainStatus(expandDir(url.searchParams.get("cwd") ?? "")));
+          if (req.method === "GET") {
+            const dir = expandDir(url.searchParams.get("cwd") ?? "");
+            return json({ ...brainStatus(dir), ...(brainPending(dir) ?? {}) });
+          }
           const b = (await req.json()) as { cwd?: string; on?: boolean };
           if (req.method === "PUT") return json(setBrainOn(expandDir(b.cwd ?? ""), Boolean(b.on)));
         } catch (e) {
