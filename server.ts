@@ -1256,4 +1256,15 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
   }
 }
 console.log(`purrbot on http://${server.hostname}:${server.port}`);
+// where a phone or another machine opens it (Nat: "can show not 127 but show like ip / or tailscale"): every
+// `tailscale serve` entry that proxies to this port, and this machine's tailnet IP. Nothing printed when there is none.
+try {
+  const st = Bun.spawnSync(["tailscale", "serve", "status", "--json"], { stdout: "pipe", stderr: "pipe", timeout: 3000 });
+  const web = (JSON.parse(st.stdout.toString() || "{}") as { Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> }).Web ?? {};
+  for (const [hostPort, v] of Object.entries(web))
+    if (Object.values(v.Handlers ?? {}).some((h) => (h.Proxy ?? "").replace(/\/$/, "").endsWith(`:${server.port}`)))
+      console.log(`         tailnet https://${hostPort.replace(/:443$/, "")}`);
+  const ip = Bun.spawnSync(["tailscale", "ip", "-4"], { stdout: "pipe", stderr: "pipe", timeout: 3000 }).stdout.toString().trim().split("\n")[0];
+  if (ip) console.log(`         tailnet IP ${ip} (the server itself listens on ${server.hostname} only; open the https address above)`);
+} catch {}
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { endAll(); process.exit(0); });
