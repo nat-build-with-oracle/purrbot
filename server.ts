@@ -13,7 +13,7 @@ import { machines, paneText, peerMachines, peerPaneText } from "./machines";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Server } from "bun";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
@@ -40,6 +40,12 @@ import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, ter
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PURRBOT_PORT ?? 4747);
+// herdr-sleep / herdr-room: on PATH, else the user's own ~/.local/bin. Not purrbot's HOME: a purrbot with its own
+// HOME (a demo) has no ~/.local/bin, and Open failed with ENOENT (found 2026-11-29 on the demo instance).
+function fleetTool(name: string): string {
+  return Bun.which(name) ?? join(userInfo().homedir, ".local", "bin", name);
+}
+
 const PUBLIC = join(import.meta.dir, "dist");
 // One Claude Code for both views: PURRBOT_CLAUDE, else the `claude` installed on this computer
 // (the one the user signed in to). The SDK's bundled binary is only the last resort.
@@ -1129,14 +1135,14 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
             dlog("team.wake", null, { bot: b.id, via: "charter", token: b.token ?? null, tokenRef: b.tokenRef, resume: rid ?? null, ...ran });
             return { ...l, did: `started from its charter (account ${b.token ?? "default"}, Discord on${rid ? `, resuming ${rid.slice(0, 8)}` : ""}) in ${hs}`, pane: ran.pane };
           }
-          const card = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "list"], { stdout: "pipe", stderr: "pipe", timeout: 8000 }).stdout.toString();
+          const card = Bun.spawnSync([fleetTool("herdr-sleep"), "list"], { stdout: "pipe", stderr: "pipe", timeout: 8000 }).stdout.toString();
           const row = card.split("\n").find((x) => x.startsWith(`${label(b)} `) && /\basleep\b/.test(x));
           const cardSid = row?.trim().split(/\s+/)[2] ?? "";
           // a card is usable only if its session has a transcript here: a session that never had a turn was never
           // saved, and `claude --resume` then fails ("No conversation found", found in the charter test 2026-11-29)
           const known = (await listSessions({ dir: b.cwd, limit: 50 }).catch(() => [])).some((x) => x.sessionId.startsWith(cardSid));
           if (row && cardSid && known) {
-            const r = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "wake", label(b), "--session", hs], { stdout: "pipe", stderr: "pipe", timeout: 60000 });
+            const r = Bun.spawnSync([fleetTool("herdr-sleep"), "wake", label(b), "--session", hs], { stdout: "pipe", stderr: "pipe", timeout: 60000 });
             dlog("team.wake", null, { bot: b.id, via: "herdr-sleep", rc: r.exitCode });
             return { ...l, did: r.exitCode === 0 ? `woke from its sleep card in ${hs}` : `herdr-sleep wake failed: ${r.stderr.toString().trim().slice(0, 160)}` };
           }
@@ -1163,7 +1169,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           // closing it stops them too without a wake card (happened on white 2026-11-29)
           const space = String(l.pane).split(":")[0];
           const shared = herdrAgents(true).filter((a) => a.hsession === hs && a.pane.split(":")[0] === space && a.pane !== l.pane).length > 0;
-          const r = Bun.spawnSync([`${homedir()}/.local/bin/herdr-sleep`, "sleep", `${l.pane}=${label(b)}`, "--no-bookmark", ...(shared ? ["--keep-space"] : []), ...(hs ? ["--session", hs] : [])], { stdout: "pipe", stderr: "pipe", timeout: 90000 });
+          const r = Bun.spawnSync([fleetTool("herdr-sleep"), "sleep", `${l.pane}=${label(b)}`, "--no-bookmark", ...(shared ? ["--keep-space"] : []), ...(hs ? ["--session", hs] : [])], { stdout: "pipe", stderr: "pipe", timeout: 90000 });
           dlog("team.sleep", null, { bot: b.id, pane: l.pane, rc: r.exitCode });
           if (r.exitCode === 0 && hs) saveSleptIn(label(b), hs);
           return { ...l, did: r.exitCode === 0 ? "asleep (transcript kept, wake card written)" : `herdr-sleep refused: ${(r.stderr.toString() || r.stdout.toString()).trim().split("\n").pop()?.slice(0, 160)}` };
@@ -1182,7 +1188,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
             if (!bySession.size) return json([{ did: "no awake member on this machine" }]);
             const out = [];
             for (const [hs, cwds] of bySession) {
-              const argv = [`${homedir()}/.local/bin/herdr-room`, tm[2] === "room-in" ? "in" : "out", ws.id, ...(tm[2] === "room-in" ? cwds : []), "--session", hs];
+              const argv = [fleetTool("herdr-room"), tm[2] === "room-in" ? "in" : "out", ws.id, ...(tm[2] === "room-in" ? cwds : []), "--session", hs];
               const r = Bun.spawnSync(argv, { stdout: "pipe", stderr: "pipe", timeout: 60000 });
               dlog("team.room", null, { ws: ws.id, what: tm[2], session: hs, n: cwds.length, rc: r.exitCode });
               out.push({ session: hs, members: cwds.length, did: r.exitCode === 0 ? (tm[2] === "room-in" ? `room "${ws.id}" open in ${hs}` : `back to their own spaces in ${hs}`) : `herdr-room: ${(r.stderr.toString() || r.stdout.toString()).trim().split("\n").pop()?.slice(0, 160)}` });
