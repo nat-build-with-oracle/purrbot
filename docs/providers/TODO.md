@@ -22,6 +22,14 @@ Tracking: TODO.md only.
       turn → proof `cli | api.anthropic.com | claude-opus-5-5 | CLAUDE_CODE_OAUTH_TOKEN`.
       Surprise: one folder (fah-fun-oracle) still said "SDK pool": an old per-folder choice in prefs.engine; cleared (backup kept).
 
+- [x] Resumed session on another provider: no more "issue with the selected model (glm-5.4)". With no model chosen, a turn whose
+      session last answered on a non-Claude model runs on Claude's default (and the other way, the provider's default); panes that
+      resume a session get `--model default` the same way. Verified (demo + 4747, cli and pool): `provider:zai glm-5.4 'one' -> token:t2 claude-sonnet-5-5 'two'`,
+      `token:t2 claude-sonnet-5-5 -> provider:zai glm-5.4`, `provider:zai -> server claude-sonnet-5-5`. The live fah-fun pane was switched with `/model default`.
+- [x] Full matrix, real turns, read back from /api/proof by session id. Demo: token:t2 × {cli,pool,oneshot} → api.anthropic.com claude-sonnet-5-5;
+      provider:zai × {cli,pool,oneshot} → api.z.ai glm-5.4. 4747: server × 3 engines → Claude; provider:zai × 3 → Z.ai. All 12 "ok".
+      Surprise: the two server panes were closed from outside mid-test (pane_not_found); both servers restarted in new panes.
+
 ## Retro
 
 | # | hypothesis | matched |

@@ -97,6 +97,23 @@ function expandDir(dir: string | undefined): string {
   return d.startsWith("~") ? join(homedir(), d.slice(1)) : d;
 }
 
+// for a pane that resumes a session: " --model default" when its last answer came from a non-Claude model, so a pane
+// on Claude does not ask Claude for glm-5.4 ("default" is the provider's own model under a gateway, so it is safe there too)
+export const paneModel = (cwd: string, id: string | null | undefined) => {
+  const last = id ? lastModel(cwd, id) : null;
+  return last && !/^claude-/.test(last) ? " --model default" : "";
+};
+
+// the model a session's last answer came from (its transcript in ~/.claude/projects), or null
+export function lastModel(cwd: string, sessionId: string): string | null {
+  if (!/^[0-9a-f-]{36}$/.test(sessionId)) return null;
+  const f = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`);
+  if (!existsSync(f)) return null;
+  const tail = readFileSync(f, "utf8").slice(-200_000);
+  const all = [...tail.matchAll(/"model":"([^"]+)"/g)].map((m) => m[1]).filter((m) => m !== "<synthetic>");
+  return all.at(-1) ?? null;
+}
+
 async function sessions(url: URL) {
   return traced("sessions()", {}, () => sessionsInner(url));
 }
@@ -213,7 +230,17 @@ async function turn(
   }
   // a workspace bot brings its soul (appended to the system prompt) and its default model
   const wsBot = body.workspace && body.bot ? getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot) : undefined;
-  const model = body.model || args.model || wsBot?.model;
+  let model = body.model || args.model || wsBot?.model;
+  // with no model chosen, Claude Code resumes a session on the model its last answer used. A session that answered on
+  // Z.ai (glm-5.4) and now runs on Claude failed with "There's an issue with the selected model (glm-5.4)" (fah-fun,
+  // 2026-11-29), and the other way round would too. Pick the credentials' own default instead.
+  if (!model && body.sessionId) {
+    const last = lastModel(cwd, body.sessionId);
+    const onClaude = !env.ANTHROPIC_BASE_URL;
+    if (last && onClaude && !/^claude-/.test(last)) model = "default";
+    else if (last && !onClaude && /^claude-/.test(last)) model = env.ANTHROPIC_MODEL ?? "default";
+    if (model) dlog("turn.model.reset", body.sessionId, { last, to: model, onClaude });
+  }
   if (body.sessionId) {
     const w = traced("sessionWriter()", { id: body.sessionId }, () => sessionWriter(body.sessionId!));
     if (w) dlog("lock.refused", body.sessionId, { want: "chat turn", writer: w });
@@ -858,7 +885,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         releaseWarm(id, "summoned into herdr");
         try {
           const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "summon").slice(0, 40), `${CLAUDE ?? "claude"} --resume ${id}${skip}`);
+          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "summon").slice(0, 40), `${CLAUDE ?? "claude"} --resume ${id}${paneModel(info.cwd, id)}${skip}`);
           if (b.show !== false) showInWezterm(hs, ran.workspace);
           summoned.set(id, { hsession: ran.hsession, pane: ran.pane });
           dlog("session.summon", id, ran);
@@ -892,7 +919,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const hs = b.hsession ?? near?.hsession ?? running[0];
           if (!hs) return json({ error: "no herdr session is running" }, 409);
           const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "fork").slice(0, 40), `${CLAUDE ?? "claude"} --resume ${r.sessionId}${skip}`);
+          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "fork").slice(0, 40), `${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`);
           if (b.show !== false) showInWezterm(hs, ran.workspace);
           dlog("session.fork-herdr", fh[1], { to: r.sessionId, ...ran });
           return json({ sessionId: r.sessionId, ...ran });
@@ -1133,7 +1160,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
               `DISCORD_BOT_TOKEN="$(pass show ${q(b.tokenRef)} | head -1)"`,
               `DISCORD_STATE_DIR=${q(b.stateDir ?? join(homedir(), ".claude", "channels", b.name))}`,
             ].join(" ");
-            const ran = runInHerdr(hs, b.cwd, b.name, `${env} ${CLAUDE ?? "claude"} --dangerously-skip-permissions --channels=plugin:discord@claude-plugins-official${rid ? ` --resume ${rid}` : ""}`);
+            const ran = runInHerdr(hs, b.cwd, b.name, `${env} ${CLAUDE ?? "claude"} --dangerously-skip-permissions --channels=plugin:discord@claude-plugins-official${rid ? ` --resume ${rid}${paneModel(b.cwd, rid)}` : ""}`);
             dlog("team.wake", null, { bot: b.id, via: "charter", token: b.token ?? null, tokenRef: b.tokenRef, resume: rid ?? null, ...ran });
             return { ...l, did: `started from its charter (account ${b.token ?? "default"}, Discord on${rid ? `, resuming ${rid.slice(0, 8)}` : ""}) in ${hs}`, pane: ran.pane };
           }
@@ -1150,7 +1177,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           }
           const newest = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
           const skip = folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, b.cwd, b.name, `${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}` : ""}${skip}`);
+          const ran = runInHerdr(hs, b.cwd, b.name, `${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}${paneModel(b.cwd, newest)}` : ""}${skip}`);
           dlog("team.wake", null, { bot: b.id, via: "claude", resume: newest ?? null, ...ran });
           return { ...l, did: newest ? `started, resuming ${newest.slice(0, 8)} in ${hs}` : `started fresh in ${hs}`, pane: ran.pane };
         };
