@@ -1026,7 +1026,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const liveOf = (b: WsBot) => {
           if (isLocal(b)) {
             const a = here.find((x) => sameDir(x.cwd, b));
-            return { bot: b.id, name: b.name, machine: b.machine ?? HOST_NAME, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId ?? null, herdr: a?.hsession ?? null };
+            return { bot: b.id, name: b.name, machine: b.machine ?? HOST_NAME, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId ?? null, herdr: a?.hsession ?? null, liveSession: a?.hsession ?? null };
           }
           // every saved machine on that host (white has one per herdr session: laris-co, phonebooth-team, nsm ...);
           // the first one only missed pigment, awake in phonebooth-team (2026-11-29)
@@ -1035,7 +1035,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const a = mc?.agents.find((x) => sameDir(x.cwd, b));
           // the purrbot on that machine (PURRBOT_PEERS), so Chat runs there, in the member's own session
           const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === String(b.machine).toLowerCase()) ?? null;
-          return { bot: b.id, name: b.name, machine: String(b.machine), local: false, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.session ?? null, herdr: mc?.label ?? null, peer };
+          return { bot: b.id, name: b.name, machine: String(b.machine), local: false, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.session ?? null, herdr: mc?.label ?? null, liveSession: a ? (mc?.session ?? null) : null, peer };
         };
         if (tm[2] === "live" && req.method === "GET") return json(ws.bots.map(liveOf));
         if (req.method !== "POST") return json({ error: "POST" }, 405);
@@ -1162,6 +1162,19 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const made = traced("createBot()", {}, async () => createBot((await req.json()) as never));
           const r = await made;
           dlog("app.bot.created", null, { id: r.bot.id, workspace: r.workspace, folder: r.folder });
+          // a bot made in a charter workspace goes into the charter too, as a commit on its own branch
+          // (Nat 2026-11-29: "ตอนสร้าง bot ใหม่มันก็ต้องไปอัปเดตใน Charter File ด้วย")
+          const ws = r.workspace ? getWorkspace(String(r.workspace)) : null;
+          if (ws?.source.type === "charter") {
+            try {
+              const team = ws.teams[0]?.name;
+              const file = readTeams(ws.source.path).teams.find((t) => t.name === team)?.file;
+              const name = String(r.folder).split("/").pop() ?? r.bot.id;
+              if (file) return json({ ...r, charter: charterAddMember(ws.source.path, file, { name, role: r.bot.title, body: String(r.folder), machine: HOST_NAME, token: r.bot.token }, `purrbot New bot on ${HOST_NAME}`) });
+            } catch (e) {
+              return json({ ...r, charter: { error: (e as Error).message } });
+            }
+          }
           return json(r);
         } catch (e) {
           return json({ error: (e as Error).message }, 400);
@@ -1197,7 +1210,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json({ ok: true });
       }
       if (url.pathname === "/api/teams") {
-        const r = traced("readTeams()", {}, () => readTeams());
+        const cp = url.searchParams.get("path");
+        const r = traced("readTeams()", {}, () => (cp ? readTeams(cp.replace(/^~(?=\/|$)/, homedir())) : readTeams()));
         if (!url.searchParams.get("live")) return json(r);
         // the charter is the model; herdr is what runs. Each member is matched to a live agent by its folder name on
         // the charter's machine (any herdr session there); a session name that differs from the charter's is flagged.

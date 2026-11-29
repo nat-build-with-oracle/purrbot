@@ -10,7 +10,7 @@ import { BotAvatar } from "./identity";
 import { useWorkspace } from "./workspace";
 import { shortPath } from "./util";
 
-type Live = { bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; did?: string };
+type Live = { bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string };
 
 export function TeamPage() {
   const { id: wsId, ws } = useWorkspace();
@@ -100,6 +100,11 @@ export function TeamPage() {
                     {l?.machine ?? b.machine ?? "this machine"} · {l?.awake ? `${l.herdr} ${l.pane} · ${l.status}` : `asleep${b.session ? ` · session ${b.session}` : ""}`}
                     {b.token ? ` · token ${b.token}` : ""}
                   </p>
+                  {l?.awake && b.session && l.liveSession && b.session !== l.liveSession && (
+                    <p className="mt-0.5 text-[11.5px] text-[#c4600e]" title="The charter names one herdr session, the bot runs in another. Fix the charter or move the bot.">
+                      charter says session {b.session} · live in {l.liveSession}
+                    </p>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <button type="button" onClick={() => chat(b.cwd, l?.session ?? null, l?.peer)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">

@@ -657,6 +657,16 @@ export function WorkspacesPage() {
   const [preview, setPreview] = useState<Workspace | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // charter: pick one team (Nat 2026-11-29: "Team Charter บอกชื่อบริษัท ... ได้ Session ... Session บอก Team Member")
+  const [teams, setTeams] = useState<{ name: string; members: { machine: string | null }[]; machine?: string; session?: string }[]>([]);
+  const [team, setTeam] = useState("");
+  useEffect(() => {
+    if (type !== "charter" || !path) return setTeams([]);
+    fetch(`/api/teams?path=${encodeURIComponent(path)}`)
+      .then((r) => r.json())
+      .then((d) => setTeams(d.teams ?? []))
+      .catch(() => setTeams([]));
+  }, [type, path]);
   useEffect(() => {
     fetch("/api/config")
       .then((r) => r.json())
@@ -676,7 +686,7 @@ export function WorkspacesPage() {
     setBusy(true);
     setError(null);
     try {
-      const w = await importWorkspace({ type, path, name, save });
+      const w = await importWorkspace({ type, path, name, save, team: type === "charter" && team ? team : undefined });
       setPreview(w);
       if (save) {
         reload();
@@ -808,6 +818,19 @@ export function WorkspacesPage() {
               )}
             </span>
           </label>
+          {type === "charter" && teams.length > 0 && (
+            <label className="block">
+              <span className="text-[12.5px] text-faint">Team (one team = one workspace; or all of them)</span>
+              <select value={team} onChange={(e) => (setTeam(e.target.value), setPreview(null))} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-[14px] outline-none">
+                <option value="">All {teams.length} teams</option>
+                {teams.map((t) => (
+                  <option key={t.name} value={t.name}>
+                    {t.name} · {t.members.length} members{t.machine ? ` · ${t.machine}` : ""}{t.session ? ` · session ${t.session}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="block">
             <span className="text-[12.5px] text-faint">Workspace name (optional)</span>
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder={preview?.name ?? ""} className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 outline-none" />
