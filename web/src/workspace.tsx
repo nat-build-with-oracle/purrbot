@@ -28,7 +28,7 @@ import { ago, shortPath } from "./util";
 import type { Prefs } from "./api";
 
 const KEY = "purrbot-workspace";
-type Ctx = { id: string; ws: Workspace | null; list: WorkspaceItem[]; switchTo: (id: string) => void; reload: () => void };
+type Ctx = { id: string; ws: Workspace | null; list: WorkspaceItem[]; switchTo: (id: string, opts?: { stay?: boolean }) => void; reload: () => void };
 const WorkspaceContext = createContext<Ctx>({ id: "local", ws: null, list: [], switchTo: () => {}, reload: () => {} });
 export const useWorkspace = () => useContext(WorkspaceContext);
 
@@ -49,10 +49,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setId("local");
       });
   }, [id, tick]);
-  const switchTo = (next: string) => {
+  // stay: switch the workspace (the sidebar reloads with its bots) but keep the page, e.g. on the Workspaces page
+  const switchTo = (next: string, opts?: { stay?: boolean }) => {
     localStorage.setItem(KEY, next);
     setId(next);
-    location.hash = "#/";
+    if (!opts?.stay) location.hash = "#/";
   };
   return (
     <WorkspaceContext.Provider value={{ id, ws, list, switchTo, reload: () => setTick((t) => t + 1) }}>{children}</WorkspaceContext.Provider>
@@ -660,8 +661,8 @@ export function WorkspacesPage() {
                 role="button"
                 tabIndex={0}
                 aria-pressed={current}
-                onClick={() => !current && switchTo(w.id)}
-                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && !current && switchTo(w.id)}
+                onClick={() => !current && switchTo(w.id, { stay: true })}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && !current && switchTo(w.id, { stay: true })}
                 className={`group flex items-center gap-4 rounded-2xl border px-5 py-4 transition-colors duration-150 ${
                   current ? "border-ink bg-ink text-bg" : "border-line hover:border-[color-mix(in_oklab,var(--ink)_35%,var(--line))] hover:bg-side"
                 }`}
