@@ -18,9 +18,22 @@ Tracking: TODO.md only.
 - [x] `scripts/start-glm.sh` retired: prints the Settings path and exits 1.
       Surprise: the model label said "Default (glm-5.4)" from the session's LAST answer, not the current default; now "Default model".
 
-## Now — in flight
+- [x] Real purrbot 4747 restarted on this code (same t2 token, peers, plugins). Verified: `/api/pool` → `engine: cli`;
+      turn → proof `cli | api.anthropic.com | claude-opus-5-5 | CLAUDE_CODE_OAUTH_TOKEN`.
+      Surprise: one folder (fah-fun-oracle) still said "SDK pool": an old per-folder choice in prefs.engine; cleared (backup kept).
 
-- [ ] Restart the real purrbot (4747) on this code: its config has no engine, so it moves to claude -p.
+## Retro
+
+| # | hypothesis | matched |
+|---|---|---|
+| 1 | plain 4747 lists Claude, GLM-started demo lists glm | yes |
+| 2 | one `provider:` branch beside `token:` is enough | yes |
+| 3 | names only reach the browser | yes |
+| 4 | model list follows the provider | yes |
+| 5 | Settings add shows without restart | yes |
+| 6 | demo works plain | partly: plain Claude needs a login in that HOME (token by name) |
+
+Lesson: a choice that lives in a launcher's env is invisible in the app; give it a name the app can list and pick.
 
 ## Deferred — decided, not scheduled
 
