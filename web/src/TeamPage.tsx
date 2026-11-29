@@ -110,6 +110,11 @@ export function TeamPage() {
                   <button type="button" onClick={() => chat(b.cwd, l?.session ?? null, l?.peer)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">
                     <MessagesSquare size={14} /> Chat
                   </button>
+                  {l?.awake && l.session && l.pane && (
+                    <button type="button" onClick={() => (l.peer ? window.open(`${l.peer}/#/s/${l.session}?view=terminal`, "_blank", "noopener") : (location.hash = `#/s/${l.session}?view=terminal`))} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink" title={`Watch its herdr pane ${l.pane} live here (the same pane, nothing restarts)`}>
+                      <SquareTerminal size={14} /> Watch
+                    </button>
+                  )}
                   {(l?.awake ? (
                       <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/sleep`)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-soft hover:text-ink disabled:opacity-50" title="Close its herdr pane (transcript kept, wake card written)">
                         <Moon size={14} /> {busy === b.id ? "…" : "Close"}
