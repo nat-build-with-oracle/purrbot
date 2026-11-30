@@ -179,7 +179,7 @@ export function machineName(): string {
 export function paneAuthPrefix(cwd: string, memberToken?: string | null): string {
   const auth = (memberToken ? `token:${memberToken}` : undefined) ?? (readPrefs() as { auth?: Record<string, string> }).auth?.[cwd] ?? readConfig().defaultAuth ?? "";
   const q = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
-  const unset = "env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL";
+  const unset = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_TOKEN_NAME", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_MAX_CONTEXT_TOKENS", "API_TIMEOUT_MS"].reduce((a, k) => `${a} -u ${k}`, "env");
   if (auth.startsWith("provider:")) {
     const p = providerById(auth.slice(9));
     if (!p) return "";

@@ -1118,6 +1118,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (req.method === "PUT") {
           try {
             const c = writeConfig(await req.json());
+            modelCache.clear(); // provider model names may have changed
             refreshClaude();
             dlog("app.config", null, c);
             return json(c);
