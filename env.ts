@@ -179,6 +179,8 @@ export function machineName(): string {
 export function paneAuthPrefix(cwd: string, memberToken?: string | null): string {
   const auth = (memberToken ? `token:${memberToken}` : undefined) ?? (readPrefs() as { auth?: Record<string, string> }).auth?.[cwd] ?? readConfig().defaultAuth ?? "";
   const q = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
+  // read the key in the pane's own shell; if pass gives nothing, say so and do not start claude with an empty token
+  const keyGuard = (ref: string) => `_PB_KEY="$(pass show ${q(ref)} | head -1)"; [ -n "$_PB_KEY" ] || { echo "purrbot: could not read ${ref.replace(/[^\w/.-]/g, "")} from pass"; false; } && `;
   const unset = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_TOKEN_NAME", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_MAX_CONTEXT_TOKENS", "API_TIMEOUT_MS"].reduce((a, k) => `${a} -u ${k}`, "env");
   if (auth.startsWith("provider:")) {
     const p = providerById(auth.slice(9));
@@ -186,16 +188,16 @@ export function paneAuthPrefix(cwd: string, memberToken?: string | null): string
     const m = p.models ?? {};
     const vars = [
       `ANTHROPIC_BASE_URL=${q(p.baseUrl)}`,
-      `ANTHROPIC_AUTH_TOKEN="$(pass show ${q(p.keyRef)} | head -1)"`,
+      `ANTHROPIC_AUTH_TOKEN="$_PB_KEY"`,
       ...(m.default ? [`ANTHROPIC_MODEL=${q(m.default)}`] : []),
       ...(m.opus ? [`ANTHROPIC_DEFAULT_OPUS_MODEL=${q(m.opus)}`] : []),
       ...(m.sonnet ? [`ANTHROPIC_DEFAULT_SONNET_MODEL=${q(m.sonnet)}`] : []),
       ...(m.haiku ? [`ANTHROPIC_DEFAULT_HAIKU_MODEL=${q(m.haiku)}`] : []),
       "API_TIMEOUT_MS=3000000",
     ];
-    return `${unset} ${vars.join(" ")} `;
+    return `${keyGuard(p.keyRef)}${unset} ${vars.join(" ")} `;
   }
   if (auth.startsWith("token:") && NAME.test(auth.slice(6)))
-    return `${unset} CLAUDE_CODE_OAUTH_TOKEN="$(pass show ${q(`claude/token-${auth.slice(6)}`)} | head -1)" CLAUDE_TOKEN_NAME=${q(auth.slice(6))} `;
+    return `${keyGuard(`claude/token-${auth.slice(6)}`)}${unset} CLAUDE_CODE_OAUTH_TOKEN="$_PB_KEY" CLAUDE_TOKEN_NAME=${q(auth.slice(6))} `;
   return "";
 }

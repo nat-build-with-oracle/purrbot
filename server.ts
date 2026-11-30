@@ -581,7 +581,9 @@ async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
       traced("sdk.Query.supportedModels()", {}, () => q.supportedModels()),
       new Promise<never>((_, no) => setTimeout(() => no(new Error("Claude Code did not answer the model list in 20 s")), 20_000)),
     ]);
-    const slim = list.map((m) => ({ value: m.value, displayName: m.displayName, description: m.description }));
+    // under a provider only its own names make sense: Claude Code's static rows (Fable ...) would be refused by that door
+    const own = auth.startsWith("provider:") ? list.filter((m) => ["default", "opus", "sonnet", "haiku"].includes(m.value)) : list;
+    const slim = own.map((m) => ({ value: m.value, displayName: m.displayName, description: m.description }));
     modelCache.set(key, { at: Date.now(), list: slim });
     dlog("models.answer", null, { ms: Date.now() - t0, models: slim.map((m) => m.value) });
     return slim;
