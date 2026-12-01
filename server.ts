@@ -26,7 +26,7 @@ import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncR
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
-import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
@@ -875,6 +875,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const repo = cwd?.split("/").find((x) => x.endsWith("-oracle"));
         return json(await cachedRead(`layout:${repo}:${sid}`, url.searchParams.get("fresh") === "1", () => herdrLayout(repo, sid)));
       }
+      // the Sessions page: every herdr session (local + remote machines) and what runs in each
+      if (url.pathname === "/api/herdr/map") return json(await cachedRead("map", url.searchParams.get("fresh") === "1", () => herdrMap()));
       if (url.pathname === "/api/herdr/show" && req.method === "POST") {
         const b = (await req.json()) as { hsession?: string; workspace?: string; pane?: string };
         if (!b.hsession || !/^[\w.-]+$/.test(b.hsession) || (b.workspace && !/^\w+$/.test(b.workspace)) || (b.pane && !/^\w+:\w+$/.test(b.pane))) return json({ error: "bad herdr session, workspace or pane" }, 400);

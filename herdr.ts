@@ -429,3 +429,56 @@ export async function cachedRead<T>(key: string, fresh: boolean, read: () => Pro
   const d = await refresh();
   return { ...d, cachedAt: Date.now(), stale: false };
 }
+
+// ── the herdr map (Sessions page): every herdr session this machine knows, running or stopped, plus every enabled
+// remote machine, and for each live one its workspaces and the agents in them. One read per session, all at once.
+export type MapAgent = { pane: string; kind: string; status: string; title: string; cwd: string; sessionId: string | null };
+export type MapWorkspace = { id: string; label: string; status: string; focused: boolean; panes: number; branch: string | null; agents: MapAgent[] };
+export type MapSession = { name: string; machine: string; via: string | null; host: string | null; running: boolean; error: string | null; workspaces: MapWorkspace[] };
+export async function herdrMap() {
+  const here = machineName();
+  const [sl, ml] = await Promise.all([hjsonA(["session", "list", "--json"]), hjsonA(["machine", "list", "--json"])]);
+  const inside = async (via: string[], local: boolean) => {
+    const [w, a] = await Promise.all([hjsonA([...via, "workspace", "list"], 6000), hjsonA([...via, "agent", "list"], 6000)]);
+    if (!w) return null;
+    type A = { agent: string; agent_status?: string; pane_id: string; workspace_id: string; cwd?: string; terminal_title_stripped?: string; agent_session?: { kind?: string; value?: string } };
+    const agents = (a?.result?.agents ?? []) as A[];
+    return ((w.result?.workspaces ?? []) as { workspace_id: string; label: string; focused?: boolean; pane_count?: number; agent_status?: string; worktree?: { branch?: string; checkout_path?: string } }[]).map(
+      (x): MapWorkspace => {
+        const mine = agents.filter((g) => g.workspace_id === x.workspace_id);
+        const cwd = x.worktree?.checkout_path ?? mine[0]?.cwd ?? "";
+        const branch =
+          x.worktree?.branch ??
+          (local && cwd ? Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"], { stdout: "pipe", stderr: "ignore", timeout: 2000 }).stdout.toString().trim() || null : null);
+        return {
+          id: x.workspace_id,
+          label: x.label,
+          status: x.agent_status ?? "unknown",
+          focused: Boolean(x.focused),
+          panes: x.pane_count ?? mine.length,
+          branch,
+          agents: mine.map((g) => ({
+            pane: g.pane_id,
+            kind: g.agent,
+            status: g.agent_status ?? "unknown",
+            title: (g.terminal_title_stripped ?? "").trim(),
+            cwd: g.cwd ?? "",
+            sessionId: g.agent_session?.kind === "id" ? (g.agent_session.value ?? null) : null,
+          })),
+        };
+      },
+    );
+  };
+  const locals = ((sl?.sessions ?? []) as { name: string; running: boolean }[]).map(async (x): Promise<MapSession> => {
+    const ws = x.running ? await inside(herdrArgs(x.name), true) : null;
+    return { name: x.name, machine: here, via: null, host: null, running: x.running, error: x.running && !ws ? "not answering" : null, workspaces: ws ?? [] };
+  });
+  const remotes = ((ml ?? []) as { label: string; target: string; session?: string; enabled: boolean }[])
+    .filter((m) => m.enabled)
+    .map(async (m): Promise<MapSession> => {
+      const ws = await inside(["--machine", m.label], false);
+      const host = m.target.split("@").pop() ?? m.target;
+      return { name: m.session || "default", machine: host.split(".")[0], via: m.label, host, running: Boolean(ws), error: ws ? null : "not answering", workspaces: ws ?? [] };
+    });
+  return { machine: here, sessions: await Promise.all([...locals, ...remotes]) };
+}

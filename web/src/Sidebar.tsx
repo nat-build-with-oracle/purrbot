@@ -1,6 +1,6 @@
 import { useActions, useMenu } from "./ContextMenu";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BotMessageSquare, ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, LayoutGrid, Settings, Users } from "lucide-react";
+import { BotMessageSquare, ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, LayoutGrid, Settings, Users, Server } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { ago } from "./util";
@@ -89,6 +89,7 @@ export function Sidebar({
         <NavItem icon={<BotMessageSquare size={17} />} label="New bot" active={page === "newbot"} onClick={() => go("/newbot")} />
         <NavItem icon={<MessagesSquare size={17} />} label="Bots" active={page === "" || page === "bot" || page === "wbot"} onClick={() => go("/")} />
         {teamCharter && <NavItem icon={<Users size={17} />} label="Team" active={page === "team"} onClick={() => go("/team")} />}
+        <NavItem icon={<Server size={17} />} label="herdr sessions" active={page === "herdr"} onClick={() => go("/herdr")} />
         <NavItem icon={<LayoutGrid size={17} />} label="Workspaces" active={page === "workspaces"} onClick={() => go("/workspaces")} />
       </nav>
       <div className={`mt-2 flex items-center justify-between px-3 text-[12.5px] font-medium text-faint ${ws ? "hidden" : ""}`}>
