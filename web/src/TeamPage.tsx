@@ -10,7 +10,7 @@ import { BotAvatar, useTint } from "./identity";
 import { Crown } from "lucide-react";
 import { WhereLine } from "./ui";
 import { GithubLink } from "./github";
-import type { WsBot } from "./api";
+import { showHerdr, type WsBot } from "./api";
 import { useWorkspace } from "./workspace";
 import { shortPath } from "./util";
 
@@ -416,6 +416,10 @@ export function CharterFiles({ wsId, defaultOpen = false, mark }: { wsId: string
 function HerdrCommands({ rows, live }: { rows: WsBot[]; live: Record<string, Live> }) {
   const [hosts, setHosts] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState<string | null>(null);
+  const [note, setNote] = useState<Record<string, string>>({});
+  const say = (c: string, t: string) => (setNote((n) => ({ ...n, [c]: t })), setTimeout(() => setNote((n) => { const m = { ...n }; delete m[c]; return m; }), 3000));
+  // "herdr --session X" -> X; a "--remote" command is not local
+  const local = (c: string) => c.match(/^herdr --session (\S+)$/)?.[1];
   useEffect(() => {
     fetch("/api/machines")
       .then((r) => (r.ok ? r.json() : []))
@@ -440,15 +444,29 @@ function HerdrCommands({ rows, live }: { rows: WsBot[]; live: Record<string, Liv
   return (
     <div className="mt-3 flex flex-wrap gap-2">
       {[...cmds].map((c) => (
-        <button
-          key={c}
-          type="button"
-          onClick={() => void navigator.clipboard.writeText(c).then(() => (setCopied(c), setTimeout(() => setCopied(null), 1500)))}
-          title="Copy: open this team's herdr session in your terminal"
-          className="rounded-lg border border-line bg-side px-3 py-1.5 font-mono text-[12.5px] text-soft hover:text-ink"
-        >
-          {copied === c ? "copied ✓" : `$ ${c}`}
-        </button>
+        <span key={c} className="flex items-center overflow-hidden rounded-lg border border-line bg-side font-mono text-[12.5px] text-soft">
+          {/* a local session opens in a WezTerm window with one click; a remote one (--remote) can only be copied */}
+          {local(c) ? (
+            <button
+              type="button"
+              onClick={() => void showHerdr(local(c)!).then((r) => say(c, r.how === "failed" ? "could not open WezTerm" : r.how === "opened" ? "window opened ✓" : "window raised ✓")).catch(() => say(c, "could not open WezTerm"))}
+              title="Open this team's herdr session in a WezTerm window on this computer"
+              className="px-3 py-1.5 hover:text-ink"
+            >
+              {note[c] ?? `↗ ${c}`}
+            </button>
+          ) : (
+            <span className="px-3 py-1.5">$ {c}</span>
+          )}
+          <button
+            type="button"
+            onClick={() => void navigator.clipboard.writeText(c).then(() => (setCopied(c), setTimeout(() => setCopied(null), 1500)))}
+            title="Copy the command to paste in a terminal yourself"
+            className="border-l border-line px-2.5 py-1.5 hover:text-ink"
+          >
+            {copied === c ? "copied ✓" : "copy"}
+          </button>
+        </span>
       ))}
     </div>
   );

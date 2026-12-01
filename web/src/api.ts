@@ -120,6 +120,14 @@ export const getApprovals = (session: string) =>
   fetch(`/api/approvals?session=${session}`).then((r) => asJson<{ id: string; tool: string; input: unknown }[]>(r));
 export const getAuth = (cwd: string) => fetch(`/api/auth?cwd=${encodeURIComponent(cwd)}`).then((r) => asJson<AuthOptions>(r));
 
+// Open (or raise) a WezTerm window attached to a herdr session on the machine purrbot runs on: no command to type.
+// "raised" = a window already held it, "opened" = a new window, "failed" = WezTerm could not start.
+export const showHerdr = (hsession: string, workspace?: string, pane?: string) =>
+  fetch("/api/herdr/show", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ hsession, workspace, pane }),
+  }).then((r) => asJson<{ hsession: string; how: "raised" | "opened" | "failed" }>(r));
 export type HerdrAgent = { sessionId: string; pane: string; hsession?: string; status: string; title: string; name?: string; cwd?: string; workspace?: string; branch?: string };
 // Close these sessions' herdr panes so they continue here (panes still working are skipped)
 export const moveFromHerdr = (sessionIds: string[]) =>

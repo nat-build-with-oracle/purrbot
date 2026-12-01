@@ -2,7 +2,7 @@ import { useActions, useMenu } from "./ContextMenu";
 import { BotSettings } from "./BotSettings";
 // The signed-in workspace, like an account: "This computer" (every session here) or an imported team.
 // Switching reloads the app into that workspace; nothing from the other one shows.
-import { Check, ChevronDown, Copy, Crown, Download, Eye, EyeOff, MessageSquare, Plus, Settings2, SquareTerminal, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Copy, Crown, Download, ExternalLink, Eye, EyeOff, MessageSquare, Plus, Settings2, SquareTerminal, Trash2, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   deleteWorkspace,
@@ -10,6 +10,7 @@ import {
   getWorkspace,
   getWorkspaces,
   importWorkspace,
+  showHerdr,
   type HerdrAgent,
   type SessionInfo,
   type Workspace,
@@ -642,7 +643,17 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
 // and the command to attach from a terminal.
 function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: { sessionId: string; summary?: string; firstPrompt?: string }[] }) {
   const [copied, setCopied] = useState("");
+  const [opened, setOpened] = useState<Record<string, string>>({});
   const where = useWhere(agents.map((a) => a.cwd));
+  // a.workspace is the herdr workspace's LABEL (Thai names too); the server wants its id, which is the pane id's first part
+  const open = (pane: string, hs: string) =>
+    showHerdr(hs, pane.split(":")[0], pane)
+      .then((r) => r.how)
+      .catch(() => "failed")
+      .then((how) => {
+        setOpened((o) => ({ ...o, [pane]: how }));
+        setTimeout(() => setOpened((o) => ({ ...o, [pane]: "" })), 3000);
+      });
   return (
     <div className="mt-8 space-y-3">
       {agents.map((a) => {
@@ -673,14 +684,26 @@ function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: { sessi
               <a href={`#/s/${a.sessionId}?view=terminal`} className="flex items-center gap-1.5 rounded-full border border-line bg-bg px-4 py-1.5 text-[13px] font-medium hover:bg-side" title={`Watch herdr pane ${a.pane} live here (the same pane, nothing restarts)`}>
                 <SquareTerminal size={14} /> Watch
               </a>
-              <button
-                type="button"
-                onClick={() => navigator.clipboard?.writeText(cmd).then(() => { setCopied(cmd); setTimeout(() => setCopied(""), 1500); })}
-                className="flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1.5 font-mono text-[12px] text-soft hover:text-ink"
-                title="Attach from a terminal on this machine"
-              >
-                {copied === cmd ? <Check size={13} /> : <Copy size={13} />} {cmd}
-              </button>
+              <span className="flex items-center overflow-hidden rounded-full border border-line bg-bg font-mono text-[12px] text-soft">
+                <button
+                  type="button"
+                  onClick={() => void open(a.pane, hs)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 hover:text-ink"
+                  title="Open this herdr session in a WezTerm window on this computer (raises it if one is already open)"
+                >
+                  {opened[a.pane] === "failed" ? <X size={13} /> : opened[a.pane] ? <Check size={13} /> : <ExternalLink size={13} />} {cmd}
+                  {opened[a.pane] && opened[a.pane] !== "failed" && <span className="font-sans text-[11px] text-faint">{opened[a.pane] === "opened" ? "window opened" : "window raised"}</span>}
+                  {opened[a.pane] === "failed" && <span className="font-sans text-[11px] text-[#b23b2e]">could not open WezTerm</span>}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(cmd).then(() => { setCopied(cmd); setTimeout(() => setCopied(""), 1500); })}
+                  className="border-l border-line px-2.5 py-1.5 hover:text-ink"
+                  title="Copy the command to paste in a terminal yourself"
+                >
+                  {copied === cmd ? <Check size={13} /> : <Copy size={13} />}
+                </button>
+              </span>
             </div>
           </div>
         );
