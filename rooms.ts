@@ -208,6 +208,11 @@ const patchTask = (tid: string, p: Partial<Task>) => {
   return t ?? null;
 };
 export const listTasks = (ws?: string) => readTasks().filter((t) => !ws || t.workspace === ws).sort((a, b) => b.createdAt - a.createdAt);
+export function taskStats(ws?: string): Record<Task["status"], number> {
+  const n = { todo: 0, doing: 0, done: 0, failed: 0 };
+  for (const t of listTasks(ws)) n[t.status]++;
+  return n;
+}
 export const getTask = (tid: string) => readTasks().find((t) => t.id === tid) ?? null;
 export function createTask(b: { title?: string; detail?: string; workspace?: string; bot?: string; by?: string }) {
   const ws = b.workspace ? getWorkspace(b.workspace) : null;

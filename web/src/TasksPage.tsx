@@ -43,6 +43,9 @@ export function TasksPage() {
     <div className="flex-1 overflow-y-auto px-6 py-6">
       <NewTask bots={ws.bots} onAdd={(b) => call("/api/tasks", "POST", { ...b, workspace: wsId })} />
       {error && <p className="mb-3 text-[13px] text-red-600">{error}</p>}
+      <p className="mb-3 text-[13px] text-soft">
+        {tasks.length} tasks · {tasks.filter((t) => t.status === "done").length} done · {tasks.filter((t) => t.status === "failed").length} failed
+      </p>
       <div className="grid gap-4 lg:grid-cols-4 md:grid-cols-2">
         {COLS.map((c) => {
           const list = tasks.filter((t) => t.status === c.key);
