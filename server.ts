@@ -26,7 +26,7 @@ import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncR
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
-import { createRoom, createTask, dataMap, exportData, importData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, updateRoom, updateTask, type BotTurn } from "./rooms";
+import { createRoom, createTask, dataMap, exportData, importData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, taskStats, updateRoom, updateTask, type BotTurn } from "./rooms";
 import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
@@ -1510,6 +1510,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           return json({ error: (e as Error).message }, 400);
         }
       }
+      if (url.pathname === "/api/tasks/stats" && req.method === "GET") return json(taskStats(url.searchParams.get("workspace") ?? undefined));
       if (url.pathname === "/api/tasks" && req.method === "GET") return json(listTasks(url.searchParams.get("workspace") ?? undefined));
       if (url.pathname === "/api/tasks" && req.method === "POST") {
         try {
