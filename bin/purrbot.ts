@@ -37,6 +37,8 @@
 //   purrbot rooms [--ws <id>]          group and one-to-one rooms
 //   purrbot room new <bot>[,<bot>...] [--name "..."]   make a room
 //   purrbot room <room-id> "<text>" [--from <bot>]     say something in a room (a bot posts --from itself)
+//   purrbot data                       what purrbot keeps: what, where, how many files, how big
+//   purrbot data export [file]         all of it (not the transcripts) as one JSON file; default ./purrbot-data-<date>.json
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json),
 // else "local" (This computer).
@@ -207,6 +209,17 @@ if (cmd === "help" || flags.help) {
   if (wsId() === "local") die("tasks belong to a team workspace: --ws <id>");
   const ts = await api<{ id: string; title: string; bot: string; by: string; status: string; result?: string }[]>(`/api/tasks?workspace=${wsId()}`);
   out(ts, () => ts.forEach((t) => console.log(`${t.id}  ${t.status.padEnd(6)} ${t.bot.padEnd(24)} ${t.title}${t.result ? `\n          ${t.result.replace(/\s+/g, " ").slice(0, 160)}` : ""}`)));
+} else if (cmd === "data") {
+  if (pos[1] === "export") {
+    const file = resolve(pos[2] ?? `purrbot-data-${new Date().toISOString().slice(0, 10)}.json`);
+    const data = await api("/api/data/export");
+    writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+    out({ file }, () => console.log(file));
+  } else {
+    const ds = await api<{ what: string; path: string; files: number; bytes: number }[]>("/api/data");
+    const human = (b: number) => (b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : b >= 2 ** 20 ? `${(b / 2 ** 20).toFixed(1)} MB` : `${(b / 1024).toFixed(1)} KB`);
+    out(ds, () => ds.forEach((d) => console.log(`${human(d.bytes).padStart(9)}  ${String(d.files).padStart(7)} files  ${d.what}  ${d.path}`)));
+  }
 } else if (cmd === "rooms") {
   if (wsId() === "local") die("rooms belong to a team workspace: --ws <id>");
   const rs = await api<{ id: string; name: string; members: string[]; count: number; busy: string | null }[]>(`/api/rooms?workspace=${wsId()}`);
