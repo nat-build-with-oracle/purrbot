@@ -28,6 +28,9 @@ import { SendBar } from "./SendBar";
 import { CommandPalette } from "./CommandPalette";
 import { TeamPage } from "./TeamPage";
 import { HerdrPage } from "./HerdrPage";
+import { RoomsPage } from "./RoomsPage";
+import { TasksPage } from "./TasksPage";
+import { DataPage } from "./DataPage";
 import { HerdrPicker } from "./HerdrPicker";
 import { chime } from "./chime";
 import { NotificationBell, Toasts, loadNotes, saveNotes, type Note } from "./Notifications";
@@ -165,6 +168,9 @@ function readRoute(): Route {
   if (h.startsWith("/workspaces")) return { page: "workspaces" };
   if (h.startsWith("/team")) return { page: "team" };
   if (h.startsWith("/herdr")) return { page: "herdr" };
+  if (h.startsWith("/rooms")) return { page: "rooms", room: h.split("?")[0].split("/")[2] || undefined };
+  if (h.startsWith("/tasks")) return { page: "tasks" };
+  if (h.startsWith("/data")) return { page: "data" };
   if (h.startsWith("/settings")) return { page: "settings" };
   if (h.startsWith("/proof")) return { page: "proof" };
   if (h.startsWith("/newbot")) return { page: "newbot" };
@@ -852,6 +858,12 @@ export function App() {
             <h1 className="text-[15px] font-semibold">Team</h1>
           ) : route.page === "herdr" ? (
             <h1 className="text-[15px] font-semibold">herdr</h1>
+          ) : route.page === "rooms" ? (
+            <h1 className="text-[15px] font-semibold">Rooms</h1>
+          ) : route.page === "tasks" ? (
+            <h1 className="text-[15px] font-semibold">Tasks</h1>
+          ) : route.page === "data" ? (
+            <h1 className="text-[15px] font-semibold">Your data</h1>
           ) : route.page === "wbot" && wsBot ? (
             <div className="flex min-w-0 items-center gap-3">
               <BotAvatar of={wsBot.cwd} size={30} />
@@ -927,6 +939,12 @@ export function App() {
           <TeamPage />
         ) : route.page === "herdr" ? (
           <HerdrPage />
+        ) : route.page === "rooms" ? (
+          <RoomsPage roomId={route.room} />
+        ) : route.page === "tasks" ? (
+          <TasksPage />
+        ) : route.page === "data" ? (
+          <DataPage />
         ) : route.page === "wbot" ? (
           wsBot ? (
             <WsBotPage bot={wsBot} sessions={wsSessions} prefs={prefs} herdr={herdr} onPin={togglePin} />

@@ -31,6 +31,12 @@
 //                                       inside a herdr pane ($HERDR_PANE_ID) typed into the pane
 //                                       --no-reply: a report, the receiver's answer is not sent back
 //   purrbot reply <session> "<text>"   a live bot answers a session that asked it
+//   purrbot task <bot> "<title>" [--detail "..."] [--later] [--by <name>]
+//                                       give a bot a task: it runs now (one turn, fresh session) unless --later
+//   purrbot tasks [--ws <id>]          the task board: status, bot, result
+//   purrbot rooms [--ws <id>]          group and one-to-one rooms
+//   purrbot room new <bot>[,<bot>...] [--name "..."]   make a room
+//   purrbot room <room-id> "<text>" [--from <bot>]     say something in a room (a bot posts --from itself)
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json),
 // else "local" (This computer).
@@ -183,6 +189,40 @@ if (cmd === "help" || flags.help) {
       w.bots.forEach((b) => console.log(`  ${b.id.padEnd(28)} ${b.name}${b.title ? ` · ${b.title}` : ""}`));
     });
   } else die(`unknown: ws ${sub}`);
+} else if (cmd === "task") {
+  if (!pos[1] || !pos[2]) die('task <bot> "<title>" [--detail "..."] [--later]');
+  if (wsId() === "local") die("tasks belong to a team workspace: --ws <id> or purrbot ws use <id>");
+  const { bot } = await resolveBot(pos[1]);
+  if (!bot) die(`no bot "${pos[1]}" in workspace ${wsId()}`);
+  const t = await api<{ id: string; status: string }>("/api/tasks", {
+    workspace: wsId(),
+    bot: bot.id,
+    title: pos.slice(2).join(" "),
+    detail: typeof flags.detail === "string" ? flags.detail : "",
+    by: typeof flags.by === "string" ? flags.by : process.env.PURRBOT_BOT_NAME || "you",
+    run: !flags.later,
+  });
+  out(t, () => console.log(`task ${t.id} for ${bot.name}: ${t.status}${t.status === "doing" ? " (purrbot tasks to see the report)" : ""}`));
+} else if (cmd === "tasks") {
+  if (wsId() === "local") die("tasks belong to a team workspace: --ws <id>");
+  const ts = await api<{ id: string; title: string; bot: string; by: string; status: string; result?: string }[]>(`/api/tasks?workspace=${wsId()}`);
+  out(ts, () => ts.forEach((t) => console.log(`${t.id}  ${t.status.padEnd(6)} ${t.bot.padEnd(24)} ${t.title}${t.result ? `\n          ${t.result.replace(/\s+/g, " ").slice(0, 160)}` : ""}`)));
+} else if (cmd === "rooms") {
+  if (wsId() === "local") die("rooms belong to a team workspace: --ws <id>");
+  const rs = await api<{ id: string; name: string; members: string[]; count: number; busy: string | null }[]>(`/api/rooms?workspace=${wsId()}`);
+  out(rs, () => rs.forEach((r) => console.log(`${r.id}  ${r.name.padEnd(30)} ${r.members.join(",")} · ${r.count} messages${r.busy ? ` · ${r.busy} answering` : ""}`)));
+} else if (cmd === "room") {
+  if (pos[1] === "new") {
+    if (!pos[2]) die('room new <bot>[,<bot>...] [--name "..."]');
+    const ids = await Promise.all(pos[2].split(",").map(async (x) => (await resolveBot(x.trim())).bot?.id ?? die(`no bot "${x}"`)));
+    const r = await api<{ id: string; name: string }>("/api/rooms", { workspace: wsId(), members: ids, name: typeof flags.name === "string" ? flags.name : "" });
+    out(r, () => console.log(`room ${r.id}: ${r.name}  (${BASE}/#/rooms/${r.id})`));
+  } else {
+    if (!pos[1] || !pos[2]) die('room <room-id> "<text>" [--from <bot>]');
+    const from = typeof flags.from === "string" ? flags.from : process.env.PURRBOT_BOT_NAME;
+    const m = await api<{ id: string }>(`/api/rooms/${pos[1]}/messages`, { text: pos.slice(2).join(" "), ...(from ? { from } : {}) });
+    out(m, () => console.log(`said in room ${pos[1]} (${m.id})`));
+  }
 } else if (cmd === "bots") {
   if (wsId() === "local") die("bots lists a team workspace: --ws <id> or purrbot ws use <id>");
   const w = await api<Workspace>(`/api/workspaces/${wsId()}`);
