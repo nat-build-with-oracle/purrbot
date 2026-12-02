@@ -139,17 +139,20 @@ export function postToRoom(rid: string, from: { id: string; name: string }, text
 }
 
 function roomPrompt(r: Room, bot: WsBot, bots: WsBot[]) {
-  const fresh = r.messages.slice(r.seen[bot.id] ?? 0).filter((m) => m.from !== bot.id);
+  const first = !r.sessions[bot.id];
+  // a bot with no session here (new member, or a room imported from another machine) gets the whole room, its own
+  // earlier answers included; later turns get only what others said since its last turn
+  const fresh = r.messages.slice(r.seen[bot.id] ?? 0).filter((m) => first || m.from !== bot.id);
   let lines = fresh.map((m) => `[${m.name}]: ${m.text}`).join("\n\n");
   if (lines.length > CONTEXT_MAX) lines = "…" + lines.slice(-CONTEXT_MAX);
   const others = bots.filter((b) => b.id !== bot.id).map((b) => `@${b.name}${b.title ? ` (${b.title})` : ""}`);
-  const intro = !r.sessions[bot.id]
+  const intro = first
     ? `You are ${bot.name} in the purrbot room "${r.name}". People in the room: you (${bot.name}), the human (named "you")${others.length ? `, ${others.join(", ")}` : ""}.\n` +
       `Answer as ${bot.name}, short and to the point, in the language of the room. To hand work to another bot, write its @name in your answer and say what you want from it. ` +
       `To give a bot a task that runs on its own, POST to $PURRBOT_URL/api/tasks with JSON {"workspace":"${r.workspace}","bot":"<bot id>","title":"...","detail":"...","by":"${bot.name}","run":true}. ` +
       `Bot ids: ${bots.map((b) => `${b.name}=${b.id}`).join(", ")}.\n\n`
     : "";
-  return `${intro}New in the room since your last turn:\n\n${lines}`;
+  return `${intro}${first && fresh.length > 1 ? "The room so far" : "New in the room since your last turn"}:\n\n${lines}`;
 }
 
 async function runChain(rid: string, queue: string[], turn: BotTurn) {
@@ -314,7 +317,9 @@ export function importData(data: unknown) {
   for (const r of d.rooms ?? []) {
     if (!r?.id || !/^[\w-]+$/.test(r.id) || !Array.isArray(r.messages)) continue;
     if (existsSync(roomFile(r.id))) (out.kept++);
-    else (save(roomFile(r.id), { ...r, busy: null }), out.rooms++);
+    // the bots' sessions live on the machine that made them: start fresh here, and send each bot the whole room
+    // (seen 0) on its first turn, so it answers from the room's history
+    else (save(roomFile(r.id), { ...r, busy: null, sessions: {}, seen: {} }), out.rooms++);
   }
   const have = readTasks();
   const ids = new Set(have.map((t) => t.id));
