@@ -164,6 +164,7 @@ export function Picker({
   title,
   up = true,
   width = 300,
+  align,
   className = "",
 }: {
   value: string;
@@ -175,15 +176,32 @@ export function Picker({
   title?: string;
   up?: boolean;
   width?: number;
+  // Which edge of the trigger the card hangs from. Unset = right, unless that would push the card past the
+  // left edge of the scroll area it lives in (a picker near the left of a page), then left.
+  align?: "left" | "right";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [side, setSide] = useState<"left" | "right">(align ?? "right");
   const [hi, setHi] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const enabled = options.filter((o) => !o.disabled);
   useEffect(() => {
     if (!open) return;
     setHi(Math.max(0, enabled.findIndex((o) => o.value === value)));
+    if (align) setSide(align);
+    else if (root.current) {
+      const r = root.current.getBoundingClientRect();
+      let edge = 0;
+      for (let el = root.current.parentElement; el; el = el.parentElement) {
+        const st = getComputedStyle(el);
+        if (/(auto|scroll|hidden|clip)/.test(st.overflowX + st.overflowY)) {
+          edge = el.getBoundingClientRect().left;
+          break;
+        }
+      }
+      setSide(r.right - width < edge + 8 ? "left" : "right");
+    }
     const away = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
     addEventListener("mousedown", away);
     return () => removeEventListener("mousedown", away);
@@ -224,8 +242,8 @@ export function Picker({
           role="listbox"
           aria-label={ariaLabel}
           style={{ width }}
-          className={`absolute right-0 z-40 max-h-[min(420px,60vh)] overflow-y-auto rounded-2xl border border-line bg-bg p-1.5 shadow-[0_18px_44px_-14px_rgb(0_0_0/0.35)] ${
-            up ? "bottom-full mb-2 origin-bottom-right" : "top-full mt-2 origin-top-right"
+          className={`absolute ${side === "left" ? "left-0" : "right-0"} z-40 max-h-[min(420px,60vh)] overflow-y-auto rounded-2xl border border-line bg-bg p-1.5 shadow-[0_18px_44px_-14px_rgb(0_0_0/0.35)] ${
+            up ? (side === "left" ? "bottom-full mb-2 origin-bottom-left" : "bottom-full mb-2 origin-bottom-right") : side === "left" ? "top-full mt-2 origin-top-left" : "top-full mt-2 origin-top-right"
           } animate-[pop_140ms_ease-out]`}
         >
           {options.map((o) => {
