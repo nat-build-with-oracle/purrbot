@@ -50,13 +50,13 @@ export function DataPage() {
             if (!f) return;
             const r = await fetch("/api/data/import", { method: "POST", headers: { "content-type": "application/json" }, body: await f.text() });
             const d = await r.json();
-            setNote(r.ok ? `Added ${d.workspaces} workspaces, ${d.rooms} rooms, ${d.tasks} tasks · ${d.kept} already here, left as they are` : (d.error ?? `HTTP ${r.status}`));
+            setNote(r.ok ? `Added ${d.workspaces} workspaces, ${d.rooms} rooms, ${d.messages ?? 0} new messages in rooms you already had, ${d.tasks} tasks · ${d.kept} already here, unchanged` : (d.error ?? `HTTP ${r.status}`));
             e.target.value = "";
           }}
         />
       </label>
       {note && <p className="mt-3 text-[13px] text-soft">{note}</p>}
-      <p className="mt-3 text-[12.5px] text-faint">API keys are never in these files: they stay in pass. Import only adds what is missing: nothing here is overwritten or deleted. Conversations are Claude Code's own JSONL transcripts, readable by any tool.</p>
+      <p className="mt-3 text-[12.5px] text-faint">API keys are never in these files: they stay in pass. Import only adds what is missing (new rooms, new messages in a room you already have, new tasks): nothing here is overwritten or deleted. Conversations are Claude Code's own JSONL transcripts, readable by any tool.</p>
     </div>
   );
 }
