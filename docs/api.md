@@ -56,3 +56,22 @@ purrbot open [session-id]
 | GET | /api/models, /api/auth | `cwd`, `auth` | model and credential options |
 | GET/PUT | /api/config, /api/prefs | | settings |
 | WS | /api/term | `session`, `cwd`, `model`, `args`, `auth`, `pane` | the Terminal view (PTY) |
+
+## Rooms and tasks (rooms.ts)
+
+Plain JSON under `~/.config/purrbot`: `rooms/<id>.json`, `tasks.json`.
+
+| method | path | body / query | does |
+|---|---|---|---|
+| GET | `/api/rooms` | `?workspace=` | rooms with count and last message |
+| POST | `/api/rooms` | `{workspace, members: [botId], name?}` | one member = direct chat, more = group |
+| GET / PUT | `/api/rooms/:id` | `{name?, members?}` | the room with every message |
+| POST | `/api/rooms/:id/messages` | `{text, from?}` | you (or a bot, `from: <bot id>`) say something; @mentioned bots answer, else every member in turn; a bot's @mention hands the word on (max 6 hand-offs) |
+| GET | `/api/tasks` | `?workspace=` | the task board |
+| POST | `/api/tasks` | `{workspace, bot, title, detail?, by?, run?}` | a job for one bot; `run: true` starts it now |
+| POST | `/api/tasks/:id/run` | | (re)run: one turn in a fresh session, report in `result` |
+| GET / PUT | `/api/tasks/:id` | `{title?, detail?, bot?, status?}` | |
+| GET | `/api/data` | | what purrbot keeps, where, how big |
+| GET | `/api/data/export` | | workspaces, bots, rooms, tasks as one JSON download |
+
+A bot on another machine (`machine:` in its workspace entry) answers through that machine's purrbot (`PURRBOT_PEERS`).

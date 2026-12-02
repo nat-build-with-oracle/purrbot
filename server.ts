@@ -26,6 +26,7 @@ import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncR
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
+import { createRoom, createTask, dataMap, exportData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, updateRoom, updateTask, type BotTurn } from "./rooms";
 import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
@@ -516,6 +517,7 @@ async function turn(
             send({
               type: "result",
               subtype: m.subtype,
+              isError: Boolean((m as { is_error?: boolean }).is_error),
               sessionId: m.session_id,
               ms: m.duration_ms,
               turns: m.num_turns,
@@ -735,6 +737,48 @@ const syncDeps: SyncDeps = {
     return words.trim();
   },
 };
+
+// one turn of a workspace bot, for rooms and tasks: here through /api/turn (soul, token, brain, proof as any turn),
+// or, for a bot that lives on another machine, through that machine's purrbot (PURRBOT_PEERS), as `purrbot ask` does
+const botTurn: BotTurn = async (ws, bot, prompt, sessionId) => {
+  let base = `http://127.0.0.1:${PORT}`;
+  const remote = bot.machine && bot.machine.toLowerCase() !== HOST_NAME;
+  if (remote) {
+    const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === bot.machine!.toLowerCase());
+    if (!peer) throw new Error(`${bot.name} lives on ${bot.machine}, and no purrbot peer is set for it (PURRBOT_PEERS)`);
+    base = peer;
+  }
+  const pr = readPrefs();
+  const permissionMode = pr.perm?.[bot.cwd] ?? readConfig().defaultPermission ?? "default";
+  // the folder's own credentials (what its composer picked), else the bot's token (turn() fills that in), else Settings'
+  const auth = remote ? undefined : pr.auth?.[bot.cwd];
+  const body = { prompt, cwd: bot.cwd, ...(sessionId ? { sessionId } : {}), permissionMode, ...(auth ? { auth } : {}), ...(remote ? {} : { workspace: ws, bot: bot.id }) };
+  const r = await fetch(`${base}/api/turn`, { timeout: false, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok || !r.body) throw new Error(`turn failed: HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
+  let words = "", whole = "", rest = "", err = "", sid = sessionId, failed = false;
+  const dec = new TextDecoder();
+  for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+    rest += dec.decode(chunk, { stream: true });
+    const lines = rest.split("\n");
+    rest = lines.pop() ?? "";
+    for (const l of lines) {
+      try {
+        const e = JSON.parse(l);
+        if (e.type === "init" && e.sessionId) sid = e.sessionId;
+        else if (e.type === "result") ((sid = e.sessionId ?? sid), (failed = Boolean(e.isError) || (e.subtype && e.subtype !== "success")));
+        else if (e.type === "delta") words += e.text;
+        else if (e.type === "user") words = ""; // only the words after the last tool call
+        else if (e.type === "assistant" && !words) for (const b of e.blocks ?? []) if (b.type === "text" && b.text) whole = b.text;
+        else if (e.type === "error") err = e.message;
+      } catch {}
+    }
+  }
+  const text = (words || whole).trim();
+  if (!text && err) throw new Error(err);
+  if (failed) throw new Error(text || err || "the turn failed");
+  return { text, sessionId: sid };
+};
+settleTasks();
 
 refreshClaude();
 poolLog((kind, session, data) => dlog(kind, session, data));
@@ -1439,6 +1483,55 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           return json({ error: (e as Error).message }, 400);
         }
       }
+      // ── rooms (group / one-to-one chats with bots) and tasks (a job for one bot) — rooms.ts ──
+      if (url.pathname === "/api/rooms" && req.method === "GET") return json(listRooms(url.searchParams.get("workspace") ?? undefined));
+      if (url.pathname === "/api/rooms" && req.method === "POST") {
+        try {
+          return json(createRoom(await req.json()));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      const rm = url.pathname.match(/^\/api\/rooms\/([\w-]+)(\/messages)?$/);
+      if (rm) {
+        try {
+          if (!rm[2] && req.method === "GET") return getRoom(rm[1]) ? json(getRoom(rm[1])) : json({ error: "no such room" }, 404);
+          if (!rm[2] && req.method === "PUT") return json(updateRoom(rm[1], await req.json()));
+          if (rm[2] && req.method === "POST") {
+            const b = (await req.json()) as { text?: string; from?: string };
+            // a bot posting with curl names itself (from: its id); the browser posts as "you"
+            const room = getRoom(rm[1]);
+            const bot = b.from && room ? (getWorkspace(room.workspace)?.bots ?? []).find((x) => x.id === b.from || x.name === b.from) : undefined;
+            return json(postToRoom(rm[1], bot ? { id: bot.id, name: bot.name } : { id: "you", name: "you" }, b.text ?? "", botTurn));
+          }
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      if (url.pathname === "/api/tasks" && req.method === "GET") return json(listTasks(url.searchParams.get("workspace") ?? undefined));
+      if (url.pathname === "/api/tasks" && req.method === "POST") {
+        try {
+          const b = (await req.json()) as Parameters<typeof createTask>[0] & { run?: boolean };
+          const t = createTask(b);
+          return json(b.run ? runTask(t.id, botTurn) : t);
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      const tkm = url.pathname.match(/^\/api\/tasks\/([\w-]+)(\/run)?$/);
+      if (tkm) {
+        try {
+          if (tkm[2] && req.method === "POST") return json(runTask(tkm[1], botTurn));
+          if (!tkm[2] && req.method === "GET") return getTask(tkm[1]) ? json(getTask(tkm[1])) : json({ error: "no such task" }, 404);
+          if (!tkm[2] && req.method === "PUT") return json(updateTask(tkm[1], await req.json()));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
+      // your data: what purrbot keeps, where, how big; and all of it (not the transcripts) as one JSON file
+      if (url.pathname === "/api/data") return json(dataMap());
+      if (url.pathname === "/api/data/export")
+        return new Response(JSON.stringify(exportData(), null, 2), { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="purrbot-data-${new Date().toISOString().slice(0, 10)}.json"` } });
       if (url.pathname === "/api/workspaces/new" && req.method === "POST") {
         try {
           return json(createWorkspace(((await req.json()) as { name?: string }).name ?? ""));

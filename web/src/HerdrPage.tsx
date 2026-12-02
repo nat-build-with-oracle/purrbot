@@ -92,7 +92,7 @@ export function HerdrPage() {
             {data ? `${live.length} running · ${stopped.length} stopped · ${[...new Set(sessions.map((s) => s.machine))].length} machines · read ${Math.max(0, Math.round((Date.now() - data.cachedAt) / 1000))} s ago` : "reading herdr…"}
           </p>
         </div>
-        <button type="button" onClick={() => void load(true)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover" disabled={loading}>
+        <button type="button" onClick={() => void load(true)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-raise" disabled={loading}>
           <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
         </button>
       </div>
@@ -115,7 +115,7 @@ export function HerdrPage() {
                         <span className={`size-2 rounded-full ${dot(a.status)}`} />
                         <span className="truncate">
                           {s.via ? `${s.machine} · ` : ""}
-                          <b className="font-medium text-fg">{s.name}</b> · {w.label} · {a.pane} · {a.status}
+                          <b className="font-medium text-ink">{s.name}</b> · {w.label} · {a.pane} · {a.status}
                         </span>
                       </div>
                     ))
@@ -127,7 +127,7 @@ export function HerdrPage() {
                   <button
                     type="button"
                     title="Open this pane in WezTerm"
-                    className="flex shrink-0 items-center gap-1 rounded-lg border border-line px-2 py-1 text-[12px] hover:bg-hover"
+                    className="flex shrink-0 items-center gap-1 rounded-lg border border-line px-2 py-1 text-[12px] hover:bg-raise"
                     onClick={() => {
                       const x = at.find((y) => !y.s.via)!;
                       void openIn(`bot:${bot.id}`, x.s.name, x.w.id, x.a.pane);
@@ -166,13 +166,13 @@ export function HerdrPage() {
                           {s.workspaces.some((w) => w.agents.some((a) => a.status === "working")) && <span className="text-amber-600"> · working</span>}
                         </span>
                       </button>
-                      <button type="button" title="Copy command" className="rounded p-1 text-faint hover:bg-hover hover:text-fg" onClick={() => (void copyText(cmdOf(s)), say(key, "copied"))}>
+                      <button type="button" title="Copy command" className="rounded p-1 text-faint hover:bg-raise hover:text-ink" onClick={() => (void copyText(cmdOf(s)), say(key, "copied"))}>
                         <Copy size={13} />
                       </button>
                       {s.via ? (
                         <code className="hidden text-[12px] text-faint sm:block">{cmdOf(s)}</code>
                       ) : (
-                        <button type="button" className="flex items-center gap-1 rounded-lg border border-line px-2 py-1 font-mono text-[12px] hover:bg-hover" onClick={() => void openIn(key, s.name)}>
+                        <button type="button" className="flex items-center gap-1 rounded-lg border border-line px-2 py-1 font-mono text-[12px] hover:bg-raise" onClick={() => void openIn(key, s.name)}>
                           <ExternalLink size={12} /> {note[key] || cmdOf(s)}
                         </button>
                       )}
@@ -190,7 +190,7 @@ export function HerdrPage() {
                                 {w.focused ? " · focused" : ""}
                               </span>
                               {!s.via && (
-                                <button type="button" className="ml-auto text-[12px] text-soft hover:text-fg hover:underline" onClick={() => void openIn(`${key}:${w.id}`, s.name, w.id)}>
+                                <button type="button" className="ml-auto text-[12px] text-soft hover:text-ink hover:underline" onClick={() => void openIn(`${key}:${w.id}`, s.name, w.id)}>
                                   {note[`${key}:${w.id}`] || "open"}
                                 </button>
                               )}
@@ -204,16 +204,16 @@ export function HerdrPage() {
                                   {b ? (
                                     <button type="button" className="flex min-w-0 items-center gap-1.5 hover:underline" onClick={() => go(`/wbot/${b.id}`)}>
                                       <BotAvatar of={b.cwd} size={16} />
-                                      <span className="truncate font-medium text-fg">{b.name}</span>
+                                      <span className="truncate font-medium text-ink">{b.name}</span>
                                     </button>
                                   ) : (
-                                    <span className="truncate text-fg">{a.title || a.kind}</span>
+                                    <span className="truncate text-ink">{a.title || a.kind}</span>
                                   )}
                                   <span className="truncate text-faint">
                                     {a.kind} · {a.status} · {shortPath(a.cwd)}
                                   </span>
                                   {!s.via && (
-                                    <button type="button" className="ml-auto shrink-0 text-[12px] hover:text-fg hover:underline" onClick={() => void openIn(`${key}:${a.pane}`, s.name, w.id, a.pane)}>
+                                    <button type="button" className="ml-auto shrink-0 text-[12px] hover:text-ink hover:underline" onClick={() => void openIn(`${key}:${a.pane}`, s.name, w.id, a.pane)}>
                                       {note[`${key}:${a.pane}`] || "open"}
                                     </button>
                                   )}
