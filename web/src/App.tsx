@@ -27,6 +27,7 @@ import { titleOf } from "./lib";
 import { SendBar } from "./SendBar";
 import { CommandPalette } from "./CommandPalette";
 import { TeamPage } from "./TeamPage";
+import { HerdrPage } from "./HerdrPage";
 import { HerdrPicker } from "./HerdrPicker";
 import { chime } from "./chime";
 import { NotificationBell, Toasts, loadNotes, saveNotes, type Note } from "./Notifications";
@@ -163,6 +164,7 @@ function readRoute(): Route {
   if (h.startsWith("/wbot/")) return { page: "wbot", bot: decodeURIComponent(h.slice(6).split("?")[0]) };
   if (h.startsWith("/workspaces")) return { page: "workspaces" };
   if (h.startsWith("/team")) return { page: "team" };
+  if (h.startsWith("/herdr")) return { page: "herdr" };
   if (h.startsWith("/settings")) return { page: "settings" };
   if (h.startsWith("/proof")) return { page: "proof" };
   if (h.startsWith("/newbot")) return { page: "newbot" };
@@ -848,6 +850,8 @@ export function App() {
             <h1 className="text-[15px] font-semibold">Workspaces</h1>
           ) : route.page === "team" ? (
             <h1 className="text-[15px] font-semibold">Team</h1>
+          ) : route.page === "herdr" ? (
+            <h1 className="text-[15px] font-semibold">herdr</h1>
           ) : route.page === "wbot" && wsBot ? (
             <div className="flex min-w-0 items-center gap-3">
               <BotAvatar of={wsBot.cwd} size={30} />
@@ -921,6 +925,8 @@ export function App() {
           <WorkspacesPage />
         ) : route.page === "team" ? (
           <TeamPage />
+        ) : route.page === "herdr" ? (
+          <HerdrPage />
         ) : route.page === "wbot" ? (
           wsBot ? (
             <WsBotPage bot={wsBot} sessions={wsSessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
