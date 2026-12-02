@@ -26,7 +26,7 @@ import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncR
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
-import { createRoom, createTask, dataMap, exportData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, updateRoom, updateTask, type BotTurn } from "./rooms";
+import { createRoom, createTask, dataMap, exportData, importData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, updateRoom, updateTask, type BotTurn } from "./rooms";
 import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
@@ -751,7 +751,8 @@ const botTurn: BotTurn = async (ws, bot, prompt, sessionId) => {
   const pr = readPrefs();
   const permissionMode = pr.perm?.[bot.cwd] ?? readConfig().defaultPermission ?? "default";
   // the folder's own credentials (what its composer picked), else the bot's token (turn() fills that in), else Settings'
-  const auth = remote ? undefined : pr.auth?.[bot.cwd];
+  // remote: the bot's token name goes along (that machine reads it from its own pass), never a key
+  const auth = remote ? (bot.token ? `token:${bot.token}` : undefined) : pr.auth?.[bot.cwd];
   const body = { prompt, cwd: bot.cwd, ...(sessionId ? { sessionId } : {}), permissionMode, ...(auth ? { auth } : {}), ...(remote ? {} : { workspace: ws, bot: bot.id }) };
   const r = await fetch(`${base}/api/turn`, { timeout: false, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok || !r.body) throw new Error(`turn failed: HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
@@ -775,7 +776,8 @@ const botTurn: BotTurn = async (ws, bot, prompt, sessionId) => {
   }
   const text = (words || whole).trim();
   if (!text && err) throw new Error(err);
-  if (failed) throw new Error(text || err || "the turn failed");
+  // a peer on older code sends no isError: Claude Code's own fixed error lines still mark a failure
+  if (failed || /^(Not logged in|Invalid API key|API Error|Credit balance is too low)/.test(text)) throw new Error(text || err || "the turn failed");
   return { text, sessionId: sid };
 };
 settleTasks();
@@ -1530,6 +1532,13 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       }
       // your data: what purrbot keeps, where, how big; and all of it (not the transcripts) as one JSON file
       if (url.pathname === "/api/data") return json(dataMap());
+      if (url.pathname === "/api/data/import" && req.method === "POST") {
+        try {
+          return json(importData(await req.json()));
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
       if (url.pathname === "/api/data/export")
         return new Response(JSON.stringify(exportData(), null, 2), { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="purrbot-data-${new Date().toISOString().slice(0, 10)}.json"` } });
       if (url.pathname === "/api/workspaces/new" && req.method === "POST") {

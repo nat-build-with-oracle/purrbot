@@ -294,3 +294,27 @@ export function exportData() {
   const rooms = listRooms().map((r) => getRoom(r.id));
   return { exportedAt: new Date().toISOString(), note: "purrbot data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.claude/projects. API keys are not here (pass).", workspaces: ws, rooms, tasks: readTasks() };
 }
+
+// bring an export back (this machine or another one): only what is missing is added, nothing here is overwritten
+// or deleted (a workspace, room or task with the same id stays as it is)
+export function importData(data: unknown) {
+  const d = (data ?? {}) as { workspaces?: { id?: string }[]; rooms?: (Room | null)[]; tasks?: Task[] };
+  const out = { workspaces: 0, rooms: 0, tasks: 0, kept: 0 };
+  const wsDir = join(DATA_DIR, "workspaces");
+  for (const w of d.workspaces ?? []) {
+    if (!w?.id || !/^[\w-]+$/.test(w.id) || !Array.isArray((w as { bots?: unknown }).bots)) continue;
+    if (existsSync(join(wsDir, `${w.id}.json`))) (out.kept++);
+    else (save(join(wsDir, `${w.id}.json`), w), out.workspaces++);
+  }
+  for (const r of d.rooms ?? []) {
+    if (!r?.id || !/^[\w-]+$/.test(r.id) || !Array.isArray(r.messages)) continue;
+    if (existsSync(roomFile(r.id))) (out.kept++);
+    else (save(roomFile(r.id), { ...r, busy: null }), out.rooms++);
+  }
+  const have = readTasks();
+  const ids = new Set(have.map((t) => t.id));
+  const add = (d.tasks ?? []).filter((t) => t?.id && t.title && t.workspace && t.bot && !ids.has(t.id)).map((t) => (t.status === "doing" ? { ...t, status: "failed" as const, result: "imported while it was running" } : t));
+  out.kept += (d.tasks ?? []).length - add.length;
+  if (add.length) (writeTasks([...have, ...add]), (out.tasks = add.length));
+  return out;
+}

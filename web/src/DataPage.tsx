@@ -1,7 +1,7 @@
 // Your data (Nat 2026-12-02: "เรื่องสำคัญคือเรื่องการเป็นเจ้าของข้อมูลเองของทั้งระบบ"): everything purrbot keeps is a
 // plain file on this machine. This page says what, where and how big, and downloads all of it as one JSON file.
 import { useEffect, useState } from "react";
-import { Copy, Download, HardDrive } from "lucide-react";
+import { Copy, Download, HardDrive, Upload } from "lucide-react";
 import { copyText } from "./util";
 
 type Row = { what: string; path: string; files: number; bytes: number };
@@ -9,6 +9,7 @@ const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? 
 
 export function DataPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     void fetch("/api/data").then((r) => r.json()).then(setRows);
   }, []);
@@ -38,7 +39,24 @@ export function DataPage() {
       <a href="/api/data/export" className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-[13.5px] text-bg">
         <Download size={14} /> Download workspaces, bots, rooms and tasks (JSON)
       </a>
-      <p className="mt-3 text-[12.5px] text-faint">API keys are never in these files: they stay in pass. Conversations are Claude Code's own JSONL transcripts, readable by any tool.</p>
+      <label className="ml-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-4 py-2 text-[13.5px] hover:bg-raise">
+        <Upload size={14} /> Import an export
+        <input
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            const r = await fetch("/api/data/import", { method: "POST", headers: { "content-type": "application/json" }, body: await f.text() });
+            const d = await r.json();
+            setNote(r.ok ? `Added ${d.workspaces} workspaces, ${d.rooms} rooms, ${d.tasks} tasks · ${d.kept} already here, left as they are` : (d.error ?? `HTTP ${r.status}`));
+            e.target.value = "";
+          }}
+        />
+      </label>
+      {note && <p className="mt-3 text-[13px] text-soft">{note}</p>}
+      <p className="mt-3 text-[12.5px] text-faint">API keys are never in these files: they stay in pass. Import only adds what is missing: nothing here is overwritten or deleted. Conversations are Claude Code's own JSONL transcripts, readable by any tool.</p>
     </div>
   );
 }
