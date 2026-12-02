@@ -9,7 +9,7 @@
 //
 // Everything is plain JSON under ~/.config/purrbot (rooms/<id>.json, tasks.json): your data, readable and portable.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { getWorkspace, type WsBot } from "./workspaces";
 
@@ -19,7 +19,8 @@ const TASKS = join(DATA_DIR, "tasks.json");
 const HANDOFFS = 6; // bot-to-bot hand-offs after one message of yours
 const CONTEXT_MAX = 12000; // characters of room history sent in one turn
 
-export type RoomMsg = { id: string; at: number; from: string; name: string; text: string; error?: boolean };
+export type RoomMsg = { id: string; at: number; from: string; name: string; text: string; error?: boolean; on?: string }; // on: the machine whose bot wrote it
+const HERE = (process.env.PURRBOT_MACHINE || hostname().split(".")[0]).toLowerCase();
 export type Room = {
   id: string;
   name: string;
@@ -142,7 +143,8 @@ function roomPrompt(r: Room, bot: WsBot, bots: WsBot[]) {
   const first = !r.sessions[bot.id];
   // a bot with no session here (new member, or a room imported from another machine) gets the whole room, its own
   // earlier answers included; later turns get only what others said since its last turn
-  const fresh = r.messages.slice(r.seen[bot.id] ?? 0).filter((m) => first || m.from !== bot.id);
+  // its own answers are skipped, except ones its twin wrote on another machine (a room used on two machines)
+  const fresh = r.messages.slice(r.seen[bot.id] ?? 0).filter((m) => first || m.from !== bot.id || (m.on ?? HERE) !== HERE);
   let lines = fresh.map((m) => `[${m.name}]: ${m.text}`).join("\n\n");
   if (lines.length > CONTEXT_MAX) lines = "…" + lines.slice(-CONTEXT_MAX);
   const others = bots.filter((b) => b.id !== bot.id).map((b) => `@${b.name}${b.title ? ` (${b.title})` : ""}`);
@@ -173,7 +175,7 @@ async function runChain(rid: string, queue: string[], turn: BotTurn) {
       let reply: RoomMsg;
       try {
         const out = await turn(r.workspace, bot, prompt, r.sessions[who]);
-        reply = { id: id(), at: Date.now(), from: who, name: bot.name, text: out.text || "(no answer)" };
+        reply = { id: id(), at: Date.now(), from: who, name: bot.name, text: out.text || "(no answer)", on: HERE };
         const now = getRoom(rid)!;
         if (out.sessionId) now.sessions[who] = out.sessionId;
         Object.assign(r, { sessions: now.sessions, messages: now.messages });
@@ -307,7 +309,7 @@ export function exportData() {
 // or deleted (a workspace, room or task with the same id stays as it is)
 export function importData(data: unknown) {
   const d = (data ?? {}) as { workspaces?: { id?: string }[]; rooms?: (Room | null)[]; tasks?: Task[] };
-  const out = { workspaces: 0, rooms: 0, tasks: 0, kept: 0 };
+  const out = { workspaces: 0, rooms: 0, messages: 0, tasks: 0, kept: 0 };
   const wsDir = join(DATA_DIR, "workspaces");
   for (const w of d.workspaces ?? []) {
     if (!w?.id || !/^[\w-]+$/.test(w.id) || !Array.isArray((w as { bots?: unknown }).bots)) continue;
@@ -316,7 +318,24 @@ export function importData(data: unknown) {
   }
   for (const r of d.rooms ?? []) {
     if (!r?.id || !/^[\w-]+$/.test(r.id) || !Array.isArray(r.messages)) continue;
-    if (existsSync(roomFile(r.id))) (out.kept++);
+    if (existsSync(roomFile(r.id))) {
+      // the same room used on both machines: add the messages this copy does not have yet (append only, by id),
+      // in time order. Nothing here is removed or changed; each bot is sent the new messages on its next turn.
+      const here = getRoom(r.id);
+      if (!here) continue;
+      const have = new Set(here.messages.map((m) => m.id));
+      const add = r.messages.filter((m) => m?.id && !have.has(m.id) && typeof m.text === "string");
+      if (add.length) {
+        here.messages = [...here.messages, ...add].sort((a, b) => a.at - b.at);
+        // a bot's seen counter is a position: keep it pointing before the first added message it has not read
+        const firstAt = Math.min(...add.map((m) => m.at));
+        const before = here.messages.findIndex((m) => m.at >= firstAt);
+        for (const k of Object.keys(here.seen)) if (before >= 0 && here.seen[k] > before) here.seen[k] = before;
+        save(roomFile(r.id), here);
+        out.messages += add.length;
+      } else out.kept++;
+      continue;
+    }
     // the bots' sessions live on the machine that made them: start fresh here, and send each bot the whole room
     // (seen 0) on its first turn, so it answers from the room's history
     else (save(roomFile(r.id), { ...r, busy: null, sessions: {}, seen: {} }), out.rooms++);
