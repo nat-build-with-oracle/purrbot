@@ -129,7 +129,8 @@ session (`~/.config/purrbot/discord/<repo>.json`).
 - Proxy, like `purrbot talk` (maw hey): when the oracle is open and idle in herdr in its folder, the message is
   typed into that pane, and its answer, read from that session's transcript (matched by the Discord message id),
   goes back to Discord. Nothing open, or busy: a one-time wake, an ad-hoc turn on the pool engine. `--adhoc` always
-  wakes. The status line says which (`-# live in herdr laris-co wQR:p6 · ...` or `-# one-time wake ...`), and the
+  wakes. `--stateless` is the test path with no open Claude Code: it never types into a pane and never resumes, so
+  every message is a fresh one-time turn (no session kept per chat). The status line says which (`-# live in herdr laris-co wQR:p6 · ...` or `-# one-time wake ...`), and the
   answer tags the person who wrote.
 - Who may talk: the channel plugin's own `~/.claude/channels/<repo>/access.json`, gated in the plugin's order:
   DM allowlist; a room by channel id or its thread's parent, else its guild; room `allowFrom`; `requireMention`

@@ -16,6 +16,7 @@
 //                                      = ask --live: an agent already open in herdr in that folder gets the message
 //                                      typed into its pane (maw hey), with your pane as the reply address; none open
 //                                      -> an ad-hoc ask as above. Busy -> ad-hoc too, unless --wait (until idle).
+//                                      --wait also waits for the answer (read from its transcript) and prints it.
 //                                      --new: always ad-hoc. Prints where it went: herdr session, pane, session id
 //                                      ad hoc, talk CONTINUES its last session in that folder (remembered in cli.json)
 //                                      on the warm pool engine: ~2 s a turn after the first; --new starts a fresh one
@@ -42,6 +43,7 @@
 //                                       Like talk: the oracle open + idle in herdr gets the message typed into its pane
 //                                       (maw hey) and its answer, read from that session's transcript, goes back to
 //                                       Discord; nothing open or busy -> a one-time wake (ad hoc). --adhoc: always wake.
+//                                       --stateless: always wake AND forget: a new session per message, no pane
 //                                       In Discord: "!new" starts a fresh session for that chat, "!where" says where it runs
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
@@ -739,8 +741,16 @@ if (cmd === "help" || flags.help) {
   if (flags.live && !flags.new && !flags.session && !flags.resume && !t.remote) {
     const sent = await talkLive(t.cwd, text, t.askWhere, t.name);
     if (sent) {
-      if (asJson) console.log(JSON.stringify({ ok: true, ...sent, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
-      process.exit(0);
+      // --wait: also wait for the answer, read from that session's transcript (the Discord bridge does the same), so a
+      // script or a pane without a reply address still gets it on stdout
+      let answer: { text: string; ms: number } | undefined;
+      if (flags.wait && sent.sent && !flags.dry) {
+        note(`· waiting for the answer in ${sent.herdr} ${sent.pane} (up to ${flags.minutes ?? 10} min)\n`);
+        answer = await liveAnswer(t.cwd, sent, text.slice(0, 80), (tool) => note(`· ${tool}\n`));
+        if (!asJson) console.log(answer.text || `(no answer written in ${Math.round(answer.ms / 1000)} s)`);
+      }
+      if (asJson) console.log(JSON.stringify({ ok: true, ...sent, reply: answer?.text, ms: answer?.ms, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
+      process.exit(answer && !answer.text ? 1 : 0);
     }
   }
   const r = await turn(t, text, await pickSession(t), asJson ? "none" : flags.ndjson ? "events" : "text");
@@ -976,7 +986,8 @@ if (cmd === "help" || flags.help) {
       (files.length ? `\nattachments:\n${files.join("\n")}` : "") +
       "\n\n---\nYour answer is posted into that Discord chat as it is, by the purrbot bridge: write for a phone (short, " +
       "bullets with air, no markdown tables, no # headers). Do not use a Discord reply tool; just answer.";
-    const pick: Pick = mem[chat] ? { sessionId: mem[chat], how: "continue discord chat" } : { how: "new session" };
+    // --stateless: no open Claude Code at all, and no memory: every message is a fresh one-time turn on the pool engine
+    const pick: Pick = !flags.stateless && mem[chat] ? { sessionId: mem[chat], how: "continue discord chat" } : { how: flags.stateless ? "stateless" : "new session" };
     const t0 = Date.now();
     const typing = setInterval(() => void m.channel.sendTyping().catch(() => {}), 8000);
     void m.channel.sendTyping().catch(() => {});
@@ -997,7 +1008,7 @@ if (cmd === "help" || flags.help) {
     try {
       // like purrbot talk (maw hey): Pulse open and idle in herdr -> the message is typed into its pane and its answer
       // is read back from that session's transcript; nothing open (or busy) -> a one-time wake, an ad-hoc turn
-      const live = !flags.adhoc && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
+      const live = !flags.adhoc && !flags.stateless && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
       let out: string;
       let session: string;
       let how: string;
@@ -1011,10 +1022,10 @@ if (cmd === "help" || flags.help) {
         const r = await turn({ ...t, askWhere: where }, where ? "Where are you running?" : prompt, pick, "none", undefined, (e) => {
           if (e.type === "phase" && e.phase === "tool" && e.tool) steps.push(e.tool), void show();
         });
-        if (r.session) remember(chat, r.session);
+        if (r.session && !flags.stateless) remember(chat, r.session);
         out = r.reply || (r.error ? `(error: ${r.error})` : "(no text)");
         session = r.session;
-        how = `one-time wake (${pick.sessionId ? "continued" : "new"} session)`;
+        how = flags.stateless ? "stateless one-time wake" : `one-time wake (${pick.sessionId ? "continued" : "new"} session)`;
       }
       const r = { session, subtype: how };
       const parts = chunks(out);
