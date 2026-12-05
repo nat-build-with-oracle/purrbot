@@ -39,6 +39,9 @@
 //                                       folder on the pool engine, one continuing session per chat (thread/channel/DM).
 //                                       Who may talk: the channel plugin's access.json (dmPolicy, allowFrom, groups,
 //                                       guilds, requireMention). Bot key from pass, never printed. Run it in a herdr pane.
+//                                       Like talk: the oracle open + idle in herdr gets the message typed into its pane
+//                                       (maw hey) and its answer, read from that session's transcript, goes back to
+//                                       Discord; nothing open or busy -> a one-time wake (ad hoc). --adhoc: always wake.
 //                                       In Discord: "!new" starts a fresh session for that chat, "!where" says where it runs
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
@@ -250,6 +253,64 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
   if (!asJson) console.log(`sent into ${a.hsession} ${a.pane} (${r.to ?? "herdr"}) · ${me ? `the answer comes back into pane ${me}` : "no reply address: read it with herdr pane read " + a.pane}`);
   note(`· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} herdr=${a.hsession} pane=${a.pane} session=${a.sessionId}\n`);
   return res;
+}
+
+// the answer of a live herdr session to what talkLive just typed in: read from its transcript (the jsonl grows as it
+// works), done when the pane is idle again and the last thing written is assistant text. Tool calls are reported on
+// the way. Up to --minutes (default 10).
+async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (name: string) => void): Promise<{ text: string; ms: number }> {
+  const file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${live.session}.jsonl`);
+  const { statSync, openSync, readSync, closeSync } = await import("node:fs");
+  const size = () => (existsSync(file) ? statSync(file).size : 0);
+  // talkLive sent already: the offset is a moment late, so step back to our own user line (it starts with "[from ")
+  let off = Math.max(0, size() - 200_000);
+  const t0 = Date.now();
+  const until = t0 + Number(flags.minutes ?? 10) * 60_000;
+  let text = "";
+  let started = false;
+  let quiet = 0;
+  const seenTools = new Set<string>();
+  while (Date.now() < until) {
+    await Bun.sleep(2000);
+    const end = size();
+    let lines: string[] = [];
+    if (end > off) {
+      const fd = openSync(file, "r");
+      const buf = Buffer.alloc(end - off);
+      readSync(fd, buf, 0, buf.length, off);
+      closeSync(fd);
+      const chunk = buf.toString("utf8");
+      const cut = chunk.lastIndexOf("\n");
+      if (cut >= 0) (lines = chunk.slice(0, cut).split("\n")), (off += Buffer.byteLength(chunk.slice(0, cut + 1)));
+    }
+    for (const l of lines) {
+      let e: any;
+      try {
+        e = JSON.parse(l);
+      } catch {
+        continue;
+      }
+      const content = e?.message?.content;
+      // our own message (it carries the Discord message id): from here on, what the agent writes is the answer
+      const has = (x: unknown) => String(x ?? "").includes(marker);
+      if (e.type === "user" && (typeof content === "string" ? has(content) : Array.isArray(content) && content.some((b: any) => b.type === "text" && has(b.text)))) {
+        (started = true), (text = "");
+        continue;
+      }
+      if (!started || e.type !== "assistant" || !Array.isArray(content)) continue;
+      for (const b of content) {
+        if (b.type === "tool_use" && !seenTools.has(b.id)) seenTools.add(b.id), onTool(b.name);
+        if (b.type === "text" && b.text?.trim()) text = b.text.trim();
+      }
+    }
+    const st = (await api<LiveAgent[]>("/api/herdr")).find((a) => a.pane === live.pane && a.hsession === live.herdr);
+    if (!st) break; // the pane closed
+    // done: idle again after it started on our message, with an answer written; two quiet polls in a row
+    if (started && IDLE.has(st.status) && text) {
+      if (++quiet >= 2) break;
+    } else quiet = 0;
+  }
+  return { text, ms: Date.now() - t0 };
 }
 
 // asked into a prompt (ask --where, and by default for an oracle found through maw): the answer ends with where it ran
@@ -876,7 +937,7 @@ if (cmd === "help" || flags.help) {
     if ((policy.requireMention ?? true) && !(await mentioned(m, a.mentionPatterns))) return null;
     return a.groups?.[m.channelId] ? "room" : parent && a.groups?.[parent] ? "thread" : "guild";
   };
-  const chunks = (x: string, n = 2000): string[] => {
+  const chunks = (x: string, n = 1960): string[] => {
     const out: string[] = [];
     let rest = x.trim() || "(no text)";
     while (rest.length > n) {
@@ -930,17 +991,37 @@ if (cmd === "help" || flags.help) {
     };
     note(`· ${new Date().toISOString().slice(11, 19)} ${kind} ${place} ${m.author.username}: ${text.slice(0, 80)} -> ${pick.sessionId ? pick.sessionId.slice(0, 8) : "new"}\n`);
     try {
-      const r = await turn({ ...t, askWhere: where }, where ? "Where are you running?" : prompt, pick, "none", undefined, (e) => {
-        if (e.type === "phase" && e.phase === "tool" && e.tool) steps.push(e.tool), void show();
-      });
-      if (r.session) remember(chat, r.session);
-      const out = r.reply || (r.error ? `(error: ${r.error})` : "(no text)");
+      // like purrbot talk (maw hey): Pulse open and idle in herdr -> the message is typed into its pane and its answer
+      // is read back from that session's transcript; nothing open (or busy) -> a one-time wake, an ad-hoc turn
+      const live = !flags.adhoc && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
+      let out: string;
+      let session: string;
+      let how: string;
+      if (live) {
+        how = `live in herdr ${live.herdr} ${live.pane}`;
+        steps.push(`live ${live.herdr} ${live.pane}`), void show();
+        const a = await liveAnswer(t.cwd, live, `message ${m.id}]`, (tool) => (steps.push(tool), void show()));
+        out = a.text || `(Pulse got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
+        session = live.session;
+      } else {
+        const r = await turn({ ...t, askWhere: where }, where ? "Where are you running?" : prompt, pick, "none", undefined, (e) => {
+          if (e.type === "phase" && e.phase === "tool" && e.tool) steps.push(e.tool), void show();
+        });
+        if (r.session) remember(chat, r.session);
+        out = r.reply || (r.error ? `(error: ${r.error})` : "(no text)");
+        session = r.session;
+        how = `one-time wake (${pick.sessionId ? "continued" : "new"} session)`;
+      }
+      const r = { session, subtype: how };
       const parts = chunks(out);
       for (let i = 0; i < parts.length; i++) {
-        const msg = i === 0 ? await m.reply({ content: parts[i], allowedMentions: { repliedUser: false, parse: [] } }) : await m.channel.send({ content: parts[i], allowedMentions: { parse: [] } });
+        // the first part tags the person who wrote (like the channel plugin): a phone pings, the answer is easy to find
+        const msg = i === 0
+          ? await m.reply({ content: `<@${m.author.id}> ${parts[i]}`, allowedMentions: { repliedUser: true, users: [m.author.id] } })
+          : await m.channel.send({ content: parts[i], allowedMentions: { parse: [] } });
         sent.add(msg.id);
       }
-      if (status) await status.edit(`-# ${steps.length} tools · ${((Date.now() - t0) / 1000).toFixed(0)} s · ${r.session.slice(0, 8)}`).catch(() => {});
+      if (status) await status.edit(`-# ${how} · ${steps.length} steps · ${((Date.now() - t0) / 1000).toFixed(0)} s · ${r.session.slice(0, 8)}`).catch(() => {});
       note(`  -> ${r.subtype ?? "?"} · ${((Date.now() - t0) / 1000).toFixed(1)} s · ${steps.length} tools · ${parts.length} message(s) · session ${r.session}\n`);
     } catch (err) {
       note(`  !! ${String((err as Error)?.message ?? err)}\n`);

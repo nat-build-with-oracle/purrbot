@@ -126,6 +126,11 @@ A bot on another machine (`machine:` in its workspace entry) answers through tha
 one turn in the oracle's folder on the pool engine, and each chat (thread, channel or DM) keeps one continuing
 session (`~/.config/purrbot/discord/<repo>.json`).
 
+- Proxy, like `purrbot talk` (maw hey): when the oracle is open and idle in herdr in its folder, the message is
+  typed into that pane, and its answer, read from that session's transcript (matched by the Discord message id),
+  goes back to Discord. Nothing open, or busy: a one-time wake, an ad-hoc turn on the pool engine. `--adhoc` always
+  wakes. The status line says which (`-# live in herdr laris-co wQR:p6 · ...` or `-# one-time wake ...`), and the
+  answer tags the person who wrote.
 - Who may talk: the channel plugin's own `~/.claude/channels/<repo>/access.json`, gated in the plugin's order:
   DM allowlist; a room by channel id or its thread's parent, else its guild; room `allowFrom`; `requireMention`
   (a real tag of this bot or a reply to it, never `@here`). `--state <dir>` picks another state folder.
