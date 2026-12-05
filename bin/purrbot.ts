@@ -274,6 +274,7 @@ async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (
   const until = t0 + Number(flags.minutes ?? 10) * 60_000;
   let text = "";
   let started = false;
+  let locked = false; // the answer is final: what came after it belongs to another turn
   let quiet = 0;
   const seenTools = new Set<string>();
   while (Date.now() < until) {
@@ -300,15 +301,30 @@ async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (
       // our own message (it carries the Discord message id): from here on, what the agent writes is the answer
       const has = (x: unknown) => String(x ?? "").includes(marker);
       if (e.type === "user" && (typeof content === "string" ? has(content) : Array.isArray(content) && content.some((b: any) => b.type === "text" && has(b.text)))) {
-        (started = true), (text = "");
+        (started = true), (text = ""), (locked = false);
         continue;
       }
-      if (!started || e.type !== "assistant" || !Array.isArray(content)) continue;
+      if (!started) continue;
+      // the turn ended: the Stop hook ran (an attachment with hookEvent "Stop", then system stop_hook_summary). What
+      // the agent writes after that is a new turn the hook asked for, not the answer. Without this, the design-check
+      // Stop hook in transcriber-oracle (2026-12-05) replaced the real answer with its findings report.
+      if (text && ((e.type === "system" && e.subtype === "stop_hook_summary") || (e.type === "attachment" && e.attachment?.hookEvent === "Stop"))) {
+        locked = true;
+        continue;
+      }
+      // likewise a later user line that is not a tool result (a queued message) starts a new turn
+      if (e.type === "user") {
+        const toolResult = Array.isArray(content) && content.some((b: any) => b.type === "tool_result");
+        if (!toolResult && text) locked = true;
+        continue;
+      }
+      if (locked || e.type !== "assistant" || !Array.isArray(content)) continue;
       for (const b of content) {
         if (b.type === "tool_use" && !seenTools.has(b.id)) seenTools.add(b.id), onTool(b.name);
         if (b.type === "text" && b.text?.trim()) text = b.text.trim();
       }
     }
+    if (locked) break; // answered; the agent went on into another turn (a hook), no need to wait for it
     const st = (await api<LiveAgent[]>("/api/herdr")).find((a) => a.pane === live.pane && a.hsession === live.herdr);
     if (!st) break; // the pane closed
     // done: idle again after it started on our message, with an answer written; two quiet polls in a row
