@@ -191,7 +191,10 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
     return false;
   }
   // the reply address: my herdr pane (maw hey style), else a purrbot turn; with neither, the answer stays in its pane
-  const me = process.env.HERDR_PANE_ID;
+  // only a pane with an agent in it can take "herdr agent prompt": a plain shell pane (a script, a human's terminal)
+  // would get the answer typed in as a command (proof run 2026-12-05, wQR:p3), so it is no reply address
+  const mine = process.env.HERDR_PANE_ID;
+  const me = mine && (await api<LiveAgent[]>("/api/herdr")).some((x) => x.pane === mine && x.hsession === (process.env.HERDR_SESSION || x.hsession)) ? mine : undefined;
   const from = process.env.PURRBOT_BOT_NAME || (me ? `${process.env.HERDR_SESSION ?? "default"} ${me}` : "purrbot CLI");
   const back = me
     ? `\nAnswer back with: herdr${process.env.HERDR_SESSION ? ` --session ${process.env.HERDR_SESSION}` : ""} agent prompt ${me} "[reply from ${name}] <your answer>"`
