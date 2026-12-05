@@ -25,9 +25,13 @@
 //                                       permission: the folder's own choice unless a flag says otherwise
 //   purrbot chat <bot|folder|oracle> [--new]   a terminal chat: continues the talk session on the warm pool engine,
 //                                       replies stream; /new /where /hey <text> /session /json /quit, Ctrl-C stops a reply
+//   --trace  under the hood as it happens: thinking, each tool (-> input, <- result + time), recall, cost
+//   --debug  --trace plus the server's own log of the turn: hooks, tools + MCP at init, the claude command that ran,
+//            rate limit, tokens in/cache/out and cost (--debug raw: every server line whole)
 //   output: normal = the reply on stdout, the plan and facts on stderr
 //           --json   = ONE object at the end: ok, mode (adhoc|live), target, how, session, engine, model, reply,
-//                      where {checked, reported}, ms, turns, ran, file (errors: {ok:false, error}); --verbose keeps stderr
+//                      where {checked, reported}, ms, turns, ran, file, steps (thinking + every tool call with input,
+//                      result, time), costUsd (errors: {ok:false, error}); --verbose keeps stderr
 //           --ndjson = every server event as it streams (the old --json of ask)
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
@@ -320,7 +324,65 @@ type TurnResult = {
   ran?: { engine?: string; dest?: string; model?: string; creds?: string[] } | null;
   file: string; where: { checked: Where; reported: Record<string, string> | null } | null;
   streamed?: boolean;
+  // what happened under the hood, in order: thinking, each tool call with its input, result and time
+  steps: Step[];
+  costUsd?: number;
 };
+type Step = { t: number; kind: "recall" | "thinking" | "tool"; name?: string; input?: unknown; ok?: boolean; result?: string; ms?: number; text?: string; hits?: number };
+
+// --trace: under the hood, printed as it happens (time since send, thinking, tool -> input, <- result)
+// --debug: --trace plus the server's own log for this turn (/api/debug: SDK messages, the proof, claude --debug lines)
+const C = (code: string) => (x: string) => (process.stdout.isTTY ? `\x1b[${code}m${x}\x1b[0m` : x);
+const dimC = C("2"), italC = C("2;3"), redC = C("31"), cyanC = C("36");
+const oneLine = (v: unknown, n = 160) => {
+  const x = (typeof v === "string" ? v : JSON.stringify(v)) ?? "";
+  return x.replace(/\s+/g, " ").slice(0, n) + (x.length > n ? "…" : "");
+};
+function toolInput(input: Record<string, unknown> | undefined): string {
+  if (!input) return "";
+  const pick = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.query ?? input.prompt ?? input.description;
+  return oneLine(pick ?? input, 200);
+}
+// one readable line per server log entry (the whole entry with --debug raw)
+function debugLine(kind: string, d: Record<string, any>): string {
+  if (kind === "claude.debug") return "\n    " + String(d).trim().split("\n").slice(-6).join("\n    ");
+  if (!d || typeof d !== "object") return oneLine(d, 300);
+  if (kind === "sdk.system.hook_started") return `${d.hook_name}`;
+  if (kind === "sdk.system.hook_response") return `${d.hook_name} -> ${d.outcome ?? d.exit_code ?? ""}`;
+  if (kind === "sdk.system.init") return `tools ${d.tools?.length ?? 0} · mcp ${(d.mcp_servers ?? []).map((m: any) => `${m.name}:${m.status}`).join(" ") || "none"} · permission ${d.permissionMode} · key ${d.apiKeySource}`;
+  if (kind === "sdk.system.status") return d.status ?? "";
+  if (kind === "sdk.rate_limit_event") return `${d.rate_limit_info?.status} (${d.rate_limit_info?.rateLimitType}${d.rate_limit_info?.utilization != null ? ` ${Math.round(d.rate_limit_info.utilization * 100)}%` : ""})`;
+  if (kind === "turn.proof") return oneLine(d.process ?? d, 300);
+  if (kind.startsWith("sdk.result")) {
+    const u = d.usage ?? {};
+    return `${d.stop_reason ?? ""} · api ${d.duration_api_ms} ms · tokens in ${u.input_tokens ?? 0} + cache read ${u.cache_read_input_tokens ?? 0} + cache write ${u.cache_creation_input_tokens ?? 0} · out ${u.output_tokens ?? 0} · $${Number(d.total_cost_usd ?? 0).toFixed(4)}`;
+  }
+  return oneLine(d, 220);
+}
+async function debugTail(session: string, base: string, write: (s: string) => void, signal: AbortSignal, prefix: () => string = () => "") {
+  const r = await fetch(`${base}/api/debug?session=${session}`, { signal }).catch(() => null);
+  if (!r?.body) return void write(dimC("  [debug] server log not reachable\n"));
+  const dec = new TextDecoder();
+  let buf = "";
+  try {
+    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+      buf += dec.decode(chunk, { stream: true });
+      const parts = buf.split("\n\n");
+      buf = parts.pop() ?? "";
+      for (const p of parts) {
+        const line = p.split("\n").find((l) => l.startsWith("data: "));
+        if (!line) continue;
+        const e = JSON.parse(line.slice(6)) as { t: number; session: string | null; kind: string; data: unknown };
+        if (e.session !== session) continue; // server-wide lines (other requests) are noise here
+        if (e.kind === "sdk.stream_event") continue; // the same deltas --trace already shows
+        // assistant/user messages are what --trace prints already; --debug raw keeps every line whole
+        if (flags.debug !== "raw" && (e.kind === "sdk.assistant" || e.kind === "sdk.user")) continue;
+        const d = flags.debug === "raw" ? oneLine(e.data, 2000) : debugLine(e.kind, e.data as Record<string, any>);
+        write(dimC(`${prefix()}  [server ${new Date(e.t).toISOString().slice(11, 23)}] ${e.kind.replace(/^sdk\./, "")} ${d}\n`));
+      }
+    }
+  } catch {}
+}
 async function turn(t: Target, text: string, pick: Pick, print: "text" | "events" | "none" | "chat", signal?: AbortSignal): Promise<TurnResult> {
   const { cwd, bot, ws } = t;
   // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
@@ -353,7 +415,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     ok: false, mode: "adhoc",
     target: { ref: t.ref, kind: t.kind, name: t.name, cwd, machine: bot?.machine ?? whereOf(cwd).machine },
     how: pick.how, session: pick.sessionId ?? "", engine: body.engine, model: body.model ?? null, auth: auth ?? null,
-    on: base === BASE ? "this machine" : base, reply: "", file: "", where: null,
+    on: base === BASE ? "this machine" : base, reply: "", file: "", where: null, steps: [],
   };
   if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${auth ?? "server default"} · on ${r.on}\n`);
   if (flags.dry) {
@@ -362,11 +424,54 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   }
   let streamed = "";
   let whole = "";
+  const t0 = Date.now();
+  const trace = Boolean(flags.trace || flags.debug) && (print === "text" || print === "chat");
+  // chat prints everything on stdout (one ordered screen); ask keeps stdout for the reply alone
+  const tw = (x: string) => void (print === "chat" ? process.stdout.write(x) : process.stderr.write(x));
+  const at = () => dimC(`[+${((Date.now() - t0) / 1000).toFixed(1)}s]`);
+  const nl = () => (streamed && !streamed.endsWith("\n") ? ((streamed += "\n"), "\n") : "");
+  const tools = new Map<string, Step>();
+  let thinkingStep: Step | null = null;
+  const dbg = new AbortController();
+  signal?.addEventListener("abort", () => dbg.abort());
   for await (const e of ndjson("/api/turn", body, base, signal)) {
     if (print === "events") console.log(JSON.stringify(e));
+    if (trace) {
+      if (e.type === "init") {
+        tw(`${at()} ${cyanC("init")} ${dimC(`session ${e.sessionId} · ${e.model ?? "?"} · claude code ${e.claudeCode ?? "?"} · ${e.cwd ?? cwd}`)}\n`);
+        if (flags.debug) void debugTail(e.sessionId, base, tw, dbg.signal, nl);
+      } else if (e.type === "recall") tw(`${at()} ${cyanC("recall")} ${dimC(`${e.hits.length} notes in ${e.ms} ms: ${e.hits.map((h: { where: string }) => h.where).slice(0, 4).join(", ")}`)}\n`);
+      else if (e.type === "phase" && e.phase === "thinking") tw(`${nl()}${at()} ${cyanC("thinking")}\n`);
+      else if (e.type === "thinking_delta" && e.text) tw(italC(e.text));
+      else if (e.type === "phase" && e.phase === "writing" && !streamed) tw(`${at()} ${cyanC("writing")}\n`);
+    }
+    if (e.type === "thinking_delta" && e.text) {
+      if (!thinkingStep) r.steps.push((thinkingStep = { t: Date.now() - t0, kind: "thinking", text: "" }));
+      thinkingStep.text += e.text;
+    }
+    if (e.type === "phase" && e.phase !== "thinking") thinkingStep = null;
+    if (e.type === "recall") r.steps.push({ t: Date.now() - t0, kind: "recall", hits: e.hits.length });
+    if (e.type === "assistant" || e.type === "user") {
+      for (const b of e.blocks) {
+        if (b.type === "tool_use") {
+          const st: Step = { t: Date.now() - t0, kind: "tool", name: b.name, input: b.input };
+          tools.set(b.id, st);
+          r.steps.push(st);
+          if (trace) tw(`${nl()}${at()} ${cyanC("-> " + b.name)} ${dimC(toolInput(b.input))}\n`);
+        } else if (b.type === "tool_result") {
+          const st = tools.get(b.toolUseId);
+          if (st) Object.assign(st, { ok: !b.isError, result: String(b.text ?? "").slice(0, 2000), ms: Date.now() - t0 - st.t });
+          if (trace) {
+            const lines = String(b.text ?? "").trim().split("\n");
+            const head = lines.slice(0, flags.debug ? 12 : 3).map((l) => "     " + l.slice(0, 160)).join("\n");
+            tw(`${at()} ${b.isError ? redC("<- " + (st?.name ?? "tool") + " error") : cyanC("<- " + (st?.name ?? "tool"))} ${dimC(`${st ? `${((st.ms ?? 0) / 1000).toFixed(1)} s · ` : ""}${lines.length} lines`)}\n${dimC(head)}\n`);
+          }
+        } else if (b.type === "thinking" && trace && !b.text) tw(dimC("     (thinking text not shown by this model)\n"));
+      }
+    }
     if (e.type === "init") {
       r.session = e.sessionId;
-      if (print === "text") note(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
+      if (print === "text" && !trace) note(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
     } else if (e.type === "recall") {
       if (print === "text") note(`· remembered ${e.hits.length} notes\n`);
     } else if (e.type === "delta") {
@@ -374,8 +479,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       if (print === "text" || print === "chat") process.stdout.write(e.text);
     } else if (e.type === "assistant") {
       for (const b of e.blocks) {
-        if (b.type === "tool_use" && print === "text") note(`\n· ${b.name}\n`);
-        if (b.type === "tool_use" && print === "chat") process.stdout.write(`${streamed && !streamed.endsWith("\n") ? "\n" : ""}${process.stdout.isTTY ? `\x1b[2m· ${b.name}\x1b[0m` : `· ${b.name}`}\n`), (streamed += "\n");
+        if (b.type === "tool_use" && print === "text" && !trace) note(`\n· ${b.name}\n`);
+        if (b.type === "tool_use" && print === "chat" && !trace) process.stdout.write(`${streamed && !streamed.endsWith("\n") ? "\n" : ""}${process.stdout.isTTY ? `\x1b[2m· ${b.name}\x1b[0m` : `· ${b.name}`}\n`), (streamed += "\n");
         // a message that never streamed (an API error such as a usage limit arrives whole): keep and print it
         if (b.type === "text" && b.text) {
           whole += (whole ? "\n\n" : "") + b.text;
@@ -384,7 +489,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       }
     } else if (e.type === "result") {
       const id = e.sessionId ?? r.session;
-      Object.assign(r, { ok: e.subtype === "success", session: id, subtype: e.subtype, turns: e.turns, ms: e.ms, denied: e.denied ?? [] });
+      Object.assign(r, { ok: e.subtype === "success", session: id, subtype: e.subtype, turns: e.turns, ms: e.ms, denied: e.denied ?? [], costUsd: e.costUsd });
+      if (trace) tw(`${nl()}${at()} ${cyanC("result")} ${dimC(`${e.subtype} · ${e.turns} turns · ${e.ms} ms${e.costUsd ? ` · $${Number(e.costUsd).toFixed(4)}` : ""}`)}\n`);
       if (flags.live && id) {
         const c = cfg();
         c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
@@ -400,6 +506,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       if (print === "text") die(e.message);
     }
   }
+  dbg.abort();
   r.reply = (streamed || whole).trim();
   r.streamed = Boolean(streamed);
   // the facts this CLI can check itself, next to what the AI reported (a peer's folder is on its own machine)
@@ -590,7 +697,9 @@ if (cmd === "help" || flags.help) {
     "/where          ask where it runs (machine, folder, worktree, branch, session) and check it here",
     "/hey <text>     type <text> into the agent open in herdr in this folder (maw hey), not this chat",
     "/session        session id, file, engine",
-    "/json           the last turn as JSON",
+    "/json           the last turn as JSON (steps: thinking, tools with input and result)",
+    "/trace          under the hood on/off: thinking, tool -> input, <- result, timing",
+    "/debug          /trace plus the server's own log for each turn",
     "/quit           leave (Ctrl-D too). Ctrl-C stops a running reply",
     "a line ending in \\ continues on the next line",
   ].join("\n");
@@ -658,7 +767,12 @@ if (cmd === "help" || flags.help) {
     if (c === "/help") console.log(help);
     else if (c === "/new") (pick = { how: "new session" }), console.log(dim("· the next line starts a new session"));
     else if (c === "/session") console.log(dim(pick.sessionId ? `${pick.sessionId} · ${join(homedir(), ".claude", "projects", t.cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${pick.sessionId}.jsonl`).replace(homedir(), "~")} · engine ${engine}` : "no session yet"));
-    else if (c === "/json") console.log(last ? JSON.stringify(last, null, 2) : dim("no turn yet"));
+    else if (c === "/trace" || c === "/debug") {
+      const on = !flags[c.slice(1)];
+      flags[c.slice(1)] = on;
+      if (!on && c === "/trace") delete flags.debug;
+      console.log(dim(`· ${c.slice(1)} ${on ? "on" : "off"}`));
+    } else if (c === "/json") console.log(last ? JSON.stringify(last, null, 2) : dim("no turn yet"));
     else if (c === "/where") await send("Where are you running?", true);
     else if (c === "/hey") {
       const sent = rest.length ? await talkLive(t.cwd, rest.join(" "), false, t.name) : null;

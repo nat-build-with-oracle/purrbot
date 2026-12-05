@@ -54,7 +54,16 @@ measured by the CLI; `reported` is parsed from the AI's own WHERE line. A `talk`
 prints `{ "ok": true, "mode": "live", "sent": true, "herdr": "...", "pane": "...", "session": "...", "replyTo": "..." }`.
 Any failure prints `{ "ok": false, "error": "..." }` and exits 1.
 
-`chat` is a terminal chat on the same session `talk` continues, on the warm pool engine. Commands: `/new`, `/where`,
+`steps` lists what happened under the hood, in order: `thinking` (its text, when the model shows it), `recall`, and
+each `tool` with `name`, `input`, `ok`, `result` (first 2000 characters) and `ms`. `costUsd` is the turn's cost.
+
+To watch it live instead: `--trace` prints, as they happen and timed from the send, `init` (session, model, Claude Code
+version), `thinking`, `-> Tool <input>`, `<- Tool <time, first lines of the result>`, `writing` and `result` (turns,
+ms, cost). In `ask` they go to stderr, so stdout stays the reply. `--debug` adds the server's own log of the turn:
+SessionStart hooks, tools and MCP servers at init (a failed MCP server shows here), the exact `claude` command,
+rate-limit status, and tokens in / cache read / cache write / out. `--debug raw` prints every server line whole.
+
+`chat` is a terminal chat on the same session `talk` continues, on the warm pool engine. Commands: `/trace`, `/debug` (toggle the views above), `/new`, `/where`,
 `/hey <text>` (types into the agent open in herdr), `/session`, `/json` (the last turn), `/quit`. Ctrl-C stops a
 running reply, clears a half-typed line, or leaves on an empty one. Piped input works: every line gets its answer.
 
