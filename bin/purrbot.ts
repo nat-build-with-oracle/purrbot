@@ -155,7 +155,30 @@ type Workspace = { id: string; name: string; bots: WsBot[] };
 
 // A bot is named by its id in the workspace, given as a folder path, or named as an oracle maw knows
 // (`maw locate`: "mycelium", "laris-co/drdo-oracle"; an ambiguous short name prints maw's choices).
-type Oracle = { name: string; org: string; repo: string; local_path: string };
+type Oracle = { name: string; org: string; repo: string; local_path: string; via?: string };
+// maw locate only knows registered oracles: one budded later, or living in another herdr session (viral, nsm...), is
+// missed ("praedaeng not found in 312 registered", 2026-12-05). Fallback: the agents open in herdr (every session),
+// then the ghq tree, matched on the folder name without "-oracle" and without separators ("sai samorn" =
+// sai-samorn-oracle). Two or more matches -> say which, never guess.
+const squash = (x: string) => x.toLowerCase().replace(/-oracle$/, "").replace(/[^a-z0-9]/g, "");
+async function findByName(ref: string): Promise<Oracle | null> {
+  const want = squash(ref.split("/").pop() ?? ref);
+  if (!want) return null;
+  const asOracle = (path: string, via: string): Oracle => {
+    const parts = path.split("/");
+    return { name: parts.at(-1)!.replace(/-oracle$/, ""), org: parts.at(-2) ?? "", repo: parts.at(-1)!, local_path: path, via };
+  };
+  const live = (await api<LiveAgent[]>("/api/herdr").catch(() => [] as LiveAgent[])).filter((a) => a.cwd && squash(a.cwd.split("/").pop()!) === want);
+  const liveDirs = [...new Set(live.map((a) => a.cwd!))];
+  if (liveDirs.length === 1) return asOracle(liveDirs[0], `found open in herdr ${live[0].hsession} ${live[0].pane}`);
+  if (liveDirs.length > 1) die(`"${ref}" matches several folders open in herdr: ${liveDirs.join(", ")}: give the path`);
+  const g = Bun.spawnSync(["ghq", "list", "-p"], { stdout: "pipe", stderr: "ignore" });
+  const dirs = g.stdout.toString().split("\n").filter((d) => d && squash(d.split("/").pop()!) === want);
+  if (dirs.length === 1) return asOracle(dirs[0], "found in the ghq tree");
+  if (dirs.length > 1) die(`"${ref}" matches several repos: ${dirs.join(", ")}: give the path`);
+  return null;
+}
+
 async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?: Workspace; oracle?: Oracle }> {
   const id = wsId();
   if (id !== "local") {
@@ -175,7 +198,9 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   const oracle = mawLocate(ref);
   if (oracle) return { cwd: oracle.local_path, oracle };
   if (existsSync(p)) return { cwd: p };
-  die(`no bot "${ref}" in workspace ${id}, no such folder, and maw does not know an oracle by that name`);
+  const found = await findByName(ref);
+  if (found) return { cwd: found.local_path, oracle: found };
+  die(`no bot "${ref}" in workspace ${id}, no such folder, maw does not know it, and no herdr pane or ghq repo matches`);
 }
 
 // maw's registry of oracles. null when maw is missing or the name is unknown; dies on an ambiguous name
@@ -359,7 +384,7 @@ async function target(ref: string): Promise<Target> {
   const kind = bot ? "workspace bot" : oracle ? "oracle" : "folder";
   // plan lines: every decision this command makes, so a surprising target, session or engine can be seen (--dry stops
   // before anything is sent)
-  note(`· plan: "${ref}" -> ${bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? `oracle ${oracle.org}/${oracle.repo} (maw locate)` : "folder"} -> ${cwd}${b?.machine ? ` on ${b.machine}` : ""}\n`);
+  note(`· plan: "${ref}" -> ${bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? `oracle ${oracle.org}/${oracle.repo} (${oracle.via ?? "maw locate"})` : "folder"} -> ${cwd}${b?.machine ? ` on ${b.machine}` : ""}\n`);
   // a bot on a peer: only this machine's herdr is seen, so it goes the ad-hoc way
   const remote = b?.machine ? !(await api<{ local: boolean }>(`/api/peer?machine=${encodeURIComponent(b.machine)}`)).local : false;
   return { ref, cwd, bot: b, ws, oracle, kind, name: bot?.name ?? oracle?.name ?? ref, askWhere: !flags["no-where"] && (Boolean(flags.where) || Boolean(oracle)), remote };
