@@ -23,6 +23,12 @@
 //                                      one claude -p turn, nothing opened; prints session id, file path, what ran
 //                                      --zai (Z.ai GLM) | --auth server|token:<n>|provider:<id> · --engine cli|pool|oneshot
 //                                       permission: the folder's own choice unless a flag says otherwise
+//   purrbot chat <bot|folder|oracle> [--new]   a terminal chat: continues the talk session on the warm pool engine,
+//                                       replies stream; /new /where /hey <text> /session /json /quit, Ctrl-C stops a reply
+//   output: normal = the reply on stdout, the plan and facts on stderr
+//           --json   = ONE object at the end: ok, mode (adhoc|live), target, how, session, engine, model, reply,
+//                      where {checked, reported}, ms, turns, ran, file (errors: {ok:false, error}); --verbose keeps stderr
+//           --ndjson = every server event as it streams (the old --json of ask)
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
@@ -97,8 +103,9 @@ async function api<T = unknown>(path: string, body?: unknown, method?: string, b
   return data as T;
 }
 
-async function* ndjson(path: string, body: unknown, base = BASE) {
-  const r = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+async function* ndjson(path: string, body: unknown, base = BASE, signal?: AbortSignal) {
+  const r = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }).catch(() => null);
+  if (!r && signal?.aborted) return;
   if (!r) die(`purrbot server is not answering at ${base}`);
   if (!r.ok || !r.body) die(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
   const dec = new TextDecoder();
@@ -112,9 +119,15 @@ async function* ndjson(path: string, body: unknown, base = BASE) {
 }
 
 function die(msg: string): never {
+  // --json: a script reads stdout, so the failure is a JSON object there too
+  if (asJson) console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
   console.error(`purrbot: ${msg}`);
   process.exit(1);
 }
+// progress and plan lines (stderr). --json is quiet unless --verbose: the final object carries the same facts
+const note = (s: string) => {
+  if (!asJson || flags.verbose) process.stderr.write(s);
+};
 const out = (v: unknown, pretty: () => void) => (asJson ? console.log(JSON.stringify(v, null, 2)) : pretty());
 
 type WsBot = { id: string; name: string; title?: string; cwd: string; model?: string; token?: string; soul?: string; aliases?: string[] };
@@ -164,7 +177,8 @@ function mawLocate(ref: string): Oracle | null {
 }
 
 // where a folder is, measured here: machine, folder, main checkout or worktree, branch (git, never guessed)
-function whereOf(cwd: string, machine?: string): { machine: string; folder: string; worktree: string; branch: string } {
+type Where = { machine: string; folder: string; worktree: string; branch: string };
+function whereOf(cwd: string, machine?: string): Where {
   const git = (...a: string[]) => Bun.spawnSync(["git", "-C", cwd, ...a], { stdout: "pipe", stderr: "pipe", timeout: 4000 }).stdout.toString().trim();
   const top = git("rev-parse", "--show-toplevel");
   const common = git("rev-parse", "--path-format=absolute", "--git-common-dir");
@@ -182,26 +196,27 @@ const base0 = (bot?: { machine?: string }) => bot?.machine ?? "local";
 
 type LiveAgent = { sessionId: string; pane: string; hsession: string; status: string; cwd?: string; title?: string };
 const IDLE = new Set(["idle", "done"]);
-// talk: find the agent open in herdr in this folder; idle -> type the message into its pane and return true.
-// none open, or busy without --wait -> false, and the caller asks ad hoc.
-async function talkLive(cwd: string, text: string, askWhere: boolean, name: string): Promise<boolean> {
+// talk: find the agent open in herdr in this folder; idle -> type the message into its pane and say where it went.
+// none open, or busy without --wait -> null, and the caller asks ad hoc.
+type LiveSent = { mode: "live"; sent: boolean; herdr: string; pane: string; session: string; status: string; replyTo: string | null; where: Where };
+async function talkLive(cwd: string, text: string, askWhere: boolean, name: string): Promise<LiveSent | null> {
   const here = (await api<LiveAgent[]>("/api/herdr")).filter((a) => a.cwd === cwd);
   if (!here.length) {
-    process.stderr.write(`· no agent open in herdr in ${cwd}: asking ad hoc\n`);
-    return false;
+    note(`· no agent open in herdr in ${cwd}: asking ad hoc\n`);
+    return null;
   }
   let a = here.find((x) => IDLE.has(x.status));
   if (!a && flags.wait) {
     const until = Date.now() + Number(flags.minutes ?? 10) * 60_000;
-    process.stderr.write(`· ${here.map((x) => `${x.hsession} ${x.pane}`).join(", ")} busy: waiting until idle (up to ${flags.minutes ?? 10} min)\n`);
+    note(`· ${here.map((x) => `${x.hsession} ${x.pane}`).join(", ")} busy: waiting until idle (up to ${flags.minutes ?? 10} min)\n`);
     while (!a && Date.now() < until) {
       await Bun.sleep(5000);
       a = (await api<LiveAgent[]>("/api/herdr")).filter((x) => x.cwd === cwd).find((x) => IDLE.has(x.status));
     }
   }
   if (!a) {
-    process.stderr.write(`· busy in herdr ${here.map((x) => `${x.hsession} ${x.pane} (${x.status})`).join(", ")}: asking ad hoc instead (--wait to wait for it)\n`);
-    return false;
+    note(`· busy in herdr ${here.map((x) => `${x.hsession} ${x.pane} (${x.status})`).join(", ")}: asking ad hoc instead (--wait to wait for it)\n`);
+    return null;
   }
   // the reply address: my herdr pane (maw hey style), else a purrbot turn; with neither, the answer stays in its pane
   // only a pane with an agent in it can take "herdr agent prompt": a plain shell pane (a script, a human's terminal)
@@ -213,15 +228,17 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
     ? `\nAnswer back with: herdr${process.env.HERDR_SESSION ? ` --session ${process.env.HERDR_SESSION}` : ""} agent prompt ${me} "[reply from ${name}] <your answer>"`
     : "";
   const where = askWhere ? WHERE_ASK.replace("End your reply", "End your answer") : "";
+  const w = whereOf(cwd);
+  const res: LiveSent = { mode: "live", sent: false, herdr: a.hsession, pane: a.pane, session: a.sessionId, status: a.status, replyTo: me ?? null, where: w };
   if (flags.dry) {
-    process.stderr.write(`· plan: open + ${a.status} in herdr ${a.hsession} ${a.pane} (session ${a.sessionId}) -> would type into that pane; reply address ${me ?? "none"}\n· dry run: nothing sent\n`);
-    return true;
+    note(`· plan: open + ${a.status} in herdr ${a.hsession} ${a.pane} (session ${a.sessionId}) -> would type into that pane; reply address ${me ?? "none"}\n· dry run: nothing sent\n`);
+    return res;
   }
   const r = await api<{ sent?: boolean; to?: string }>(`/api/sessions/${a.sessionId}/send`, { text: `[from ${from}] ${text}${back}${where}` });
-  const w = whereOf(cwd);
-  console.log(`sent into ${a.hsession} ${a.pane} (${r.to ?? "herdr"}) · ${me ? `the answer comes back into pane ${me}` : "no reply address: read it with herdr pane read " + a.pane}`);
-  process.stderr.write(`· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} herdr=${a.hsession} pane=${a.pane} session=${a.sessionId}\n`);
-  return true;
+  res.sent = r.sent !== false;
+  if (!asJson) console.log(`sent into ${a.hsession} ${a.pane} (${r.to ?? "herdr"}) · ${me ? `the answer comes back into pane ${me}` : "no reply address: read it with herdr pane read " + a.pane}`);
+  note(`· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} herdr=${a.hsession} pane=${a.pane} session=${a.sessionId}\n`);
+  return res;
 }
 
 // asked into a prompt (ask --where, and by default for an oracle found through maw): the answer ends with where it ran
@@ -229,6 +246,178 @@ const WHERE_ASK =
   "\n\n---\nEnd your reply with one line, measured by running commands, never guessed:\n" +
   "WHERE machine=<hostname -s> folder=<pwd> worktree=<git rev-parse --show-toplevel, or 'main checkout' when it is the main one> " +
   "branch=<git branch --show-current> session=<your Claude Code session id: $PURRBOT_SESSION if set, else the newest .jsonl name in ~/.claude/projects/<this folder with / as ->/, without .jsonl>";
+
+// the WHERE line the AI wrote (machine=.. folder=.. worktree=main checkout ..): values may hold spaces
+function parseWhere(text: string): Record<string, string> | null {
+  const line = text.split("\n").reverse().find((l) => /^\W*WHERE\s+\w+=/.test(l.trim()));
+  if (!line) return null;
+  const body = line.trim().replace(/^\W*WHERE\s+/, "").replace(/[`*]+$/, "");
+  const o: Record<string, string> = {};
+  for (const m of body.matchAll(/(\w+)=(.*?)(?=\s+\w+=|$)/g)) o[m[1]] = m[2].trim();
+  return o;
+}
+
+// ask, talk and chat share these three steps: resolve the target once, pick the session, run one turn
+type Target = { ref: string; cwd: string; bot?: WsBot & { machine?: string }; ws?: Workspace; oracle?: Oracle; kind: string; name: string; askWhere: boolean; remote: boolean };
+async function target(ref: string): Promise<Target> {
+  const { cwd, bot, ws, oracle } = await resolveBot(ref);
+  const b = bot as (WsBot & { machine?: string }) | undefined;
+  const kind = bot ? "workspace bot" : oracle ? "oracle" : "folder";
+  // plan lines: every decision this command makes, so a surprising target, session or engine can be seen (--dry stops
+  // before anything is sent)
+  note(`· plan: "${ref}" -> ${bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? `oracle ${oracle.org}/${oracle.repo} (maw locate)` : "folder"} -> ${cwd}${b?.machine ? ` on ${b.machine}` : ""}\n`);
+  // a bot on a peer: only this machine's herdr is seen, so it goes the ad-hoc way
+  const remote = b?.machine ? !(await api<{ local: boolean }>(`/api/peer?machine=${encodeURIComponent(b.machine)}`)).local : false;
+  return { ref, cwd, bot: b, ws, oracle, kind, name: bot?.name ?? oracle?.name ?? ref, askWhere: !flags["no-where"] && (Boolean(flags.where) || Boolean(oracle)), remote };
+}
+
+type Pick = { sessionId?: string; how: string };
+async function pickSession(t: Target): Promise<Pick> {
+  const { cwd, bot } = t;
+  // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
+  let sessionId = typeof flags.session === "string" ? flags.session : undefined;
+  let how = sessionId ? "resume (--session)" : "new session";
+  if (flags.resume && !sessionId) {
+    const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
+    sessionId = all.filter((x) => x.cwd === cwd).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
+    if (!sessionId) die(`no session yet in ${cwd}: drop --resume to start one`);
+    how = "resume newest (--resume)";
+  }
+  // talk/chat continue the session used last time in this folder (one conversation, warm in the pool), unless --new
+  if (flags.live && !sessionId && !flags.new && !flags.fresh) {
+    const last = cfg().talk?.[`${base0(bot)}|${cwd}`];
+    const file = last && join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${last}.jsonl`);
+    const open = last ? (await api<LiveAgent[]>("/api/herdr")).find((a) => a.sessionId === last) : undefined;
+    if (last && open) note(`· last talk session ${last.slice(0, 8)} is open in herdr ${open.hsession ?? "default"} ${open.pane} now: starting a new one\n`);
+    else if (last && (bot?.machine || (file && existsSync(file)))) (sessionId = last), (how = "continue talk session"), note(`· continuing session ${last} (--new for a fresh one)\n`);
+    // nothing remembered: resolve the folder's newest session and resume it (not one a herdr pane is writing)
+    if (!sessionId && !bot?.machine) {
+      const live = new Set((await api<LiveAgent[]>("/api/herdr")).map((a) => a.sessionId));
+      const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
+      const newest = all.filter((x) => x.cwd === cwd && !live.has(x.sessionId)).sort((a, b) => b.lastModified - a.lastModified)[0];
+      if (newest) {
+        sessionId = newest.sessionId;
+        how = "resume newest session in folder";
+        note(`· resuming the newest session in this folder: ${newest.sessionId} (${new Date(newest.lastModified).toISOString().slice(0, 16).replace("T", " ")} UTC; --new for a fresh one)\n`);
+      }
+    }
+  }
+  if (sessionId) {
+    const live = (await api<LiveAgent[]>("/api/herdr")).find((a) => a.sessionId === sessionId);
+    if (live) die(`session ${sessionId} is open in herdr ${live.hsession ?? "default"} ${live.pane}: two writers would split it. Use: purrbot hey ${t.ref} "..." (types into the pane), or ask without --resume`);
+  }
+  return { sessionId, how };
+}
+
+// one ad-hoc turn. print: "text" streams the reply to stdout and the facts to stderr (normal mode), "events" prints
+// every server event as one JSON line (--ndjson), "none" prints nothing (--json, chat prints its own). Returns the
+// final record either way: what --json prints.
+type TurnResult = {
+  ok: boolean; mode: "adhoc"; error?: string;
+  target: { ref: string; kind: string; name: string; cwd: string; machine: string };
+  how: string; session: string; engine: string; model: string | null; auth: string | null; on: string;
+  reply: string; subtype?: string; turns?: number; ms?: number; denied?: string[];
+  ran?: { engine?: string; dest?: string; model?: string; creds?: string[] } | null;
+  file: string; where: { checked: Where; reported: Record<string, string> | null } | null;
+  streamed?: boolean;
+};
+async function turn(t: Target, text: string, pick: Pick, print: "text" | "events" | "none" | "chat", signal?: AbortSignal): Promise<TurnResult> {
+  const { cwd, bot, ws } = t;
+  // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
+  const auth = flags.zai ? "provider:zai" : typeof flags.auth === "string" ? flags.auth : bot?.token ? `token:${bot.token}` : undefined;
+  const body = {
+    prompt: text + (t.askWhere ? WHERE_ASK : ""),
+    cwd,
+    sessionId: pick.sessionId,
+    model: flags.model === true ? undefined : ((flags.model as string | undefined) ?? (flags.zai ? undefined : bot?.model)),
+    auth,
+    // engine: claude -p unless asked (cli | pool | oneshot | omp)
+    // talk/chat: the pool engine keeps the process warm between turns of one session (2-3 s a turn instead of 7-12 s)
+    engine: typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
+    // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
+    ...(flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
+    ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
+  };
+  // a member that lives on another machine is asked on that machine, through its purrbot (never a copy of its
+  // folder here: hermes-oracle has a checkout on m5 too, and the first ask ran there, 2026-11-29)
+  let base = BASE;
+  if (bot?.machine && t.remote) {
+    const pe = await api<{ local: boolean; machine?: string; url?: string | null }>(`/api/peer?machine=${encodeURIComponent(bot.machine)}`);
+    if (!pe.url) die(`${bot.name} lives on ${bot.machine}, and no purrbot peer is set for it (PURRBOT_PEERS)`);
+    base = pe.url;
+    delete (body as { workspace?: string }).workspace;
+    delete (body as { bot?: string }).bot;
+    note(`· on ${bot.machine} (its purrbot ${base})\n`);
+  }
+  const r: TurnResult = {
+    ok: false, mode: "adhoc",
+    target: { ref: t.ref, kind: t.kind, name: t.name, cwd, machine: bot?.machine ?? whereOf(cwd).machine },
+    how: pick.how, session: pick.sessionId ?? "", engine: body.engine, model: body.model ?? null, auth: auth ?? null,
+    on: base === BASE ? "this machine" : base, reply: "", file: "", where: null,
+  };
+  if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${auth ?? "server default"} · on ${r.on}\n`);
+  if (flags.dry) {
+    note("· dry run: nothing sent\n");
+    return { ...r, ok: true };
+  }
+  let streamed = "";
+  let whole = "";
+  for await (const e of ndjson("/api/turn", body, base, signal)) {
+    if (print === "events") console.log(JSON.stringify(e));
+    if (e.type === "init") {
+      r.session = e.sessionId;
+      if (print === "text") note(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
+    } else if (e.type === "recall") {
+      if (print === "text") note(`· remembered ${e.hits.length} notes\n`);
+    } else if (e.type === "delta") {
+      streamed += e.text;
+      if (print === "text" || print === "chat") process.stdout.write(e.text);
+    } else if (e.type === "assistant") {
+      for (const b of e.blocks) {
+        if (b.type === "tool_use" && print === "text") note(`\n· ${b.name}\n`);
+        if (b.type === "tool_use" && print === "chat") process.stdout.write(`${streamed && !streamed.endsWith("\n") ? "\n" : ""}${process.stdout.isTTY ? `\x1b[2m· ${b.name}\x1b[0m` : `· ${b.name}`}\n`), (streamed += "\n");
+        // a message that never streamed (an API error such as a usage limit arrives whole): keep and print it
+        if (b.type === "text" && b.text) {
+          whole += (whole ? "\n\n" : "") + b.text;
+          if (!streamed && print === "text") process.stdout.write(b.text);
+        }
+      }
+    } else if (e.type === "result") {
+      const id = e.sessionId ?? r.session;
+      Object.assign(r, { ok: e.subtype === "success", session: id, subtype: e.subtype, turns: e.turns, ms: e.ms, denied: e.denied ?? [] });
+      if (flags.live && id) {
+        const c = cfg();
+        c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
+        mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
+        writeFileSync(CFG, JSON.stringify(c, null, 2));
+      }
+      // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
+      const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[] }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
+      r.ran = pr ? { engine: pr.engine, dest: pr.dest, model: pr.model, creds: pr.creds } : null;
+      r.file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`);
+    } else if (e.type === "error") {
+      r.error = e.message;
+      if (print === "text") die(e.message);
+    }
+  }
+  r.reply = (streamed || whole).trim();
+  r.streamed = Boolean(streamed);
+  // the facts this CLI can check itself, next to what the AI reported (a peer's folder is on its own machine)
+  if (t.askWhere) {
+    const checked = base === BASE ? whereOf(cwd) : { machine: bot?.machine ?? "?", folder: cwd, worktree: "?", branch: "?" };
+    r.where = { checked, reported: parseWhere(r.reply) };
+  }
+  if (print === "text" && r.subtype) {
+    const w = r.where?.checked;
+    if (w) note(`\n· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} session=${r.session}`);
+    note(
+      `\n· ${r.subtype} · ${r.turns} turns · ${Math.round((r.ms ?? 0) / 1000)} s${r.denied?.length ? ` · denied: ${r.denied.join(", ")}` : ""}` +
+        (r.ran ? `\n· ran: ${[r.ran.engine, r.ran.dest, r.ran.model, r.ran.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
+        `\n· session ${r.session}\n· file ${r.file.replace(homedir(), "~")}\n· continue: purrbot ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}\n`,
+    );
+  }
+  return r;
+}
 
 // maw's verbs, so muscle memory works here too (Nat 2026-11-29): hey / wake / stop / serve map onto purrbot's own.
 //   hey <bot> "<msg>"       = send <bot> "<msg>" --to main --no-reply   (fire and forget, like maw hey)
@@ -363,120 +552,124 @@ if (cmd === "help" || flags.help) {
   );
 } else if (cmd === "ask") {
   if (!pos[1] || !pos[2]) die('ask <bot-id|folder> "<message>"');
-  const { cwd, bot, ws, oracle } = await resolveBot(pos[1]);
-  // plan lines: every decision this command makes, so a surprising target, session or engine can be seen (--dry stops
-  // before anything is sent)
-  process.stderr.write(`· plan: "${pos[1]}" -> ${bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? `oracle ${oracle.org}/${oracle.repo} (maw locate)` : "folder"} -> ${cwd}${bot?.machine ? ` on ${bot.machine}` : ""}\n`);
-  const askWhere = !flags["no-where"] && (Boolean(flags.where) || Boolean(oracle));
+  const text = pos.slice(2).join(" ");
+  const t = await target(pos[1]);
   // --live (purrbot talk): a session already open in herdr in this folder hears it in its own pane (maw hey), not a
-  // second session beside it. Only this machine's herdr is seen; a bot on a peer goes the ad-hoc way below.
-  const remoteBot = bot?.machine ? !(await api<{ local: boolean }>(`/api/peer?machine=${encodeURIComponent(bot.machine)}`)).local : false;
-  if (flags.live && !flags.new && !flags.session && !flags.resume && !remoteBot) {
-    const sent = await talkLive(cwd, pos.slice(2).join(" "), askWhere, bot?.name ?? oracle?.name ?? pos[1]);
-    if (sent) process.exit(0);
-  }
-  // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
-  let sessionId = flags.session === true ? undefined : (flags.session as string | undefined);
-  if (flags.resume && !sessionId) {
-    const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
-    sessionId = all.filter((x) => x.cwd === cwd).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
-    if (!sessionId) die(`no session yet in ${cwd}: drop --resume to start one`);
-  }
-  // talk continues the session it used last time in this folder (one conversation, warm in the pool), unless --new
-  let continued = false;
-  let how = "";
-  if (flags.live && !sessionId && !flags.new && !flags.fresh) {
-    const last = cfg().talk?.[`${base0(bot)}|${cwd}`];
-    const file = last && join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${last}.jsonl`);
-    const open = last ? (await api<{ sessionId: string; pane: string; hsession?: string }[]>("/api/herdr")).find((a) => a.sessionId === last) : undefined;
-    if (last && open) process.stderr.write(`· last talk session ${last.slice(0, 8)} is open in herdr ${open.hsession ?? "default"} ${open.pane} now: starting a new one\n`);
-    else if (last && (bot?.machine || (file && existsSync(file)))) (sessionId = last), (continued = true), (how = "continue talk session");
-    if (continued) process.stderr.write(`· continuing session ${last} (talk --new for a fresh one)\n`);
-    // nothing remembered: resolve the folder's newest session and resume it (not one a herdr pane is writing)
-    if (!continued && !bot?.machine) {
-      const live = new Set((await api<{ sessionId: string }[]>("/api/herdr")).map((a) => a.sessionId));
-      const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
-      const newest = all.filter((x) => x.cwd === cwd && !live.has(x.sessionId)).sort((a, b) => b.lastModified - a.lastModified)[0];
-      if (newest) {
-        sessionId = newest.sessionId;
-        continued = true;
-        how = "resume newest session in folder";
-        process.stderr.write(`· resuming the newest session in this folder: ${newest.sessionId} (${new Date(newest.lastModified).toISOString().slice(0, 16).replace("T", " ")} UTC; talk --new for a fresh one)\n`);
-      }
+  // second session beside it
+  if (flags.live && !flags.new && !flags.session && !flags.resume && !t.remote) {
+    const sent = await talkLive(t.cwd, text, t.askWhere, t.name);
+    if (sent) {
+      if (asJson) console.log(JSON.stringify({ ok: true, ...sent, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
+      process.exit(0);
     }
   }
-  if (sessionId) {
-    const live = (await api<{ sessionId: string; pane: string; hsession?: string }[]>("/api/herdr")).find((a) => a.sessionId === sessionId);
-    if (live) die(`session ${sessionId} is open in herdr ${live.hsession ?? "default"} ${live.pane}: two writers would split it. Use: purrbot hey ${pos[1]} "..." (types into the pane), or ask without --resume`);
-  }
-  // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
-  const auth = flags.zai ? "provider:zai" : typeof flags.auth === "string" ? flags.auth : bot?.token ? `token:${bot.token}` : undefined;
-  const body = {
-    prompt: pos.slice(2).join(" ") + (askWhere ? WHERE_ASK : ""),
-    cwd,
-    sessionId,
-    model: flags.model === true ? undefined : (flags.model ?? (flags.zai ? undefined : bot?.model)),
-    auth,
-    // engine: claude -p unless asked (cli | pool | oneshot | omp)
-    // talk: the pool engine keeps the process warm between turns of one session (2-3 s a turn instead of 7-12 s)
-    engine: typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
-    // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
-    ...(flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
-    ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
+  const r = await turn(t, text, await pickSession(t), asJson ? "none" : flags.ndjson ? "events" : "text");
+  // --json: one object at the end (target, how, session, engine, reply, where checked + reported, timing)
+  if (asJson) console.log(JSON.stringify({ ...r, streamed: undefined, dry: Boolean(flags.dry) }, null, 2));
+  if (!r.ok && !flags.dry) process.exit(1);
+} else if (cmd === "chat") {
+  // a terminal chat with one bot, folder or oracle: the talk session continues (the same conversation talk uses),
+  // the pool engine keeps it warm, every reply streams. /hey types a line into the agent open in herdr instead.
+  if (!pos[1]) die("chat <bot|folder|oracle> [--new] [--engine pool|cli] [--model m]");
+  flags.live ??= true;
+  const t = await target(pos[1]);
+  t.askWhere = false; // /where asks for it on demand
+  let pick = await pickSession(t);
+  const dim = (x: string) => (process.stdout.isTTY ? `\x1b[2m${x}\x1b[0m` : x);
+  const bold = (x: string) => (process.stdout.isTTY ? `\x1b[1m${x}\x1b[0m` : x);
+  const engine = typeof flags.engine === "string" ? flags.engine : "pool";
+  console.log(dim(`purrbot chat · ${t.kind} ${t.name} · ${t.cwd}`));
+  console.log(dim(`${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${engine} · /help for commands`));
+  const { createInterface } = await import("node:readline");
+  const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: bold("you> "), historySize: 200 });
+  let running: AbortController | null = null;
+  let last: TurnResult | null = null;
+  let buf: string[] = [];
+  const help = [
+    "/new            start a fresh session (the next line opens it)",
+    "/where          ask where it runs (machine, folder, worktree, branch, session) and check it here",
+    "/hey <text>     type <text> into the agent open in herdr in this folder (maw hey), not this chat",
+    "/session        session id, file, engine",
+    "/json           the last turn as JSON",
+    "/quit           leave (Ctrl-D too). Ctrl-C stops a running reply",
+    "a line ending in \\ continues on the next line",
+  ].join("\n");
+  const send = async (text: string, where = false) => {
+    running = new AbortController();
+    const t0 = Date.now();
+    let said = false;
+    const tt = { ...t, askWhere: where };
+    try {
+      // print the stream here (not through turn's "text" mode): no plan lines between turns, tool names dim
+      const r = await turn(tt, text, pick, "chat", running.signal).catch((e) => {
+        if (running?.signal.aborted) return null;
+        throw e;
+      });
+      if (!r) return;
+      last = r;
+      if (r.session) pick = { sessionId: r.session, how: "continue talk session" };
+      said = Boolean(r.reply);
+      // the reply streamed already; a reply that came whole (an API error, a usage limit) prints now
+      if (r.streamed) process.stdout.write("\n");
+      else console.log(r.reply || dim(r.error ?? "(no text)"));
+      const w = r.where;
+      if (w) console.log(dim(`checked: machine=${w.checked.machine} worktree=${w.checked.worktree} branch=${w.checked.branch}${w.reported ? ` · reported session=${w.reported.session ?? "?"}` : " · no WHERE line in the reply"}`));
+      console.log(dim(`· ${((r.ms ?? Date.now() - t0) / 1000).toFixed(1)} s · ${r.turns ?? 0} turns · ${r.session.slice(0, 8)}${r.denied?.length ? ` · denied: ${r.denied.join(", ")}` : ""}`));
+    } finally {
+      if (!said && running?.signal.aborted) console.log(dim("· stopped"));
+      running = null;
+    }
   };
-  // a member that lives on another machine is asked on that machine, through its purrbot (never a copy of its
-  // folder here: hermes-oracle has a checkout on m5 too, and the first ask ran there, 2026-11-29)
-  let base = BASE;
-  if (bot?.machine) {
-    const pe = await api<{ local: boolean; machine?: string; url?: string | null }>(`/api/peer?machine=${encodeURIComponent(bot.machine)}`);
-    if (!pe.local) {
-      if (!pe.url) die(`${bot.name} lives on ${bot.machine}, and no purrbot peer is set for it (PURRBOT_PEERS)`);
-      base = pe.url;
-      delete (body as { workspace?: string }).workspace;
-      delete (body as { bot?: string }).bot;
-      process.stderr.write(`· on ${bot.machine} (its purrbot ${base})\n`);
+  let closed = false;
+  rl.on("close", () => (closed = true));
+  rl.on("SIGINT", async () => {
+    if (running) {
+      process.stdout.write(dim("\n· stopping\n"));
+      running.abort();
+      if (pick.sessionId) await api("/api/turn/stop", { sessionId: pick.sessionId }).catch(() => {});
+      return;
     }
-  }
-  let session = "";
-  let said = false;
-  process.stderr.write(
-    `· plan: ${sessionId ? `${how || "resume (--session/--resume)"} ${sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${auth ?? "server default"} · on ${base === BASE ? "this machine" : base}\n`,
-  );
-  if (flags.dry) {
-    process.stderr.write("· dry run: nothing sent\n");
-    process.exit(0);
-  }
-  for await (const e of ndjson("/api/turn", body, base)) {
-    if (asJson) console.log(JSON.stringify(e));
-    else if (e.type === "init") (session = e.sessionId), process.stderr.write(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
-    else if (e.type === "recall") process.stderr.write(`· remembered ${e.hits.length} notes\n`);
-    else if (e.type === "delta") (said = true), process.stdout.write(e.text);
-    else if (e.type === "assistant") {
-      for (const b of e.blocks) if (b.type === "tool_use") process.stderr.write(`\n· ${b.name}\n`);
-      // a message that never streamed (an API error such as a usage limit arrives whole): print it
-      if (!said) for (const b of e.blocks) if (b.type === "text" && b.text) process.stdout.write(b.text);
-    } else if (e.type === "result") {
-      const id = e.sessionId ?? session;
-      if (flags.live && id) {
-        const c = cfg();
-        c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
-        mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
-        writeFileSync(CFG, JSON.stringify(c, null, 2));
-      }
-      // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
-      const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[] }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
-      const file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`).replace(homedir(), "~");
-      // the facts this CLI can check itself, next to what the AI reported (a peer's folder is on its own machine)
-      const w = base === BASE ? whereOf(cwd) : { machine: bot?.machine ?? "?", folder: cwd, worktree: "?", branch: "?" };
-      if (askWhere) process.stderr.write(`\n· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} session=${id}`);
-      process.stderr.write(
-        `\n· ${e.subtype} · ${e.turns} turns · ${Math.round(e.ms / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}` +
-          (pr ? `\n· ran: ${[pr.engine, pr.dest, pr.model, pr.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
-          `\n· session ${id}\n· file ${file}\n· continue: purrbot ask ${pos[1]} "..." --session ${id}${flags.zai ? " --zai" : ""}\n`,
-      );
+    // at the prompt: Ctrl-C clears a half-typed line, on an empty line it leaves
+    const typed = (rl as unknown as { line: string }).line;
+    if (typed || buf.length) {
+      buf = [];
+      (rl as unknown as { line: string }).line = "";
+      process.stdout.write("\n");
+      rl.prompt();
+      return;
     }
-    else if (e.type === "error") die(e.message);
+    rl.close();
+  });
+  rl.prompt();
+  for await (const raw of rl) {
+    if (raw.endsWith("\\")) {
+      buf.push(raw.slice(0, -1));
+      process.stdout.write(dim("...  "));
+      continue;
+    }
+    const line = [...buf, raw].join("\n").trim();
+    buf = [];
+    if (!line) {
+      rl.prompt();
+      continue;
+    }
+    const [c, ...rest] = line.split(" ");
+    if (c === "/quit" || c === "/exit") break;
+    if (c === "/help") console.log(help);
+    else if (c === "/new") (pick = { how: "new session" }), console.log(dim("· the next line starts a new session"));
+    else if (c === "/session") console.log(dim(pick.sessionId ? `${pick.sessionId} · ${join(homedir(), ".claude", "projects", t.cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${pick.sessionId}.jsonl`).replace(homedir(), "~")} · engine ${engine}` : "no session yet"));
+    else if (c === "/json") console.log(last ? JSON.stringify(last, null, 2) : dim("no turn yet"));
+    else if (c === "/where") await send("Where are you running?", true);
+    else if (c === "/hey") {
+      const sent = rest.length ? await talkLive(t.cwd, rest.join(" "), false, t.name) : null;
+      if (!rest.length) console.log(dim("/hey <text>"));
+      else if (!sent) console.log(dim("· no idle agent open in herdr here: nothing typed"));
+    } else await send(line);
+    if (!closed) rl.prompt();
   }
+  // piped input (a script) ends here too, after every line it sent has been answered
+  console.log(dim(`\nbye · continue later: purrbot chat ${t.ref}${pick.sessionId ? ` (session ${pick.sessionId})` : ""}`));
+  process.exit(0);
 } else if (cmd === "stop") {
   if (!pos[1]) die("stop <session-id|bot>");
   // a session id, or a bot: every turn running in that bot's folder (maw stop <oracle>)

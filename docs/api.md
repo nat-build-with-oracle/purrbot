@@ -11,7 +11,9 @@ purrbot ws [ls] | ws new <name> | ws use <id> | ws show [id]
 purrbot bots [--ws <id>]
 purrbot add <folder> [--ws <id>] [--title "..."]
 purrbot sessions [--ws <id>] [--limit 20]
-purrbot ask <bot-id|folder> "<message>" [--ws <id>] [--session <id>] [--model <m>] [--edits] [--json]
+purrbot ask <bot-id|folder|oracle> "<message>" [--ws <id>] [--session <id>] [--model <m>] [--edits] [--json|--ndjson]
+purrbot talk <bot|folder|oracle> "<message>" [--wait] [--new] [--dry] [--json]
+purrbot chat <bot|folder|oracle> [--new] [--engine pool|cli]
 purrbot stop <session-id>
 purrbot herdr
 purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
@@ -22,7 +24,39 @@ purrbot open [session-id]
 ```
 
 `--ws` defaults to `purrbot ws use <id>` (stored in `~/.config/purrbot/cli.json`), else `local`.
-`--json` prints raw JSON (NDJSON for streams), for scripts and other agents.
+`--json` prints raw JSON, for scripts and other agents.
+
+`ask` and `talk` have three output modes:
+
+| mode | stdout | stderr |
+|---|---|---|
+| normal | the reply, streamed | plan, session, timing, file |
+| `--json` | one object when the turn ends | nothing (`--verbose` keeps it) |
+| `--ndjson` | every server event as it streams (the old `ask --json`) | plan lines |
+
+The `--json` object of an ad-hoc turn:
+
+```json
+{
+  "ok": true, "mode": "adhoc",
+  "target": { "ref": "neo", "kind": "oracle", "name": "neo", "cwd": "/opt/Code/github.com/laris-co/neo-oracle", "machine": "m5" },
+  "how": "continue talk session", "session": "5159fa75-...", "engine": "pool", "model": null, "auth": null, "on": "this machine",
+  "reply": "...", "subtype": "success", "turns": 1, "ms": 2745, "denied": [],
+  "ran": { "engine": "pool", "dest": "api.anthropic.com (Claude, default)", "model": "claude-opus-5-5", "creds": ["CLAUDE_CODE_OAUTH_TOKEN"] },
+  "file": "~/.claude/projects/.../5159fa75-....jsonl",
+  "where": { "checked": { "machine": "m5", "folder": "...", "worktree": "main checkout", "branch": "main" }, "reported": { "machine": "m5", "session": "..." } },
+  "dry": false
+}
+```
+
+`where` is `null` unless the WHERE line was asked for (`--where`, or any oracle found through maw). `checked` is
+measured by the CLI; `reported` is parsed from the AI's own WHERE line. A `talk` that went into an open herdr pane
+prints `{ "ok": true, "mode": "live", "sent": true, "herdr": "...", "pane": "...", "session": "...", "replyTo": "..." }`.
+Any failure prints `{ "ok": false, "error": "..." }` and exits 1.
+
+`chat` is a terminal chat on the same session `talk` continues, on the warm pool engine. Commands: `/new`, `/where`,
+`/hey <text>` (types into the agent open in herdr), `/session`, `/json` (the last turn), `/quit`. Ctrl-C stops a
+running reply, clears a half-typed line, or leaves on an empty one. Piped input works: every line gets its answer.
 
 ## HTTP
 
