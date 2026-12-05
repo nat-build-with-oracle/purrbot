@@ -12,6 +12,11 @@
 //                                      oracle = any name `maw locate` knows (mycelium, laris-co/drdo-oracle)
 //                                      --where: the reply ends with WHERE machine/folder/worktree/branch/session
 //                                      (on by default for an oracle found through maw; --no-where turns it off)
+//   purrbot talk <bot|folder|oracle> "<message>" [--wait] [--minutes 10] [--new]
+//                                      = ask --live: an agent already open in herdr in that folder gets the message
+//                                      typed into its pane (maw hey), with your pane as the reply address; none open
+//                                      -> an ad-hoc ask as above. Busy -> ad-hoc too, unless --wait (until idle).
+//                                      --new: always ad-hoc. Prints where it went: herdr session, pane, session id
 //                                      one claude -p turn, nothing opened; prints session id, file path, what ran
 //                                      --zai (Z.ai GLM) | --auth server|token:<n>|provider:<id> · --engine cli|pool|oneshot
 //                                       permission: the folder's own choice unless a flag says otherwise
@@ -162,6 +167,43 @@ function whereOf(cwd: string, machine?: string): { machine: string; folder: stri
   };
 }
 
+type LiveAgent = { sessionId: string; pane: string; hsession: string; status: string; cwd?: string; title?: string };
+const IDLE = new Set(["idle", "done"]);
+// talk: find the agent open in herdr in this folder; idle -> type the message into its pane and return true.
+// none open, or busy without --wait -> false, and the caller asks ad hoc.
+async function talkLive(cwd: string, text: string, askWhere: boolean, name: string): Promise<boolean> {
+  const here = (await api<LiveAgent[]>("/api/herdr")).filter((a) => a.cwd === cwd);
+  if (!here.length) {
+    process.stderr.write(`· no agent open in herdr in ${cwd}: asking ad hoc (a new session)\n`);
+    return false;
+  }
+  let a = here.find((x) => IDLE.has(x.status));
+  if (!a && flags.wait) {
+    const until = Date.now() + Number(flags.minutes ?? 10) * 60_000;
+    process.stderr.write(`· ${here.map((x) => `${x.hsession} ${x.pane}`).join(", ")} busy: waiting until idle (up to ${flags.minutes ?? 10} min)\n`);
+    while (!a && Date.now() < until) {
+      await Bun.sleep(5000);
+      a = (await api<LiveAgent[]>("/api/herdr")).filter((x) => x.cwd === cwd).find((x) => IDLE.has(x.status));
+    }
+  }
+  if (!a) {
+    process.stderr.write(`· busy in herdr ${here.map((x) => `${x.hsession} ${x.pane} (${x.status})`).join(", ")}: asking ad hoc instead (--wait to wait for it)\n`);
+    return false;
+  }
+  // the reply address: my herdr pane (maw hey style), else a purrbot turn; with neither, the answer stays in its pane
+  const me = process.env.HERDR_PANE_ID;
+  const from = process.env.PURRBOT_BOT_NAME || (me ? `${process.env.HERDR_SESSION ?? "default"} ${me}` : "purrbot CLI");
+  const back = me
+    ? `\nAnswer back with: herdr${process.env.HERDR_SESSION ? ` --session ${process.env.HERDR_SESSION}` : ""} agent prompt ${me} "[reply from ${name}] <your answer>"`
+    : "";
+  const where = askWhere ? WHERE_ASK.replace("End your reply", "End your answer") : "";
+  const r = await api<{ sent?: boolean; to?: string }>(`/api/sessions/${a.sessionId}/send`, { text: `[from ${from}] ${text}${back}${where}` });
+  const w = whereOf(cwd);
+  console.log(`sent into ${a.hsession} ${a.pane} (${r.to ?? "herdr"}) · ${me ? `the answer comes back into pane ${me}` : "no reply address: read it with herdr pane read " + a.pane}`);
+  process.stderr.write(`· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} herdr=${a.hsession} pane=${a.pane} session=${a.sessionId}\n`);
+  return true;
+}
+
 // asked into a prompt (ask --where, and by default for an oracle found through maw): the answer ends with where it ran
 const WHERE_ASK =
   "\n\n---\nEnd your reply with one line, measured by running commands, never guessed:\n" +
@@ -175,6 +217,7 @@ const WHERE_ASK =
 //   serve                   = status (purrbot IS the server: bun server.ts)
 const MAW_WAKE = "Wake up: read your soul (ψ/memory/resonance) and say in one line what you are ready to do.";
 if (pos[0] === "hey") (pos[0] = "send"), (flags["no-reply"] ??= true);
+else if (pos[0] === "talk") (pos[0] = "ask"), (flags.live ??= true);
 else if (pos[0] === "wake" && pos[1]) (pos[0] = "ask"), pos.splice(2, pos.length - 2, typeof flags.prompt === "string" ? flags.prompt : pos.slice(2).join(" ") || MAW_WAKE);
 else if (pos[0] === "serve") (pos[0] = "status"), process.stderr.write("purrbot is the server (bun server.ts); this is its status. maw's own: maw herdr serve\n");
 const cmd = pos[0] ?? "help";
@@ -303,6 +346,13 @@ if (cmd === "help" || flags.help) {
   const { cwd, bot, ws, oracle } = await resolveBot(pos[1]);
   if (oracle) process.stderr.write(`· oracle ${oracle.org}/${oracle.repo} (maw locate) -> ${cwd}\n`);
   const askWhere = !flags["no-where"] && (Boolean(flags.where) || Boolean(oracle));
+  // --live (purrbot talk): a session already open in herdr in this folder hears it in its own pane (maw hey), not a
+  // second session beside it. Only this machine's herdr is seen; a bot on a peer goes the ad-hoc way below.
+  const remoteBot = bot?.machine ? !(await api<{ local: boolean }>(`/api/peer?machine=${encodeURIComponent(bot.machine)}`)).local : false;
+  if (flags.live && !flags.new && !flags.session && !flags.resume && !remoteBot) {
+    const sent = await talkLive(cwd, pos.slice(2).join(" "), askWhere, bot?.name ?? oracle?.name ?? pos[1]);
+    if (sent) process.exit(0);
+  }
   // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
   let sessionId = flags.session === true ? undefined : (flags.session as string | undefined);
   if (flags.resume && !sessionId) {
