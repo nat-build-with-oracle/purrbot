@@ -17,6 +17,9 @@
 //                                      typed into its pane (maw hey), with your pane as the reply address; none open
 //                                      -> an ad-hoc ask as above. Busy -> ad-hoc too, unless --wait (until idle).
 //                                      --new: always ad-hoc. Prints where it went: herdr session, pane, session id
+//                                      ad hoc, talk CONTINUES its last session in that folder (remembered in cli.json)
+//                                      on the warm pool engine: ~2 s a turn after the first; --new starts a fresh one
+//                                      --dry: print the plan (target, herdr check, session, engine, model) and stop
 //                                      one claude -p turn, nothing opened; prints session id, file path, what ran
 //                                      --zai (Z.ai GLM) | --auth server|token:<n>|provider:<id> · --engine cli|pool|oneshot
 //                                       permission: the folder's own choice unless a flag says otherwise
@@ -56,7 +59,7 @@ import { join, resolve } from "node:path";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
 const CFG = join(homedir(), ".config", "purrbot", "cli.json");
-const cfg = (): { workspace?: string } => {
+const cfg = (): { workspace?: string; talk?: Record<string, string> } => {
   try {
     return JSON.parse(readFileSync(CFG, "utf8"));
   } catch {
@@ -128,10 +131,17 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
     const bot = ws.bots.find((b) => b.id === ref || b.cwd === resolve(ref) || [b.name, ...(b.aliases ?? [])].some((n) => n.toLowerCase() === low || n.toLowerCase().replace(/ oracle$/, "") === low));
     if (bot) return { cwd: bot.cwd, bot, ws };
   }
+  // an explicit path (/, ./, ../, ~) is a folder; a bare name is an oracle first, then a folder here. Folder-first sent
+  // "talk neo" run from /opt/tmp into /opt/tmp/neo, a scratch folder, not neo-oracle (2026-12-05)
+  const explicit = /^(\/|\.{1,2}(\/|$)|~(\/|$))/.test(ref);
   const p = resolve(ref.replace(/^~(?=\/|$)/, homedir()));
-  if (existsSync(p)) return { cwd: p };
+  if (explicit) {
+    if (existsSync(p)) return { cwd: p };
+    die(`no such folder: ${p}`);
+  }
   const oracle = mawLocate(ref);
   if (oracle) return { cwd: oracle.local_path, oracle };
+  if (existsSync(p)) return { cwd: p };
   die(`no bot "${ref}" in workspace ${id}, no such folder, and maw does not know an oracle by that name`);
 }
 
@@ -167,6 +177,9 @@ function whereOf(cwd: string, machine?: string): { machine: string; folder: stri
   };
 }
 
+// talk memory key: the machine the session lives on (a peer bot's sessions are on that peer), then the folder
+const base0 = (bot?: { machine?: string }) => bot?.machine ?? "local";
+
 type LiveAgent = { sessionId: string; pane: string; hsession: string; status: string; cwd?: string; title?: string };
 const IDLE = new Set(["idle", "done"]);
 // talk: find the agent open in herdr in this folder; idle -> type the message into its pane and return true.
@@ -174,7 +187,7 @@ const IDLE = new Set(["idle", "done"]);
 async function talkLive(cwd: string, text: string, askWhere: boolean, name: string): Promise<boolean> {
   const here = (await api<LiveAgent[]>("/api/herdr")).filter((a) => a.cwd === cwd);
   if (!here.length) {
-    process.stderr.write(`· no agent open in herdr in ${cwd}: asking ad hoc (a new session)\n`);
+    process.stderr.write(`· no agent open in herdr in ${cwd}: asking ad hoc\n`);
     return false;
   }
   let a = here.find((x) => IDLE.has(x.status));
@@ -200,6 +213,10 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
     ? `\nAnswer back with: herdr${process.env.HERDR_SESSION ? ` --session ${process.env.HERDR_SESSION}` : ""} agent prompt ${me} "[reply from ${name}] <your answer>"`
     : "";
   const where = askWhere ? WHERE_ASK.replace("End your reply", "End your answer") : "";
+  if (flags.dry) {
+    process.stderr.write(`· plan: open + ${a.status} in herdr ${a.hsession} ${a.pane} (session ${a.sessionId}) -> would type into that pane; reply address ${me ?? "none"}\n· dry run: nothing sent\n`);
+    return true;
+  }
   const r = await api<{ sent?: boolean; to?: string }>(`/api/sessions/${a.sessionId}/send`, { text: `[from ${from}] ${text}${back}${where}` });
   const w = whereOf(cwd);
   console.log(`sent into ${a.hsession} ${a.pane} (${r.to ?? "herdr"}) · ${me ? `the answer comes back into pane ${me}` : "no reply address: read it with herdr pane read " + a.pane}`);
@@ -347,7 +364,9 @@ if (cmd === "help" || flags.help) {
 } else if (cmd === "ask") {
   if (!pos[1] || !pos[2]) die('ask <bot-id|folder> "<message>"');
   const { cwd, bot, ws, oracle } = await resolveBot(pos[1]);
-  if (oracle) process.stderr.write(`· oracle ${oracle.org}/${oracle.repo} (maw locate) -> ${cwd}\n`);
+  // plan lines: every decision this command makes, so a surprising target, session or engine can be seen (--dry stops
+  // before anything is sent)
+  process.stderr.write(`· plan: "${pos[1]}" -> ${bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? `oracle ${oracle.org}/${oracle.repo} (maw locate)` : "folder"} -> ${cwd}${bot?.machine ? ` on ${bot.machine}` : ""}\n`);
   const askWhere = !flags["no-where"] && (Boolean(flags.where) || Boolean(oracle));
   // --live (purrbot talk): a session already open in herdr in this folder hears it in its own pane (maw hey), not a
   // second session beside it. Only this machine's herdr is seen; a bot on a peer goes the ad-hoc way below.
@@ -363,6 +382,29 @@ if (cmd === "help" || flags.help) {
     sessionId = all.filter((x) => x.cwd === cwd).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
     if (!sessionId) die(`no session yet in ${cwd}: drop --resume to start one`);
   }
+  // talk continues the session it used last time in this folder (one conversation, warm in the pool), unless --new
+  let continued = false;
+  let how = "";
+  if (flags.live && !sessionId && !flags.new && !flags.fresh) {
+    const last = cfg().talk?.[`${base0(bot)}|${cwd}`];
+    const file = last && join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${last}.jsonl`);
+    const open = last ? (await api<{ sessionId: string; pane: string; hsession?: string }[]>("/api/herdr")).find((a) => a.sessionId === last) : undefined;
+    if (last && open) process.stderr.write(`· last talk session ${last.slice(0, 8)} is open in herdr ${open.hsession ?? "default"} ${open.pane} now: starting a new one\n`);
+    else if (last && (bot?.machine || (file && existsSync(file)))) (sessionId = last), (continued = true), (how = "continue talk session");
+    if (continued) process.stderr.write(`· continuing session ${last} (talk --new for a fresh one)\n`);
+    // nothing remembered: resolve the folder's newest session and resume it (not one a herdr pane is writing)
+    if (!continued && !bot?.machine) {
+      const live = new Set((await api<{ sessionId: string }[]>("/api/herdr")).map((a) => a.sessionId));
+      const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
+      const newest = all.filter((x) => x.cwd === cwd && !live.has(x.sessionId)).sort((a, b) => b.lastModified - a.lastModified)[0];
+      if (newest) {
+        sessionId = newest.sessionId;
+        continued = true;
+        how = "resume newest session in folder";
+        process.stderr.write(`· resuming the newest session in this folder: ${newest.sessionId} (${new Date(newest.lastModified).toISOString().slice(0, 16).replace("T", " ")} UTC; talk --new for a fresh one)\n`);
+      }
+    }
+  }
   if (sessionId) {
     const live = (await api<{ sessionId: string; pane: string; hsession?: string }[]>("/api/herdr")).find((a) => a.sessionId === sessionId);
     if (live) die(`session ${sessionId} is open in herdr ${live.hsession ?? "default"} ${live.pane}: two writers would split it. Use: purrbot hey ${pos[1]} "..." (types into the pane), or ask without --resume`);
@@ -376,7 +418,8 @@ if (cmd === "help" || flags.help) {
     model: flags.model === true ? undefined : (flags.model ?? (flags.zai ? undefined : bot?.model)),
     auth,
     // engine: claude -p unless asked (cli | pool | oneshot | omp)
-    engine: typeof flags.engine === "string" ? flags.engine : "cli",
+    // talk: the pool engine keeps the process warm between turns of one session (2-3 s a turn instead of 7-12 s)
+    engine: typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
     ...(flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
@@ -396,6 +439,13 @@ if (cmd === "help" || flags.help) {
   }
   let session = "";
   let said = false;
+  process.stderr.write(
+    `· plan: ${sessionId ? `${how || "resume (--session/--resume)"} ${sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${auth ?? "server default"} · on ${base === BASE ? "this machine" : base}\n`,
+  );
+  if (flags.dry) {
+    process.stderr.write("· dry run: nothing sent\n");
+    process.exit(0);
+  }
   for await (const e of ndjson("/api/turn", body, base)) {
     if (asJson) console.log(JSON.stringify(e));
     else if (e.type === "init") (session = e.sessionId), process.stderr.write(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
@@ -407,6 +457,12 @@ if (cmd === "help" || flags.help) {
       if (!said) for (const b of e.blocks) if (b.type === "text" && b.text) process.stdout.write(b.text);
     } else if (e.type === "result") {
       const id = e.sessionId ?? session;
+      if (flags.live && id) {
+        const c = cfg();
+        c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
+        mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
+        writeFileSync(CFG, JSON.stringify(c, null, 2));
+      }
       // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
       const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[] }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
       const file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`).replace(homedir(), "~");
