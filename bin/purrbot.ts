@@ -8,7 +8,10 @@
 //   purrbot bots [--ws <id>]
 //   purrbot add <folder> [--ws <id>] [--title "..."]
 //   purrbot sessions [--ws <id>] [--limit 20]
-//   purrbot ask <bot-id|folder> "<message>" [--ws <id>] [--session <id>|--resume] [--model <m>] [--edits|--skip|--ask] [--json]
+//   purrbot ask <bot-id|folder|oracle> "<message>" [--ws <id>] [--session <id>|--resume] [--model <m>] [--edits|--skip|--ask] [--json]
+//                                      oracle = any name `maw locate` knows (mycelium, laris-co/drdo-oracle)
+//                                      --where: the reply ends with WHERE machine/folder/worktree/branch/session
+//                                      (on by default for an oracle found through maw; --no-where turns it off)
 //                                      one claude -p turn, nothing opened; prints session id, file path, what ran
 //                                      --zai (Z.ai GLM) | --auth server|token:<n>|provider:<id> · --engine cli|pool|oneshot
 //                                       permission: the folder's own choice unless a flag says otherwise
@@ -109,8 +112,10 @@ const out = (v: unknown, pretty: () => void) => (asJson ? console.log(JSON.strin
 type WsBot = { id: string; name: string; title?: string; cwd: string; model?: string; token?: string; soul?: string; aliases?: string[] };
 type Workspace = { id: string; name: string; bots: WsBot[] };
 
-// A bot is named by its id in the workspace, or given as a folder path.
-async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?: Workspace }> {
+// A bot is named by its id in the workspace, given as a folder path, or named as an oracle maw knows
+// (`maw locate`: "mycelium", "laris-co/drdo-oracle"; an ambiguous short name prints maw's choices).
+type Oracle = { name: string; org: string; repo: string; local_path: string };
+async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?: Workspace; oracle?: Oracle }> {
   const id = wsId();
   if (id !== "local") {
     const ws = await api<Workspace>(`/api/workspaces/${id}`);
@@ -119,9 +124,49 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
     if (bot) return { cwd: bot.cwd, bot, ws };
   }
   const p = resolve(ref.replace(/^~(?=\/|$)/, homedir()));
-  if (!existsSync(p)) die(`no bot "${ref}" in workspace ${id}, and no such folder`);
-  return { cwd: p };
+  if (existsSync(p)) return { cwd: p };
+  const oracle = mawLocate(ref);
+  if (oracle) return { cwd: oracle.local_path, oracle };
+  die(`no bot "${ref}" in workspace ${id}, no such folder, and maw does not know an oracle by that name`);
 }
+
+// maw's registry of oracles. null when maw is missing or the name is unknown; dies on an ambiguous name
+// (maw lists the full names to pick from) or when the oracle has no checkout on this machine.
+function mawLocate(ref: string): Oracle | null {
+  if (!Bun.which("maw") || /^[.~\/]/.test(ref)) return null;
+  const r = Bun.spawnSync(["maw", "locate", ref, "--json", "--no-remote"], { stdout: "pipe", stderr: "pipe", timeout: 8000 });
+  const err = (r.stderr.toString() + r.stdout.toString()).trim();
+  if (/matches \d+ oracles/.test(err)) die(err.replace(/^maw: /, ""));
+  if (r.exitCode !== 0) return null;
+  let o: Oracle;
+  try {
+    o = JSON.parse(r.stdout.toString());
+  } catch {
+    return null;
+  }
+  if (!o.local_path || !existsSync(o.local_path)) die(`oracle ${o.org}/${o.repo} has no checkout on this machine (maw says ${o.local_path || "none"})`);
+  return o;
+}
+
+// where a folder is, measured here: machine, folder, main checkout or worktree, branch (git, never guessed)
+function whereOf(cwd: string, machine?: string): { machine: string; folder: string; worktree: string; branch: string } {
+  const git = (...a: string[]) => Bun.spawnSync(["git", "-C", cwd, ...a], { stdout: "pipe", stderr: "pipe", timeout: 4000 }).stdout.toString().trim();
+  const top = git("rev-parse", "--show-toplevel");
+  const common = git("rev-parse", "--path-format=absolute", "--git-common-dir");
+  const main = common ? common.replace(/\/\.git$/, "") : "";
+  return {
+    machine: machine || Bun.spawnSync(["hostname", "-s"], { stdout: "pipe" }).stdout.toString().trim(),
+    folder: cwd,
+    worktree: !top ? "not a git repo" : top === main ? "main checkout" : top,
+    branch: git("branch", "--show-current") || (top ? "detached" : "-"),
+  };
+}
+
+// asked into a prompt (ask --where, and by default for an oracle found through maw): the answer ends with where it ran
+const WHERE_ASK =
+  "\n\n---\nEnd your reply with one line, measured by running commands, never guessed:\n" +
+  "WHERE machine=<hostname -s> folder=<pwd> worktree=<git rev-parse --show-toplevel, or 'main checkout' when it is the main one> " +
+  "branch=<git branch --show-current> session=<your Claude Code session id: $PURRBOT_SESSION if set, else the newest .jsonl name in ~/.claude/projects/<this folder with / as ->/, without .jsonl>";
 
 // maw's verbs, so muscle memory works here too (Nat 2026-11-29): hey / wake / stop / serve map onto purrbot's own.
 //   hey <bot> "<msg>"       = send <bot> "<msg>" --to main --no-reply   (fire and forget, like maw hey)
@@ -255,7 +300,9 @@ if (cmd === "help" || flags.help) {
   );
 } else if (cmd === "ask") {
   if (!pos[1] || !pos[2]) die('ask <bot-id|folder> "<message>"');
-  const { cwd, bot, ws } = await resolveBot(pos[1]);
+  const { cwd, bot, ws, oracle } = await resolveBot(pos[1]);
+  if (oracle) process.stderr.write(`· oracle ${oracle.org}/${oracle.repo} (maw locate) -> ${cwd}\n`);
+  const askWhere = !flags["no-where"] && (Boolean(flags.where) || Boolean(oracle));
   // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
   let sessionId = flags.session === true ? undefined : (flags.session as string | undefined);
   if (flags.resume && !sessionId) {
@@ -270,7 +317,7 @@ if (cmd === "help" || flags.help) {
   // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
   const auth = flags.zai ? "provider:zai" : typeof flags.auth === "string" ? flags.auth : bot?.token ? `token:${bot.token}` : undefined;
   const body = {
-    prompt: pos.slice(2).join(" "),
+    prompt: pos.slice(2).join(" ") + (askWhere ? WHERE_ASK : ""),
     cwd,
     sessionId,
     model: flags.model === true ? undefined : (flags.model ?? (flags.zai ? undefined : bot?.model)),
@@ -310,6 +357,9 @@ if (cmd === "help" || flags.help) {
       // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
       const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[] }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
       const file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`).replace(homedir(), "~");
+      // the facts this CLI can check itself, next to what the AI reported (a peer's folder is on its own machine)
+      const w = base === BASE ? whereOf(cwd) : { machine: bot?.machine ?? "?", folder: cwd, worktree: "?", branch: "?" };
+      if (askWhere) process.stderr.write(`\n· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} session=${id}`);
       process.stderr.write(
         `\n· ${e.subtype} · ${e.turns} turns · ${Math.round(e.ms / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}` +
           (pr ? `\n· ran: ${[pr.engine, pr.dest, pr.model, pr.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
