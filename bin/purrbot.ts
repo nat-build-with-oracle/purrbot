@@ -132,7 +132,11 @@ async function* ndjson(path: string, body: unknown, base = BASE, signal?: AbortS
   }
 }
 
+// a long-running body (purrbot discord) must outlive one failed call: there die() throws, and the message handler
+// answers with the error instead of the process exiting (the server restarting killed the bridge, 2026-12-05)
+let keepAlive = false;
 function die(msg: string): never {
+  if (keepAlive) throw new Error(msg);
   // --json: a script reads stdout, so the failure is a JSON object there too
   if (asJson) console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
   console.error(`purrbot: ${msg}`);
@@ -1032,7 +1036,7 @@ if (cmd === "help" || flags.help) {
   };
   client.on("messageCreate", async (m: any) => {
     if (m.author.bot || m.author.id === client.user?.id) return;
-    const kind = await gate(m).catch(() => null);
+    const kind = await gate(m).catch((err) => (note(`  !! gate: ${String(err?.message ?? err)}\n`), null));
     if (!kind) return;
     const prev = busy.get(m.channelId) ?? Promise.resolve();
     const next = prev.then(() => handle(m, kind));
@@ -1053,6 +1057,7 @@ if (cmd === "help" || flags.help) {
   });
   await client.login(token);
   token = "";
+  keepAlive = true;
   await new Promise(() => {}); // the gateway keeps the process alive
 } else if (cmd === "stop") {
   if (!pos[1]) die("stop <session-id|bot>");
