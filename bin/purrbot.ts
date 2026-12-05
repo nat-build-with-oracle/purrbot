@@ -33,6 +33,13 @@
 //                      where {checked, reported}, ms, turns, ran, file, steps (thinking + every tool call with input,
 //                      result, time), costUsd (errors: {ok:false, error}); --verbose keeps stderr
 //           --ndjson = every server event as it streams (the old --json of ask)
+//   purrbot discord <oracle|folder> [--token-pass discord/<repo>-token] [--state ~/.claude/channels/<repo>] [--dry]
+//                                       the oracle's Discord bot, answered by the purrbot engine (no claude --channels
+//                                       session): the gateway runs here, each allowed message is one turn in the oracle's
+//                                       folder on the pool engine, one continuing session per chat (thread/channel/DM).
+//                                       Who may talk: the channel plugin's access.json (dmPolicy, allowFrom, groups,
+//                                       guilds, requireMention). Bot key from pass, never printed. Run it in a herdr pane.
+//                                       In Discord: "!new" starts a fresh session for that chat, "!where" says where it runs
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
@@ -383,7 +390,7 @@ async function debugTail(session: string, base: string, write: (s: string) => vo
     }
   } catch {}
 }
-async function turn(t: Target, text: string, pick: Pick, print: "text" | "events" | "none" | "chat", signal?: AbortSignal): Promise<TurnResult> {
+async function turn(t: Target, text: string, pick: Pick, print: "text" | "events" | "none" | "chat", signal?: AbortSignal, onEvent?: (e: Record<string, any>) => void): Promise<TurnResult> {
   const { cwd, bot, ws } = t;
   // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
   const auth = flags.zai ? "provider:zai" : typeof flags.auth === "string" ? flags.auth : bot?.token ? `token:${bot.token}` : undefined;
@@ -436,6 +443,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   signal?.addEventListener("abort", () => dbg.abort());
   for await (const e of ndjson("/api/turn", body, base, signal)) {
     if (print === "events") console.log(JSON.stringify(e));
+    onEvent?.(e);
     if (trace) {
       if (e.type === "init") {
         tw(`${at()} ${cyanC("init")} ${dimC(`session ${e.sessionId} · ${e.model ?? "?"} · claude code ${e.claudeCode ?? "?"} · ${e.cwd ?? cwd}`)}\n`);
@@ -784,6 +792,187 @@ if (cmd === "help" || flags.help) {
   // piped input (a script) ends here too, after every line it sent has been answered
   console.log(dim(`\nbye · continue later: purrbot chat ${t.ref}${pick.sessionId ? ` (session ${pick.sessionId})` : ""}`));
   process.exit(0);
+} else if (cmd === "discord") {
+  // An oracle's Discord bot body, run by the purrbot engine instead of a claude --channels session. Learned from the
+  // channel plugin (claude-plugins-official/discord + the laris-co patches): same access.json, same gate (DM allowlist,
+  // a room by channel id or its thread's parent, else its guild; room allowFrom; requireMention = a real tag of this
+  // bot or a reply to it, never @here), ack reaction, 2000-character chunks, the first chunk replies to the message.
+  if (!pos[1]) die("discord <oracle|folder> [--token-pass <pass path>] [--state <channel state dir>]");
+  flags.live ??= true; // the pool engine, and talk's session memory key
+  const t = await target(pos[1]);
+  t.askWhere = false;
+  const repo = t.cwd.split("/").filter(Boolean).pop() ?? t.name;
+  const stateDir = typeof flags.state === "string" ? flags.state.replace(/^~(?=\/|$)/, homedir()) : join(homedir(), ".claude", "channels", repo);
+  const accessFile = join(stateDir, "access.json");
+  type Policy = { requireMention?: boolean; allowFrom?: string[] };
+  type Access = { dmPolicy?: string; allowFrom?: string[]; groups?: Record<string, Policy>; guilds?: Record<string, Policy>; mentionPatterns?: string[]; ackReaction?: string };
+  const access = (): Access => {
+    try {
+      return JSON.parse(readFileSync(accessFile, "utf8"));
+    } catch {
+      return { dmPolicy: "allowlist", allowFrom: [] };
+    }
+  };
+  if (!existsSync(accessFile)) note(`· no ${accessFile}: DMs only, and nobody is allowed until it exists\n`);
+  const a0 = access();
+  note(`· access ${accessFile}: dm ${a0.dmPolicy ?? "allowlist"} · allowFrom ${(a0.allowFrom ?? []).length} · rooms ${Object.keys(a0.groups ?? {}).length} · guilds ${Object.keys(a0.guilds ?? {}).length}\n`);
+  // the bot key: DISCORD_BOT_TOKEN, else pass (default discord/<repo>-token). Never printed, never written anywhere.
+  const passPath = typeof flags["token-pass"] === "string" ? flags["token-pass"] : `discord/${repo}-token`;
+  let token = process.env.DISCORD_BOT_TOKEN ?? "";
+  if (!token) {
+    const r = Bun.spawnSync(["pass", "show", passPath], { stdout: "pipe", stderr: "pipe" });
+    token = r.stdout.toString().split("\n")[0].trim();
+    if (!token) die(`no bot key: set DISCORD_BOT_TOKEN or put it in pass ${passPath} (--token-pass <path>)`);
+  }
+  note(`· bot key from ${process.env.DISCORD_BOT_TOKEN ? "DISCORD_BOT_TOKEN" : `pass ${passPath}`}\n`);
+  // one session per chat, kept across restarts: ~/.config/purrbot/discord/<repo>.json { chatId: sessionId }
+  const memFile = join(homedir(), ".config", "purrbot", "discord", `${repo}.json`);
+  const mem: Record<string, string> = (() => {
+    try {
+      return JSON.parse(readFileSync(memFile, "utf8"));
+    } catch {
+      return {};
+    }
+  })();
+  const remember = (chat: string, sid: string | undefined) => {
+    if (sid) mem[chat] = sid;
+    else delete mem[chat];
+    mkdirSync(join(homedir(), ".config", "purrbot", "discord"), { recursive: true });
+    writeFileSync(memFile, JSON.stringify(mem, null, 2));
+  };
+  const { Client, GatewayIntentBits, Partials, ChannelType } = await import("discord.js");
+  const client = new Client({
+    intents: [GatewayIntentBits.DirectMessages, GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+    partials: [Partials.Channel], // DMs arrive as partial channels: messageCreate never fires without this
+  });
+  const sent = new Set<string>(); // our own message ids: a reply to one of them counts as a tag
+  const mentioned = async (m: any, pats: string[] = []) => {
+    if (client.user && m.mentions.has(client.user, { ignoreEveryone: true })) return true;
+    const ref = m.reference?.messageId;
+    if (ref) {
+      if (sent.has(ref)) return true;
+      try {
+        if ((await m.fetchReference()).author.id === client.user?.id) return true;
+      } catch {}
+    }
+    return pats.some((p) => {
+      try {
+        return new RegExp(p, "i").test(m.content);
+      } catch {
+        return false;
+      }
+    });
+  };
+  // the gate, in the plugin's order. null = drop (silently, like the plugin)
+  const gate = async (m: any): Promise<string | null> => {
+    const a = access();
+    if (a.dmPolicy === "disabled") return null;
+    const who = m.author.id;
+    if (m.channel.type === ChannelType.DM) return (a.allowFrom ?? []).includes(who) ? "dm" : null;
+    const parent = m.channel.isThread?.() ? m.channel.parentId : null;
+    const policy = a.groups?.[m.channelId] ?? (parent ? a.groups?.[parent] : undefined) ?? (m.guildId ? a.guilds?.[m.guildId] : undefined);
+    if (!policy) return null;
+    if ((policy.allowFrom ?? []).length && !policy.allowFrom!.includes(who)) return null;
+    if ((policy.requireMention ?? true) && !(await mentioned(m, a.mentionPatterns))) return null;
+    return a.groups?.[m.channelId] ? "room" : parent && a.groups?.[parent] ? "thread" : "guild";
+  };
+  const chunks = (x: string, n = 2000): string[] => {
+    const out: string[] = [];
+    let rest = x.trim() || "(no text)";
+    while (rest.length > n) {
+      // cut at a paragraph, then a line, then a space; never inside the first half
+      let cut = rest.lastIndexOf("\n\n", n);
+      if (cut < n / 2) cut = rest.lastIndexOf("\n", n);
+      if (cut < n / 2) cut = rest.lastIndexOf(" ", n);
+      if (cut < n / 2) cut = n;
+      out.push(rest.slice(0, cut));
+      rest = rest.slice(cut).trimStart();
+    }
+    out.push(rest);
+    return out;
+  };
+  const busy = new Map<string, Promise<void>>(); // one turn at a time per chat; other chats run side by side
+  const handle = async (m: any, kind: string) => {
+    const chat = m.channelId;
+    const text = m.content.replace(new RegExp(`<@!?${client.user!.id}>`, "g"), "").trim();
+    const a = access();
+    if (a.ackReaction) void m.react(a.ackReaction).catch(() => {});
+    if (text === "!new") {
+      remember(chat, undefined);
+      void m.react("🆕").catch(() => {});
+      return;
+    }
+    const where = text === "!where";
+    const place = m.channel.type === ChannelType.DM ? "a DM" : `#${m.channel.name ?? chat}${m.guild ? ` in ${m.guild.name}` : ""}`;
+    const files = [...m.attachments.values()].map((x: any) => `${x.name} ${x.url}`);
+    const prompt =
+      `[Discord ${place} · ${m.author.globalName ?? m.author.username} (user ${m.author.id}) · message ${m.id}]\n` +
+      (where ? "Where are you running?" : text) +
+      (files.length ? `\nattachments:\n${files.join("\n")}` : "") +
+      "\n\n---\nYour answer is posted into that Discord chat as it is, by the purrbot bridge: write for a phone (short, " +
+      "bullets with air, no markdown tables, no # headers). Do not use a Discord reply tool; just answer.";
+    const pick: Pick = mem[chat] ? { sessionId: mem[chat], how: "continue discord chat" } : { how: "new session" };
+    const t0 = Date.now();
+    const typing = setInterval(() => void m.channel.sendTyping().catch(() => {}), 8000);
+    void m.channel.sendTyping().catch(() => {});
+    // a status line that grows as tools run, edited in place (one message, not one per tool)
+    let status: any = null;
+    const steps: string[] = [];
+    let last = 0;
+    const show = async () => {
+      if (Date.now() - last < 1500) return;
+      last = Date.now();
+      const body = `-# ${steps.slice(-6).join(" · ")}`;
+      try {
+        status = status ? await status.edit(body) : await m.channel.send({ content: body, allowedMentions: { parse: [] } });
+        if (status) sent.add(status.id);
+      } catch {}
+    };
+    note(`· ${new Date().toISOString().slice(11, 19)} ${kind} ${place} ${m.author.username}: ${text.slice(0, 80)} -> ${pick.sessionId ? pick.sessionId.slice(0, 8) : "new"}\n`);
+    try {
+      const r = await turn({ ...t, askWhere: where }, where ? "Where are you running?" : prompt, pick, "none", undefined, (e) => {
+        if (e.type === "phase" && e.phase === "tool" && e.tool) steps.push(e.tool), void show();
+      });
+      if (r.session) remember(chat, r.session);
+      const out = r.reply || (r.error ? `(error: ${r.error})` : "(no text)");
+      const parts = chunks(out);
+      for (let i = 0; i < parts.length; i++) {
+        const msg = i === 0 ? await m.reply({ content: parts[i], allowedMentions: { repliedUser: false, parse: [] } }) : await m.channel.send({ content: parts[i], allowedMentions: { parse: [] } });
+        sent.add(msg.id);
+      }
+      if (status) await status.edit(`-# ${steps.length} tools · ${((Date.now() - t0) / 1000).toFixed(0)} s · ${r.session.slice(0, 8)}`).catch(() => {});
+      note(`  -> ${r.subtype ?? "?"} · ${((Date.now() - t0) / 1000).toFixed(1)} s · ${steps.length} tools · ${parts.length} message(s) · session ${r.session}\n`);
+    } catch (err) {
+      note(`  !! ${String((err as Error)?.message ?? err)}\n`);
+      await m.reply({ content: `(purrbot bridge error: ${String((err as Error)?.message ?? err).slice(0, 300)})`, allowedMentions: { repliedUser: false } }).catch(() => {});
+    } finally {
+      clearInterval(typing);
+    }
+  };
+  client.on("messageCreate", async (m: any) => {
+    if (m.author.bot || m.author.id === client.user?.id) return;
+    const kind = await gate(m).catch(() => null);
+    if (!kind) return;
+    const prev = busy.get(m.channelId) ?? Promise.resolve();
+    const next = prev.then(() => handle(m, kind));
+    busy.set(m.channelId, next.catch(() => {}));
+  });
+  client.once("clientReady", () => {
+    console.log(`purrbot discord: ${client.user?.tag} (${client.user?.id}) answers for ${t.kind} ${t.name} · ${t.cwd} · engine ${typeof flags.engine === "string" ? flags.engine : "pool"}`);
+    console.log(`  in ${client.guilds.cache.size} servers · ${Object.keys(mem).length} chats remembered · Ctrl-C to stop`);
+  });
+  if (flags.dry) {
+    note("· dry run: not connecting\n");
+    process.exit(0);
+  }
+  process.on("SIGINT", () => {
+    note("\n· disconnecting\n");
+    client.destroy();
+    process.exit(0);
+  });
+  await client.login(token);
+  token = "";
+  await new Promise(() => {}); // the gateway keeps the process alive
 } else if (cmd === "stop") {
   if (!pos[1]) die("stop <session-id|bot>");
   // a session id, or a bot: every turn running in that bot's folder (maw stop <oracle>)

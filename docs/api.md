@@ -118,3 +118,20 @@ Plain JSON under `~/.config/purrbot`: `rooms/<id>.json`, `tasks.json`.
 | GET | `/api/data/export` | | workspaces, bots, rooms, tasks as one JSON download |
 
 A bot on another machine (`machine:` in its workspace entry) answers through that machine's purrbot (`PURRBOT_PEERS`).
+
+## Discord
+
+`purrbot discord <oracle|folder>` runs an oracle's Discord bot on the purrbot engine instead of a
+`claude --channels` session. The gateway connection lives in this process (discord.js). Each allowed message becomes
+one turn in the oracle's folder on the pool engine, and each chat (thread, channel or DM) keeps one continuing
+session (`~/.config/purrbot/discord/<repo>.json`).
+
+- Who may talk: the channel plugin's own `~/.claude/channels/<repo>/access.json`, gated in the plugin's order:
+  DM allowlist; a room by channel id or its thread's parent, else its guild; room `allowFrom`; `requireMention`
+  (a real tag of this bot or a reply to it, never `@here`). `--state <dir>` picks another state folder.
+- Bot key: `DISCORD_BOT_TOKEN`, else `pass show discord/<repo>-token` (`--token-pass <path>`). Never printed.
+- In Discord: the ack reaction from `access.json`, typing while it works, one status line edited as tools run
+  (`-# Bash · Read`), the answer in 2000-character chunks, the first replying to the message. `!new` starts a fresh
+  session for that chat; `!where` asks where it runs.
+- Only one body per bot: stop the oracle's `claude --channels` session (or its relay route) before running this,
+  or both answer.
