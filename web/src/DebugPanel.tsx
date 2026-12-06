@@ -1,6 +1,7 @@
 // Debug panel: what happens behind the page, live from /api/debug (server-sent events).
 import { Bug, ChevronRight, Pause, Play, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { apiUrl } from "./host";
 
 type Ev = { seq: number; t: number; session: string | null; kind: string; data: unknown };
 
@@ -120,7 +121,7 @@ export function DebugPanel({
 
   useEffect(() => {
     setEvents([]);
-    const es = new EventSource(`/api/debug${sessionId ? `?session=${sessionId}` : ""}`);
+    const es = new EventSource(apiUrl(`/api/debug${sessionId ? `?session=${sessionId}` : ""}`));
     es.onopen = () => setLive(true);
     es.onerror = () => setLive(false);
     es.onmessage = (m) => {

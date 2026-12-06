@@ -5,7 +5,10 @@ import "./styles.css";
 import { installTelemetry } from "./telemetry";
 import { WorkspaceProvider } from "./workspace";
 import { ContextMenuProvider } from "./ContextMenu";
+import { backend, hosted, installHostRouting } from "./host";
+import { ConnectPage } from "./ConnectPage";
 
+installHostRouting(); // first, so telemetry (wrapping it) logs the app's own /api paths
 installTelemetry();
 
 // After a rebuild the open page still points at the old chunk names; load the new build once instead of failing.
@@ -34,11 +37,17 @@ setInterval(async () => {
 }, 20_000);
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <WorkspaceProvider>
-      <ContextMenuProvider>
-        <App />
-      </ContextMenuProvider>
-    </WorkspaceProvider>
-  </StrictMode>,
+  hosted && !backend() ? (
+    <StrictMode>
+      <ConnectPage />
+    </StrictMode>
+  ) : (
+    <StrictMode>
+      <WorkspaceProvider>
+        <ContextMenuProvider>
+          <App />
+        </ContextMenuProvider>
+      </WorkspaceProvider>
+    </StrictMode>
+  ),
 );

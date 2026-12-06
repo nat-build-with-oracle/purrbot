@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import type { SessionInfo } from "./api";
 import { botKeyOf, groupByBot } from "./bots";
 import { Cat } from "./cat";
+import { apiUrl, backend } from "./host";
 
 export type Identity = { source: "repo" | "local" | null; name?: string; color?: string; iconUrl?: string };
 type Ctx = { ids: Record<string, Identity>; folders: Record<string, string>; refresh: () => void };
@@ -23,7 +24,7 @@ export function IdentityProvider({ sessions, extra = [], children }: { sessions:
     setFolders(Object.fromEntries(groups.map((g) => [g.key, g.folder])));
     fetch("/api/bots/identities", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(groups) })
       .then((r) => r.json())
-      .then(setIds)
+      .then((all: Record<string, Identity>) => setIds(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v?.iconUrl ? { ...v, iconUrl: apiUrl(v.iconUrl) } : v]))))
       .catch(() => {});
   }, [sessions, tick, extra.map((e) => e.key).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -58,6 +59,7 @@ function sampleTint(url: string): Promise<string | null> {
   if (!p) {
     p = new Promise((resolve) => {
       const img = new Image();
+      if (backend()) img.crossOrigin = "anonymous"; // a hosted page reads the pixels of another origin's icon
       img.onload = () => {
         try {
           const c = document.createElement("canvas");

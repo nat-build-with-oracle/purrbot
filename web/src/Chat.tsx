@@ -5,6 +5,7 @@ import { type Item, toolSummary } from "./transcript";
 import { markdown, shortPath } from "./util";
 import { zoom } from "./Lightbox";
 import { Picker } from "./ui";
+import { apiUrl } from "./host";
 
 const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
   const m = (models ?? []).find((x) => x.value === v);
@@ -74,8 +75,8 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
   if (item.kind === "thinking") return <Thinking text={item.text} live={item.live} latest={latest} />;
   if (item.kind === "image")
     return item.src ? (
-      <a href={item.src} onClick={(e) => (e.preventDefault(), zoom(item.src!, item.note))} className={`cursor-zoom-in ${item.mine ? "ml-auto" : ""}`}>
-        <img src={item.src} alt="" className="max-h-80 max-w-[min(480px,85%)] rounded-xl border border-line object-contain" />
+      <a href={apiUrl(item.src)} onClick={(e) => (e.preventDefault(), zoom(apiUrl(item.src!), item.note))} className={`cursor-zoom-in ${item.mine ? "ml-auto" : ""}`}>
+        <img src={apiUrl(item.src)} alt="" className="max-h-80 max-w-[min(480px,85%)] rounded-xl border border-line object-contain" />
       </a>
     ) : (
       <div className={`text-[12.5px] text-faint ${item.mine ? "ml-auto" : ""}`}>[{item.note ?? "image"}]</div>
@@ -100,7 +101,7 @@ function LocalImages({ text }: { text: string }) {
   return (
     <div className="mt-3 flex flex-wrap gap-2">
       {shown.map((p) => {
-        const src = `/api/file?path=${encodeURIComponent(p)}`;
+        const src = apiUrl(`/api/file?path=${encodeURIComponent(p)}`);
         return (
           <a key={p} href={src} onClick={(e) => (e.preventDefault(), zoom(src, p))} title={p} className="group block cursor-zoom-in overflow-hidden rounded-xl border border-line bg-side">
             <img src={src} alt={p} onError={() => setBroken((b) => new Set(b).add(p))} className="max-h-56 max-w-[min(360px,80vw)] object-contain transition-transform duration-200 group-hover:scale-[1.02]" />
@@ -250,7 +251,7 @@ function Tool({ item, latest = false }: { item: Extract<Item, { kind: "tool" }>;
   const peekText = pending ? toolSummary(item.name, item.input) : (item.result || "(no output)");
   const peekRef = useFollow(peekText, peek && open);
   const readPath = item.name === "Read" ? String((item.input as { file_path?: string } | undefined)?.file_path ?? "") : "";
-  const readImage = readPath && /\.(png|jpe?g|gif|webp)$/i.test(readPath) && !item.isError ? { path: readPath, src: `/api/file?path=${encodeURIComponent(readPath)}` } : null;
+  const readImage = readPath && /\.(png|jpe?g|gif|webp)$/i.test(readPath) && !item.isError ? { path: readPath, src: apiUrl(`/api/file?path=${encodeURIComponent(readPath)}`) } : null;
   return (
     <div className="tool-row rounded-xl border border-line bg-bg text-[13px]">
       <button
@@ -289,7 +290,7 @@ function Tool({ item, latest = false }: { item: Extract<Item, { kind: "tool" }>;
           {item.images && item.images.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {item.images.map((src, i) => (
-                <img key={i} src={src} alt="" onClick={() => zoom(src)} className="max-h-56 cursor-zoom-in rounded-lg border border-line object-contain" />
+                <img key={i} src={apiUrl(src)} alt="" onClick={() => zoom(apiUrl(src))} className="max-h-56 cursor-zoom-in rounded-lg border border-line object-contain" />
               ))}
             </div>
           )}

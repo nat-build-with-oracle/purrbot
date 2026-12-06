@@ -10,6 +10,7 @@ import { NavItem, PinButton, Segmented, ArchiveButton } from "./ui";
 import { useWorkspace, WorkspaceSwitcher, WorkspaceTree } from "./workspace";
 import { BotAvatar } from "./identity";
 import { moveFromHerdr } from "./api";
+import { backendLabel, hosted, setBackend } from "./host";
 
 export function Sidebar({
   wsActiveBot = null,
@@ -257,10 +258,16 @@ export function Sidebar({
       <footer className="flex shrink-0 items-center gap-2 border-t border-line py-2.5 pr-3 pl-5 text-[12px] text-faint">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 font-medium text-soft">
-            <span className="size-2 rounded-full bg-[#4cae6a]" /> Local on this computer
+            <span className="size-2 rounded-full bg-[#4cae6a]" /> {hosted ? "Connected" : "Local on this computer"}
+            {/* a hosted copy (a/b/c.buildwithoracle.com) talks to the machine picked with ?host= */}
+            {hosted && (
+              <button type="button" onClick={() => (setBackend(null), location.reload())} className="font-normal text-faint underline-offset-2 hover:text-ink hover:underline">
+                Change machine
+              </button>
+            )}
           </p>
           <p className="mt-0.5 truncate font-mono" title={gateway ? `Server default: ${gateway}. Turns with "Server env" go there; a Claude token or a folder with its own Claude login goes to Claude.` : "Claude Code login on this computer"}>
-            {location.host}
+            {backendLabel()}
             {gateway ? ` · default ${gateway.includes("z.ai") ? "Z.ai" : gateway}` : " · Claude"}
           </p>
         </div>

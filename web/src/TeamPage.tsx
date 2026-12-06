@@ -5,7 +5,7 @@
 //   Open   wake it in its herdr session (its sleep card when it has one, else claude --resume <newest>)
 //   Close  put it to sleep (herdr-sleep: transcript kept, a wake card written)
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileCode, GitCommitHorizontal, MessagesSquare, Moon, Power, RefreshCw, SquareTerminal, UserPlus } from "lucide-react";
+import { FileArchive, FileCode, GitCommitHorizontal, MessagesSquare, Moon, Power, RefreshCw, SquareTerminal, UserPlus } from "lucide-react";
 import { BotAvatar, useTint } from "./identity";
 import { Crown } from "lucide-react";
 import { WhereLine } from "./ui";
@@ -13,6 +13,7 @@ import { GithubLink } from "./github";
 import { showHerdr, type WsBot } from "./api";
 import { useWorkspace } from "./workspace";
 import { shortPath } from "./util";
+import { apiUrl } from "./host";
 
 type Live = { git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null; bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string };
 
@@ -191,9 +192,9 @@ function AddMember({ wsId, onDone, prefill }: { wsId: string; onDone: (s: string
       <p className="text-[15px] font-semibold">Add a member to the charter</p>
       <p className="mt-1 text-[12.5px] text-faint">Written as a git commit on a new branch of the charter repo. Nothing is pushed: push it or open a PR to share it.</p>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {field("name", "Name", "mali-oracle")}
-        {field("role", "Role", "barista, answers the shop chat")}
-        {field("body", "Folder (body)", "/opt/Code/github.com/org/mali-oracle")}
+        {field("name", "Name", "demo-shop-oracle")}
+        {field("role", "Role", "answers the shop chat")}
+        {field("body", "Folder (body)", "~/Code/github.com/org/demo-shop-oracle")}
         {field("machine", "Machine", "m5")}
         {field("token", "Claude token name", "t2")}
       </div>
@@ -361,10 +362,14 @@ function AlsoHere({ session, memberDirs, onAdd }: { session: string | null; memb
   );
 }
 
+// text, or (a team file that is not text, like an OpenBot import .zip) its kind, size and a download link
+type CharterFile = { path: string; text?: string; kind?: string; size?: number; download?: string };
+const bytes = (n = 0) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+
 // The charter as it is (Nat 2026-11-29: "it should have team charter file display yaml?"): the team file and each
 // member's config.yaml, read-only, straight from the charter repo with its HEAD commit. Edits go through git (or Add member).
 export function CharterFiles({ wsId, defaultOpen = false, mark }: { wsId: string; defaultOpen?: boolean; mark?: string }) {
-  const [d, setD] = useState<{ repo: string; head: string; files: { path: string; text: string }[] } | null>(null);
+  const [d, setD] = useState<{ repo: string; head: string; files: CharterFile[] } | null>(null);
   const [open, setOpen] = useState(defaultOpen);
   const box = useRef<HTMLDivElement>(null);
   // the YAML button in the Team header opens it and scrolls here
@@ -404,7 +409,20 @@ export function CharterFiles({ wsId, defaultOpen = false, mark }: { wsId: string
               </button>
             ))}
           </div>
-          <pre className="max-h-[420px] overflow-auto px-4 py-3 font-mono text-[12px] leading-[1.55] text-soft">{d.files[sel]?.text ?? ""}</pre>
+          {d.files[sel]?.download ? (
+            <div className="flex flex-wrap items-center gap-3 px-4 py-4 text-[13px] text-soft">
+              <FileArchive size={16} className="text-faint" />
+              <span>
+                {d.files[sel].kind} file · {bytes(d.files[sel].size)}
+              </span>
+              <a href={apiUrl(d.files[sel].download!)} download className="rounded-lg border border-line px-2.5 py-1 text-[12.5px] text-ink hover:bg-raise">
+                Download
+              </a>
+              <span className="text-[12px] text-faint">Not text, so it is not shown here.</span>
+            </div>
+          ) : (
+            <pre className="max-h-[420px] overflow-auto px-4 py-3 font-mono text-[12px] leading-[1.55] text-soft">{d.files[sel]?.text ?? ""}</pre>
+          )}
         </div>
       )}
     </div>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Copy, Download, HardDrive, Upload } from "lucide-react";
 import { copyText } from "./util";
+import { apiUrl } from "./host";
 
 type Row = { what: string; path: string; files: number; bytes: number };
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b > 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
@@ -36,7 +37,7 @@ export function DataPage() {
         ))}
         {!rows && <div className="px-4 py-3 text-[13px] text-faint">reading…</div>}
       </div>
-      <a href="/api/data/export" className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-[13.5px] text-bg">
+      <a href={apiUrl("/api/data/export")} className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-[13.5px] text-bg">
         <Download size={14} /> Download workspaces, bots, rooms and tasks (JSON)
       </a>
       <label className="ml-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-4 py-2 text-[13.5px] hover:bg-raise">

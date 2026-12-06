@@ -4,6 +4,7 @@ import { FitAddon, init, Terminal } from "ghostty-web";
 import { Power, RotateCcw, TerminalSquare } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { report } from "./telemetry";
+import { wsUrl } from "./host";
 
 type Status =
   | { s: "connecting" }
@@ -106,8 +107,7 @@ export function TerminalView({
         q.set("workspace", workspace);
         q.set("bot", bot);
       }
-      const proto = location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${proto}://${location.host}/api/term?${q}`);
+      const ws = new WebSocket(wsUrl(`/api/term?${q}`));
       ws.binaryType = "arraybuffer";
       sock.current = ws;
       setStatus({ s: "connecting" });

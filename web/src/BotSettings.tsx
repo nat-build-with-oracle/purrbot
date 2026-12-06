@@ -62,7 +62,7 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
             <input
               className={field}
               value={form.aliases}
-              placeholder="e.g. Mali, มะลิ, the front-desk bot"
+              placeholder="e.g. Pixel, พิกเซล, the front-desk bot"
               onChange={(e) => setForm({ ...form, aliases: e.target.value })}
             />
             <span className="mt-1 block text-[12px] text-faint">Other names, separated by commas: a nickname, a Thai name, its old name. Search and the CLI find it by any of them.</span>
