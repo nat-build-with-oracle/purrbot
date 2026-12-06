@@ -1,7 +1,9 @@
-// Today, the phone's home (Paper M1, Nat 2026-12-07): who needs you, who is working, your bots as a row of cats.
+// Today, the phone's home (Paper M1, Nat 2026-12-07): who needs you, who is working, open tasks, your bots as a row of cats.
 // One card answers "do I have to do anything?"; the Live board opens as a sheet from it.
-import { Plus, Search, SquareTerminal } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarCheck, Plus, Search, SquareTerminal } from "lucide-react";
 import type { SessionInfo } from "../api";
+import { apiUrl } from "../host";
 import { groupByBot } from "../bots";
 import { BotAvatar } from "../identity";
 import blue from "../assets/cats/blue.jpg";
@@ -27,6 +29,16 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
   const day = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   const head = asks.length ? `${asks.length} ${asks.length === 1 ? "session needs" : "sessions need"} you` : busy.length ? "Nothing needs you" : "All quiet";
   const names = [...new Set(busy.map((s) => bots.find((b) => b.sessions.includes(s))?.name ?? "a bot"))];
+  // tasks still to do or running, every workspace (GET /api/tasks), newest first: the "due today" row of Paper M1
+  const [open, setOpen] = useState<{ id: string; title: string; status: string }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetch(apiUrl("/api/tasks"))
+      .then((r) => (r.ok ? r.json() : []))
+      .then((all: { id: string; title: string; status: string }[]) => alive && setOpen(all.filter((t) => t.status === "todo" || t.status === "doing")))
+      .catch(() => {});
+    return () => void (alive = false);
+  }, []);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -89,6 +101,19 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
                 </span>
               </span>
             </button>
+          )}
+          {open.length > 0 && (
+            <a href="#/tasks" className="flex items-center gap-3 rounded-[18px] p-2.5 active:bg-raise">
+              <span className="grid size-[42px] shrink-0 place-items-center rounded-[14px] bg-raise text-ink">
+                <CalendarCheck size={19} />
+              </span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="font-mono text-[12px] leading-4 text-soft">
+                  {open.length} {open.length === 1 ? "task" : "tasks"} open{open.some((t) => t.status === "doing") ? ` · ${open.filter((t) => t.status === "doing").length} running` : ""}
+                </span>
+                <span className="truncate text-[15px] leading-5 font-semibold text-ink">{open.slice(0, 2).map((t) => t.title).join(" · ")}</span>
+              </span>
+            </a>
           )}
           {!asks.length && !busy.length && <p className="px-0.5 text-[15px] leading-[21px] text-soft">Every bot is idle. Start a session, or check the live board.</p>}
           <button type="button" onClick={onLive} className="flex items-center justify-center gap-2 self-start rounded-full bg-ink px-4 py-2.5 text-[14px] leading-[18px] font-bold text-bg">

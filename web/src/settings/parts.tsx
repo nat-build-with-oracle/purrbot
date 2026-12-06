@@ -8,7 +8,8 @@ export type Info = { claude: string; claudeVersion: string | null; gateway: stri
 
 export function Row({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[220px_1fr] items-start gap-6 border-b border-line py-4 last:border-0">
+    // on a phone the label sits above its control: side by side left the control ~45 px wide
+    <div className="grid grid-cols-[220px_1fr] items-start gap-6 border-b border-line py-4 last:border-0 max-sm:grid-cols-1 max-sm:gap-2.5">
       <div>
         <p className="text-[14px] font-medium">{label}</p>
         {note && <p className="mt-0.5 text-[12.5px] text-faint">{note}</p>}
