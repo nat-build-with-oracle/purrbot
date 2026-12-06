@@ -61,6 +61,12 @@ export function paneIn(hs: string, cwd: string): string | null {
 
 export const herdrArgs = (hsession: string) => (hsession && hsession !== "default" ? ["--session", hsession] : []);
 
+// a pane was just closed or opened by purrbot: the 3 s cache must not answer from before it (a release followed by a
+// resume was refused as "live in herdr", two writers, for up to 3 s)
+export function invalidateHerdrCache() {
+  cache = { at: 0, agents: [] };
+}
+
 export function herdrAgents(fresh = false): HerdrAgent[] {
   if (!fresh && Date.now() - cache.at < 3000) return cache.agents;
   const agents: HerdrAgent[] = [];

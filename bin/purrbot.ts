@@ -607,7 +607,9 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       const id = e.sessionId ?? r.session;
       Object.assign(r, { ok: e.subtype === "success", session: id, subtype: e.subtype, turns: e.turns, ms: e.ms, denied: e.denied ?? [], costUsd: e.costUsd });
       if (trace) tw(`${nl()}${at()} ${cyanC("result")} ${dimC(`${e.subtype} · ${e.turns} turns · ${e.ms} ms${e.costUsd ? ` · $${Number(e.costUsd).toFixed(4)}` : ""}`)}\n`);
-      if (flags.live && id) {
+      // talk/chat remember their session per folder; the Discord bridge keeps its own per-chat memory and must not
+      // overwrite talk's (a discord turn, --stateless included, replaced the session `purrbot talk` would continue)
+      if (flags.live && id && cmd !== "discord") {
         const c = cfg();
         c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
         mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
@@ -1047,7 +1049,7 @@ if (cmd === "help" || flags.help) {
     };
     note(`· ${new Date().toISOString().slice(11, 19)} ${kind} ${place} ${m.author.username}: ${text.slice(0, 80)} -> ${pick.sessionId ? pick.sessionId.slice(0, 8) : "new"}\n`);
     try {
-      // like purrbot talk (maw hey): Pulse open and idle in herdr -> the message is typed into its pane and its answer
+      // like purrbot talk (maw hey): the oracle open and idle in herdr -> the message is typed into its pane and its answer
       // is read back from that session's transcript; nothing open (or busy) -> a one-time wake, an ad-hoc turn
       const live = !flags.adhoc && !flags.stateless && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
       let out: string;
@@ -1057,7 +1059,7 @@ if (cmd === "help" || flags.help) {
         how = `live in herdr ${live.herdr} ${live.pane}`;
         steps.push(`live ${live.herdr} ${live.pane}`), void show();
         const a = await liveAnswer(t.cwd, live, `message ${m.id}]`, (tool) => (steps.push(tool), void show()));
-        out = a.text || `(Pulse got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
+        out = a.text || `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
         session = live.session;
       } else {
         const r = await turn({ ...t, askWhere: where }, where ? "Where are you running?" : prompt, pick, "none", undefined, (e) => {
