@@ -81,7 +81,7 @@
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json),
 // else "local" (This computer).
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -383,6 +383,7 @@ function writeRelay(cwd: string, m: Record<string, unknown> & { message_id: stri
   const tmp = join(root, "in", `.${name}.tmp`);
   writeFileSync(tmp, JSON.stringify(m) + "\n", { mode: 0o600 });
   renameSync(tmp, join(root, "in", name));
+  return join(root, "in", name);
 }
 // purrbot's channel notes each answer in out/<message_id>.json (the laris reader does not: then this times out)
 async function waitRelayOut(cwd: string, id: string, ms: number): Promise<boolean> {
@@ -1193,18 +1194,28 @@ if (cmd === "help" || flags.help) {
       // is read back from that session's transcript; nothing open (or busy) -> a one-time wake, an ad-hoc turn
       // a Claude Code session in the folder that loaded purrbot's channel (mcp/channel.ts), or the laris plugin's
       // relay mode: the message is handed to it as a real <channel> event; it answers itself with its reply tool
-      const viaChannel = !flags.adhoc && !flags.stateless && !flags["no-channel"] && !where && relayAlive(t.cwd);
+      let viaChannel = !flags.adhoc && !flags.stateless && !flags["no-channel"] && !where && relayAlive(t.cwd);
+      if (viaChannel) {
+        const room = m.channel.type === ChannelType.DM ? "DM" : `#${m.channel.name ?? chat}`;
+        const atts = [...m.attachments.values()].map((x: any) => ({ name: String(x.name), path: String(x.url) }));
+        const file = writeRelay(t.cwd, {
+          chat_id: chat, message_id: m.id, user: m.author.username, user_id: m.author.id, ts: m.createdAt.toISOString(),
+          text, room, tagged: g.tagged, attachments: atts, answer_cmd: answerCmd, host: repo,
+        });
+        // a reader claims within ~1 s. Still there after 10 s: the session died without clearing alive; take it back
+        // and fall through to the live pane or a one-time wake, so the message is never left unanswered
+        for (let i = 0; i < 10 && existsSync(file); i++) await Bun.sleep(1000);
+        if (existsSync(file)) {
+          try { rmSync(file); } catch {}
+          viaChannel = false;
+          note(`  !! channel marked alive but nobody took the message in 10 s: waking instead\n`);
+        }
+      }
       const live = viaChannel ? null : !flags.adhoc && !flags.stateless && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
       let out: string;
       let session: string;
       let how: string;
       if (viaChannel) {
-        const room = m.channel.type === ChannelType.DM ? "DM" : `#${m.channel.name ?? chat}`;
-        const atts = [...m.attachments.values()].map((x: any) => ({ name: String(x.name), path: String(x.url) }));
-        writeRelay(t.cwd, {
-          chat_id: chat, message_id: m.id, user: m.author.username, user_id: m.author.id, ts: m.createdAt.toISOString(),
-          text, room, tagged: g.tagged, attachments: atts, answer_cmd: answerCmd, host: repo,
-        });
         how = "claude channel";
         steps.push("channel"), void show();
         // the session answers on its own (reply tool, Discord REST); wait for its out/ note only for the status line
