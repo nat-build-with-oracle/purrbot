@@ -101,6 +101,14 @@
   font-weight: 900;
   letter-spacing: -0.04em;
 }
+/* Purple's chat reads larger (Paper b · 03 Conversation: 17 px text on 28 px lines, 26 px in your own bubbles) */
+[data-skin="purple"] .md {
+  font-size: 17px;
+  line-height: 28px;
+}
+[data-skin="purple"] .md-user {
+  line-height: 26px;
+}
 
 /* Site c, Claude look (Nat 2026-12-06): claude.ai's dark by default, sampled from its screens; a calm light one too.
    The primary fill is claude.ai's light button with black text. */

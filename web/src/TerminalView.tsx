@@ -5,6 +5,10 @@ import { Power, RotateCcw, TerminalSquare } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { report } from "./telemetry";
 import { wsUrl } from "./host";
+import { LOOK, NEW_FRAME } from "./look";
+
+// the Claude look (c · 05 Terminal): the terminal sits in a rounded card under the top bar, with a quieter bar
+const CLAUDE = NEW_FRAME && LOOK !== "purple";
 
 type Status =
   | { s: "connecting" }
@@ -42,6 +46,7 @@ const ghostty = () => (ready ??= init());
 const THEMES = {
   dark: { background: "#121110", foreground: "#e8e6e3", cursor: "#e8892b", selectionBackground: "#5a3a1e" },
   light: { background: "#171513", foreground: "#ebe8e4", cursor: "#e8892b", selectionBackground: "#5a3a1e" },
+  claude: { background: "#0f0f0f", foreground: "#ececec", cursor: "#ececec", selectionBackground: "#3a3a3a" },
 };
 
 export function TerminalView({
@@ -88,7 +93,7 @@ export function TerminalView({
         fontSize: 13,
         fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace',
         cursorBlink: true,
-        theme: dark ? THEMES.dark : THEMES.light,
+        theme: CLAUDE ? THEMES.claude : dark ? THEMES.dark : THEMES.light,
       });
       fit = new FitAddon();
       term.loadAddon(fit);
@@ -190,47 +195,50 @@ export function TerminalView({
     setAsk(null);
   };
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col bg-term">
-      <div className="flex h-10 shrink-0 items-center gap-3 border-b border-white/10 px-4 text-[13px] text-[#b9b4ad]">
-        <TerminalSquare size={15} className="text-[#e8892b]" />
-        <span className="truncate font-mono text-[12px]">
-          {status.s === "live" ? status.command : pane ? `herdr agent attach ${pane}` : sessionId ? `claude --resume ${sessionId}` : "claude"}
-        </span>
-        <span className="ml-auto flex items-center gap-2">
-          <StatusPill status={status} />
-          {status.s === "live" && (
-            <button
-              type="button"
-              onClick={end}
-              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-[#d8d3cc] hover:bg-white/10"
-            >
-              <Power size={13} /> {pane ? "Detach" : "End"}
-            </button>
-          )}
-          {pane && status.s === "exited" && !takeover && (
-            <button
-              type="button"
-              onClick={() => setTakeover(true)}
-              title="herdr gives the terminal to one viewer at a time; take it from the other one"
-              className="rounded-md px-2 py-1 text-[12px] text-[#f3c48e] hover:bg-white/10"
-            >
-              Take over
-            </button>
-          )}
-          {status.s !== "live" && status.s !== "connecting" && (
-            <button
-              type="button"
-              onClick={() => setGeneration((g) => g + 1)}
-              className="flex items-center gap-1.5 rounded-md bg-[#e8892b] px-2.5 py-1 text-[12px] font-medium text-[#1c1107] hover:bg-ginger-hover"
-            >
-              <RotateCcw size={13} /> {status.s === "takenover" ? "Take back" : "Reconnect"}
-            </button>
-          )}
-        </span>
-      </div>
+  const command = status.s === "live" ? status.command : pane ? `herdr agent attach ${pane}` : sessionId ? `claude --resume ${sessionId}` : "claude";
+  const bar = (
+    <div className={CLAUDE ? "flex h-10 shrink-0 items-center gap-2.5 border-b border-[#222] bg-[#141414] pr-2 pl-3.5" : "flex h-10 shrink-0 items-center gap-3 border-b border-white/10 px-4 text-[13px] text-[#b9b4ad]"}>
+      <TerminalSquare size={15} className={CLAUDE ? "shrink-0 text-[#9a9a9a]" : "text-[#e8892b]"} />
+      {/* the Claude look shows a session id as its first 8 characters, as everywhere else in that look */}
+      <span className={CLAUDE ? "truncate font-mono text-[12.5px] leading-4 text-[#b3b3b3]" : "truncate font-mono text-[12px]"} title={CLAUDE ? command : undefined}>
+        {CLAUDE ? command.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "$1") : command}
+      </span>
+      <span className={`ml-auto flex items-center ${CLAUDE ? "gap-2.5" : "gap-2"}`}>
+        <StatusPill status={status} />
+        {status.s === "live" && (
+          <button
+            type="button"
+            onClick={end}
+            className={CLAUDE ? "flex items-center gap-1.5 rounded-lg border border-[#333] px-2.5 py-[5px] text-[13px] leading-4 text-[#d6d6d6] hover:bg-white/5" : "flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-[#d8d3cc] hover:bg-white/10"}
+          >
+            <Power size={13} /> {pane ? "Detach" : "End"}
+          </button>
+        )}
+        {pane && status.s === "exited" && !takeover && (
+          <button
+            type="button"
+            onClick={() => setTakeover(true)}
+            title="herdr gives the terminal to one viewer at a time; take it from the other one"
+            className={CLAUDE ? "rounded-lg border border-[#333] px-2.5 py-[5px] text-[13px] leading-4 text-[#f0b35a] hover:bg-white/5" : "rounded-md px-2 py-1 text-[12px] text-[#f3c48e] hover:bg-white/10"}
+          >
+            Take over
+          </button>
+        )}
+        {status.s !== "live" && status.s !== "connecting" && (
+          <button
+            type="button"
+            onClick={() => setGeneration((g) => g + 1)}
+            className={CLAUDE ? "flex items-center gap-1.5 rounded-lg bg-[#ededed] px-2.5 py-[5px] text-[13px] leading-4 font-medium text-black hover:bg-white" : "flex items-center gap-1.5 rounded-md bg-[#e8892b] px-2.5 py-1 text-[12px] font-medium text-[#1c1107] hover:bg-ginger-hover"}
+          >
+            <RotateCcw size={13} /> {status.s === "takenover" ? "Take back" : "Reconnect"}
+          </button>
+        )}
+      </span>
+    </div>
+  );
+  const screen = (
       <div className="relative min-h-0 flex-1">
-        <div ref={host} className="absolute inset-0 overflow-hidden px-3 pt-2" />
+        <div ref={host} className={`absolute inset-0 overflow-hidden ${CLAUDE ? "px-[18px] pt-3.5 pb-3" : "px-3 pt-2"}`} />
         {ask && (
           <div className="absolute inset-0 grid place-items-center bg-[#121110]/70 backdrop-blur-[2px]">
             <div className="w-[min(440px,90%)] animate-[pop_160ms_ease-out] rounded-3xl border border-white/10 bg-[#1d1b19] p-6 text-[#e8e6e3] shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]">
@@ -252,6 +260,18 @@ export function TerminalView({
           </div>
         )}
       </div>
+  );
+  return CLAUDE ? (
+    <div className="flex min-h-0 flex-1 flex-col px-5 pt-1">
+      <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-xl border border-[#262626] bg-[#0f0f0f]">
+        {bar}
+        {screen}
+      </div>
+    </div>
+  ) : (
+    <div className="flex min-h-0 flex-1 flex-col bg-term">
+      {bar}
+      {screen}
     </div>
   );
 }
@@ -266,5 +286,15 @@ function StatusPill({ status }: { status: Status }) {
   };
   const [label, cls] = map[status.s];
   const extra = status.s === "exited" ? ` · code ${status.code}` : status.s === "live" && status.fresh ? " · started" : "";
+  if (CLAUDE) {
+    // c · 05: a soft pill with a small square dot; "started" (a new claude, not an attach) moves to the tooltip
+    const tone = { connecting: "#9a9a9a", live: "#5fc48a", exited: "#9a9a9a", takenover: "#f0b35a", closed: "#f07a72" }[status.s];
+    return (
+      <span title={label + extra} className="flex items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[12.5px] leading-4 font-medium tabular" style={{ color: tone, backgroundColor: `${tone}1a` }}>
+        <span className="size-[7px] shrink-0 rounded-sm" style={{ backgroundColor: tone }} />
+        {status.s === "exited" ? label + extra : label}
+      </span>
+    );
+  }
   return <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium tabular ${cls}`}>{label + extra}</span>;
 }

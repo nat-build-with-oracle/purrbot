@@ -106,9 +106,33 @@ and `DARK_BY_DEFAULT` replace the old per-site checks.
   sit in the brand row; a click on the wordmark switches workspace. Media, Artifacts and Scheduled are designed as
   planned features and get their rows when they exist. Classic keeps `Sidebar.tsx`, since it is also the page
   purrbot serves itself.
-- **Claude look, the page frame:** content pages have no top bar; their heading is in the page (Rooms and Tasks get one from
-  `App.tsx`, the Live board shows its count). Chat pages keep a slim bar: the title and the Chat / Terminal switch.
-  New chat puts the greeting and the box in the middle of the page. The theme switch lives in Settings.
+- **Claude look, the page frame:** content pages have no top bar; each page draws its own heading (the Live board
+  shows its count). Chat pages keep a slim bar: the title and the Chat / Terminal switch. New chat has only the panel
+  button, puts the greeting and the box in the middle of the page, and offers "Open in a terminal" beside the hint
+  line; the switch appears once a terminal is open. The theme switch lives in Settings.
+- **Purple, the page frame:** the top bar carries the page title, with a "Bots ›" crumb on bot pages and New bot,
+  and the Chat / Terminal tabs only on a session (or once a terminal is open). The bell shows only while something
+  waits or a note is unread. Proof and Your data sit under Settings, as tabs.
 - **The newer frame, Connect:** the blue point cat on a card, the address box and recent machines (Paper design c · 04).
 - **Hooks:** the big page headings carry `page-title`, and the wordmark carries `brand-name`, so a look can restyle
   them. Classic gives them no style. `--ginger-hover` is the hover colour of the primary fill in every look.
+
+## Design match (Paper)
+
+The Purple and Claude looks follow the Paper file's pages one by one: New chat, Conversation, Terminal, Bots, the bot
+page, New bot, Team, Rooms, Tasks, Workspaces, the Live board, Settings, Your data and Proof. Classic is unchanged.
+Checked by screenshotting the dev server at 1280 x 800 against the design frames; layout lands within 1-2 px on
+the chat pages. Some controls the designs leave out were kept and moved, not dropped: the bell (Purple: only while
+something waits), the Debug switch (the brand row), Proof and Your data (Settings tabs), the herdr tree (a fold under
+the Live board), and the full process command (the tooltip of the shortened line).
+
+**Demo data for screenshots:** `scripts/seed-demo.py` fills a test purrbot (never your own HOME) with demo bots,
+a team charter, sessions, rooms, tasks and proof rows: `PURR_TEST_HOME=/tmp/purr-test-home PURR_API=http://127.0.0.1:4799
+python3 scripts/seed-demo.py`. It refuses port 4747 and your real HOME.
+
+## Code layout
+
+No source file is over 500 lines and no component over 400 (Nat, 2026-12-07). The big pages keep their entry file
+and import path, and their parts live in a folder named for the area: `app/`, `chat/`, `workspace/`, `newbot/`,
+`team/`, `rooms/`, `settings/`, `herdr/`, `awaken/`, `brain/`, `sidebar/`. The split was checked by screenshotting
+every page in the three looks before and after; they match to the pixel noise of two runs of the same build.

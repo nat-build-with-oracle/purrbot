@@ -318,7 +318,7 @@ const PILL_DOT = { need: "bg-[#965010] dark:bg-[#f0b35a]", work: "bg-[#6842d8] d
 const WORD = { need: "text-[#b7791f] dark:text-[#f0b35a]", work: "text-[#2f8a4c] dark:text-[#5fc48a]", idle: "text-soft", rest: "text-faint" };
 const BADGE = { need: "bg-[#f0b35a]", work: "bg-[#5fc48a]", idle: "bg-[#5fc48a]" };
 
-function Pill({ tone, label }: { tone: keyof typeof PILL; label: string }) {
+export function Pill({ tone, label }: { tone: keyof typeof PILL; label: string }) {
   return (
     <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-[9px] py-[3px] text-[12px] leading-[15px] font-semibold ${PILL[tone]}`}>
       <span className={`size-1.5 shrink-0 rounded-full ${PILL_DOT[tone]}`} />
@@ -327,7 +327,7 @@ function Pill({ tone, label }: { tone: keyof typeof PILL; label: string }) {
   );
 }
 
-function SiteBotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onPin: () => void }) {
+export function SiteBotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onPin: () => void }) {
   const P = LOOK === "purple";
   const st = botState(bot);
   const name = useIdentity(bot.key)?.name ?? bot.name;
@@ -387,7 +387,7 @@ function SiteBotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onPin:
 }
 
 // One session in the Bots page list: Purple two lines (title; folder · branch), the Claude look one line
-function SiteSessionRow({ s, agent, last }: { s: SessionInfo; agent?: HerdrAgent; last: boolean }) {
+export function SiteSessionRow({ s, agent, last }: { s: SessionInfo; agent?: HerdrAgent; last: boolean }) {
   const P = LOOK === "purple";
   const menu = useMenu();
   const actions = useActions();

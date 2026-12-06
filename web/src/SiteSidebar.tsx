@@ -183,7 +183,7 @@ export function SiteSidebar({
                 <span className="text-soft"> · {where}</span>
               </span>
             </button>
-            <a href="#/settings" aria-label="Settings" title="Settings" className={`-m-1 grid size-[26px] shrink-0 place-items-center rounded-md hover:bg-select/60 ${page === "settings" ? "text-ginger" : "text-soft"}`}>
+            <a href="#/settings" aria-label="Settings" title="Settings" className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${["settings", "data", "proof"].includes(page) ? "bg-select text-ginger" : "text-soft"}`}>
               <Settings size={18} strokeWidth={1.8} />
             </a>
           </div>
@@ -237,7 +237,7 @@ export function SiteSidebar({
           {hosted && <ChevronsUpDown size={14} className="shrink-0 text-mute" />}
         </button>
         <span className="h-[18px] w-px shrink-0 bg-line" />
-        <a href="#/settings" aria-label="Settings" title="Settings" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${page === "settings" ? "bg-select text-ink" : "text-soft"}`}>
+        <a href="#/settings" aria-label="Settings" title="Settings" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${["settings", "data", "proof"].includes(page) ? "bg-select text-ink" : "text-soft"}`}>
           <Settings size={17} strokeWidth={1.9} />
         </a>
       </footer>

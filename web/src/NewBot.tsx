@@ -14,24 +14,12 @@ import { AwakenButton } from "./AwakenButton";
 
 const AwakenScene = lazy(() => import("./Awaken").then((m) => ({ default: m.AwakenScene })));
 import { useWorkspace } from "./workspace";
+import { NEW_FRAME } from "./look";
+import { oracleName, slugOf, SOUL_MAX, starterSoul } from "./newbot/newBotText";
+import { SiteNewBot } from "./newbot/SiteNewBot";
 
-const SOUL_MAX = 2000;
 const field =
   "mt-1.5 w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[14px] outline-none transition-colors focus:border-[color-mix(in_oklab,var(--ginger-fill)_60%,var(--line))]";
-const slugOf = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40);
-
-// Every bot is an Oracle: its name ends with "Oracle" (Nat 2026-11-28, same rule as /awaken).
-const oracleName = (n: string) => (n.trim() ? (/\boracle$/i.test(n.trim()) ? n.trim() : `${n.trim()} Oracle`) : "");
-
-function starterSoul(name: string, title: string) {
-  const n = name || "this bot";
-  return `You are ${n}${title ? `, ${title}` : ""}. Answer in the language you are asked in, short and concrete. Say first in one line what you will do for long work, then do it. Never invent numbers or sources. Sign every answer "— ${n} (AI)".`;
-}
 
 export function NewBotPage() {
   const { ws, id: wsId, reload } = useWorkspace();
@@ -95,24 +83,61 @@ export function NewBotPage() {
     }
   };
 
+  const scene = awaken && (
+    <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#05040a]" />}>
+    <AwakenScene
+      name={fullName}
+      title={form.title.trim() || undefined}
+      folder={folderName}
+      canFinish={Boolean(awaken.done)}
+      log={log}
+      awake={awake}
+      progress={progress}
+      ask={ask ?? undefined}
+      onFinish={() => awaken.done && go(awaken.done.href)}
+      onSkip={() => (awaken.done ? go(awaken.done.href) : setAwaken(null))}
+    />
+    </Suspense>
+  );
+  const modelOptions = [
+    { value: "", label: "Default", note: "Settings, else Claude Code's own default" },
+    ...models.filter((m) => m.value !== "default").map((m) => ({ value: m.value, label: m.value, hint: m.displayName.toLowerCase() === m.value.toLowerCase() ? undefined : m.displayName, note: m.description })),
+  ];
+  const tokenOptions = [
+    { value: "", label: "Default", note: "The folder's .envrc, else Settings" },
+    ...(auth?.tokens ?? []).map((t) => ({ value: t, label: t, group: "maw tokens", note: "Read from pass when a session starts" })),
+  ];
+
+  // The newer looks (Paper "New bot"): the same form and the same calls. The Claude look is one quiet column of
+  // fields; Purple puts Who in a card beside How it runs and a still of the awakening it starts.
+  if (NEW_FRAME)
+    return (
+      <SiteNewBot
+        form={form}
+        setForm={setForm}
+        idTouched={idTouched}
+        setIdTouched={setIdTouched}
+        id={id}
+        ws={ws}
+        taken={taken}
+        where={where}
+        fullName={fullName}
+        folderName={folderName}
+        defaultFolder={defaultFolder}
+        ready={Boolean(ready)}
+        saving={saving}
+        error={error}
+        modelLabel={modelLabel}
+        create={create}
+        scene={scene}
+        modelOptions={modelOptions}
+        tokenOptions={tokenOptions}
+      />
+    );
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      {awaken && (
-        <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#05040a]" />}>
-        <AwakenScene
-          name={fullName}
-          title={form.title.trim() || undefined}
-          folder={folderName}
-          canFinish={Boolean(awaken.done)}
-          log={log}
-          awake={awake}
-          progress={progress}
-          ask={ask ?? undefined}
-          onFinish={() => awaken.done && go(awaken.done.href)}
-          onSkip={() => (awaken.done ? go(awaken.done.href) : setAwaken(null))}
-        />
-        </Suspense>
-      )}
+      {scene}
       <div className="mx-auto max-w-[680px] px-8 pt-12 pb-16">
         <div className="flex items-center gap-5">
           <Cat folder={folderName} size={72} />
@@ -185,10 +210,7 @@ export function NewBotPage() {
                 value={form.model}
                 onChange={(v) => setForm({ ...form, model: v })}
                 label={modelLabel}
-                options={[
-                  { value: "", label: "Default", note: "Settings, else Claude Code's own default" },
-                  ...models.filter((m) => m.value !== "default").map((m) => ({ value: m.value, label: m.value, hint: m.displayName.toLowerCase() === m.value.toLowerCase() ? undefined : m.displayName, note: m.description })),
-                ]}
+                options={modelOptions}
               />
             </div>
             <div className="rounded-xl border border-line px-1.5 py-1">
@@ -200,10 +222,7 @@ export function NewBotPage() {
                 value={form.token}
                 onChange={(v) => setForm({ ...form, token: v })}
                 label={form.token ? `maw token ${form.token}` : "Default credentials"}
-                options={[
-                  { value: "", label: "Default", note: "The folder's .envrc, else Settings" },
-                  ...(auth?.tokens ?? []).map((t) => ({ value: t, label: t, group: "maw tokens", note: "Read from pass when a session starts" })),
-                ]}
+                options={tokenOptions}
               />
             </div>
           </div>
