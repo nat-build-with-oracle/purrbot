@@ -16,6 +16,7 @@
 //                                      = ask --live: an agent already open in herdr in that folder gets the message
 //                                      typed into its pane (maw hey), with your pane as the reply address; none open
 //                                      -> an ad-hoc ask as above. Busy -> ad-hoc too, unless --wait (until idle).
+//                                      --wait also waits for the answer (read from its transcript) and prints it.
 //                                      --new: always ad-hoc. Prints where it went: herdr session, pane, session id
 //                                      ad hoc, talk CONTINUES its last session in that folder (remembered in cli.json)
 //                                      on the warm pool engine: ~2 s a turn after the first; --new starts a fresh one
@@ -33,6 +34,17 @@
 //                      where {checked, reported}, ms, turns, ran, file, steps (thinking + every tool call with input,
 //                      result, time), costUsd (errors: {ok:false, error}); --verbose keeps stderr
 //           --ndjson = every server event as it streams (the old --json of ask)
+//   purrbot discord <oracle|folder> [--token-pass discord/<repo>-token] [--state ~/.claude/channels/<repo>] [--dry]
+//                                       the oracle's Discord bot, answered by the purrbot engine (no claude --channels
+//                                       session): the gateway runs here, each allowed message is one turn in the oracle's
+//                                       folder on the pool engine, one continuing session per chat (thread/channel/DM).
+//                                       Who may talk: the channel plugin's access.json (dmPolicy, allowFrom, groups,
+//                                       guilds, requireMention). Bot key from pass, never printed. Run it in a herdr pane.
+//                                       Like talk: the oracle open + idle in herdr gets the message typed into its pane
+//                                       (maw hey) and its answer, read from that session's transcript, goes back to
+//                                       Discord; nothing open or busy -> a one-time wake (ad hoc). --adhoc: always wake.
+//                                       --stateless: always wake AND forget: a new session per message, no pane
+//                                       In Discord: "!new" starts a fresh session for that chat, "!where" says where it runs
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
@@ -122,7 +134,11 @@ async function* ndjson(path: string, body: unknown, base = BASE, signal?: AbortS
   }
 }
 
+// a long-running body (purrbot discord) must outlive one failed call: there die() throws, and the message handler
+// answers with the error instead of the process exiting (the server restarting killed the bridge, 2026-12-05)
+let keepAlive = false;
 function die(msg: string): never {
+  if (keepAlive) throw new Error(msg);
   // --json: a script reads stdout, so the failure is a JSON object there too
   if (asJson) console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
   console.error(`purrbot: ${msg}`);
@@ -139,7 +155,30 @@ type Workspace = { id: string; name: string; bots: WsBot[] };
 
 // A bot is named by its id in the workspace, given as a folder path, or named as an oracle maw knows
 // (`maw locate`: "mycelium", "laris-co/drdo-oracle"; an ambiguous short name prints maw's choices).
-type Oracle = { name: string; org: string; repo: string; local_path: string };
+type Oracle = { name: string; org: string; repo: string; local_path: string; via?: string };
+// maw locate only knows registered oracles: one budded later, or living in another herdr session (viral, nsm...), is
+// missed ("praedaeng not found in 312 registered", 2026-12-05). Fallback: the agents open in herdr (every session),
+// then the ghq tree, matched on the folder name without "-oracle" and without separators ("sai samorn" =
+// sai-samorn-oracle). Two or more matches -> say which, never guess.
+const squash = (x: string) => x.toLowerCase().replace(/-oracle$/, "").replace(/[^a-z0-9]/g, "");
+async function findByName(ref: string): Promise<Oracle | null> {
+  const want = squash(ref.split("/").pop() ?? ref);
+  if (!want) return null;
+  const asOracle = (path: string, via: string): Oracle => {
+    const parts = path.split("/");
+    return { name: parts.at(-1)!.replace(/-oracle$/, ""), org: parts.at(-2) ?? "", repo: parts.at(-1)!, local_path: path, via };
+  };
+  const live = (await api<LiveAgent[]>("/api/herdr").catch(() => [] as LiveAgent[])).filter((a) => a.cwd && squash(a.cwd.split("/").pop()!) === want);
+  const liveDirs = [...new Set(live.map((a) => a.cwd!))];
+  if (liveDirs.length === 1) return asOracle(liveDirs[0], `found open in herdr ${live[0].hsession} ${live[0].pane}`);
+  if (liveDirs.length > 1) die(`"${ref}" matches several folders open in herdr: ${liveDirs.join(", ")}: give the path`);
+  const g = Bun.spawnSync(["ghq", "list", "-p"], { stdout: "pipe", stderr: "ignore" });
+  const dirs = g.stdout.toString().split("\n").filter((d) => d && squash(d.split("/").pop()!) === want);
+  if (dirs.length === 1) return asOracle(dirs[0], "found in the ghq tree");
+  if (dirs.length > 1) die(`"${ref}" matches several repos: ${dirs.join(", ")}: give the path`);
+  return null;
+}
+
 async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?: Workspace; oracle?: Oracle }> {
   const id = wsId();
   if (id !== "local") {
@@ -159,7 +198,9 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   const oracle = mawLocate(ref);
   if (oracle) return { cwd: oracle.local_path, oracle };
   if (existsSync(p)) return { cwd: p };
-  die(`no bot "${ref}" in workspace ${id}, no such folder, and maw does not know an oracle by that name`);
+  const found = await findByName(ref);
+  if (found) return { cwd: found.local_path, oracle: found };
+  die(`no bot "${ref}" in workspace ${id}, no such folder, maw does not know it, and no herdr pane or ghq repo matches`);
 }
 
 // maw's registry of oracles. null when maw is missing or the name is unknown; dies on an ambiguous name
@@ -245,6 +286,80 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
   return res;
 }
 
+// the answer of a live herdr session to what talkLive just typed in: read from its transcript (the jsonl grows as it
+// works), done when the pane is idle again and the last thing written is assistant text. Tool calls are reported on
+// the way. Up to --minutes (default 10).
+async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (name: string) => void): Promise<{ text: string; ms: number }> {
+  const file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${live.session}.jsonl`);
+  const { statSync, openSync, readSync, closeSync } = await import("node:fs");
+  const size = () => (existsSync(file) ? statSync(file).size : 0);
+  // talkLive sent already: the offset is a moment late, so step back to our own user line (it starts with "[from ")
+  let off = Math.max(0, size() - 200_000);
+  const t0 = Date.now();
+  const until = t0 + Number(flags.minutes ?? 10) * 60_000;
+  let text = "";
+  let started = false;
+  let locked = false; // the answer is final: what came after it belongs to another turn
+  let quiet = 0;
+  const seenTools = new Set<string>();
+  while (Date.now() < until) {
+    await Bun.sleep(2000);
+    const end = size();
+    let lines: string[] = [];
+    if (end > off) {
+      const fd = openSync(file, "r");
+      const buf = Buffer.alloc(end - off);
+      readSync(fd, buf, 0, buf.length, off);
+      closeSync(fd);
+      const chunk = buf.toString("utf8");
+      const cut = chunk.lastIndexOf("\n");
+      if (cut >= 0) (lines = chunk.slice(0, cut).split("\n")), (off += Buffer.byteLength(chunk.slice(0, cut + 1)));
+    }
+    for (const l of lines) {
+      let e: any;
+      try {
+        e = JSON.parse(l);
+      } catch {
+        continue;
+      }
+      const content = e?.message?.content;
+      // our own message (it carries the Discord message id): from here on, what the agent writes is the answer
+      const has = (x: unknown) => String(x ?? "").includes(marker);
+      if (e.type === "user" && (typeof content === "string" ? has(content) : Array.isArray(content) && content.some((b: any) => b.type === "text" && has(b.text)))) {
+        (started = true), (text = ""), (locked = false);
+        continue;
+      }
+      if (!started) continue;
+      // the turn ended: the Stop hook ran (an attachment with hookEvent "Stop", then system stop_hook_summary). What
+      // the agent writes after that is a new turn the hook asked for, not the answer. Without this, the design-check
+      // Stop hook in transcriber-oracle (2026-12-05) replaced the real answer with its findings report.
+      if (text && ((e.type === "system" && e.subtype === "stop_hook_summary") || (e.type === "attachment" && e.attachment?.hookEvent === "Stop"))) {
+        locked = true;
+        continue;
+      }
+      // likewise a later user line that is not a tool result (a queued message) starts a new turn
+      if (e.type === "user") {
+        const toolResult = Array.isArray(content) && content.some((b: any) => b.type === "tool_result");
+        if (!toolResult && text) locked = true;
+        continue;
+      }
+      if (locked || e.type !== "assistant" || !Array.isArray(content)) continue;
+      for (const b of content) {
+        if (b.type === "tool_use" && !seenTools.has(b.id)) seenTools.add(b.id), onTool(b.name);
+        if (b.type === "text" && b.text?.trim()) text = b.text.trim();
+      }
+    }
+    if (locked) break; // answered; the agent went on into another turn (a hook), no need to wait for it
+    const st = (await api<LiveAgent[]>("/api/herdr")).find((a) => a.pane === live.pane && a.hsession === live.herdr);
+    if (!st) break; // the pane closed
+    // done: idle again after it started on our message, with an answer written; two quiet polls in a row
+    if (started && IDLE.has(st.status) && text) {
+      if (++quiet >= 2) break;
+    } else quiet = 0;
+  }
+  return { text, ms: Date.now() - t0 };
+}
+
 // asked into a prompt (ask --where, and by default for an oracle found through maw): the answer ends with where it ran
 const WHERE_ASK =
   "\n\n---\nEnd your reply with one line, measured by running commands, never guessed:\n" +
@@ -269,7 +384,7 @@ async function target(ref: string): Promise<Target> {
   const kind = bot ? "workspace bot" : oracle ? "oracle" : "folder";
   // plan lines: every decision this command makes, so a surprising target, session or engine can be seen (--dry stops
   // before anything is sent)
-  note(`· plan: "${ref}" -> ${bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? `oracle ${oracle.org}/${oracle.repo} (maw locate)` : "folder"} -> ${cwd}${b?.machine ? ` on ${b.machine}` : ""}\n`);
+  note(`· plan: "${ref}" -> ${bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? `oracle ${oracle.org}/${oracle.repo} (${oracle.via ?? "maw locate"})` : "folder"} -> ${cwd}${b?.machine ? ` on ${b.machine}` : ""}\n`);
   // a bot on a peer: only this machine's herdr is seen, so it goes the ad-hoc way
   const remote = b?.machine ? !(await api<{ local: boolean }>(`/api/peer?machine=${encodeURIComponent(b.machine)}`)).local : false;
   return { ref, cwd, bot: b, ws, oracle, kind, name: bot?.name ?? oracle?.name ?? ref, askWhere: !flags["no-where"] && (Boolean(flags.where) || Boolean(oracle)), remote };
@@ -383,7 +498,7 @@ async function debugTail(session: string, base: string, write: (s: string) => vo
     }
   } catch {}
 }
-async function turn(t: Target, text: string, pick: Pick, print: "text" | "events" | "none" | "chat", signal?: AbortSignal): Promise<TurnResult> {
+async function turn(t: Target, text: string, pick: Pick, print: "text" | "events" | "none" | "chat", signal?: AbortSignal, onEvent?: (e: Record<string, any>) => void): Promise<TurnResult> {
   const { cwd, bot, ws } = t;
   // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
   const auth = flags.zai ? "provider:zai" : typeof flags.auth === "string" ? flags.auth : bot?.token ? `token:${bot.token}` : undefined;
@@ -436,6 +551,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   signal?.addEventListener("abort", () => dbg.abort());
   for await (const e of ndjson("/api/turn", body, base, signal)) {
     if (print === "events") console.log(JSON.stringify(e));
+    onEvent?.(e);
     if (trace) {
       if (e.type === "init") {
         tw(`${at()} ${cyanC("init")} ${dimC(`session ${e.sessionId} · ${e.model ?? "?"} · claude code ${e.claudeCode ?? "?"} · ${e.cwd ?? cwd}`)}\n`);
@@ -491,7 +607,9 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       const id = e.sessionId ?? r.session;
       Object.assign(r, { ok: e.subtype === "success", session: id, subtype: e.subtype, turns: e.turns, ms: e.ms, denied: e.denied ?? [], costUsd: e.costUsd });
       if (trace) tw(`${nl()}${at()} ${cyanC("result")} ${dimC(`${e.subtype} · ${e.turns} turns · ${e.ms} ms${e.costUsd ? ` · $${Number(e.costUsd).toFixed(4)}` : ""}`)}\n`);
-      if (flags.live && id) {
+      // talk/chat remember their session per folder; the Discord bridge keeps its own per-chat memory and must not
+      // overwrite talk's (a discord turn, --stateless included, replaced the session `purrbot talk` would continue)
+      if (flags.live && id && cmd !== "discord") {
         const c = cfg();
         c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
         mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
@@ -666,8 +784,16 @@ if (cmd === "help" || flags.help) {
   if (flags.live && !flags.new && !flags.session && !flags.resume && !t.remote) {
     const sent = await talkLive(t.cwd, text, t.askWhere, t.name);
     if (sent) {
-      if (asJson) console.log(JSON.stringify({ ok: true, ...sent, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
-      process.exit(0);
+      // --wait: also wait for the answer, read from that session's transcript (the Discord bridge does the same), so a
+      // script or a pane without a reply address still gets it on stdout
+      let answer: { text: string; ms: number } | undefined;
+      if (flags.wait && sent.sent && !flags.dry) {
+        note(`· waiting for the answer in ${sent.herdr} ${sent.pane} (up to ${flags.minutes ?? 10} min)\n`);
+        answer = await liveAnswer(t.cwd, sent, text.slice(0, 80), (tool) => note(`· ${tool}\n`));
+        if (!asJson) console.log(answer.text || `(no answer written in ${Math.round(answer.ms / 1000)} s)`);
+      }
+      if (asJson) console.log(JSON.stringify({ ok: true, ...sent, reply: answer?.text, ms: answer?.ms, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
+      process.exit(answer && !answer.text ? 1 : 0);
     }
   }
   const r = await turn(t, text, await pickSession(t), asJson ? "none" : flags.ndjson ? "events" : "text");
@@ -784,6 +910,209 @@ if (cmd === "help" || flags.help) {
   // piped input (a script) ends here too, after every line it sent has been answered
   console.log(dim(`\nbye · continue later: purrbot chat ${t.ref}${pick.sessionId ? ` (session ${pick.sessionId})` : ""}`));
   process.exit(0);
+} else if (cmd === "discord") {
+  // An oracle's Discord bot body, run by the purrbot engine instead of a claude --channels session. Learned from the
+  // channel plugin (claude-plugins-official/discord + the laris-co patches): same access.json, same gate (DM allowlist,
+  // a room by channel id or its thread's parent, else its guild; room allowFrom; requireMention = a real tag of this
+  // bot or a reply to it, never @here), ack reaction, 2000-character chunks, the first chunk replies to the message.
+  if (!pos[1]) die("discord <oracle|folder> [--token-pass <pass path>] [--state <channel state dir>]");
+  flags.live ??= true; // the pool engine, and talk's session memory key
+  const t = await target(pos[1]);
+  t.askWhere = false;
+  const repo = t.cwd.split("/").filter(Boolean).pop() ?? t.name;
+  const stateDir = typeof flags.state === "string" ? flags.state.replace(/^~(?=\/|$)/, homedir()) : join(homedir(), ".claude", "channels", repo);
+  const accessFile = join(stateDir, "access.json");
+  type Policy = { requireMention?: boolean; allowFrom?: string[] };
+  type Access = { dmPolicy?: string; allowFrom?: string[]; groups?: Record<string, Policy>; guilds?: Record<string, Policy>; mentionPatterns?: string[]; ackReaction?: string };
+  const access = (): Access => {
+    try {
+      return JSON.parse(readFileSync(accessFile, "utf8"));
+    } catch {
+      return { dmPolicy: "allowlist", allowFrom: [] };
+    }
+  };
+  if (!existsSync(accessFile)) note(`· no ${accessFile}: DMs only, and nobody is allowed until it exists\n`);
+  const a0 = access();
+  note(`· access ${accessFile}: dm ${a0.dmPolicy ?? "allowlist"} · allowFrom ${(a0.allowFrom ?? []).length} · rooms ${Object.keys(a0.groups ?? {}).length} · guilds ${Object.keys(a0.guilds ?? {}).length}\n`);
+  // the bot key: DISCORD_BOT_TOKEN, else pass (default discord/<repo>-token). Never printed, never written anywhere.
+  const passPath = typeof flags["token-pass"] === "string" ? flags["token-pass"] : `discord/${repo}-token`;
+  let token = process.env.DISCORD_BOT_TOKEN ?? "";
+  if (!token) {
+    const r = Bun.spawnSync(["pass", "show", passPath], { stdout: "pipe", stderr: "pipe" });
+    token = r.stdout.toString().split("\n")[0].trim();
+    if (!token) die(`no bot key: set DISCORD_BOT_TOKEN or put it in pass ${passPath} (--token-pass <path>)`);
+  }
+  note(`· bot key from ${process.env.DISCORD_BOT_TOKEN ? "DISCORD_BOT_TOKEN" : `pass ${passPath}`}\n`);
+  // one session per chat, kept across restarts: ~/.config/purrbot/discord/<repo>.json { chatId: sessionId }
+  const memFile = join(homedir(), ".config", "purrbot", "discord", `${repo}.json`);
+  const mem: Record<string, string> = (() => {
+    try {
+      return JSON.parse(readFileSync(memFile, "utf8"));
+    } catch {
+      return {};
+    }
+  })();
+  const remember = (chat: string, sid: string | undefined) => {
+    if (sid) mem[chat] = sid;
+    else delete mem[chat];
+    mkdirSync(join(homedir(), ".config", "purrbot", "discord"), { recursive: true });
+    writeFileSync(memFile, JSON.stringify(mem, null, 2));
+  };
+  const { Client, GatewayIntentBits, Partials, ChannelType } = await import("discord.js");
+  const client = new Client({
+    intents: [GatewayIntentBits.DirectMessages, GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+    partials: [Partials.Channel], // DMs arrive as partial channels: messageCreate never fires without this
+  });
+  const sent = new Set<string>(); // our own message ids: a reply to one of them counts as a tag
+  const mentioned = async (m: any, pats: string[] = []) => {
+    if (client.user && m.mentions.has(client.user, { ignoreEveryone: true })) return true;
+    const ref = m.reference?.messageId;
+    if (ref) {
+      if (sent.has(ref)) return true;
+      try {
+        if ((await m.fetchReference()).author.id === client.user?.id) return true;
+      } catch {}
+    }
+    return pats.some((p) => {
+      try {
+        return new RegExp(p, "i").test(m.content);
+      } catch {
+        return false;
+      }
+    });
+  };
+  // the gate, in the plugin's order. null = drop (silently, like the plugin)
+  const gate = async (m: any): Promise<string | null> => {
+    const a = access();
+    if (a.dmPolicy === "disabled") return null;
+    const who = m.author.id;
+    if (m.channel.type === ChannelType.DM) return (a.allowFrom ?? []).includes(who) ? "dm" : null;
+    const parent = m.channel.isThread?.() ? m.channel.parentId : null;
+    const policy = a.groups?.[m.channelId] ?? (parent ? a.groups?.[parent] : undefined) ?? (m.guildId ? a.guilds?.[m.guildId] : undefined);
+    if (!policy) return null;
+    if ((policy.allowFrom ?? []).length && !policy.allowFrom!.includes(who)) return null;
+    if ((policy.requireMention ?? true) && !(await mentioned(m, a.mentionPatterns))) return null;
+    return a.groups?.[m.channelId] ? "room" : parent && a.groups?.[parent] ? "thread" : "guild";
+  };
+  const chunks = (x: string, n = 1960): string[] => {
+    const out: string[] = [];
+    let rest = x.trim() || "(no text)";
+    while (rest.length > n) {
+      // cut at a paragraph, then a line, then a space; never inside the first half
+      let cut = rest.lastIndexOf("\n\n", n);
+      if (cut < n / 2) cut = rest.lastIndexOf("\n", n);
+      if (cut < n / 2) cut = rest.lastIndexOf(" ", n);
+      if (cut < n / 2) cut = n;
+      out.push(rest.slice(0, cut));
+      rest = rest.slice(cut).trimStart();
+    }
+    out.push(rest);
+    return out;
+  };
+  const busy = new Map<string, Promise<void>>(); // one turn at a time per chat; other chats run side by side
+  const handle = async (m: any, kind: string) => {
+    const chat = m.channelId;
+    const text = m.content.replace(new RegExp(`<@!?${client.user!.id}>`, "g"), "").trim();
+    const a = access();
+    if (a.ackReaction) void m.react(a.ackReaction).catch(() => {});
+    if (text === "!new") {
+      remember(chat, undefined);
+      void m.react("🆕").catch(() => {});
+      return;
+    }
+    const where = text === "!where";
+    const place = m.channel.type === ChannelType.DM ? "a DM" : `#${m.channel.name ?? chat}${m.guild ? ` in ${m.guild.name}` : ""}`;
+    const files = [...m.attachments.values()].map((x: any) => `${x.name} ${x.url}`);
+    const prompt =
+      `[Discord ${place} · ${m.author.globalName ?? m.author.username} (user ${m.author.id}) · message ${m.id}]\n` +
+      (where ? "Where are you running?" : text) +
+      (files.length ? `\nattachments:\n${files.join("\n")}` : "") +
+      "\n\n---\nYour answer is posted into that Discord chat as it is, by the purrbot bridge: write for a phone (short, " +
+      "bullets with air, no markdown tables, no # headers). Do not use a Discord reply tool; just answer.";
+    // --stateless: no open Claude Code at all, and no memory: every message is a fresh one-time turn on the pool engine
+    const pick: Pick = !flags.stateless && mem[chat] ? { sessionId: mem[chat], how: "continue discord chat" } : { how: flags.stateless ? "stateless" : "new session" };
+    const t0 = Date.now();
+    const typing = setInterval(() => void m.channel.sendTyping().catch(() => {}), 8000);
+    void m.channel.sendTyping().catch(() => {});
+    // a status line that grows as tools run, edited in place (one message, not one per tool)
+    let status: any = null;
+    const steps: string[] = [];
+    let last = 0;
+    const show = async () => {
+      if (Date.now() - last < 1500) return;
+      last = Date.now();
+      const body = `-# ${steps.slice(-6).join(" · ")}`;
+      try {
+        status = status ? await status.edit(body) : await m.channel.send({ content: body, allowedMentions: { parse: [] } });
+        if (status) sent.add(status.id);
+      } catch {}
+    };
+    note(`· ${new Date().toISOString().slice(11, 19)} ${kind} ${place} ${m.author.username}: ${text.slice(0, 80)} -> ${pick.sessionId ? pick.sessionId.slice(0, 8) : "new"}\n`);
+    try {
+      // like purrbot talk (maw hey): the oracle open and idle in herdr -> the message is typed into its pane and its answer
+      // is read back from that session's transcript; nothing open (or busy) -> a one-time wake, an ad-hoc turn
+      const live = !flags.adhoc && !flags.stateless && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
+      let out: string;
+      let session: string;
+      let how: string;
+      if (live) {
+        how = `live in herdr ${live.herdr} ${live.pane}`;
+        steps.push(`live ${live.herdr} ${live.pane}`), void show();
+        const a = await liveAnswer(t.cwd, live, `message ${m.id}]`, (tool) => (steps.push(tool), void show()));
+        out = a.text || `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
+        session = live.session;
+      } else {
+        const r = await turn({ ...t, askWhere: where }, where ? "Where are you running?" : prompt, pick, "none", undefined, (e) => {
+          if (e.type === "phase" && e.phase === "tool" && e.tool) steps.push(e.tool), void show();
+        });
+        if (r.session && !flags.stateless) remember(chat, r.session);
+        out = r.reply || (r.error ? `(error: ${r.error})` : "(no text)");
+        session = r.session;
+        how = flags.stateless ? "stateless one-time wake" : `one-time wake (${pick.sessionId ? "continued" : "new"} session)`;
+      }
+      const r = { session, subtype: how };
+      const parts = chunks(out);
+      for (let i = 0; i < parts.length; i++) {
+        // the first part tags the person who wrote (like the channel plugin): a phone pings, the answer is easy to find
+        const msg = i === 0
+          ? await m.reply({ content: `<@${m.author.id}> ${parts[i]}`, allowedMentions: { repliedUser: true, users: [m.author.id] } })
+          : await m.channel.send({ content: parts[i], allowedMentions: { parse: [] } });
+        sent.add(msg.id);
+      }
+      if (status) await status.edit(`-# ${how} · ${steps.length} steps · ${((Date.now() - t0) / 1000).toFixed(0)} s · ${r.session.slice(0, 8)}`).catch(() => {});
+      note(`  -> ${r.subtype ?? "?"} · ${((Date.now() - t0) / 1000).toFixed(1)} s · ${steps.length} tools · ${parts.length} message(s) · session ${r.session}\n`);
+    } catch (err) {
+      note(`  !! ${String((err as Error)?.message ?? err)}\n`);
+      await m.reply({ content: `(purrbot bridge error: ${String((err as Error)?.message ?? err).slice(0, 300)})`, allowedMentions: { repliedUser: false } }).catch(() => {});
+    } finally {
+      clearInterval(typing);
+    }
+  };
+  client.on("messageCreate", async (m: any) => {
+    if (m.author.bot || m.author.id === client.user?.id) return;
+    const kind = await gate(m).catch((err) => (note(`  !! gate: ${String(err?.message ?? err)}\n`), null));
+    if (!kind) return;
+    const prev = busy.get(m.channelId) ?? Promise.resolve();
+    const next = prev.then(() => handle(m, kind));
+    busy.set(m.channelId, next.catch(() => {}));
+  });
+  client.once("clientReady", () => {
+    console.log(`purrbot discord: ${client.user?.tag} (${client.user?.id}) answers for ${t.kind} ${t.name} · ${t.cwd} · engine ${typeof flags.engine === "string" ? flags.engine : "pool"}`);
+    console.log(`  in ${client.guilds.cache.size} servers · ${Object.keys(mem).length} chats remembered · Ctrl-C to stop`);
+  });
+  if (flags.dry) {
+    note("· dry run: not connecting\n");
+    process.exit(0);
+  }
+  process.on("SIGINT", () => {
+    note("\n· disconnecting\n");
+    client.destroy();
+    process.exit(0);
+  });
+  await client.login(token);
+  token = "";
+  keepAlive = true;
+  await new Promise(() => {}); // the gateway keeps the process alive
 } else if (cmd === "stop") {
   if (!pos[1]) die("stop <session-id|bot>");
   // a session id, or a bot: every turn running in that bot's folder (maw stop <oracle>)

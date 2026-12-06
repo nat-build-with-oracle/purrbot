@@ -27,7 +27,7 @@ import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
 import { createRoom, createTask, dataMap, exportData, importData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, taskStats, updateRoom, updateTask, type BotTurn } from "./rooms";
-import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
@@ -414,7 +414,8 @@ async function turn(
     // claude --debug writes its own log to a file; we tail that file into the Debug panel
     ...(debugFile ? { debugFile } : {}),
   };
-  // engine: "pool" (default) keeps this session's process warm for 5 min after the turn; "oneshot" = one per turn.
+  // engine: "cli" (default, Nat 2026-11-29) runs plain `claude -p`; "pool" keeps this session's process warm for 5 min
+  // after the turn; "oneshot" = one SDK process per turn.
   // A debug turn always runs one-shot (its debug file belongs to one process).
   // "cli": the plain `claude -p` command (cli-claude.ts), one process per turn, approvals by permission mode only
   // which engine: the turn's own (tests, hub) > an omp session stays omp > the folder's (prefs.engine) > Settings
@@ -674,7 +675,8 @@ const summoned = new Map<string, { hsession: string; pane: string }>();
 function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: string; hsession?: string } | null {
   if (chatBusy.has(id)) return { by: "chat" };
   if (termRunning(id)) return { by: "terminal" };
-  const live = herdrAgents().find((a) => a.sessionId === id);
+  // the 3 s cache can still hold a pane closed a moment ago: only a fresh look may refuse a turn as "live in herdr"
+  const live = herdrAgents().find((a) => a.sessionId === id) && herdrAgents(true).find((a) => a.sessionId === id);
   if (live) releaseWarm(id, "live in herdr"); // a parked process must not continue from a stale copy
   return live ? { by: "herdr", pane: live.pane, hsession: live.hsession } : null;
 }
@@ -1128,6 +1130,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (live.status === "working") return json({ error: `herdr pane ${live.pane} is working: wait for it to finish, or stop it there` }, 409);
         const r = Bun.spawnSync(["herdr", ...herdrArgs(live.hsession), "pane", "close", live.pane], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
         summoned.delete(rel[1]);
+        invalidateHerdrCache();
         dlog("session.release", rel[1], { hsession: live.hsession, pane: live.pane, rc: r.exitCode });
         return r.exitCode === 0 ? json({ released: "closed", hsession: live.hsession, pane: live.pane }) : json({ error: r.stderr.toString().trim().slice(0, 200) || "herdr pane close failed" }, 500);
       }
