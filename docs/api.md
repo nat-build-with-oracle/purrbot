@@ -15,6 +15,7 @@ purrbot ask <bot-id|folder|oracle> "<message>" [--ws <id>] [--session <id>] [--m
 purrbot talk <bot|folder|oracle> "<message>" [--wait] [--new] [--dry] [--json]
 purrbot chat <bot|folder|oracle> [--new] [--engine pool|cli]
 purrbot stop <session-id>
+purrbot summon <session-id> [--hsession <s>] [--show] | release <session-id>
 purrbot herdr
 purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
 purrbot file <session-id> [--ws <id>]
@@ -153,6 +154,13 @@ session (`~/.config/purrbot/discord/<repo>.json`).
   (Discord REST as the bot, key from `pass discord/<bot>-token`, the writer tagged). The answer is noted in
   `out/<message_id>.json` for the bridge's status line. Order: channel, else live pane, else one-time wake.
   `--no-channel` skips it; `PURRBOT_CHANNEL_DRY=1` on the session writes replies to `out/` only.
+- Stay / sleep (low resource by default): a chat runs as one-time wakes, so no Claude Code process stays open between
+  messages. `!stay` from a trusted human (top-level `allowFrom`) moves the chat's own session into a persistent herdr
+  pane (`POST /api/sessions/<id>/summon`: the same session, `claude --resume`), and later messages are typed into it
+  (live route). `!sleep` closes that pane (`/release`, refused while it works) and the chat wakes per message again, on
+  the same session, so nothing it learned in the pane is lost. Anyone else gets 🚫. The CLI does the same with
+  `purrbot summon <session>` / `purrbot release <session>`. The folder needs its own credentials (`.envrc`), or the
+  pane opens logged out.
 - Bot key: `DISCORD_BOT_TOKEN`, else `pass show discord/<repo>-token` (`--token-pass <path>`). Never printed.
 - In Discord: the ack reaction from `access.json`, typing while it works, one status line edited as tools run
   (`-# Bash · Read`), the answer in 2000-character chunks, the first replying to the message. `!new` starts a fresh
