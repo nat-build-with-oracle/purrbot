@@ -51,6 +51,10 @@
 //                                       tag, one session per thread), "!here [30m|2h]" / "!lock" (answer untagged in a
 //                                       room until idle), access.local.json (this machine only; deny: true = silent).
 //                                       In Discord: "!new" starts a fresh session for that chat, "!where" says where it runs
+//                                       "!stay" (trusted only) opens the chat's session in a herdr pane (long run, live);
+//                                       "!sleep" closes it again: back to one-time wakes, same session
+//   purrbot summon <session-id> [--hsession <s>] [--show]   the same session into a persistent herdr pane
+//   purrbot release <session-id>       close the herdr pane holding it (refused while it works)
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
@@ -143,6 +147,22 @@ async function* ndjson(path: string, body: unknown, base = BASE, signal?: AbortS
 // a long-running body (purrbot discord) must outlive one failed call: there die() throws, and the message handler
 // answers with the error instead of the process exiting (the server restarting killed the bridge, 2026-12-05)
 let keepAlive = false;
+// like api(), but an error comes back as { error } instead of ending the process (the Discord bridge must live on)
+async function soft<T extends { error?: string }>(path: string, body?: unknown): Promise<T> {
+  try {
+    const r = await fetch(BASE + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await r.text();
+    let d: any;
+    try { d = JSON.parse(text); } catch { d = { error: text.slice(0, 200) }; }
+    return (r.ok ? d : { ...d, error: d?.error ?? `HTTP ${r.status}` }) as T;
+  } catch (e) {
+    return { error: `purrbot server not answering at ${BASE}: ${(e as Error).message}` } as T;
+  }
+}
 function die(msg: string): never {
   if (keepAlive) throw new Error(msg);
   // --json: a script reads stdout, so the failure is a JSON object there too
@@ -1186,6 +1206,31 @@ if (cmd === "help" || flags.help) {
       void m.react("🆕").catch(() => {});
       return;
     }
+    // !stay / !sleep (Nat 2026-12-06: "not open long run agents and can wake to long run if we needed"): a chat runs as
+    // one-time wakes (no pane, no RAM) until a trusted human says !stay: the chat's own session moves into a
+    // persistent herdr pane (server summon: the same session, claude --resume), and later messages are typed into it
+    // (live route). !sleep closes that pane again (release; refused while it is working) and the chat goes back to
+    // waking per message, still on the same session. Only top-level allowFrom: a pane holds RAM and a shell.
+    if (text === "!stay" || text === "!sleep") {
+      const trusted = (access().allowFrom ?? []).includes(m.author.id);
+      const say = async (s: string) => {
+        const r = await m.reply({ content: s, allowedMentions: { repliedUser: false } }).catch(() => null);
+        if (r) sent.add(r.id);
+      };
+      if (!trusted) return void m.react("🚫").catch(() => {});
+      const sid = mem[chat];
+      if (!sid) return void (await say("-# no session for this chat yet: say something first, then !stay"));
+      const r = await soft<{ summoned?: string; released?: string; hsession?: string; pane?: string; error?: string; note?: string }>(
+        `/api/sessions/${sid}/${text === "!stay" ? "summon" : "release"}`, text === "!stay" ? { show: false } : {});
+      note(`· ${text} chat ${chat} ${sid.slice(0, 8)} -> ${JSON.stringify(r).slice(0, 160)}\n`);
+      if (r.error) return void (await say(`-# ${text} failed: ${r.error.slice(0, 200)}`));
+      if (text === "!stay") {
+        void m.react("📌").catch(() => {});
+        return void (await say(`-# staying: ${sid.slice(0, 8)} ${r.summoned === "already" ? "was already" : "is now"} open in herdr ${r.hsession} ${r.pane} · messages go live · !sleep to close it`));
+      }
+      void m.react("💤").catch(() => {});
+      return void (await say(r.released === "closed" ? `-# sleeping: closed herdr ${r.hsession} ${r.pane} · ${sid.slice(0, 8)} wakes per message again` : `-# nothing to close: ${sid.slice(0, 8)} is not open in herdr`));
+    }
     const where = text === "!where";
     const place = m.channel.type === ChannelType.DM ? "a DM" : `#${m.channel.name ?? chat}${m.guild ? ` in ${m.guild.name}` : ""}`;
     const files = [...m.attachments.values()].map((x: any) => `${x.name} ${x.url}`);
@@ -1344,6 +1389,13 @@ if (cmd === "help" || flags.help) {
   token = "";
   keepAlive = true;
   await new Promise(() => {}); // the gateway keeps the process alive
+} else if (cmd === "summon" || cmd === "release") {
+  // summon: the same session moves into a persistent herdr pane (claude --resume); release: that pane closes again
+  // (refused while it is working). The session never changes, so the chat continues either way.
+  const id = pos[1];
+  if (!id || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) die(`${cmd} <session-id>${cmd === "summon" ? " [--hsession <herdr session>] [--show]" : ""}`);
+  const r = await api<Record<string, string>>(`/api/sessions/${id}/${cmd}`, cmd === "summon" ? { show: !!flags.show, ...(typeof flags.hsession === "string" ? { hsession: flags.hsession } : {}) } : {});
+  out(r, () => console.log(cmd === "summon" ? `${r.summoned === "already" ? "already open" : "opened"} in herdr ${r.hsession} ${r.pane}` : r.released === "closed" ? `closed herdr ${r.hsession} ${r.pane}` : (r.note ?? r.released)));
 } else if (cmd === "stop") {
   if (!pos[1]) die("stop <session-id|bot>");
   // a session id, or a bot: every turn running in that bot's folder (maw stop <oracle>)
