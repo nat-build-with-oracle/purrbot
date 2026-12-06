@@ -58,6 +58,8 @@
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
+//   purrbot peek <session|bot|folder> [--last 25] [--since "<prompt text>"|HH:MM] [--follow] [--json]
+//                                       what a session is doing, from its transcript, in local time (read only)
 //   purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
 //   purrbot file <session-id> [--ws <id>]
 //   purrbot brain <bot-id|folder> [--ws <id>]          status
@@ -1409,6 +1411,88 @@ if (cmd === "help" || flags.help) {
       })();
   const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await api<{ stopped: boolean }>("/api/turn/stop", { sessionId })) })));
   out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? "stopped" : "nothing running"}`)) : console.log("nothing running for that bot")));
+} else if (cmd === "peek") {
+  // peek (Nat 2026-12-06: "can you peek his jsonl?" ... "make purrbot cli? check date time too"): what a session is
+  // doing right now, read from its transcript, every line in LOCAL time (the jsonl stores UTC), with now and the file's
+  // age on top so a stale session is obvious. Read only. A bot / folder / oracle peeks its live pane's session, else
+  // its newest session.
+  const ref = pos[1];
+  if (!ref) die("peek <session-id|bot|folder|oracle> [--last 25] [--since <text or HH:MM>] [--follow] [--json]");
+  const proj = join(homedir(), ".claude", "projects");
+  let id = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(ref) ? ref : "";
+  let file = "";
+  if (id) {
+    for (const d of (await import("node:fs")).readdirSync(proj)) if (existsSync(join(proj, d, `${id}.jsonl`))) { file = join(proj, d, `${id}.jsonl`); break; }
+  } else {
+    const { cwd } = await resolveBot(ref);
+    const live = (await api<{ sessionId: string; cwd?: string; pane: string; hsession?: string }[]>("/api/herdr")).find((a) => a.cwd === cwd);
+    const dir = join(proj, cwd.replace(/[^A-Za-z0-9]/g, "-"));
+    if (live && existsSync(join(dir, `${live.sessionId}.jsonl`))) id = live.sessionId;
+    else {
+      const fs = await import("node:fs");
+      const newest = existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith(".jsonl")).map((n) => ({ n, t: statSync(join(dir, n)).mtimeMs })).sort((a, b) => b.t - a.t)[0] : undefined;
+      if (!newest) die(`no transcripts for ${cwd}`);
+      id = newest.n.replace(/\.jsonl$/, "");
+    }
+    file = join(dir, `${id}.jsonl`);
+  }
+  if (!file || !existsSync(file)) die(`no transcript for session ${id}`);
+  const loc = (iso: string) => {
+    const d = new Date(iso);
+    return isNaN(+d) ? "--:--:--" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+  };
+  const one = (x: string, n: number) => x.replace(/\s+/g, " ").trim().slice(0, n);
+  type Ev = { at: string; kind: string; text: string; who?: string };
+  const parse = (line: string): Ev[] => {
+    let d: any;
+    try { d = JSON.parse(line); } catch { return []; }
+    const at = d.timestamp ?? "", c = d.message?.content, who = d.entrypoint;
+    if (d.type === "user") {
+      if (typeof c === "string") return [{ at, kind: "USER", text: c, who }];
+      return (Array.isArray(c) ? c : []).filter((x: any) => x.type === "tool_result").map((x: any) => ({
+        at, kind: "<-", text: typeof x.content === "string" ? x.content : (x.content ?? []).map((y: any) => y.text ?? "").join(" "),
+      }));
+    }
+    if (d.type === "assistant" && Array.isArray(c))
+      return c.flatMap((x: any) => x.type === "tool_use" ? [{ at, kind: "->", text: `${x.name} ${JSON.stringify(x.input)}` }]
+        : x.type === "text" && x.text.trim() ? [{ at, kind: "SAY", text: x.text }] : []);
+    return [];
+  };
+  const read = () => readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const lines = read();
+  let evs = lines.flatMap(parse);
+  const since = typeof flags.since === "string" ? flags.since : "";
+  if (since) {
+    const hm = since.match(/^(\d{1,2}):(\d{2})$/);
+    const i = hm
+      ? evs.findIndex((e) => loc(e.at).slice(0, 5) >= `${hm[1].padStart(2, "0")}:${hm[2]}` && new Date(e.at).toDateString() === new Date().toDateString())
+      : evs.map((e) => e.kind === "USER" && e.text.includes(since)).lastIndexOf(true);
+    evs = i >= 0 ? evs.slice(i) : [];
+  } else evs = evs.slice(-Number(flags.last ?? 25));
+  const st = statSync(file);
+  const now = new Date();
+  const ageS = Math.round((now.getTime() - st.mtimeMs) / 1000);
+  const tz = -now.getTimezoneOffset() / 60;
+  if (asJson) {
+    console.log(JSON.stringify({ ok: true, session: id, file, bytes: st.size, modified: new Date(st.mtimeMs).toISOString(), ageSeconds: ageS, now: now.toISOString(), events: evs }, null, 2));
+  } else {
+    const show = (e: Ev) => {
+      const w = Math.max(40, (process.stdout.columns ?? 140) - 16);
+      const tag = e.kind === "USER" ? `USER${e.who && e.who !== "cli" ? `(${e.who})` : ""}` : e.kind === "SAY" ? "SAY" : `  ${e.kind}`;
+      console.log(`${loc(e.at)} ${tag.padEnd(5)} ${one(e.text, w - tag.length)}`);
+    };
+    console.log(`· session ${id} · ${(st.size / 1e6).toFixed(1)} MB · ${file.replace(homedir(), "~")}`);
+    console.log(`· now ${loc(now.toISOString())} (UTC${tz >= 0 ? "+" : ""}${tz}) · last write ${loc(new Date(st.mtimeMs).toISOString())} (${ageS < 90 ? `${ageS} s` : `${Math.round(ageS / 60)} min`} ago) · times below are local`);
+    evs.forEach(show);
+    if (flags.follow) {
+      let seen = lines.length;
+      while (true) {
+        await Bun.sleep(2000);
+        const all = read();
+        if (all.length > seen) { all.slice(seen).flatMap(parse).forEach(show); seen = all.length; }
+      }
+    }
+  }
 } else if (cmd === "herdr") {
   const live = await api<{ sessionId: string; pane: string; hsession?: string; status: string; title: string; cwd?: string }[]>("/api/herdr");
   out(live, () => live.forEach((a) => console.log(`${(a.hsession ?? "").padEnd(10)} ${a.pane.padEnd(8)} ${a.status.padEnd(8)} ${a.sessionId}  ${(a.cwd ?? "").replace(homedir(), "~")}`)));

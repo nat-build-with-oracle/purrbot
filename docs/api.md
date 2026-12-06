@@ -17,6 +17,7 @@ purrbot chat <bot|folder|oracle> [--new] [--engine pool|cli]
 purrbot stop <session-id>
 purrbot summon <session-id> [--hsession <s>] [--show] | release <session-id>
 purrbot herdr
+purrbot peek <session|bot|folder> [--last 25] [--since "<prompt text>"|HH:MM] [--follow] [--json]
 purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
 purrbot file <session-id> [--ws <id>]
 purrbot brain <bot> | brain build <bot>
@@ -26,6 +27,11 @@ purrbot open [session-id]
 
 `--ws` defaults to `purrbot ws use <id>` (stored in `~/.config/purrbot/cli.json`), else `local`.
 `--json` prints raw JSON, for scripts and other agents.
+
+`peek` reads a session's transcript (read only) and prints it as a timeline in local time: USER prompts (who wrote
+them: `cli` = a pane, `sdk-cli` = a headless purrbot turn), `->` tool calls, `<-` results, SAY text. The header gives
+now, the timezone and how long ago the file was last written, so a stuck or finished session is plain. A bot or folder
+peeks the session its live herdr pane holds, else its newest. `--follow` keeps printing new lines.
 
 `ask` and `talk` have three output modes:
 
