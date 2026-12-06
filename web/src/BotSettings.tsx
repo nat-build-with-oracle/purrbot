@@ -117,7 +117,7 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
           type="button"
           onClick={save}
           disabled={!dirty || saving || form.soul.length > SOUL_MAX}
-          className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13.5px] font-semibold text-ginger-ink hover:bg-[#f09a45] disabled:bg-raise disabled:text-faint"
+          className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13.5px] font-semibold text-ginger-ink hover:bg-ginger-hover disabled:bg-raise disabled:text-faint"
         >
           {saving ? "Saving…" : "Save"}
         </button>

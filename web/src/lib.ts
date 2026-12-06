@@ -6,7 +6,7 @@ export type Route = { page: "home" } | { page: "session"; id: string } | { page:
 
 export type View = "chat" | "terminal";
 
-export type Info = { gateway: string | null; terminals: { key: string; running: boolean }[] };
+export type Info = { gateway: string | null; terminals: { key: string; running: boolean }[]; machine?: string };
 
 export const go = (hash: string) => {
   location.hash = hash;

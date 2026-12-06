@@ -154,7 +154,7 @@ export function SettingsPage({ dark, setDark }: { dark: boolean; setDark: (v: bo
             type="button"
             onClick={save}
             disabled={!dirty}
-            className="rounded-full bg-ginger-fill px-5 py-2 text-[14px] font-semibold text-ginger-ink shadow-[0_8px_20px_-10px_rgb(0_0_0/0.4)] hover:bg-[#f09a45] disabled:bg-raise disabled:text-faint disabled:shadow-none"
+            className="rounded-full bg-ginger-fill px-5 py-2 text-[14px] font-semibold text-ginger-ink shadow-[0_8px_20px_-10px_rgb(0_0_0/0.4)] hover:bg-ginger-hover disabled:bg-raise disabled:text-faint disabled:shadow-none"
           >
             Save settings
           </button>

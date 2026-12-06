@@ -13,6 +13,7 @@
   --faint: #6e6861;
   --ginger: #c4631a;
   --ginger-fill: #e8892b;
+  --ginger-hover: #f09a45;
   --ginger-ink: #24140a;
   --ginger-wash: #fbeee2;
   --user: #f3f1ee;
@@ -30,6 +31,7 @@
   --faint: #8f8a83;
   --ginger: #f0a15a;
   --ginger-fill: #e8892b;
+  --ginger-hover: #f09a45;
   --ginger-ink: #1c1107;
   --ginger-wash: #33241a;
   --user: #262422;
@@ -49,6 +51,7 @@
   --faint: #686b80;
   --ginger: #6842d8;
   --ginger-fill: #6842d8;
+  --ginger-hover: #5a35c8;
   --ginger-ink: #ffffff;
   --ginger-wash: #eeeafb;
   --user: #eeeafb;
@@ -66,6 +69,7 @@
   --faint: #adb5cf;
   --ginger: #bba5ff;
   --ginger-fill: #bba5ff;
+  --ginger-hover: #cbbaff;
   --ginger-ink: #241840;
   --ginger-wash: #2d3244;
   --user: #262a39;
@@ -94,6 +98,7 @@
   --faint: #6f6e69;
   --ginger: #b8573a;
   --ginger-fill: #1f1e1d;
+  --ginger-hover: #3d3c39;
   --ginger-ink: #ffffff;
   --ginger-wash: #f3e9e2;
   --user: #efede5;
@@ -111,6 +116,7 @@
   --faint: #8f8f8f;
   --ginger: #e08b6c;
   --ginger-fill: #ededed;
+  --ginger-hover: #ffffff;
   --ginger-ink: #000000;
   --ginger-wash: #2b2420;
   --user: #2a2a2a;
@@ -153,6 +159,7 @@
   --color-faint: var(--faint);
   --color-ginger: var(--ginger);
   --color-ginger-fill: var(--ginger-fill);
+  --color-ginger-hover: var(--ginger-hover);
   --color-ginger-ink: var(--ginger-ink);
   --color-ginger-wash: var(--ginger-wash);
   --color-user: var(--user);

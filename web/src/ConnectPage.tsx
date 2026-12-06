@@ -2,8 +2,9 @@
 // There is no login. Any purrbot this computer can reach works: localhost on this computer, or another machine's https
 // address on the tailnet (tailscale serve). The server must list this site in PURRBOT_SITES (a/b/c are listed by default).
 import { useState } from "react";
-import { ArrowRight, Server } from "lucide-react";
-import { blockedByHttps, canonical, recentHosts, setBackend } from "./host";
+import { ArrowRight, ChevronRight, Monitor, Server, ShieldCheck } from "lucide-react";
+import { blockedByHttps, canonical, recentHosts, setBackend, SITE } from "./host";
+import hero from "./assets/cats/hero.jpg";
 import { Cat } from "./cat";
 
 export function ConnectPage() {
@@ -37,6 +38,83 @@ export function ConnectPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  // b and c: the Paper design (c · 04 Connect): the blue point cat on a card, the address box, recent machines
+  if (SITE === "b" || SITE === "c") {
+    const isLocal = (o: string) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(o).hostname);
+    return (
+      <div className="flex min-h-dvh flex-col bg-bg text-ink">
+        <div className="flex h-16 shrink-0 items-center gap-2.5 px-7">
+          <img src="/purrbot.png" alt="" width={22} height={22} className="rounded-md" />
+          <span className="brand-name text-[22px] leading-[30px] font-semibold tracking-[-0.01em]">purrbot</span>
+        </div>
+        <div className="flex flex-1 items-center justify-center px-6 pb-24">
+          <div className="flex w-full max-w-[560px] flex-col gap-7">
+            <div className="flex h-[230px] items-center gap-2 overflow-hidden rounded-[20px] bg-[#f8f1e9]">
+              <img src={hero} alt="A blue point Siamese cat beside a closed laptop" className="h-full w-auto shrink-0 [mask-image:linear-gradient(to_right,black_82%,transparent)] max-[520px]:hidden" />
+              <div className="flex min-w-0 grow flex-col gap-2.5 pr-7.5 max-[520px]:pl-7">
+                <h1 className="page-title text-[30px] leading-9 font-semibold tracking-[-0.015em] text-[#25243b]">Which machine today?</h1>
+                <p className="text-[14px] leading-5 text-[#5d6076]">This page is only the window. Your oracles live on the machine you pick.</p>
+              </div>
+            </div>
+            <div>
+              <form
+                className="flex h-15 items-center gap-3 rounded-[18px] border border-line bg-raise pr-2.5 pl-5 shadow-[0_6px_24px_rgb(0_0_0/0.18)]"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void connect(value);
+                }}
+              >
+                <Monitor size={18} className="shrink-0 text-faint" />
+                <input
+                  autoFocus
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  placeholder="localhost:port or https://machine"
+                  aria-label="Machine address"
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  className="min-w-0 flex-1 bg-transparent font-mono text-[14.5px] outline-none placeholder:text-faint"
+                />
+                <button type="submit" disabled={busy || !value.trim()} className="h-10 shrink-0 rounded-[10px] bg-ginger-fill px-4 text-[14.5px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-40">
+                  {busy ? "Checking…" : "Connect"}
+                </button>
+              </form>
+              {error && (
+                <div className="mt-3 rounded-xl border border-line bg-side px-4 py-2.5 text-[13px] text-soft">
+                  {error}
+                  {failed && (
+                    <button type="button" onClick={() => use(failed)} className="ml-2 font-semibold text-ink underline-offset-2 hover:underline">
+                      Connect anyway
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {recent.length > 0 && (
+              <div className="flex flex-col gap-2.5">
+                <p className="pl-1 text-[13px] text-faint">Recent machines</p>
+                <div className="flex flex-col overflow-hidden rounded-[14px] border border-line">
+                  {recent.map((o) => (
+                    <button key={o} type="button" onClick={() => void connect(o)} className="flex items-center gap-3 border-b border-line px-4 py-3.5 text-left last:border-b-0 hover:bg-raise">
+                      <span className="size-2 shrink-0 rounded-sm border-[1.5px] border-faint" />
+                      <span className="truncate font-mono text-[14px] font-medium">{new URL(o).host}</span>
+                      <span className="shrink-0 text-[13px] text-faint">{isLocal(o) ? "this computer" : "on the tailnet"}</span>
+                      <span className="grow" />
+                      <ChevronRight size={14} className="shrink-0 text-faint" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <p className="flex items-center justify-center gap-2 pt-1 text-center text-[13px] text-faint">
+              <ShieldCheck size={14} className="shrink-0" /> No login. Works for any machine this computer can reach on the tailnet.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

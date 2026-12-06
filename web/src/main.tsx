@@ -12,6 +12,8 @@ installHostRouting(); // first, so telemetry (wrapping it) logs the app's own /a
 // a hosted site's look (styles.css): b = Purple (cc-chat-ui), c = Claude look; Classic has none
 if (SITE === "b" || SITE === "c") document.documentElement.dataset.skin = SITE === "b" ? "purple" : "claude";
 if (SITE === "c") void import("./skin-claude.css");
+// the theme App would set, applied before the first paint (Connect renders without App)
+document.documentElement.dataset.theme = localStorage.getItem("purrbot-theme") ?? (SITE === "c" ? "dark" : "light");
 installTelemetry();
 
 // After a rebuild the open page still points at the old chunk names; load the new build once instead of failing.

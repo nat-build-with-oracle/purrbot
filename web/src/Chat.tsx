@@ -138,7 +138,7 @@ function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" }> }) {
         <>
           <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] whitespace-pre-wrap">{JSON.stringify(item.input, null, 2)}</pre>
           <div className="mt-2.5 flex flex-wrap gap-2">
-            <button type="button" onClick={() => answer(true)} className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
+            <button type="button" onClick={() => answer(true)} className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13px] font-semibold text-ginger-ink hover:bg-ginger-hover">
               Allow
             </button>
             <button type="button" onClick={() => answer(true, true)} className="rounded-full border border-line px-4 py-1.5 text-[13px] font-medium hover:bg-side">
@@ -647,7 +647,7 @@ export function Composer({
               onClick={send}
               disabled={(!text.trim() && !files.length) || Boolean(disabledReason) || uploading > 0}
               aria-label="Send"
-              className="grid size-9 shrink-0 place-items-center rounded-full bg-ginger-fill text-ginger-ink transition-colors hover:bg-[#f09a45] disabled:bg-raise disabled:text-faint"
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-ginger-fill text-ginger-ink transition-colors hover:bg-ginger-hover disabled:bg-raise disabled:text-faint"
             >
               <ArrowUp size={18} strokeWidth={2.4} />
             </button>

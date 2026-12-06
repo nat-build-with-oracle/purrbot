@@ -9,6 +9,7 @@ import { type Info, type Route, type View, botName, setHashParam } from "./lib";
 import { ConfirmButton, Crumb, IconButton } from "./ui";
 import { SessionHeading, ViewSwitch } from "./Header";
 import { Sidebar } from "./Sidebar";
+import { SiteSidebar } from "./SiteSidebar";
 import { Home } from "./Home";
 import { BotPage } from "./BotPage";
 import { DebugPanel } from "./DebugPanel";
@@ -204,6 +205,11 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((v) => !v);
+      }
+      // ⇧⌘O (Ctrl+Shift+O): New chat, as on claude.ai
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        location.hash = "#/new";
       }
     };
     window.addEventListener("keydown", k);
@@ -817,6 +823,12 @@ export function App() {
     ],
   };
 
+  // b and c (the hosted looks) share SiteSidebar; c also drops the top bar on content pages (Paper designs, Nat 2026-12-06)
+  const siteLook = SITE === "b" || SITE === "c";
+  const bare = SITE === "c" && route.page !== "session" && route.page !== "new" && route.page !== "awaken";
+  // c: pages whose own content has no big heading get one (the rest carry page-title themselves)
+  const pageTitle = bare ? ({ rooms: "Rooms", tasks: "Tasks" } as Record<string, string>)[route.page] : undefined;
+
   return (
     <ActionsProvider value={actions}>
     <IdentityProvider sessions={sessions} extra={(ws?.bots ?? []).map((b) => ({ key: botKeyOf(b.cwd).key, folder: b.cwd }))}>
@@ -825,27 +837,62 @@ export function App() {
       {sideOpen && narrow && <button type="button" aria-label="Close menu" onClick={() => setSideOpen(false)} className="fixed inset-0 z-40 bg-black/40" />}
       {sideOpen && (
         <div className={narrow ? "fixed inset-y-0 left-0 z-50 flex w-[86vw] max-w-[320px] shadow-2xl [&>aside]:w-full" : "contents"}>
-        <Sidebar
-          sessions={wsSessions}
-          wsActiveBot={wsBot?.id ?? null}
-          error={listError}
-          activeId={sessionId}
-          onRefresh={refreshList}
-          gateway={info?.gateway ?? null}
-          prefs={prefs}
-          herdr={herdr}
-          working={working}
-          waiting={waiting}
-          onPin={togglePin}
-        />
+        {siteLook ? (
+          <SiteSidebar
+            sessions={wsSessions}
+            error={listError}
+            activeId={sessionId}
+            prefs={prefs}
+            herdr={herdr}
+            working={working}
+            waiting={waiting}
+            machine={info?.machine ?? null}
+            notes={notes}
+            onNotes={setNotes}
+            debugOpen={debugOpen}
+            onSearch={() => setPalette(true)}
+            onDebug={() => setDebugOpen(!debugOpen)}
+            onHide={() => setSideOpen(false)}
+          />
+        ) : (
+          <Sidebar
+            sessions={wsSessions}
+            wsActiveBot={wsBot?.id ?? null}
+            error={listError}
+            activeId={sessionId}
+            onRefresh={refreshList}
+            gateway={info?.gateway ?? null}
+            prefs={prefs}
+            herdr={herdr}
+            working={working}
+            waiting={waiting}
+            onPin={togglePin}
+          />
+        )}
         </div>
       )}
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="@container flex h-[60px] shrink-0 items-center border-b border-line px-4">
+      <main className={`flex min-w-0 flex-1 flex-col ${bare ? "relative" : ""}`}>
+        {/* c, Claude look: content pages have no top bar (their heading is in the page), so the sidebar button floats */}
+        {bare && !sideOpen && (
+          <div className="absolute top-2.5 left-3 z-20">
+            <IconButton label="Show sidebar" onClick={() => setSideOpen(true)}>
+              <PanelLeft size={18} />
+            </IconButton>
+          </div>
+        )}
+        {bare && pageTitle && (
+          <div className="shrink-0 px-8 pt-10">
+            <h1 className="page-title mx-auto max-w-[1100px] text-[30px] leading-[1.15]">{pageTitle}</h1>
+          </div>
+        )}
+        {!bare && (
+        <header className={`@container flex shrink-0 items-center px-4 ${SITE === "c" ? "h-[52px]" : "h-[60px] border-b border-line"}`}>
           {/* the content is capped and centred: on a wide screen the title and the tabs stay near the chat column */}
-          <IconButton label={sideOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSideOpen(!sideOpen)}>
-            <PanelLeft size={18} />
-          </IconButton>
+          {!(siteLook && sideOpen) && (
+            <IconButton label={sideOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSideOpen(!sideOpen)}>
+              <PanelLeft size={18} />
+            </IconButton>
+          )}
           <div className="mx-auto flex w-full max-w-[1100px] min-w-0 items-center gap-3 pl-3">
           {route.page === "newbot" ? (
             <h1 className="text-[15px] font-semibold">New bot</h1>
@@ -884,12 +931,14 @@ export function App() {
                 <p className="truncate text-[12px] text-faint">{route.key.startsWith("oracle:") ? "Oracle" : shortPath(route.key)}</p>
               </div>
             </div>
-          ) : (
+          ) : SITE === "c" && route.page === "new" ? null : (
             <>
+            {SITE !== "c" && (
             <Crumb
               href={current?.cwd ? `#/bot/${encodeURIComponent(botKeyOf(current.cwd).key)}` : "#/"}
               label={current?.cwd ? botKeyOf(current.cwd).name : "Bots"}
             />
+            )}
             <SessionHeading
               route={route}
               session={current}
@@ -902,12 +951,8 @@ export function App() {
           )}
           <div className="ml-auto flex items-center gap-2">
             {(route.page === "session" || route.page === "new") && <ViewSwitch view={view} onChange={(v) => setHashParam("view", v === "chat" ? null : v)} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
-            <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />
-            <Toasts
-              toasts={toasts}
-              onClose={(id) => setToasts((t) => t.filter((x) => x.id !== id))}
-              onOpen={(n) => (setToasts((t) => t.filter((x) => x.id !== n.id)), setNotes(notes.map((x) => (x.id === n.id ? { ...x, read: true } : x))), (location.hash = `#/s/${n.sessionId}`))}
-            />
+            {!siteLook && <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />}
+            {!siteLook && (
             <button
               type="button"
               aria-pressed={debugOpen}
@@ -917,12 +962,21 @@ export function App() {
             >
               <Bug size={17} />
             </button>
+            )}
+            {SITE !== "c" && (
             <IconButton label={dark ? "Light theme" : "Dark theme"} onClick={() => setDark(!dark)}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </IconButton>
+            )}
           </div>
           </div>
         </header>
+        )}
+        <Toasts
+          toasts={toasts}
+          onClose={(id) => setToasts((t) => t.filter((x) => x.id !== id))}
+          onOpen={(n) => (setToasts((t) => t.filter((x) => x.id !== n.id)), setNotes(notes.map((x) => (x.id === n.id ? { ...x, read: true } : x))), (location.hash = `#/s/${n.sessionId}`))}
+        />
 
         {route.page === "awaken" ? (
           <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#05040a]" />}>
@@ -1038,7 +1092,7 @@ export function App() {
                     onConfirm={() => forkHere(sessionId)}
                     confirm="Fork → new session? click again"
                     title="Copy this conversation into a new session that continues here"
-                    className="flex shrink-0 items-center gap-1.5 rounded-full bg-ginger-fill px-3 py-1 text-[12.5px] font-semibold text-ginger-ink hover:bg-[#f09a45]"
+                    className="flex shrink-0 items-center gap-1.5 rounded-full bg-ginger-fill px-3 py-1 text-[12.5px] font-semibold text-ginger-ink hover:bg-ginger-hover"
                     armedClassName="flex shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-[12.5px] font-semibold text-bg"
                   >
                     <GitFork size={13} /> Fork
@@ -1122,6 +1176,8 @@ export function App() {
                 abort.current?.abort();
               }}
             />
+            {/* c: New chat keeps the greeting and the box in the middle of the page, as on claude.ai */}
+            {SITE === "c" && route.page === "new" && !loading && !items.length && <div className="min-h-6 flex-1" />}
           </>
         )}
       </main>
@@ -1154,6 +1210,17 @@ function useCallbackStable(fn: () => void) {
 }
 
 function Empty({ route }: { route: Route }) {
+  if (SITE === "c" && route.page === "new") {
+    const h = new Date().getHours();
+    return (
+      <div className="flex min-h-0 flex-1 flex-col justify-end px-6 pb-7">
+        <h2 className="page-title mx-auto flex items-center gap-3.5 text-center text-[34px] leading-tight text-balance">
+          <img src="/purrbot.png" alt="" width={36} height={36} className="shrink-0 rounded-[28%]" />
+          Good {h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"}. Which oracle today?
+        </h2>
+      </div>
+    );
+  }
   return (
     <div className="grid min-h-0 flex-1 place-items-center px-6">
       <div className="max-w-[420px] text-center">

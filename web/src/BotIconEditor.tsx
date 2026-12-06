@@ -93,7 +93,7 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
               type="button"
               disabled={busy || (scope === "repo" && !folder)}
               onClick={() => picker.current?.click()}
-              className="rounded-full bg-ginger-fill px-4 py-1.5 font-semibold text-ginger-ink hover:bg-[#f09a45] disabled:opacity-50"
+              className="rounded-full bg-ginger-fill px-4 py-1.5 font-semibold text-ginger-ink hover:bg-ginger-hover disabled:opacity-50"
             >
               {busy ? "Saving…" : "Choose image"}
             </button>

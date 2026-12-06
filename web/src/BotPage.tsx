@@ -76,7 +76,7 @@ export function BotPage({
             {bot.folder && (
               <a
                 href={`#/new?cwd=${encodeURIComponent(bot.folder)}`}
-                className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]"
+                className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-ginger-hover"
               >
                 <Plus size={16} strokeWidth={2.4} /> New session
               </a>

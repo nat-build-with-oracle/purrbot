@@ -5,8 +5,8 @@ purrbot's page can also run as a static site on its own subdomain and talk to an
 | site | look | status |
 |---|---|---|
 | a.buildwithoracle.com | Classic (the page purrbot serves itself) | live |
-| b.buildwithoracle.com | Purple (cc-chat-ui look), Siamese cats | first cut live: colours, font, cats |
-| c.buildwithoracle.com | Claude look, Siamese cats | first cut live: colours, fonts, dark default, cats |
+| b.buildwithoracle.com | Purple (cc-chat-ui look), Siamese cats | live: colours, font, cats, the new sidebar |
+| c.buildwithoracle.com | Claude look, Siamese cats | live: colours, fonts, dark default, cats, the new sidebar, no top bar |
 
 ## Use
 
@@ -58,5 +58,15 @@ bun scripts/build-site.ts c && bunx wrangler deploy -c deploy/wrangler.c.json
   claude.ai's light button with black text as the primary fill. Inter is the UI font. Source Serif 4 sets the page
   headings, the wordmark and the assistant's reading text. Both fonts are self-hosted (`skin-claude.css`, loaded on c
   only).
+- **b and c, the sidebar:** `SiteSidebar.tsx`, drawn from the Paper designs: New chat (⇧⌘O), Search (⌘K, the
+  command palette), Live board, Bots, Team / Rooms / Tasks (in a workspace), Workspaces, then History (pinned first,
+  then the newest) and a footer with the machine (`/api/info` `machine`) and Settings. The bell and the Debug switch
+  sit in the brand row; a click on the wordmark switches workspace. Media, Artifacts and Scheduled are designed as
+  planned features and get their rows when they exist. Classic keeps `Sidebar.tsx`, since it is also the page
+  purrbot serves itself.
+- **c, the page frame:** content pages have no top bar; their heading is in the page (Rooms and Tasks get one from
+  `App.tsx`, the Live board shows its count). Chat pages keep a slim bar: the title and the Chat / Terminal switch.
+  New chat puts the greeting and the box in the middle of the page. The theme switch lives in Settings.
+- **b and c, Connect:** the blue point cat on a card, the address box and recent machines (Paper design c · 04).
 - **Hooks:** the big page headings carry `page-title`, and the wordmark carries `brand-name`, so a look can restyle
-  them. Classic gives them no style.
+  them. Classic gives them no style. `--ginger-hover` is the hover colour of the primary fill in every look.

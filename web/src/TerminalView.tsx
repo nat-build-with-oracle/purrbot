@@ -222,7 +222,7 @@ export function TerminalView({
             <button
               type="button"
               onClick={() => setGeneration((g) => g + 1)}
-              className="flex items-center gap-1.5 rounded-md bg-[#e8892b] px-2.5 py-1 text-[12px] font-medium text-[#1c1107] hover:bg-[#f09a45]"
+              className="flex items-center gap-1.5 rounded-md bg-[#e8892b] px-2.5 py-1 text-[12px] font-medium text-[#1c1107] hover:bg-ginger-hover"
             >
               <RotateCcw size={13} /> {status.s === "takenover" ? "Take back" : "Reconnect"}
             </button>
@@ -244,7 +244,7 @@ export function TerminalView({
                 <button type="button" onClick={() => answer(false)} className="rounded-full px-4 py-2 text-[13.5px] text-[#d8d3cc] hover:bg-white/10">
                   No, exit
                 </button>
-                <button type="button" autoFocus onClick={() => answer(true)} className="rounded-full bg-[#e8892b] px-4 py-2 text-[13.5px] font-semibold text-[#1c1107] hover:bg-[#f09a45]">
+                <button type="button" autoFocus onClick={() => answer(true)} className="rounded-full bg-[#e8892b] px-4 py-2 text-[13.5px] font-semibold text-[#1c1107] hover:bg-ginger-hover">
                   Yes, trust it
                 </button>
               </div>

@@ -113,7 +113,7 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
               <button type="button" onClick={() => (ask.resolve(null), setAsk(null))} className="rounded-full px-4 py-1.5 text-[13.5px] text-soft hover:bg-side">
                 Cancel
               </button>
-              <button type="submit" className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13.5px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
+              <button type="submit" className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13.5px] font-semibold text-ginger-ink hover:bg-ginger-hover">
                 Save
               </button>
             </div>

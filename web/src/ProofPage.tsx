@@ -75,7 +75,7 @@ export function ProofPage() {
                 <option key={t} value={t}>Server env + token {t}</option>
               ))}
             </select>
-            <button type="button" disabled={run.busy} onClick={check} className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13.5px] font-semibold text-ginger-ink hover:bg-[#f09a45] disabled:opacity-60">
+            <button type="button" disabled={run.busy} onClick={check} className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13.5px] font-semibold text-ginger-ink hover:bg-ginger-hover disabled:opacity-60">
               {run.busy ? "Running… (about a minute)" : "Run the check"}
             </button>
             <span className="text-[12px] text-faint">same as <span className="font-mono">bun scripts/prove-engine.ts --token &lt;name&gt;</span></span>

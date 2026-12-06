@@ -447,7 +447,7 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
             </a>
           )}
           <AwakenAllOrb bots={ws.bots} />
-          <a href="#/newbot" className="mt-2 flex shrink-0 items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
+          <a href="#/newbot" className="mt-2 flex shrink-0 items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-ginger-hover">
             <Plus size={16} strokeWidth={2.4} /> New bot
           </a>
         </div>
@@ -606,7 +606,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
           >
             <Settings2 size={15} /> Bot settings
           </button>
-          <a href={newHref} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]">
+          <a href={newHref} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-ginger-hover">
             <Plus size={16} strokeWidth={2.4} /> New session
           </a>
         </div>
@@ -728,7 +728,7 @@ export function NewWorkspaceButton() {
         if (!r.ok) return alert(w.error ?? `HTTP ${r.status}`);
         switchTo(w.id);
       }}
-      className="mt-2 flex shrink-0 items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-[#f09a45]"
+      className="mt-2 flex shrink-0 items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-ginger-hover"
     >
       <Plus size={16} strokeWidth={2.4} /> New workspace
     </button>
@@ -926,7 +926,7 @@ export function WorkspacesPage() {
             <button type="button" disabled={busy} onClick={() => run(false)} className="rounded-full border border-line px-4 py-1.5 font-medium hover:bg-side disabled:opacity-50">
               Preview
             </button>
-            <button type="button" disabled={busy || !preview} onClick={() => run(true)} className="rounded-full bg-ginger-fill px-4 py-1.5 font-semibold text-ginger-ink hover:bg-[#f09a45] disabled:opacity-50">
+            <button type="button" disabled={busy || !preview} onClick={() => run(true)} className="rounded-full bg-ginger-fill px-4 py-1.5 font-semibold text-ginger-ink hover:bg-ginger-hover disabled:opacity-50">
               Import and switch
             </button>
           </div>
