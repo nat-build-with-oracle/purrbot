@@ -94,7 +94,7 @@ export function WorkspaceSwitcher() {
       >
         <img src={BRAND} alt="" width={26} height={26} className="shrink-0 rounded-[24%]" />
         <span className="min-w-0 flex-1">
-          <span className="brand-name block text-[15px] leading-tight font-semibold">purrbot</span>
+          <span className="brand-name block text-[15px] leading-tight font-semibold"><span className="brand-purr">purr</span><span className="brand-bot">bot</span></span>
           <span className="block truncate text-[12px] leading-tight text-faint">{current.name}</span>
         </span>
         <ChevronDown size={15} className="shrink-0 text-faint" />

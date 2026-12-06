@@ -48,7 +48,7 @@ export function ConnectPage() {
       <div className="flex min-h-dvh flex-col bg-bg text-ink">
         <div className="flex h-16 shrink-0 items-center gap-2.5 px-7">
           <img src={BRAND} alt="" width={22} height={22} className="rounded-md" />
-          <span className="brand-name text-[22px] leading-[30px] font-semibold tracking-[-0.01em]">purrbot</span>
+          <span className="brand-name text-[22px] leading-[30px] font-semibold tracking-[-0.01em]"><span className="brand-purr">purr</span><span className="brand-bot">bot</span></span>
         </div>
         <div className="flex flex-1 items-center justify-center px-6 pb-24">
           <div className="flex w-full max-w-[560px] flex-col gap-7">

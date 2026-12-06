@@ -57,7 +57,7 @@ Every look is in this repo, so every site can wear any of them. A site only sets
 | Classic | a, and the page purrbot serves itself | warm paper, ginger |
 | Purple | b | cc-chat-ui's Pop colours, Avenir Next |
 | Claude look | c | claude.ai's colours, Inter and Source Serif 4, dark |
-| Build with Oracle | (no site yet) | buildwithoracle.com: night navy, slate borders, oracle green, the green-to-blue wordmark |
+| Build with Oracle | (no site yet) | buildwithoracle.com: night navy, slate borders, oracle green, purr green, bot blue wordmark |
 
 **Settings → This browser → Look** picks another look. The choice is kept in this browser (localStorage
 `purrbot-look`), and the page reloads, because a look changes the frame (sidebar, top bar, cats), not only the colours.
@@ -74,7 +74,7 @@ and `DARK_BY_DEFAULT` replace the old per-site checks.
   headings, the wordmark and the assistant's reading text. Both fonts are self-hosted (`skin-claude.css`, loaded only
   when the Claude look is on).
 - **Build with Oracle:** `[data-skin="oracle"]`, read from buildwithoracle.com's live CSS: `#22c55e` / `#4ade80` green on
-  night navy, slate borders, the system font, and the wordmark from green into the blue of "oracle". Dark by default.
+  night navy, slate borders, the system font, and the wordmark in two solid colours: purr in the green, bot in the blue of "oracle". Dark by default.
 - **The newer frame (every look but Classic), the sidebar:** `SiteSidebar.tsx`, drawn from the Paper designs: New chat (⇧⌘O), Search (⌘K, the
   command palette), Live board, Bots, Team / Rooms / Tasks (in a workspace), Workspaces, then History (pinned first,
   then the newest) and a footer with the machine (`/api/info` `machine`) and Settings. The bell and the Debug switch

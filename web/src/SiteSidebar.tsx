@@ -203,7 +203,7 @@ function WorkspaceBrand() {
       >
         <img src={BRAND} alt="" width={22} height={22} className="shrink-0 rounded-[28%]" />
         <span className="min-w-0">
-          <span className="brand-name block truncate text-[16px] leading-tight font-semibold">purrbot</span>
+          <span className="brand-name block truncate text-[16px] leading-tight font-semibold"><span className="brand-purr">purr</span><span className="brand-bot">bot</span></span>
           {current && current.kind !== "local" && <span className="block truncate text-[11px] leading-tight text-faint">{current.name}</span>}
         </span>
       </button>
