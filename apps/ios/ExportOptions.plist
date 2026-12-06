@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<!-- export signs the .ipa and uploads it to App Store Connect in the same step -->
+	<key>destination</key>
+	<string>upload</string>
+	<key>teamID</key>
+	<string>6K28WEXX78</string>
+	<!-- manual: the API key (App Manager) may not use Apple's cloud-managed distribution cert, so the export uses
+	     the local "Apple Distribution: Nat Weerawan" cert (NRC99253ZD) and an App Store profile made with the key -->
+	<key>signingStyle</key>
+	<string>manual</string>
+	<key>signingCertificate</key>
+	<string>Apple Distribution</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>co.laris.purrbot</key>
+		<string>purrbot m5 AppStore co.laris.purrbot</string>
+	</dict>
+	<key>uploadSymbols</key>
+	<true/>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+</dict>
+</plist>
