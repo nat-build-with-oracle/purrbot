@@ -790,11 +790,11 @@ settleTasks();
 refreshClaude();
 poolLog((kind, session, data) => dlog(kind, session, data));
 
-// The hosted copies of this page (Nat 2026-12-06: a = Classic, b = Purple, c = Claude look, each on its own subdomain,
+// The hosted copies of this page (Nat 2026-12-06: ginger = Classic, lilac = Purple, flame = Claude look, each on its own subdomain,
 // pointed at a machine with ?host=). Exact origins only, never a wildcard: a page on one of these sites can drive this
 // purrbot like a page served by it. PURRBOT_SITES="" turns them all off.
 const SITES = new Set(
-  (process.env.PURRBOT_SITES ?? "https://a.buildwithoracle.com,https://b.buildwithoracle.com,https://c.buildwithoracle.com")
+  (process.env.PURRBOT_SITES ?? "https://ginger.buildwithoracle.com,https://lilac.buildwithoracle.com,https://flame.buildwithoracle.com")
     .split(",")
     .map((x) => x.trim().replace(/\/+$/, ""))
     .filter(Boolean),

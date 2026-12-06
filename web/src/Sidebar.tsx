@@ -259,7 +259,7 @@ export function Sidebar({
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 font-medium text-soft">
             <span className="size-2 rounded-full bg-[#4cae6a]" /> {hosted ? "Connected" : "Local on this computer"}
-            {/* a hosted copy (a/b/c.buildwithoracle.com) talks to the machine picked with ?host= */}
+            {/* a hosted copy (ginger/lilac/flame.buildwithoracle.com) talks to the machine picked with ?host= */}
             {hosted && (
               <button type="button" onClick={changeMachine} className="font-normal text-faint underline-offset-2 hover:text-ink hover:underline">
                 Change machine

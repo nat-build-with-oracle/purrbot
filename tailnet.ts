@@ -1,5 +1,5 @@
 // The other purrbots on this machine's tailnet (Nat 2026-12-06: "can you auto detect? dont want to specify? and test
-// for vpn? and localhost and 127? vpns https"). A hosted Connect page (a/b/c.buildwithoracle.com) asks the purrbot it
+// for vpn? and localhost and 127? vpns https"). A hosted Connect page (ginger/lilac/flame.buildwithoracle.com) asks the purrbot it
 // reached; this server reads `tailscale status`, then tries every online machine's https address (tailscale serve)
 // itself: port 443, this server's own convention (PORT+1), the default one (4748), and every PURRBOT_PEERS URL. This
 // machine is tried too, for another purrbot on it (a second port); the address that leads back to this server is left out.

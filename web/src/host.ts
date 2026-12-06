@@ -1,7 +1,7 @@
 // Where the purrbot server is.
 //
 // Served by purrbot itself (the normal case): same origin, nothing changes.
-// A hosted copy (a/b/c.buildwithoracle.com, built with VITE_SITE; Nat 2026-12-06): the page lives on its own
+// A hosted copy (ginger/lilac/flame.buildwithoracle.com, built with VITE_SITE; Nat 2026-12-06): the page lives on its own
 // subdomain and talks to the machine named by ?host= (localhost:<port> on this computer, or the machine's
 // https address on the tailnet). The choice is kept in localStorage, like maw-ui's god.buildwithoracle.com.
 

@@ -1,18 +1,22 @@
-# Hosted sites: a, b and c on buildwithoracle.com
+# Hosted sites: ginger, lilac and flame on buildwithoracle.com
 
 purrbot's page can also run as a static site on its own subdomain and talk to any purrbot you name with `?host=`.
 
 | site | look | status |
 |---|---|---|
-| a.buildwithoracle.com | Classic (the page purrbot serves itself) | live |
-| b.buildwithoracle.com | Purple (cc-chat-ui look), Siamese cats | live: colours, font, cats, the new sidebar |
-| c.buildwithoracle.com | Claude look, Siamese cats | live: colours, fonts, dark default, cats, the new sidebar, no top bar |
+| ginger.buildwithoracle.com | Classic (the page purrbot serves itself) | live |
+| lilac.buildwithoracle.com | Purple (cc-chat-ui look), Siamese cats | live: colours, font, cats, the new sidebar |
+| flame.buildwithoracle.com | Claude look, Siamese cats | live: colours, fonts, dark default, cats, the new sidebar, no top bar |
+
+Each site is named for the cat its look wears (Nat 2026-12-06: "make cool name not a b c"): purrbot's own ginger cat
+for Classic, the lilac point Siamese for Purple, the flame point (coral on cream) for the Claude look. The first names,
+a, b and c, are deleted.
 
 ## Use
 
 ```
-https://a.buildwithoracle.com/?host=localhost:<port>        # purrbot on this computer
-https://a.buildwithoracle.com/?host=https://<machine>       # another machine, through tailscale serve
+https://ginger.buildwithoracle.com/?host=localhost:<port>        # purrbot on this computer
+https://ginger.buildwithoracle.com/?host=https://<machine>       # another machine, through tailscale serve
 ```
 
 The page stores the choice in localStorage and removes `?host=` from the address bar. Without a stored machine, it
@@ -35,7 +39,7 @@ The Connect screen looks by itself (`discover.ts`):
 The page holds one port: purrbot's default on this computer (Nat 2026-12-06, "auto detect?", asked again after being
 told it needs this). It reaches only the visitor's own machine, since purrbot listens on 127.0.0.1. The tailnet port,
 IPs and tailnet names are never in the page; they come from `/api/peers` at runtime. A purrbot on another port is found
-once it was used, or from purrbot's own page: **Settings → Open on a site** links to a, b and c with this purrbot
+once it was used, or from purrbot's own page: **Settings → Open on a site** links to the three sites with this purrbot
 already picked (`?host=` carries the address).
 
 There is no login. The tailnet is the gate: a remote machine must be reachable over https (tailscale serve), and the
@@ -46,8 +50,8 @@ browser allows plain http only for this computer. Chrome asks once to allow loca
 `server.ts` accepts these exact origins (preflight, CORS headers, and the WebSocket origin check):
 
 ```
-PURRBOT_SITES="https://a.buildwithoracle.com,https://b.buildwithoracle.com,https://c.buildwithoracle.com"   # default
-PURRBOT_SITES=""                                                                                          # none
+PURRBOT_SITES="https://ginger.buildwithoracle.com,https://lilac.buildwithoracle.com,https://flame.buildwithoracle.com"   # default
+PURRBOT_SITES=""                                                                                                         # none
 ```
 
 There is never a wildcard, and credentials stay off: pairing still decides by address and tailnet login. A page on a
@@ -57,14 +61,14 @@ you deploy yourself.
 ## Build and deploy
 
 `scripts/build-site.ts` builds one site into `site-dist/<site>` with `VITE_SITE` set. It never touches `dist/`, which
-the running server serves. Sites b and c get the Siamese icons from `web/site-icons/siamese/`. The bundle is public,
+the running server serves. lilac and flame get the Siamese icons from `web/site-icons/siamese/`. The bundle is public,
 so the script fails if it finds an IP, a tailnet name, a port or a home path. The one port it lets through is the
 default on this computer (`localhost` / `127.0.0.1`), for the Connect screen.
 
 ```
-bun scripts/build-site.ts a && bunx wrangler deploy -c deploy/wrangler.a.json
-bun scripts/build-site.ts b && bunx wrangler deploy -c deploy/wrangler.b.json
-bun scripts/build-site.ts c && bunx wrangler deploy -c deploy/wrangler.c.json
+bun scripts/build-site.ts ginger && bunx wrangler deploy -c deploy/wrangler.ginger.json
+bun scripts/build-site.ts lilac  && bunx wrangler deploy -c deploy/wrangler.lilac.json
+bun scripts/build-site.ts flame  && bunx wrangler deploy -c deploy/wrangler.flame.json
 ```
 
 `deploy/wrangler.<site>.json` holds a Workers static-assets site with SPA fallback on its custom domain.
@@ -75,9 +79,9 @@ Every look is in this repo, so every site can wear any of them. A site only sets
 
 | look | default on | colours |
 |---|---|---|
-| Classic | a, and the page purrbot serves itself | warm paper, ginger |
-| Purple | b | cc-chat-ui's Pop colours, Avenir Next |
-| Claude look | c | claude.ai's colours, Inter and Source Serif 4, dark |
+| Classic | ginger, and the page purrbot serves itself | warm paper, ginger |
+| Purple | lilac | cc-chat-ui's Pop colours, Avenir Next |
+| Claude look | flame | claude.ai's colours, Inter and Source Serif 4, dark |
 | Build with Oracle | (no site yet) | buildwithoracle.com: night navy, slate borders, oracle green, purr green, bot blue wordmark |
 
 **Settings → This browser → Look** picks another look. The choice is kept in this browser (localStorage

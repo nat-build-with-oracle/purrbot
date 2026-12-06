@@ -10,7 +10,7 @@ import { DARK_BY_DEFAULT, LOOK } from "./look";
 import { ConnectPage } from "./ConnectPage";
 
 installHostRouting(); // first, so telemetry (wrapping it) logs the app's own /api paths
-// a hosted site's look (styles.css): b = Purple (cc-chat-ui), c = Claude look; Classic has none
+// the look (look.ts, styles.css): Purple (cc-chat-ui), Claude look, Build with Oracle; Classic has none
 // the look (look.ts): each site has a default, Settings can pick another
 if (LOOK !== "classic") document.documentElement.dataset.skin = LOOK;
 if (LOOK === "claude") void import("./skin-claude.css");

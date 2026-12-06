@@ -1,6 +1,6 @@
-// The first screen of a hosted copy (a/b/c.buildwithoracle.com) when no machine is chosen yet: which purrbot to talk to.
+// The first screen of a hosted copy (ginger/lilac/flame.buildwithoracle.com) when no machine is chosen yet: which purrbot to talk to.
 // There is no login. Any purrbot this computer can reach works: localhost on this computer, or another machine's https
-// address on the tailnet (tailscale serve). The server must list this site in PURRBOT_SITES (a/b/c are listed by default).
+// address on the tailnet (tailscale serve). The server must list this site in PURRBOT_SITES (the three are listed by default).
 // The screen finds machines by itself (discover.ts): the ones this browser used, and the purrbots on their tailnet.
 import { useEffect, useState } from "react";
 import { ArrowRight, ChevronRight, Monitor, ShieldCheck } from "lucide-react";
@@ -58,7 +58,7 @@ export function ConnectPage() {
     setFailed(f.origin);
   };
 
-  // the newer looks (b, c, Build with Oracle): the Paper design (c · 04 Connect): the blue point cat on a card, the machines it found, the address box
+  // the newer looks (Purple, Claude look, Build with Oracle): the Paper design (c · 04 Connect): the blue point cat on a card, the machines it found, the address box
   if (NEW_FRAME) {
     return (
       <div className="flex min-h-dvh flex-col bg-bg text-ink">

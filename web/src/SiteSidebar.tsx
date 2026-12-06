@@ -1,6 +1,6 @@
-// The sidebar of the hosted looks, b (Purple) and c (Claude look), drawn from their Paper designs (Nat 2026-12-06):
+// The sidebar of the newer looks (Purple, Claude look, Build with Oracle), drawn from their Paper designs (Nat 2026-12-06):
 // the brand row, the main rows, History (recent sessions) and a footer with the machine and Settings.
-// Classic (site a, and the page purrbot serves itself) keeps Sidebar.tsx unchanged.
+// Classic (ginger, and the page purrbot serves itself) keeps Sidebar.tsx unchanged.
 // Media, Artifacts and Scheduled are in the designs as planned features; their rows come with the features.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Bot, Bug, Check, ChevronsUpDown, Download, Layers, ListTodo, MessagesSquare, PanelLeft, Search, Settings, Settings2, SquarePen, Users } from "lucide-react";

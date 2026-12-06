@@ -1,5 +1,5 @@
 // Which look the page wears (Nat 2026-12-06: "if we stay in this repo we should [be able to] select theme and we should
-// support the buildwithoracle theme too"). Every site has its default: a Classic, b Purple, c Claude look, and the page
+// support the buildwithoracle theme too"). Every site has its default: ginger Classic, lilac Purple, flame Claude look, and the page
 // purrbot serves itself Classic. Settings > This browser > Look picks another; the choice is kept in this browser
 // (localStorage) and applied on a reload, because a look changes the frame (sidebar, top bar, cats), not only colours.
 import { SITE } from "./host";
@@ -8,13 +8,13 @@ import siameseBrand from "./assets/cats/brand.png";
 export type Look = "classic" | "purple" | "claude" | "oracle";
 
 export const LOOKS: { id: Look; name: string; note: string; site?: string; swatch: [string, string, string] }[] = [
-  { id: "classic", name: "Classic", note: "purrbot's own page: warm paper and ginger", site: "a", swatch: ["#ffffff", "#e8892b", "#1d1b19"] },
-  { id: "purple", name: "Purple", note: "cc-chat-ui's Pop colours and Avenir Next", site: "b", swatch: ["#f5f5fc", "#6842d8", "#25243b"] },
-  { id: "claude", name: "Claude look", note: "claude.ai's colours, serif headings, dark", site: "c", swatch: ["#181818", "#e08b6c", "#ececec"] },
+  { id: "classic", name: "Classic", note: "purrbot's own page: warm paper and ginger", site: "ginger", swatch: ["#ffffff", "#e8892b", "#1d1b19"] },
+  { id: "purple", name: "Purple", note: "cc-chat-ui's Pop colours and Avenir Next", site: "lilac", swatch: ["#f5f5fc", "#6842d8", "#25243b"] },
+  { id: "claude", name: "Claude look", note: "claude.ai's colours, serif headings, dark", site: "flame", swatch: ["#181818", "#e08b6c", "#ececec"] },
   { id: "oracle", name: "Build with Oracle", note: "buildwithoracle.com: night navy, oracle green", swatch: ["#070a12", "#22c55e", "#60a5fa"] },
 ];
 
-export const SITE_LOOK_DEFAULT: Look = SITE === "b" ? "purple" : SITE === "c" ? "claude" : "classic";
+export const SITE_LOOK_DEFAULT: Look = SITE === "lilac" ? "purple" : SITE === "flame" ? "claude" : "classic";
 
 const stored = localStorage.getItem("purrbot-look");
 export const LOOK: Look = LOOKS.some((l) => l.id === stored) ? (stored as Look) : SITE_LOOK_DEFAULT;
