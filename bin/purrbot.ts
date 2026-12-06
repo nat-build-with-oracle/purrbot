@@ -1239,10 +1239,34 @@ if (cmd === "help" || flags.help) {
         const a = await liveAnswer(t.cwd, live, `message ${m.id}]`, (tool) => (steps.push(tool), void show()));
         out = a.text || `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
         session = live.session;
+        // one chat, one memory (Nat 2026-12-06): the chat now follows the pane's session, so a later one-time wake
+        // (the pane closed) resumes the session that saw these turns, not the chat's older wake session
+        if (!flags.stateless) remember(chat, live.session);
       } else {
-        const r = await turn({ ...t, askWhere: where, permissionMode: permFor(m.author.id) }, where ? "Where are you running?" : prompt, pick, "none", undefined, (e) => {
-          if (e.type === "phase" && e.phase === "tool" && e.tool) steps.push(e.tool), void show();
-        });
+        const run = (p: Pick) =>
+          turn({ ...t, askWhere: where, permissionMode: permFor(m.author.id) }, where ? "Where are you running?" : prompt, p, "none", undefined, (e) => {
+            if (e.type === "phase" && e.phase === "tool" && e.tool) steps.push(e.tool), void show();
+          });
+        // the remembered session is still held by a writer (a busy pane we gave up waiting on, a terminal): never two
+        // writers on one session (the server answers 409, which arrives here as a thrown error). Fork it (a copy with
+        // the same memory) and continue the chat in the fork
+        let r: TurnResult;
+        let held = "";
+        try {
+          r = await run(pick);
+        } catch (e) {
+          if (!pick.sessionId || !/being written by/.test(String((e as Error)?.message ?? e))) throw e;
+          held = String((e as Error).message);
+          r = { error: held } as TurnResult;
+        }
+        if (pick.sessionId && held) {
+          const fk = await api<{ sessionId?: string; error?: string }>(`/api/sessions/${pick.sessionId}/fork`, { title: `discord ${place}` }).catch((e) => ({ error: String(e) }));
+          if (fk.sessionId) {
+            note(`  !! ${pick.sessionId.slice(0, 8)} is held by another writer: forked to ${fk.sessionId.slice(0, 8)}\n`);
+            steps.push("fork"), void show();
+            r = await run({ sessionId: fk.sessionId, how: "continue discord chat (fork)" });
+          }
+        }
         if (r.session && !flags.stateless) remember(chat, r.session);
         out = r.reply || (r.error ? `(error: ${r.error})` : "(no text)");
         session = r.session;
