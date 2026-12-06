@@ -10,7 +10,7 @@ import { NavItem, PinButton, Segmented, ArchiveButton } from "./ui";
 import { useWorkspace, WorkspaceSwitcher, WorkspaceTree } from "./workspace";
 import { BotAvatar } from "./identity";
 import { moveFromHerdr } from "./api";
-import { backendLabel, hosted, setBackend } from "./host";
+import { backendLabel, changeMachine, hosted } from "./host";
 
 export function Sidebar({
   wsActiveBot = null,
@@ -261,7 +261,7 @@ export function Sidebar({
             <span className="size-2 rounded-full bg-[#4cae6a]" /> {hosted ? "Connected" : "Local on this computer"}
             {/* a hosted copy (a/b/c.buildwithoracle.com) talks to the machine picked with ?host= */}
             {hosted && (
-              <button type="button" onClick={() => (setBackend(null), location.reload())} className="font-normal text-faint underline-offset-2 hover:text-ink hover:underline">
+              <button type="button" onClick={changeMachine} className="font-normal text-faint underline-offset-2 hover:text-ink hover:underline">
                 Change machine
               </button>
             )}

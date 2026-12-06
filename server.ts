@@ -3,6 +3,7 @@
 //   GET  /api/sessions/:id      -> getSessionMessages()      (load: its history)
 //   POST /api/turn              -> query() one turn, NDJSON  (start a new session, or resume one)
 //   GET  /api/info              -> server facts for the footer
+//   GET  /api/peers             -> the other purrbots on the tailnet (tailnet.ts; the hosted Connect page)
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { githubUrls } from "./github";
@@ -10,6 +11,7 @@ import { logProof, readProofs, runProof, turnProof } from "./proof";
 import { isRemote, pairGate, pairToken } from "./pair";
 import { loadRecall, saveRecall } from "./brain";
 import { machines, paneText, peerMachines, peerPaneText } from "./machines";
+import { tailnetPeers } from "./tailnet";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Server } from "bun";
@@ -55,7 +57,8 @@ import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
 
 const HOST = "127.0.0.1";
-const PORT = Number(process.env.PURRBOT_PORT ?? 4747);
+const DEFAULT_PORT = 4747;
+const PORT = Number(process.env.PURRBOT_PORT ?? DEFAULT_PORT);
 // herdr-sleep / herdr-room: on PATH, else the user's own ~/.local/bin. Not purrbot's HOME: a purrbot with its own
 // HOME (a demo) has no ~/.local/bin, and Open failed with ENOENT (found 2026-11-29 on the demo instance).
 function fleetTool(name: string): string {
@@ -1711,8 +1714,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(readPrefs());
       }
       if (url.pathname === "/api/info") {
-        return json({ host: HOST, port: PORT, machine: HOST_NAME, claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: CONFIG_FILE, charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
+        return json({ host: HOST, port: PORT, machine: HOST_NAME, sites: [...SITES], claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: CONFIG_FILE, charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
       }
+      // the other purrbots on the tailnet, tried from here over https (tailnet.ts); the hosted Connect page lists them
+      if (url.pathname === "/api/peers" && req.method === "GET") return json({ tailnet: await tailnetPeers(req.headers.get("origin"), PORT, DEFAULT_PORT) });
       if (url.pathname === "/api/sessions" && req.method === "GET") return await sessions(url);
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);
       if (m && req.method === "GET") return await history(m[1]);

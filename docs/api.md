@@ -90,7 +90,8 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | /api/info | | gateway, running terminals |
+| GET | /api/info | | machine, sites (PURRBOT_SITES), gateway, running terminals |
+| GET | /api/peers | | `tailnet`: machines online, and the purrbots this server found on them over https, each `ok`, `pair` or `site` for the asking page (null without tailscale) |
 | GET | /api/sessions | `limit`, `dir` | sessions (id, title, cwd, tag, times) |
 | GET | /api/sessions/:id | | messages |
 | POST | /api/sessions/:id/file | `{workspace}` | files the session under its team bot (tag) |

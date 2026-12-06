@@ -10,7 +10,7 @@ import { botKeyOf } from "./bots";
 import { go, titleOf } from "./lib";
 import { useWorkspace } from "./workspace";
 import { type Note, NotificationBell } from "./Notifications";
-import { backend, backendLabel, hosted, setBackend } from "./host";
+import { backend, backendLabel, changeMachine, hosted } from "./host";
 import { BRAND } from "./look";
 
 type Row = { icon: React.ReactNode; label: string; hint?: string; active?: boolean; onClick: () => void };
@@ -163,7 +163,7 @@ export function SiteSidebar({
         <button
           type="button"
           disabled={!hosted}
-          onClick={() => (setBackend(null), location.reload())}
+          onClick={changeMachine}
           title={hosted ? `Connected to ${backendLabel()}. Click to change machine.` : "purrbot on this computer"}
           className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left enabled:hover:bg-raise"
         >

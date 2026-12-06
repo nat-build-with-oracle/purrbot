@@ -12,6 +12,7 @@ export const SITE = ((import.meta.env.VITE_SITE as string | undefined) ?? "").tr
 export const hosted = SITE !== "";
 
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+export const isLoopback = (origin: string) => LOOPBACK.test(new URL(origin).hostname);
 
 // "localhost:1234", "white", "https://box.example" -> an origin, or null when it is not one
 export function canonical(input: string): string | null {
@@ -85,8 +86,19 @@ export function setBackend(next: string | null) {
   if (next) {
     localStorage.setItem(KEY, next);
     remember(next);
+    sessionStorage.removeItem(PICKING);
   } else localStorage.removeItem(KEY);
   origin = next ?? "";
+}
+
+// "Change machine": forget the machine and open the Connect screen. It still finds and lists machines, but it does not
+// connect to one by itself while the person is picking (this tab only).
+const PICKING = "purrbot-picking";
+export const picking = () => sessionStorage.getItem(PICKING) === "1";
+export function changeMachine() {
+  sessionStorage.setItem(PICKING, "1");
+  setBackend(null);
+  location.reload();
 }
 
 // "/api/..." on the purrbot server; anything else (the page's own files, data: URLs) unchanged

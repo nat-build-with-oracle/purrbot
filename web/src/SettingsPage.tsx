@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { type AuthOptions, type Config, getAuth, getConfig, getModels, type ModelOption, type Provider, putConfig } from "./api";
 import { Segmented } from "./ui";
 import { LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "./look";
+import { hosted } from "./host";
 
-type Info = { claude: string; claudeVersion: string | null; gateway: string | null; host: string; port: number; configFile?: string };
+type Info = { claude: string; claudeVersion: string | null; gateway: string | null; host: string; port: number; configFile?: string; sites?: string[] };
 
 function Row({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
   return (
@@ -194,6 +195,27 @@ export function SettingsPage({ dark, setDark }: { dark: boolean; setDark: (v: bo
               ))}
             </div>
           </Row>
+          {!hosted && !!info?.sites?.length && (
+            <Row label="Open on a site" note="The hosted copies of this page, with this purrbot already picked: nothing to type there.">
+              <div className="flex flex-wrap gap-2">
+                {info.sites.map((site) => {
+                  const look = LOOKS.find((l) => l.site && site === `https://${l.site}.buildwithoracle.com`);
+                  return (
+                    <a
+                      key={site}
+                      href={`${site}/?host=${encodeURIComponent(location.origin)}`}
+                      target="_blank"
+                      rel="noopener"
+                      className="rounded-full border border-line px-3.5 py-1.5 text-[13px] hover:bg-raise"
+                    >
+                      <span className="font-medium">{new URL(site).host}</span>
+                      {look && <span className="text-faint"> · {look.name}</span>}
+                    </a>
+                  );
+                })}
+              </div>
+            </Row>
+          )}
           <Row label="Theme">
             <Segmented label="Theme" value={dark ? "dark" : "light"} onChange={(v) => setDark(v === "dark")} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
           </Row>

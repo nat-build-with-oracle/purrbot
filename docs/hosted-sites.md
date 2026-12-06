@@ -18,6 +18,23 @@ https://a.buildwithoracle.com/?host=https://<machine>       # another machine, t
 The page stores the choice in localStorage and removes `?host=` from the address bar. Without a stored machine, it
 opens a Connect screen. "Change machine" in the sidebar footer forgets the choice.
 
+### Finding a machine without typing
+
+The Connect screen looks by itself (`discover.ts`):
+
+1. Every machine this browser used, with how it answers now. One on this computer is tried as `localhost` and as
+   `127.0.0.1` (a server on 127.0.0.1 does not answer when localhost means ::1).
+2. The first purrbot that answers is asked for its tailnet: `GET /api/peers` (`tailnet.ts`). That server reads
+   `tailscale status` and tries every online machine's https address itself (tailscale serve: port 443, its own
+   PORT+1, and the default 4748), plus `PURRBOT_PEERS`, with the page's Origin. Each row says what a click would do:
+   usable, asks for pairing, or does not allow this site yet (an older purrbot, or the site missing from PURRBOT_SITES).
+3. When exactly one machine this browser used answers, the page connects to it. Not after "Change machine": then it
+   only lists.
+
+The page itself holds no address, port or tailnet name, so a browser that never connected has nothing to try. Open the
+site from purrbot's own page instead: **Settings → Open on a site** links to a, b and c with this purrbot already
+picked (`?host=` carries the address).
+
 There is no login. The tailnet is the gate: a remote machine must be reachable over https (tailscale serve), and the
 browser allows plain http only for this computer. Chrome asks once to allow local network access.
 
