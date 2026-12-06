@@ -17,7 +17,7 @@ purrbot chat <bot|folder|oracle> [--new] [--engine pool|cli]
 purrbot stop <session-id>
 purrbot summon <session-id> [--hsession <s>] [--show] | release <session-id>
 purrbot herdr
-purrbot active [--minutes 15] [--watch] [--all] [--json]
+purrbot active [--minutes 15] [--cols 3] [--watch] [--all] [--json]
 purrbot peek <session|bot|folder> [--last 25] [--since "<prompt text>"|HH:MM] [--follow] [--json]
 purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
 purrbot file <session-id> [--ws <id>]
@@ -31,7 +31,8 @@ purrbot open [session-id]
 
 `active` lists every transcript written in the last N minutes (default 15), newest first: when, who writes it (a
 herdr pane and its state, a running purrbot turn, or no pane) and its newest line. It reads only the last 64 KB of each
-file. `--watch` redraws every 5 s: run it in a herdr pane as a live board. Empty transcripts are hidden (`--all`).
+file. `--watch` redraws every 5 s: run it in a herdr pane as a live board. Empty transcripts are hidden (`--all`). `--cols 3` draws block cards in 3 columns with shared borders (session,
+folder, writer, newest line in two rows); a card whose transcript moved since the last redraw is marked `*` in amber.
 
 `peek` reads a session's transcript (read only) and prints it as a timeline in local time: USER prompts (who wrote
 them: `cli` = a pane, `sdk-cli` = a headless purrbot turn), `->` tool calls, `<-` results, SAY text. The header gives
