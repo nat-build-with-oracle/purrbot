@@ -1538,8 +1538,9 @@ if (cmd === "help" || flags.help) {
     }
     // --cols N: block cards in N columns with shared borders (Nat 2026-12-06: "block card", "3 cols"). A card whose
     // transcript moved since the last redraw is marked * in amber; the dot is green while its pane works.
-    const cols = Number(flags.cols ?? 0);
-    if (cols > 0) {
+    const want = Number(flags.cols ?? 0);
+    if (want > 0) {
+      const cols = Math.max(1, Math.min(want, Math.floor((W - 1) / 25))); // a narrow pane gets fewer columns, never a wrapped grid
       const zero = /[\u0300-\u036f\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\u200b-\u200f\ufe0f]/;
       const wide = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|[\ud800-\udbff][\udc00-\udfff]/;
       const cw = (ch: string) => (zero.test(ch) ? 0 : wide.test(ch) ? 2 : 1);
@@ -1547,6 +1548,7 @@ if (cmd === "help" || flags.help) {
       const wrap2 = (t: string, n: number) => { const a = fit(t, n); const rest = [...t].slice([...a.trimEnd()].length).join("").trimStart(); return [a, fit(rest, n)]; };
       const A = "\x1b[38;5;214m", G = "\x1b[38;5;78m", D = "\x1b[38;5;245m", B = "\x1b[1m", R = "\x1b[0m";
       const cell = Math.max(24, Math.floor((W - 1) / cols) - 1);
+      lines[0] = fit(lines[0], W - 1).trimEnd();
       // fluid (Nat 2026-12-06: "can we fluid full?"): cards share the pane's height; the extra lines list the
       // session's newest events, one per line, newest at the bottom. Re-measured on every redraw (resize works).
       const nRows = Math.max(1, Math.ceil(out.length / cols));
@@ -1584,7 +1586,12 @@ if (cmd === "help" || flags.help) {
         for (let k = 0; k < L; k++) g.push("│" + row.map((c) => c[k]).join("│") + "│");
       }
       if (cards.length) g.push(bar("└", "┴", "┘", cols));
-      g.push(`${A}*${R} changed since the last redraw   ${G}●${R} working   ${D}●${R} idle/done pane   ${A}○${R} no pane (headless)   ${A}->${R} tool  ${D}<-${R} result  ${B}SY${R} said  ${G}${B}U${R} prompt`);
+      // one line always: a wrapped legend pushes the header off the top of a full-height grid
+      const keys = `${A}->${R} tool  ${D}<-${R} result  ${B}SY${R} said  ${G}${B}U${R} prompt`;
+      g.push(W >= 150
+        ? `${A}*${R} changed since the last redraw   ${G}●${R} working   ${D}●${R} idle/done pane   ${A}○${R} no pane (headless)   ${keys}`
+        : W >= 78 ? `${A}*${R} changed  ${G}●${R} working  ${D}●${R} idle  ${A}○${R} headless   ${keys}`
+        : `${A}*${R} changed  ${G}●${R} working  ${D}●${R} idle  ${A}○${R} headless`);
       if (flags.watch) process.stdout.write("\x1b[3J\x1b[H\x1b[2J");
       return console.log(g.join("\n"));
     }
