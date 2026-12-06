@@ -105,6 +105,7 @@ export function App() {
             onSearch={() => setPalette(true)}
             onDebug={() => setDebugOpen(!debugOpen)}
             onHide={() => setSideOpen(false)}
+            theme={LOOK !== "purple" ? { dark, setDark } : undefined}
           />
         ) : (
           <Sidebar

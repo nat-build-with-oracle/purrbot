@@ -7,6 +7,7 @@ import { IconButton } from "../ui";
 import { ClaudeViewSwitch, PanelButton, ViewSwitch } from "../Header";
 import { NotificationBell, type Note } from "../Notifications";
 import { BarTitle } from "./BarTitle";
+import { ThemeMenu } from "./ThemeMenu";
 
 type Props = Omit<Parameters<typeof BarTitle>[0], "route"> & {
   route: Route;
@@ -58,9 +59,9 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
         {(!siteLook || (LOOK === "purple" && (waiting.length > 0 || notes.some((n) => !n.read)))) && <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />}
         {LOOK === "purple" && (
           <>
-            <button type="button" onClick={() => setDark(!dark)} title={dark ? "Light theme" : "Dark theme"} className="flex shrink-0 items-center gap-2 rounded-full bg-[#e7e1fa] px-[15px] py-[9px] text-[14px] leading-[18px] font-semibold hover:bg-[#ddd5f8] dark:bg-select dark:hover:bg-raise">
+            <ThemeMenu dark={dark} setDark={setDark} label="Theme: light or dark, and the look" className="flex shrink-0 items-center gap-2 rounded-full bg-[#e7e1fa] px-[15px] py-[9px] text-[14px] leading-[18px] font-semibold hover:bg-[#ddd5f8] dark:bg-select dark:hover:bg-raise">
               <span className="size-[11px] shrink-0 rounded-full bg-ginger" /> Theme
-            </button>
+            </ThemeMenu>
             <button
               type="button"
               aria-pressed={debugOpen}
@@ -85,9 +86,9 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
         </button>
         )}
         {LOOK !== "claude" && LOOK !== "purple" && (
-        <IconButton label={dark ? "Light theme" : "Dark theme"} onClick={() => setDark(!dark)}>
+        <ThemeMenu dark={dark} setDark={setDark} label="Theme: light or dark, and the look" className="grid size-9 place-items-center rounded-lg text-soft hover:bg-side hover:text-ink">
           {dark ? <Sun size={17} /> : <Moon size={17} />}
-        </IconButton>
+        </ThemeMenu>
         )}
         {LOOK === "claude" && (route.page === "session" || route.page === "new") && (
           <>
