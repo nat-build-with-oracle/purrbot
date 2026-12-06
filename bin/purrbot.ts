@@ -92,6 +92,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pairQrText, servedBase } from "../pair";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
 const CFG = join(homedir(), ".config", "purrbot", "cli.json");
@@ -743,12 +744,7 @@ if (cmd === "help" || flags.help) {
   // the phone link: this server's tailnet HTTPS address (tailscale serve) + the pairing token, as text and a QR code
   const r = await api<{ token: string; port: number }>("/api/pair", { renew: Boolean(flags.new) });
   const sh = (c: string[]) => Bun.spawnSync(c, { stdout: "pipe", stderr: "ignore" }).stdout.toString();
-  let base = "";
-  try {
-    const st = JSON.parse(sh(["tailscale", "serve", "status", "--json"]) || "{}") as { Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> };
-    for (const [hp, v] of Object.entries(st.Web ?? {}))
-      for (const h of Object.values(v.Handlers ?? {})) if (h.Proxy === `http://127.0.0.1:${r.port}` || h.Proxy === `http://localhost:${r.port}`) base = `https://${hp.replace(/:443$/, "")}`;
-  } catch {}
+  const base = servedBase(r.port) ?? "";
   if (!base) {
     const host = (() => { try { return (JSON.parse(sh(["tailscale", "status", "--json"])) as { Self: { DNSName: string } }).Self.DNSName.replace(/\.$/, ""); } catch { return "<this-machine>.ts.net"; } })();
     console.log(`Not on the tailnet yet. Serve it once (tailnet only, HTTPS):\n  tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}\nthen run purrbot pair again. (Phone address will be https://${host}:${r.port + 1})`);
@@ -756,7 +752,8 @@ if (cmd === "help" || flags.help) {
     const link = `${base}/?pair=${r.token}`;
     if (flags.new) console.log("New pairing token: every device paired before must pair again.\n");
     console.log(`Open on the phone (or scan):\n  ${link}\n`);
-    if (Bun.which("qrencode")) console.log(sh(["qrencode", "-t", "ansiutf8", "-m", "1", link]));
+    console.log(Bun.which("qrencode") ? sh(["qrencode", "-t", "ansiutf8", "-m", "1", link]) : pairQrText(link));
+    console.log(`Or show the code on this computer's screen: purrbot's page, Pair a phone (http://127.0.0.1:${r.port}/#/pair)\n`);
     console.log("Keep this link private: it is the key to purrbot. purrbot pair --new makes a new one.");
   }
 } else if (cmd === "status") {

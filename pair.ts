@@ -9,6 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "f
 import { homedir } from "os";
 import { join } from "path";
 import { timingSafeEqual, randomBytes } from "crypto";
+import { renderSVG, renderUnicodeCompact } from "uqr";
 
 const FILE = join(homedir(), ".config", "purrbot", "pair-token");
 export function pairToken(renew = false): string {
@@ -19,6 +20,30 @@ export function pairToken(renew = false): string {
   chmodSync(FILE, 0o600);
   return t;
 }
+
+// Scan to pair (Nat 2026-12-07: "make server scan to pair"): the phone link is this server's tailnet HTTPS address
+// (the `tailscale serve` entry that proxies to this port) + the token. The computer's own page shows it as a QR code
+// (GET /api/pair), and so does `purrbot pair` in the terminal. null = not served on the tailnet yet.
+export function servedBase(port: number): string | null {
+  // PURRBOT_PAIR_BASE overrides the lookup (another proxy or name in front of purrbot, or a test server)
+  const forced = process.env.PURRBOT_PAIR_BASE?.trim().replace(/\/+$/, "");
+  if (forced) return forced;
+  try {
+    const r = Bun.spawnSync(["tailscale", "serve", "status", "--json"], { stdout: "pipe", stderr: "ignore", timeout: 4000 });
+    const st = JSON.parse(r.stdout.toString() || "{}") as { Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> };
+    for (const [hp, v] of Object.entries(st.Web ?? {}))
+      for (const h of Object.values(v.Handlers ?? {}))
+        if (h.Proxy === `http://127.0.0.1:${port}` || h.Proxy === `http://localhost:${port}`) return `https://${hp.replace(/:443$/, "")}`;
+  } catch {}
+  return null;
+}
+export const pairLink = (port: number, renew = false) => {
+  const base = servedBase(port);
+  return base ? `${base}/?pair=${pairToken(renew)}` : null;
+};
+// the QR code: an SVG for the page (dark modules on white, a quiet border so any camera finds it), text for a terminal
+export const pairQrSvg = (link: string) => renderSVG(link, { ecc: "M", border: 2, pixelSize: 8, whiteColor: "#ffffff", blackColor: "#1d1b2e" });
+export const pairQrText = (link: string) => renderUnicodeCompact(link, { ecc: "M", border: 2 });
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -74,7 +99,7 @@ export function pairGate(req: Request, url: URL, ip: string | undefined): Respon
   const html = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>purrbot · pair</title>
 <body style="font:16px/1.5 system-ui;background:#16130f;color:#f4ead8;display:grid;place-items:center;height:100vh;margin:0">
 <div style="max-width:360px;padding:24px;text-align:center"><div style="font-size:44px">🐱</div><h2 style="margin:.3em 0">Pair this device</h2>
-<p>On the computer running purrbot, run <code style="background:#2a241c;padding:2px 6px;border-radius:6px">purrbot pair</code> and open the link (or scan its QR code) on this device.</p></div>`;
+<p>On the computer running purrbot, open purrbot and pick <b>Pair a phone</b> (or run <code style="background:#2a241c;padding:2px 6px;border-radius:6px">purrbot pair</code>), then scan its QR code with this device.</p></div>`;
   return url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws")
     ? new Response(JSON.stringify({ error: "not paired: run `purrbot pair` on the computer" }), { status: 401, headers: { "content-type": "application/json" } })
     : new Response(html, { status: 401, headers: { "content-type": "text/html; charset=utf-8" } });

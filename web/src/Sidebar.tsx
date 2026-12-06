@@ -1,6 +1,6 @@
 import { useActions, useMenu } from "./ContextMenu";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BotMessageSquare, ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, LayoutGrid, Settings, Users, Server, MessageCircle, ListTodo, HardDrive } from "lucide-react";
+import { BotMessageSquare, ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, LayoutGrid, Settings, Users, Server, MessageCircle, ListTodo, HardDrive, Smartphone } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { ago } from "./util";
@@ -276,6 +276,9 @@ export function Sidebar({
             {gateway ? ` · default ${gateway.includes("z.ai") ? "Z.ai" : gateway}` : " · Claude"}
           </p>
         </div>
+        <a href="#/pair" aria-label="Pair a phone" title="Pair a phone: scan a QR code" className="grid size-9 shrink-0 place-items-center rounded-lg text-soft hover:bg-raise hover:text-ink">
+          <Smartphone size={17} />
+        </a>
         <a
           href="#/settings"
           aria-label="Settings"

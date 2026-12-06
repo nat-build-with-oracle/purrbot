@@ -8,7 +8,7 @@
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { githubUrls } from "./github";
 import { logProof, readProofs, runProof, turnProof } from "./proof";
-import { isRemote, pairGate, pairToken } from "./pair";
+import { isRemote, pairGate, pairLink, pairQrSvg, pairToken } from "./pair";
 import { loadRecall, saveRecall } from "./brain";
 import { machines, paneText, peerMachines, peerPaneText } from "./machines";
 import { tailnetPeers } from "./tailnet";
@@ -1147,6 +1147,12 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (url.pathname === "/api/bots/icon" && req.method === "GET") return serveIcon(key, folder);
         if (url.pathname === "/api/bots/icon" && req.method === "PUT") return json(await setIcon(req, key, folder, scope));
         if (url.pathname === "/api/bots/icon" && req.method === "DELETE") return json(clearIcon(key, folder, scope));
+      }
+      // scan to pair (pair.ts): the phone link and its QR code for the page. Only this computer, or a device already
+      // through the gate (it holds the token), gets here; a new token (POST, renew) stays with the computer itself
+      if (url.pathname === "/api/pair" && req.method === "GET") {
+        const link = pairLink(PORT);
+        return json({ link, qr: link ? pairQrSvg(link) : null, port: PORT, here: !isRemote(req, srv.requestIP(req)?.address) });
       }
       // pairing info for `purrbot pair`: only from this computer itself
       if (url.pathname === "/api/pair" && req.method === "POST") {

@@ -3,7 +3,7 @@
 // Classic (ginger, and the page purrbot serves itself) keeps Sidebar.tsx unchanged.
 // Media, Artifacts and Scheduled are in the designs as planned features; their rows come with the features.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Bot, Bug, Check, ChevronsUpDown, Download, Layers, ListChecks, type LucideIcon, MessagesSquare, Palette, PanelLeft, Search, Settings, Settings2, SquareCheck, SquarePen, Users } from "lucide-react";
+import { Activity, Bot, Bug, Check, ChevronsUpDown, Download, Layers, ListChecks, type LucideIcon, MessagesSquare, Palette, PanelLeft, Search, Settings, Smartphone, Settings2, SquareCheck, SquarePen, Users } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { useActions, useMenu } from "./ContextMenu";
 import { botKeyOf } from "./bots";
@@ -186,6 +186,9 @@ export function SiteSidebar({
                 <span className="text-soft"> · {where}</span>
               </span>
             </button>
+            <a href="#/pair" aria-label="Pair a phone" title="Pair a phone: scan a QR code" className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${page === "pair" ? "bg-select text-ginger" : "text-soft"}`}>
+              <Smartphone size={17} strokeWidth={1.8} />
+            </a>
             <a href="#/settings" aria-label="Settings" title="Settings" className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${["settings", "data", "proof"].includes(page) ? "bg-select text-ginger" : "text-soft"}`}>
               <Settings size={18} strokeWidth={1.8} />
             </a>
@@ -245,6 +248,9 @@ export function SiteSidebar({
             <Palette size={17} strokeWidth={1.9} />
           </ThemeMenu>
         )}
+        <a href="#/pair" aria-label="Pair a phone" title="Pair a phone: scan a QR code" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${page === "pair" ? "bg-select text-ink" : "text-soft"}`}>
+          <Smartphone size={16} strokeWidth={1.9} />
+        </a>
         <a href="#/settings" aria-label="Settings" title="Settings" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${["settings", "data", "proof"].includes(page) ? "bg-select text-ink" : "text-soft"}`}>
           <Settings size={17} strokeWidth={1.9} />
         </a>

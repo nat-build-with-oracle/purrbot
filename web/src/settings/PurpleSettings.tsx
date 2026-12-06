@@ -115,6 +115,9 @@ export function PurpleSettings({ s }: { s: SettingsState }) {
                   </span>
                 </PCheck>
               </PRow>
+              <PRow label="Phone" note="scan to pair" narrow center>
+                <a href="#/pair" className={`${pBox(false)} inline-flex items-center px-[11px] text-[14px] font-medium hover:bg-raise`}>Pair a phone</a>
+              </PRow>
               <PRow label="Look" note="reloads the page" narrow center>
                 <SelectBox aria-label="Look" title="Kept in this browser. Each site has its own default." className={`${pBox(false)} pl-[11px]`} value={LOOK} onChange={(e) => setLook(e.target.value as Look)}>
                   {LOOKS.map((l) => (

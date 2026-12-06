@@ -17,6 +17,8 @@ export function readRoute(): Route {
   if (h.startsWith("/herdr")) return { page: "herdr" };
   if (h.startsWith("/rooms")) return { page: "rooms", room: h.split("?")[0].split("/")[2] || undefined };
   if (h.startsWith("/tasks")) return { page: "tasks" };
+  if (h.startsWith("/chats")) return { page: "chats" };
+  if (h.startsWith("/pair")) return { page: "pair" };
   if (h.startsWith("/data")) return { page: "data" };
   if (h.startsWith("/settings")) return { page: "settings" };
   if (h.startsWith("/proof")) return { page: "proof" };

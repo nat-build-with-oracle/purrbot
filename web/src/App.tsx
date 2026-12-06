@@ -30,6 +30,12 @@ import { useSendTurn } from "./app/useSendTurn";
 import { sessionActions } from "./app/sessionActions";
 import { TopBar } from "./app/TopBar";
 import { AppRoutes } from "./app/AppRoutes";
+import { useSize } from "./mobile/useSize";
+import { MobileTabs } from "./mobile/MobileTabs";
+import { MobileToday } from "./mobile/MobileToday";
+import { MobileChats } from "./mobile/MobileChats";
+import { LiveSheet } from "./mobile/LiveSheet";
+import { PairPage } from "./pair/PairPage";
 
 // The app: state and effects live in the hooks under app/, the frame here, the top bar and the pages in app/ too.
 export function App() {
@@ -80,6 +86,12 @@ export function App() {
   const purpleSession = LOOK === "purple" && route.page === "session" && Boolean(sessionId);
   const onView = (v: View) => setHashParam("view", v === "chat" ? null : v);
   const canTerminal = Boolean(sessionId || cwd) && !busy && writer?.by !== "chat";
+  // phone (Paper page "m · Mobile", Nat 2026-12-07): Today and Chats carry their own header; the top-level pages get
+  // the tab bar at the bottom; a chat keeps the whole screen for itself and its composer
+  const phone = useSize() === "phone";
+  const [liveSheet, setLiveSheet] = useState(false);
+  const tabs = phone && route.page !== "session" && route.page !== "new" && route.page !== "awaken" && !(route.page === "rooms" && route.room);
+  const ownHead = phone && (route.page === "home" || route.page === "chats");
 
   return (
     <ActionsProvider value={actions}>
@@ -124,16 +136,16 @@ export function App() {
         )}
         </div>
       )}
-      <main className={`flex min-w-0 flex-1 flex-col ${bare ? "relative" : ""}`}>
+      <main className={`flex min-w-0 flex-1 flex-col ${bare ? "relative" : ""} ${tabs ? "pb-[calc(env(safe-area-inset-bottom)+68px)]" : ""}`}>
         {/* c, Claude look: content pages have no top bar (their heading is in the page), so the sidebar button floats */}
-        {bare && !sideOpen && (
+        {bare && !sideOpen && !tabs && (
           <div className="absolute top-2.5 left-3 z-20">
             <IconButton label="Show sidebar" onClick={() => setSideOpen(true)}>
               <PanelLeft size={18} />
             </IconButton>
           </div>
         )}
-        {!bare && (
+        {!bare && !ownHead && (
           <TopBar
             route={route}
             view={view}
@@ -166,6 +178,13 @@ export function App() {
           onOpen={(n) => (setToasts((t) => t.filter((x) => x.id !== n.id)), setNotes(notes.map((x) => (x.id === n.id ? { ...x, read: true } : x))), (location.hash = `#/s/${n.sessionId}`))}
         />
 
+        {route.page === "pair" ? (
+          <PairPage />
+        ) : route.page === "chats" ? (
+          <MobileChats sessions={wsSessions} working={working} waiting={waiting} onSearch={() => setPalette(true)} />
+        ) : phone && route.page === "home" ? (
+          <MobileToday sessions={wsSessions} working={working} waiting={waiting} machine={info?.machine ?? null} onSearch={() => setPalette(true)} onLive={() => setLiveSheet(true)} />
+        ) : (
         <AppRoutes
           route={route}
           ws={ws}
@@ -218,12 +237,15 @@ export function App() {
           turn={turn}
           abort={abort}
         />
+        )}
       </main>
       {debugOpen && (
         <DebugPanel sessionId={sessionId} claudeDebug={claudeDebug} onClaudeDebug={setClaudeDebug} onClose={() => setDebugOpen(false)} />
       )}
     </div>
       <Lightbox />
+      {tabs && <MobileTabs route={route} waiting={waiting.length} onMore={() => setSideOpen(true)} />}
+      {liveSheet && <LiveSheet sessions={wsSessions} working={working} waiting={waiting} machine={info?.machine ?? null} onClose={() => setLiveSheet(false)} />}
       {herdrPick && (
         <HerdrPicker
           sessionId={herdrPick.id}

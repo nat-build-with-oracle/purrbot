@@ -94,7 +94,7 @@ export function HerdrPage() {
             <ChevronRight size={15} className={`shrink-0 text-faint transition-transform ${isOpen ? "rotate-90" : ""}`} />
             <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
             <span className="truncate text-[14.5px] font-semibold">{s.name}</span>
-            <span className="shrink-0 text-[12.5px] text-soft">
+            <span className="min-w-0 truncate text-[12.5px] text-soft">
               {s.workspaces.length} workspaces · {agentsOf(s)} agents
               {s.workspaces.some((w) => w.agents.some((a) => a.status === "working")) && <span className="text-amber-600"> · working</span>}
             </span>
@@ -105,8 +105,9 @@ export function HerdrPage() {
           {s.via ? (
             <code className="hidden text-[12px] text-faint sm:block">{cmdOf(s)}</code>
           ) : (
-            <button type="button" className="flex items-center gap-1 rounded-lg border border-line px-2 py-1 font-mono text-[12px] hover:bg-raise" onClick={() => void openIn(key, s.name)}>
-              <ExternalLink size={12} /> {note[key] || cmdOf(s)}
+            // on a phone only the icon: the command would push the name and counts off the row (mobile, 2026-12-07)
+            <button type="button" title={cmdOf(s)} className="flex shrink-0 items-center gap-1 rounded-lg border border-line px-2 py-1 font-mono text-[12px] hover:bg-raise" onClick={() => void openIn(key, s.name)}>
+              <ExternalLink size={12} /> <span className="hidden sm:inline">{note[key] || cmdOf(s)}</span>
             </button>
           )}
         </div>
