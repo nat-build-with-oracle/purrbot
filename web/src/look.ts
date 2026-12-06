@@ -16,6 +16,21 @@ export const LOOKS: { id: Look; name: string; note: string; site?: string; swatc
 
 export const SITE_LOOK_DEFAULT: Look = SITE === "lilac" ? "purple" : SITE === "flame" ? "claude" : "classic";
 
+// Built-in looks (Nat 2026-12-07: "we should open builtin or skin mode"): purrbot's own page wears any look, picked with
+// ?look=purple|claude|oracle|classic in the address. It is kept like Settings > Look, then dropped from the address bar.
+{
+  const q = new URLSearchParams(location.search);
+  const want = q.get("look");
+  if (want && LOOKS.some((l) => l.id === want)) {
+    if (want === SITE_LOOK_DEFAULT) localStorage.removeItem("purrbot-look");
+    else localStorage.setItem("purrbot-look", want);
+    if (localStorage.getItem("purrbot-look-last") !== want) localStorage.removeItem("purrbot-theme");
+    localStorage.setItem("purrbot-look-last", want);
+    q.delete("look");
+    const rest = q.toString();
+    history.replaceState(null, "", location.pathname + (rest ? `?${rest}` : "") + location.hash);
+  }
+}
 const stored = localStorage.getItem("purrbot-look");
 export const LOOK: Look = LOOKS.some((l) => l.id === stored) ? (stored as Look) : SITE_LOOK_DEFAULT;
 

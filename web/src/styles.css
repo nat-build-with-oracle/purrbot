@@ -289,10 +289,13 @@ body {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--soft) 40%, transparent) transparent;
 }
-:focus-visible {
-  outline: 2px solid var(--ginger-fill);
-  outline-offset: 2px;
-  border-radius: 6px;
+/* in the base layer, so a field's own outline-none (it shows focus with its border) wins over this ring */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ginger-fill);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
 }
 textarea,
 input {

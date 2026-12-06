@@ -84,6 +84,10 @@ Every look is in this repo, so every site can wear any of them. A site only sets
 | Claude look | flame | claude.ai's colours, Inter and Source Serif 4, dark |
 | Build with Oracle | (no site yet) | buildwithoracle.com: night navy, slate borders, oracle green, purr green, bot blue wordmark |
 
+**Built-in looks:** purrbot's own page wears every look too, so a box can serve all of them itself, already
+connected and with no site server: `https://<box>:4748/?look=purple` (or `claude`, `oracle`, `classic`). The choice is
+kept like Settings → Look and dropped from the address bar.
+
 **Settings → This browser → Look** picks another look. The choice is kept in this browser (localStorage
 `purrbot-look`), and the page reloads, because a look changes the frame (sidebar, top bar, cats), not only the colours.
 A new look starts in its own default theme. `look.ts` holds the list; `LOOK`, `NEW_FRAME` (every look but Classic)
