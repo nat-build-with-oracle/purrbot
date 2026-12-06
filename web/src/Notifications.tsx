@@ -47,11 +47,11 @@ export function NotificationBell({ notes, waiting, onChange, compact = false }: 
         onClick={() => setOpen(!open)}
         className={
           compact
-            ? `relative grid h-[26px] w-[30px] place-items-center rounded-md hover:bg-bg ${open ? "bg-bg text-ink" : "text-soft hover:text-ink"}`
+            ? `relative grid h-[26px] w-[30px] place-items-center rounded-[7px] hover:bg-select ${open ? "bg-select text-ink" : "text-soft hover:text-ink"}`
             : `relative grid size-9 place-items-center rounded-lg hover:bg-side ${open ? "bg-side text-ink" : "text-soft hover:text-ink"}`
         }
       >
-        <Bell size={compact ? 14 : 17} className={waiting.length ? "text-ginger" : ""} />
+        <Bell size={compact ? 16 : 17} className={waiting.length ? "text-ginger" : ""} />
         {unread > 0 && (
           <span
             className={`absolute grid place-items-center rounded-full bg-[#e5484d] font-bold text-white tabular ring-2 ring-bg ${compact ? "-top-1 -right-1 h-[15px] min-w-[15px] px-0.5 text-[9.5px]" : "-top-0.5 -right-0.5 h-[18px] min-w-[18px] px-1 text-[10.5px]"}`}

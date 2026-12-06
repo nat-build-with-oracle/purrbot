@@ -7,6 +7,7 @@
 
 const KEY = "purrbot-host";
 const RECENT = "purrbot-host-recent";
+const USED = "purrbot-host-used"; // origin -> when this browser last opened it (the Connect screen's "2 h ago")
 
 export const SITE = ((import.meta.env.VITE_SITE as string | undefined) ?? "").trim();
 export const hosted = SITE !== "";
@@ -46,8 +47,25 @@ export function recentHosts(): string[] {
   }
 }
 
+function usedMap(): Record<string, number> {
+  try {
+    const m = JSON.parse(localStorage.getItem(USED) ?? "{}");
+    return m && typeof m === "object" && !Array.isArray(m) ? m : {};
+  } catch {
+    return {};
+  }
+}
+export const usedAt = (origin: string): number | null => (typeof usedMap()[origin] === "number" ? usedMap()[origin] : null);
+function touch(origin: string) {
+  const keep = new Set(recentHosts());
+  const m = Object.fromEntries(Object.entries(usedMap()).filter(([k]) => keep.has(k)));
+  m[origin] = Date.now();
+  localStorage.setItem(USED, JSON.stringify(m));
+}
+
 function remember(origin: string) {
   localStorage.setItem(RECENT, JSON.stringify([origin, ...recentHosts().filter((x) => x !== origin)].slice(0, 8)));
+  touch(origin);
 }
 
 // ?host= in the query or in the hash route (#/s/<id>?host=...): store it, then drop it from the address bar
@@ -74,7 +92,9 @@ function initial(): string {
     localStorage.setItem(KEY, picked);
     remember(picked);
   }
-  return localStorage.getItem(KEY) ?? "";
+  const stored = localStorage.getItem(KEY) ?? "";
+  if (stored && !picked) touch(stored); // opened again: "used now" on the Connect screen
+  return stored;
 }
 
 let origin = initial();

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
+import { Bug, Info as InfoIcon, Moon, PanelLeft, Sun } from "lucide-react";
 import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getOmpModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWaitingInfo, getWorking, forkSessionApi, openInHerdr, summonToHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
 import { BRAND, DARK_BY_DEFAULT, LOOK, NEW_FRAME } from "./look";
@@ -828,6 +828,7 @@ export function App() {
   const bare = LOOK === "claude" && route.page !== "session" && route.page !== "new" && route.page !== "awaken";
   // c: pages whose own content has no big heading get one (the rest carry page-title themselves)
   const pageTitle = bare ? ({ rooms: "Rooms", tasks: "Tasks" } as Record<string, string>)[route.page] : undefined;
+  const barTitle = LOOK === "purple" ? "text-[19px] leading-6 font-semibold" : "text-[15px] font-semibold";
 
   return (
     <ActionsProvider value={actions}>
@@ -886,32 +887,37 @@ export function App() {
           </div>
         )}
         {!bare && (
-        <header className={`@container flex shrink-0 items-center px-4 ${LOOK === "claude" ? "h-[52px]" : "h-[60px] border-b border-line"}`}>
-          {/* the content is capped and centred: on a wide screen the title and the tabs stay near the chat column */}
-          {!(siteLook && sideOpen) && (
+        <header className={`@container flex shrink-0 items-center ${LOOK === "purple" ? "h-[72px] pr-[22px] pl-[26px]" : LOOK === "claude" ? "h-[52px] px-4" : "h-[60px] border-b border-line px-4"}`}>
+          {/* the content is capped and centred: on a wide screen the title and the tabs stay near the chat column.
+              Purple (its Paper design): no rule under the bar, the sidebar button always here, then the title */}
+          {LOOK === "purple" ? (
+            <button type="button" onClick={() => setSideOpen(!sideOpen)} aria-label={sideOpen ? "Hide sidebar" : "Show sidebar"} title={sideOpen ? "Hide sidebar" : "Show sidebar"} className="-m-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-soft hover:bg-select hover:text-ink">
+              <PanelLeft size={20} strokeWidth={1.8} />
+            </button>
+          ) : !(siteLook && sideOpen) && (
             <IconButton label={sideOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSideOpen(!sideOpen)}>
               <PanelLeft size={18} />
             </IconButton>
           )}
-          <div className="mx-auto flex w-full max-w-[1100px] min-w-0 items-center gap-3 pl-3">
+          <div className={`flex w-full min-w-0 items-center gap-3 ${LOOK === "purple" ? "pl-[22px]" : "mx-auto max-w-[1100px] pl-3"}`}>
           {route.page === "newbot" ? (
-            <h1 className="text-[15px] font-semibold">New bot</h1>
+            <h1 className={barTitle}>New bot</h1>
           ) : route.page === "settings" ? (
-            <h1 className="text-[15px] font-semibold">Settings</h1>
+            <h1 className={barTitle}>Settings</h1>
           ) : route.page === "proof" ? (
-            <h1 className="text-[15px] font-semibold">Proof</h1>
+            <h1 className={barTitle}>Proof</h1>
           ) : route.page === "workspaces" ? (
-            <h1 className="text-[15px] font-semibold">Workspaces</h1>
+            <h1 className={barTitle}>Workspaces</h1>
           ) : route.page === "team" ? (
-            <h1 className="text-[15px] font-semibold">Team</h1>
+            <h1 className={barTitle}>Team</h1>
           ) : route.page === "herdr" ? (
-            <h1 className="text-[15px] font-semibold">herdr</h1>
+            <h1 className={barTitle}>herdr</h1>
           ) : route.page === "rooms" ? (
-            <h1 className="text-[15px] font-semibold">Rooms</h1>
+            <h1 className={barTitle}>Rooms</h1>
           ) : route.page === "tasks" ? (
-            <h1 className="text-[15px] font-semibold">Tasks</h1>
+            <h1 className={barTitle}>Tasks</h1>
           ) : route.page === "data" ? (
-            <h1 className="text-[15px] font-semibold">Your data</h1>
+            <h1 className={barTitle}>Your data</h1>
           ) : route.page === "wbot" && wsBot ? (
             <div className="flex min-w-0 items-center gap-3">
               <BotAvatar of={wsBot.cwd} size={30} />
@@ -921,7 +927,7 @@ export function App() {
               </div>
             </div>
           ) : route.page === "home" ? (
-            <h1 className="text-[15px] font-semibold">{ws ? ws.name : "Bots"}</h1>
+            <h1 className={barTitle}>{ws ? ws.name : "Bots"}</h1>
           ) : route.page === "bot" ? (
             <div className="flex min-w-0 items-center gap-3">
               <Crumb href="#/" label="Bots" />
@@ -951,7 +957,24 @@ export function App() {
           )}
           <div className="ml-auto flex items-center gap-2">
             {(route.page === "session" || route.page === "new") && <ViewSwitch view={view} onChange={(v) => setHashParam("view", v === "chat" ? null : v)} canTerminal={Boolean(sessionId || cwd) && !busy && writer?.by !== "chat"} />}
-            {!siteLook && <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />}
+            {(!siteLook || LOOK === "purple") && <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />}
+            {LOOK === "purple" && (
+              <>
+                <button type="button" onClick={() => setDark(!dark)} title={dark ? "Light theme" : "Dark theme"} className="flex shrink-0 items-center gap-2 rounded-full bg-[#e7e1fa] px-[15px] py-[9px] text-[14px] leading-[18px] font-semibold hover:bg-[#ddd5f8] dark:bg-select dark:hover:bg-raise">
+                  <span className="size-[11px] shrink-0 rounded-full bg-ginger" /> Theme
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={debugOpen}
+                  aria-label="Debug: what happens behind the page"
+                  title="Debug: what happens behind the page"
+                  onClick={() => setDebugOpen(!debugOpen)}
+                  className={`-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg hover:bg-select ${debugOpen ? "bg-select text-ginger" : "text-soft hover:text-ink"}`}
+                >
+                  <InfoIcon size={20} strokeWidth={1.8} />
+                </button>
+              </>
+            )}
             {!siteLook && (
             <button
               type="button"
@@ -963,7 +986,7 @@ export function App() {
               <Bug size={17} />
             </button>
             )}
-            {LOOK !== "claude" && (
+            {LOOK !== "claude" && LOOK !== "purple" && (
             <IconButton label={dark ? "Light theme" : "Dark theme"} onClick={() => setDark(!dark)}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </IconButton>

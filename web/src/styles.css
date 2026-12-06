@@ -20,6 +20,12 @@
   --code: #f7f6f4;
   --term: #171513;
   --danger: #b3261e;
+  /* the newer frame (Paper designs): selected row, card, field, secondary text, shortcut hints */
+  --select: var(--raise);
+  --card: var(--bg);
+  --field: var(--bg);
+  --mute: var(--soft);
+  --hint: var(--faint);
 }
 [data-theme="dark"] {
   --bg: #161514;
@@ -45,7 +51,6 @@
   --bg: #f5f5fc;
   --side: #ffffff;
   --raise: #eeeafb;
-  --line: #dcddeb;
   --ink: #25243b;
   --soft: #5d6076;
   --faint: #686b80;
@@ -58,6 +63,12 @@
   --code: #f0f0f8;
   --term: #171923;
   --danger: #a32c39;
+  --line: #e7e1fa;
+  --select: #eeeafb;
+  --card: #ffffff;
+  --field: #ffffff;
+  --mute: #5d6076;
+  --hint: #a6a8bb;
 }
 [data-skin="purple"][data-theme="dark"] {
   --bg: #171923;
@@ -76,6 +87,11 @@
   --code: #262a39;
   --term: #121420;
   --danger: #ffb3bd;
+  --select: #2d3244;
+  --card: #202330;
+  --field: #202330;
+  --mute: #bec3d6;
+  --hint: #8a91a8;
 }
 [data-skin="purple"] body {
   font-family: "Avenir Next", "Sukhumvit Set", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
@@ -105,15 +121,20 @@
   --code: #f1f0ea;
   --term: #141414;
   --danger: #b3261e;
+  --select: #e4e2d9;
+  --card: #ffffff;
+  --field: #ffffff;
+  --mute: #6f6e69;
+  --hint: #9b9a94;
 }
 [data-skin="claude"][data-theme="dark"] {
   --bg: #181818;
   --side: #1d1d1d;
   --raise: #2a2a2a;
-  --line: #2e2e2e;
+  --line: #262626;
   --ink: #ececec;
   --soft: #b3b3b3;
-  --faint: #8f8f8f;
+  --faint: #858585;
   --ginger: #e08b6c;
   --ginger-fill: #ededed;
   --ginger-hover: #ffffff;
@@ -123,6 +144,11 @@
   --code: #242424;
   --term: #111111;
   --danger: #ff9795;
+  --select: #3a3a3a;
+  --card: #1e1e1e;
+  --field: #202020;
+  --mute: #9a9a9a;
+  --hint: #6b6b6b;
 }
 [data-skin="claude"] body {
   font-family: "Inter Variable", "Sukhumvit Set", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
@@ -134,14 +160,13 @@
   font-family: "Source Serif 4 Variable", "Sukhumvit Set", Georgia, serif;
 }
 [data-skin="claude"] .page-title {
-  font-weight: 500;
+  font-weight: 400; /* the Paper designs set the serif headings in the regular weight */
   letter-spacing: -0.015em;
 }
 [data-skin="claude"] .page-title .text-ginger {
   color: inherit;
 }
 [data-skin="claude"] .brand-name {
-  font-size: 18px;
   font-weight: 500;
 }
 [data-skin="claude"] .md:not(.md-user) {
@@ -226,6 +251,11 @@
   --color-code: var(--code);
   --color-term: var(--term);
   --color-danger: var(--danger);
+  --color-select: var(--select);
+  --color-card: var(--card);
+  --color-field: var(--field);
+  --color-mute: var(--mute);
+  --color-hint: var(--hint);
   --font-sans: -apple-system, BlinkMacSystemFont, "Sukhumvit Set", "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }

@@ -1,3 +1,5 @@
 /* Site c, Claude look: its two typefaces, self-hosted (no request to a font service). Loaded by main.tsx on c only. */
 @import "@fontsource-variable/inter";
-@import "@fontsource-variable/source-serif-4";
+/* the build with the optical-size axis: at heading sizes the letters narrow, as in the Paper designs (the plain build
+   keeps the text cut at every size, about 12% wider at 34 px) */
+@import "@fontsource-variable/source-serif-4/opsz.css";
