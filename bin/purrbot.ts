@@ -1256,7 +1256,8 @@ if (cmd === "help" || flags.help) {
   };
   client.on("messageCreate", async (m: any) => {
     // a channel session answers through REST as this bot: its message in a chat we handed over ends that wait
-    if (m.author.id === client.user?.id && !sent.has(m.id)) answered.get(m.channelId)?.();
+    // (never our own "-# ..." status line: it is posted before its id is in `sent`)
+    if (m.author.id === client.user?.id && !sent.has(m.id) && !String(m.content ?? "").startsWith("-#")) answered.get(m.channelId)?.();
     if (m.author.bot || m.author.id === client.user?.id) return;
     const g = await gate(m).catch((err) => (note(`  !! gate: ${String(err?.message ?? err)}\n`), null));
     if (!g) return;
