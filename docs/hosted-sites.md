@@ -22,18 +22,21 @@ opens a Connect screen. "Change machine" in the sidebar footer forgets the choic
 
 The Connect screen looks by itself (`discover.ts`):
 
-1. Every machine this browser used, with how it answers now. One on this computer is tried as `localhost` and as
-   `127.0.0.1` (a server on 127.0.0.1 does not answer when localhost means ::1).
+1. purrbot's default port on this computer, and every machine this browser used, with how each answers now. One on
+   this computer is tried as `localhost` and as `127.0.0.1` (a server on 127.0.0.1 does not answer when localhost
+   means ::1).
 2. The first purrbot that answers is asked for its tailnet: `GET /api/peers` (`tailnet.ts`). That server reads
    `tailscale status` and tries every online machine's https address itself (tailscale serve: port 443, its own
    PORT+1, and the default 4748), plus `PURRBOT_PEERS`, with the page's Origin. Each row says what a click would do:
    usable, asks for pairing, or does not allow this site yet (an older purrbot, or the site missing from PURRBOT_SITES).
-3. When exactly one machine this browser used answers, the page connects to it. Not after "Change machine": then it
-   only lists.
+3. When exactly one of those answers (this computer, or a machine this browser used), the page connects to it. Not
+   after "Change machine": then it only lists.
 
-The page itself holds no address, port or tailnet name, so a browser that never connected has nothing to try. Open the
-site from purrbot's own page instead: **Settings → Open on a site** links to a, b and c with this purrbot already
-picked (`?host=` carries the address).
+The page holds one port: purrbot's default on this computer (Nat 2026-12-06, "auto detect?", asked again after being
+told it needs this). It reaches only the visitor's own machine, since purrbot listens on 127.0.0.1. The tailnet port,
+IPs and tailnet names are never in the page; they come from `/api/peers` at runtime. A purrbot on another port is found
+once it was used, or from purrbot's own page: **Settings → Open on a site** links to a, b and c with this purrbot
+already picked (`?host=` carries the address).
 
 There is no login. The tailnet is the gate: a remote machine must be reachable over https (tailscale serve), and the
 browser allows plain http only for this computer. Chrome asks once to allow local network access.
@@ -55,7 +58,8 @@ you deploy yourself.
 
 `scripts/build-site.ts` builds one site into `site-dist/<site>` with `VITE_SITE` set. It never touches `dist/`, which
 the running server serves. Sites b and c get the Siamese icons from `web/site-icons/siamese/`. The bundle is public,
-so the script fails if it finds an IP, a tailnet name, a port or a home path.
+so the script fails if it finds an IP, a tailnet name, a port or a home path. The one port it lets through is the
+default on this computer (`localhost` / `127.0.0.1`), for the Connect screen.
 
 ```
 bun scripts/build-site.ts a && bunx wrangler deploy -c deploy/wrangler.a.json

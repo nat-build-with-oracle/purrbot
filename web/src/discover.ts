@@ -1,9 +1,11 @@
 // Finding purrbot without typing an address (Nat 2026-12-06: "can you auto detect? dont want to specify? and test for
-// vpn? and localhost and 127? vpns https"). The Connect screen tries every machine this browser has used: one on this
-// computer under both localhost and 127.0.0.1 (a server on 127.0.0.1 does not answer when localhost means ::1). Then it
-// asks the first purrbot that answered for the others on its tailnet (/api/peers, tailnet.ts): that server tries each
-// online machine's https address itself. The page holds no address, port or tailnet name of its own: the hosted bundle is
-// public (scripts/build-site.ts checks it).
+// vpn? and localhost and 127? vpns https"). The Connect screen tries purrbot's default port on this computer and every
+// machine this browser has used; one on this computer under both localhost and 127.0.0.1 (a server on 127.0.0.1 does not
+// answer when localhost means ::1). Then it asks the first purrbot that answered for the others on its tailnet
+// (/api/peers, tailnet.ts): that server tries each online machine's https address itself.
+// The hosted bundle is public (scripts/build-site.ts checks it). Its one port is the default on this computer (Nat asked
+// again, "auto detect?", after being told so): it reaches nothing but the visitor's own machine, since purrbot listens on
+// 127.0.0.1. The tailnet port, IPs and tailnet names are never in it; those come from /api/peers at runtime.
 import { useEffect, useState } from "react";
 import { blockedByHttps, isLoopback, recentHosts } from "./host";
 
@@ -15,7 +17,7 @@ export type Found = {
   machine: string | null; // the machine name its purrbot reports
   local: boolean; // on this computer
   state: FoundState; // ok = usable here; pair = asks for pairing; site = does not allow this site; none = no answer
-  from: "recent" | "tailnet";
+  from: "default" | "recent" | "tailnet"; // default = purrbot's default port on this computer, tried in every browser
 };
 export type Discovery = {
   found: Found[];
@@ -34,11 +36,14 @@ function twin(origin: string) {
   return u.origin;
 }
 
-// recent machines, one row per port on this computer
+// purrbot's own default on this computer (server.ts DEFAULT_PORT): what a browser that never connected can try
+const DEFAULT_LOCAL = "http://localhost:4747";
+
+// recent machines, one row per port on this computer, then the default one if no recent machine is on that port
 function candidates(): Found[] {
   const seen = new Set<string>();
   const out: Found[] = [];
-  for (const origin of recentHosts()) {
+  for (const origin of [...recentHosts(), DEFAULT_LOCAL]) {
     let local = false;
     try {
       local = isLoopback(origin);
@@ -48,7 +53,7 @@ function candidates(): Found[] {
     const id = local ? `loopback:${new URL(origin).port}` : origin;
     if (seen.has(id)) continue;
     seen.add(id);
-    out.push({ key: origin, origin, name: null, machine: null, local, state: "checking", from: "recent" });
+    out.push({ key: origin, origin, name: null, machine: null, local, state: "checking", from: origin === DEFAULT_LOCAL && !recentHosts().includes(origin) ? "default" : "recent" });
   }
   return out;
 }

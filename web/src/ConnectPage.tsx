@@ -22,10 +22,11 @@ export function ConnectPage() {
     location.reload();
   };
 
-  // One machine this browser used answers: go straight in. Not after "Change machine": then the person is picking.
+  // One machine answers on this computer or among the ones this browser used: go straight in. Not after "Change
+  // machine": then the person is picking.
   useEffect(() => {
     if (!d.localDone || picking()) return;
-    const ok = d.found.filter((f) => f.from === "recent" && f.state === "ok");
+    const ok = d.found.filter((f) => f.from !== "tailnet" && f.state === "ok");
     if (ok.length === 1) use(ok[0].origin);
   }, [d.localDone]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -192,7 +193,7 @@ function Machines({ d, onPick }: { d: Discovery; onPick: (f: Found) => void }) {
           ))}
         </div>
       ) : (
-        d.done && <p className="pl-1 text-[13px] leading-5 text-soft">Nothing found by itself yet. Connect once by address; from then on this page finds that machine, and the purrbots on its tailnet, by itself.</p>
+        d.done && <p className="pl-1 text-[13px] leading-5 text-soft">No purrbot answered on this computer. Start it, or connect to another machine by address; from then on this page finds that machine, and the purrbots on its tailnet, by itself.</p>
       )}
     </div>
   );
