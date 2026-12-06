@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Plus, Search } from "lucide-react";
-import { SITE } from "./host";
+import { LOOK, NEW_FRAME } from "./look";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { shortPath } from "./util";
@@ -59,7 +59,7 @@ export function Home({
   const pinnedBots = all.filter((b) => b.kind === "folder" && pinned.has(b.key));
   const liveBots = all.filter((b) => b.kind === "folder" && b.live.length && !pinned.has(b.key));
   const need = herdr.filter(needsYou).length;
-  const siteLook = SITE === "b" || SITE === "c"; // their designs keep the heading and put "N needs you" in the line under it
+  const siteLook = NEW_FRAME; // the b/c designs keep the heading and put "N needs you" in the line under it
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
     return (sessions ?? []).filter((s) => !t || titleOf(s).toLowerCase().includes(t) || (s.cwd ?? "").toLowerCase().includes(t));
@@ -67,7 +67,7 @@ export function Home({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className={`mx-auto px-8 pt-12 pb-16 ${SITE === "c" ? "max-w-[880px]" : "max-w-[1080px]"}`}>
+      <div className={`mx-auto px-8 pt-12 pb-16 ${LOOK === "claude" ? "max-w-[880px]" : "max-w-[1080px]"}`}>
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div>
             <h2 className="page-title text-[44px] leading-[1.05] font-bold tracking-[-0.03em] text-balance">
@@ -88,7 +88,7 @@ export function Home({
                 : "Reading the sessions on this computer…"}
             </p>
           </div>
-          {SITE === "c" ? (
+          {LOOK === "claude" ? (
             <div className="flex items-center gap-2">
               <a href="#/newbot" className="flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-[14px] font-medium hover:bg-raise">
                 <Plus size={15} /> New bot

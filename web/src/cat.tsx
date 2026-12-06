@@ -1,5 +1,5 @@
 // Each project folder gets one cat colour, so sessions of the same project read as one litter.
-import { SITE } from "./host";
+import { NEW_FRAME } from "./look";
 import seal from "./assets/cats/seal.jpg";
 import chocolate from "./assets/cats/chocolate.jpg";
 import blue from "./assets/cats/blue.jpg";
@@ -10,7 +10,7 @@ import cream from "./assets/cats/cream.jpg";
 const COATS = ["#e8892b", "#d9577a", "#8b6cf0", "#3fa7d6", "#4cbf8a", "#c9a227", "#e0664a", "#7f8c9a"];
 // the hosted b and c sites (Nat 2026-12-06: "can siamese cat?"): Siamese cats drawn by Codex, the bot's colour in
 // its points (ears, mask, paws); the coat colour is the point colour, for tints and the awaken scene
-const SIAMESE = SITE === "b" || SITE === "c";
+const SIAMESE = NEW_FRAME;
 const POINTS = [
   { src: seal, coat: "#3b2a21" },
   { src: chocolate, coat: "#6b4a36" },

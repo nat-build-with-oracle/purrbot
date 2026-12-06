@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { Copy, Download, HardDrive, Upload } from "lucide-react";
 import { copyText } from "./util";
-import { apiUrl, SITE } from "./host";
+import { apiUrl } from "./host";
+import { LOOK } from "./look";
 
 type Row = { what: string; path: string; files: number; bytes: number };
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b > 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
@@ -16,7 +17,7 @@ export function DataPage() {
   }, []);
   return (
     <div className="mx-auto w-full max-w-[900px] flex-1 overflow-y-auto px-6 py-6">
-      {SITE === "c" ? (
+      {LOOK === "claude" ? (
         <h2 className="page-title mt-4 mb-2 text-[30px] leading-[1.15]">Your data</h2>
       ) : (
         <h2 className="mb-1 flex items-center gap-2 text-[18px] font-semibold">

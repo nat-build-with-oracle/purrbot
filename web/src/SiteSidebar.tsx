@@ -11,6 +11,7 @@ import { go, titleOf } from "./lib";
 import { useWorkspace } from "./workspace";
 import { type Note, NotificationBell } from "./Notifications";
 import { backend, backendLabel, hosted, setBackend } from "./host";
+import { BRAND } from "./look";
 
 type Row = { icon: React.ReactNode; label: string; hint?: string; active?: boolean; onClick: () => void };
 
@@ -200,7 +201,7 @@ function WorkspaceBrand() {
         title={`Workspace: ${current?.name ?? "This computer"}`}
         className="flex h-9 w-full min-w-0 items-center gap-2 rounded-lg px-1.5 text-left hover:bg-raise"
       >
-        <img src="/purrbot.png" alt="" width={22} height={22} className="shrink-0 rounded-[28%]" />
+        <img src={BRAND} alt="" width={22} height={22} className="shrink-0 rounded-[28%]" />
         <span className="min-w-0">
           <span className="brand-name block truncate text-[16px] leading-tight font-semibold">purrbot</span>
           {current && current.kind !== "local" && <span className="block truncate text-[11px] leading-tight text-faint">{current.name}</span>}

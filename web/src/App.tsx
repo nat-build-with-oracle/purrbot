@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
 import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getOmpModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWaitingInfo, getWorking, forkSessionApi, openInHerdr, summonToHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
-import { SITE } from "./host";
+import { BRAND, DARK_BY_DEFAULT, LOOK, NEW_FRAME } from "./look";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
 import { type Info, type Route, type View, botName, setHashParam } from "./lib";
@@ -231,7 +231,7 @@ export function App() {
   const [model, setModel] = useState<string | undefined>();
   const [newCwd, setNewCwd] = useState("");
   const [info, setInfo] = useState<Info | null>(null);
-  const [dark, setDark] = useState(() => (localStorage.getItem("purrbot-theme") ?? (SITE === "c" ? "dark" : "light")) === "dark");
+  const [dark, setDark] = useState(() => (localStorage.getItem("purrbot-theme") ?? (DARK_BY_DEFAULT ? "dark" : "light")) === "dark");
   // phone (< 768 px): the sidebar is a drawer, closed by default, and closes after a pick (mobile app, Nat 2026-11-29)
   const narrowQ = typeof window !== "undefined" ? window.matchMedia("(max-width: 767px)") : null;
   const [narrow, setNarrow] = useState(() => Boolean(narrowQ?.matches));
@@ -823,9 +823,9 @@ export function App() {
     ],
   };
 
-  // b and c (the hosted looks) share SiteSidebar; c also drops the top bar on content pages (Paper designs, Nat 2026-12-06)
-  const siteLook = SITE === "b" || SITE === "c";
-  const bare = SITE === "c" && route.page !== "session" && route.page !== "new" && route.page !== "awaken";
+  // the newer looks share SiteSidebar; the Claude look also drops the top bar on content pages (Paper designs, Nat 2026-12-06)
+  const siteLook = NEW_FRAME;
+  const bare = LOOK === "claude" && route.page !== "session" && route.page !== "new" && route.page !== "awaken";
   // c: pages whose own content has no big heading get one (the rest carry page-title themselves)
   const pageTitle = bare ? ({ rooms: "Rooms", tasks: "Tasks" } as Record<string, string>)[route.page] : undefined;
 
@@ -886,7 +886,7 @@ export function App() {
           </div>
         )}
         {!bare && (
-        <header className={`@container flex shrink-0 items-center px-4 ${SITE === "c" ? "h-[52px]" : "h-[60px] border-b border-line"}`}>
+        <header className={`@container flex shrink-0 items-center px-4 ${LOOK === "claude" ? "h-[52px]" : "h-[60px] border-b border-line"}`}>
           {/* the content is capped and centred: on a wide screen the title and the tabs stay near the chat column */}
           {!(siteLook && sideOpen) && (
             <IconButton label={sideOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSideOpen(!sideOpen)}>
@@ -931,9 +931,9 @@ export function App() {
                 <p className="truncate text-[12px] text-faint">{route.key.startsWith("oracle:") ? "Oracle" : shortPath(route.key)}</p>
               </div>
             </div>
-          ) : SITE === "c" && route.page === "new" ? null : (
+          ) : LOOK === "claude" && route.page === "new" ? null : (
             <>
-            {SITE !== "c" && (
+            {LOOK !== "claude" && (
             <Crumb
               href={current?.cwd ? `#/bot/${encodeURIComponent(botKeyOf(current.cwd).key)}` : "#/"}
               label={current?.cwd ? botKeyOf(current.cwd).name : "Bots"}
@@ -963,7 +963,7 @@ export function App() {
               <Bug size={17} />
             </button>
             )}
-            {SITE !== "c" && (
+            {LOOK !== "claude" && (
             <IconButton label={dark ? "Light theme" : "Dark theme"} onClick={() => setDark(!dark)}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </IconButton>
@@ -1177,7 +1177,7 @@ export function App() {
               }}
             />
             {/* c: New chat keeps the greeting and the box in the middle of the page, as on claude.ai */}
-            {SITE === "c" && route.page === "new" && !loading && !items.length && <div className="min-h-6 flex-1" />}
+            {LOOK === "claude" && route.page === "new" && !loading && !items.length && <div className="min-h-6 flex-1" />}
           </>
         )}
       </main>
@@ -1210,12 +1210,12 @@ function useCallbackStable(fn: () => void) {
 }
 
 function Empty({ route }: { route: Route }) {
-  if (SITE === "c" && route.page === "new") {
+  if (LOOK === "claude" && route.page === "new") {
     const h = new Date().getHours();
     return (
       <div className="flex min-h-0 flex-1 flex-col justify-end px-6 pb-7">
         <h2 className="page-title mx-auto flex items-center gap-3.5 text-center text-[34px] leading-tight text-balance">
-          <img src="/purrbot.png" alt="" width={36} height={36} className="shrink-0 rounded-[28%]" />
+          <img src={BRAND} alt="" width={36} height={36} className="shrink-0 rounded-[28%]" />
           Good {h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"}. Which oracle today?
         </h2>
       </div>
@@ -1224,7 +1224,7 @@ function Empty({ route }: { route: Route }) {
   return (
     <div className="grid min-h-0 flex-1 place-items-center px-6">
       <div className="max-w-[420px] text-center">
-        <img src="/purrbot.png" alt="" width={56} height={56} className="shrink-0 rounded-[24%]" />
+        <img src={BRAND} alt="" width={56} height={56} className="shrink-0 rounded-[24%]" />
         <h2 className="mt-4 text-[22px] font-semibold tracking-[-0.01em]">
           {route.page === "new" ? "Start a new session" : "Nothing in this session yet"}
         </h2>

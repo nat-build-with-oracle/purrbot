@@ -3,6 +3,7 @@ import { Check, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type AuthOptions, type Config, getAuth, getConfig, getModels, type ModelOption, type Provider, putConfig } from "./api";
 import { Segmented } from "./ui";
+import { LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "./look";
 
 type Info = { claude: string; claudeVersion: string | null; gateway: string | null; host: string; port: number; configFile?: string };
 
@@ -167,6 +168,32 @@ export function SettingsPage({ dark, setDark }: { dark: boolean; setDark: (v: bo
         </div>
 
         <Group title="This browser">
+          <Row label="Look" note="Kept in this browser. Each site has its own default; a change reloads the page.">
+            <div className="grid grid-cols-1 gap-2 min-[900px]:grid-cols-2">
+              {LOOKS.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => l.id !== LOOK && setLook(l.id)}
+                  aria-pressed={l.id === LOOK}
+                  className={`flex items-center gap-3 rounded-xl border p-2.5 text-left ${l.id === LOOK ? "border-ginger-fill" : "border-line hover:bg-raise"}`}
+                >
+                  <span className="flex h-10 w-14 shrink-0 items-center justify-center gap-1 rounded-lg border border-black/10" style={{ background: l.swatch[0] }} aria-hidden>
+                    <span className="size-2.5 rounded-full" style={{ background: l.swatch[1] }} />
+                    <span className="h-1.5 w-5 rounded-full" style={{ background: l.swatch[2] }} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-[13.5px] font-medium">
+                      {l.name}
+                      {l.id === SITE_LOOK_DEFAULT && <span className="rounded bg-raise px-1 text-[10.5px] font-normal text-faint">default here</span>}
+                    </span>
+                    <span className="block truncate text-[12px] text-faint">{l.note}</span>
+                  </span>
+                  {l.id === LOOK && <Check size={15} className="shrink-0 text-ginger" />}
+                </button>
+              ))}
+            </div>
+          </Row>
           <Row label="Theme">
             <Segmented label="Theme" value={dark ? "dark" : "light"} onChange={(v) => setDark(v === "dark")} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
           </Row>

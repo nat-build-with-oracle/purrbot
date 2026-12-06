@@ -10,7 +10,7 @@ import { BotAvatar } from "./identity";
 import { useWorkspace } from "./workspace";
 import { copyText, shortPath } from "./util";
 import { go } from "./lib";
-import { SITE } from "./host";
+import { LOOK } from "./look";
 
 type Agent = { pane: string; kind: string; status: string; title: string; cwd: string; sessionId: string | null };
 type Space = { id: string; label: string; status: string; focused: boolean; panes: number; branch: string | null; agents: Agent[] };
@@ -89,7 +89,7 @@ export function HerdrPage() {
       <div className="mb-5 flex items-center gap-3">
         <div className="min-w-0 flex-1">
           {/* c, Claude look: this is the Live board, with the count as its heading (Paper design c · 10) */}
-          {SITE === "c" ? (
+          {LOOK === "claude" ? (
             <h2 className="page-title mt-4 text-[30px] leading-[1.15]">{data ? `${live.length} live` : "Live board"}</h2>
           ) : (
             <h2 className="text-[18px] font-semibold">herdr sessions</h2>

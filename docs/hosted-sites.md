@@ -50,23 +50,40 @@ bun scripts/build-site.ts c && bunx wrangler deploy -c deploy/wrangler.c.json
 
 ## Looks
 
-- **b, Purple:** `[data-skin="purple"]` in `styles.css` swaps the colour tokens for cc-chat-ui's exact Pop colours,
+Every look is in this repo, so every site can wear any of them. A site only sets the default:
+
+| look | default on | colours |
+|---|---|---|
+| Classic | a, and the page purrbot serves itself | warm paper, ginger |
+| Purple | b | cc-chat-ui's Pop colours, Avenir Next |
+| Claude look | c | claude.ai's colours, Inter and Source Serif 4, dark |
+| Build with Oracle | (no site yet) | buildwithoracle.com: night navy, slate borders, oracle green, the green-to-blue wordmark |
+
+**Settings → This browser → Look** picks another look. The choice is kept in this browser (localStorage
+`purrbot-look`), and the page reloads, because a look changes the frame (sidebar, top bar, cats), not only the colours.
+A new look starts in its own default theme. `look.ts` holds the list; `LOOK`, `NEW_FRAME` (every look but Classic)
+and `DARK_BY_DEFAULT` replace the old per-site checks.
+
+
+- **Purple:** `[data-skin="purple"]` in `styles.css` swaps the colour tokens for cc-chat-ui's exact Pop colours,
   light and dark, and sets the Avenir Next font.
-- **b and c, Siamese cats:** `cat.tsx` swaps the flat coats for six Siamese cats that Codex drew (seal, chocolate,
+- **Siamese cats (every look but Classic):** `cat.tsx` swaps the flat coats for six Siamese cats that Codex drew (seal, chocolate,
   blue, lilac, flame, cream; one per bot, chosen from its folder name). The blue point is the brand mark.
-- **c, Claude look:** `[data-skin="claude"]` sets claude.ai's colours, dark by default with a calm light one, and
+- **Claude look:** `[data-skin="claude"]` sets claude.ai's colours, dark by default with a calm light one, and
   claude.ai's light button with black text as the primary fill. Inter is the UI font. Source Serif 4 sets the page
-  headings, the wordmark and the assistant's reading text. Both fonts are self-hosted (`skin-claude.css`, loaded on c
-  only).
-- **b and c, the sidebar:** `SiteSidebar.tsx`, drawn from the Paper designs: New chat (⇧⌘O), Search (⌘K, the
+  headings, the wordmark and the assistant's reading text. Both fonts are self-hosted (`skin-claude.css`, loaded only
+  when the Claude look is on).
+- **Build with Oracle:** `[data-skin="oracle"]`, read from buildwithoracle.com's live CSS: `#22c55e` / `#4ade80` green on
+  night navy, slate borders, the system font, and the wordmark from green into the blue of "oracle". Dark by default.
+- **The newer frame (every look but Classic), the sidebar:** `SiteSidebar.tsx`, drawn from the Paper designs: New chat (⇧⌘O), Search (⌘K, the
   command palette), Live board, Bots, Team / Rooms / Tasks (in a workspace), Workspaces, then History (pinned first,
   then the newest) and a footer with the machine (`/api/info` `machine`) and Settings. The bell and the Debug switch
   sit in the brand row; a click on the wordmark switches workspace. Media, Artifacts and Scheduled are designed as
   planned features and get their rows when they exist. Classic keeps `Sidebar.tsx`, since it is also the page
   purrbot serves itself.
-- **c, the page frame:** content pages have no top bar; their heading is in the page (Rooms and Tasks get one from
+- **Claude look, the page frame:** content pages have no top bar; their heading is in the page (Rooms and Tasks get one from
   `App.tsx`, the Live board shows its count). Chat pages keep a slim bar: the title and the Chat / Terminal switch.
   New chat puts the greeting and the box in the middle of the page. The theme switch lives in Settings.
-- **b and c, Connect:** the blue point cat on a card, the address box and recent machines (Paper design c · 04).
+- **The newer frame, Connect:** the blue point cat on a card, the address box and recent machines (Paper design c · 04).
 - **Hooks:** the big page headings carry `page-title`, and the wordmark carries `brand-name`, so a look can restyle
   them. Classic gives them no style. `--ginger-hover` is the hover colour of the primary fill in every look.

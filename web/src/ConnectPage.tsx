@@ -3,7 +3,8 @@
 // address on the tailnet (tailscale serve). The server must list this site in PURRBOT_SITES (a/b/c are listed by default).
 import { useState } from "react";
 import { ArrowRight, ChevronRight, Monitor, Server, ShieldCheck } from "lucide-react";
-import { blockedByHttps, canonical, recentHosts, setBackend, SITE } from "./host";
+import { blockedByHttps, canonical, recentHosts, setBackend } from "./host";
+import { BRAND, NEW_FRAME } from "./look";
 import hero from "./assets/cats/hero.jpg";
 import { Cat } from "./cat";
 
@@ -40,13 +41,13 @@ export function ConnectPage() {
     }
   }
 
-  // b and c: the Paper design (c · 04 Connect): the blue point cat on a card, the address box, recent machines
-  if (SITE === "b" || SITE === "c") {
+  // the newer looks (b, c, Build with Oracle): the Paper design (c · 04 Connect): the blue point cat on a card, the address box, recent machines
+  if (NEW_FRAME) {
     const isLocal = (o: string) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(o).hostname);
     return (
       <div className="flex min-h-dvh flex-col bg-bg text-ink">
         <div className="flex h-16 shrink-0 items-center gap-2.5 px-7">
-          <img src="/purrbot.png" alt="" width={22} height={22} className="rounded-md" />
+          <img src={BRAND} alt="" width={22} height={22} className="rounded-md" />
           <span className="brand-name text-[22px] leading-[30px] font-semibold tracking-[-0.01em]">purrbot</span>
         </div>
         <div className="flex flex-1 items-center justify-center px-6 pb-24">
