@@ -1078,6 +1078,7 @@ if (cmd === "help" || flags.help) {
   // the gate, in the plugin's order. null = drop (silently, like the plugin). A joined thread or a room unlocked with
   // !here passes without a tag; the room's allowFrom still applies.
   type Gate = { kind: string; policy?: Policy; tagged: boolean };
+  const answered = new Map<string, () => void>(); // chat -> ends the wait of a message handed to a channel session
   // --allow-all / --skip: every tool runs without asking, for trusted humans only (top-level allowFrom). A room with an
   // empty allowFrom lets anyone in: they must not get a shell on this machine, so they keep the folder's own mode.
   const allowAll = !!(flags["allow-all"] || flags.skip);
@@ -1207,7 +1208,12 @@ if (cmd === "help" || flags.help) {
         how = "claude channel";
         steps.push("channel"), void show();
         // the session answers on its own (reply tool, Discord REST); wait for its out/ note only for the status line
-        const done = await waitRelayOut(t.cwd, m.id, Number(flags.minutes ?? 10) * 60_000);
+        // done when the session's channel notes it (purrbot reader: out/) or this bot posts in the chat (any reader)
+        const done = await Promise.race([
+          waitRelayOut(t.cwd, m.id, Number(flags.minutes ?? 10) * 60_000),
+          new Promise<boolean>((ok) => answered.set(chat, () => ok(true))),
+        ]);
+        answered.delete(chat);
         clearInterval(typing);
         if (status) await status.edit(`-# claude channel · ${done ? `answered in ${((Date.now() - t0) / 1000).toFixed(0)} s` : "handed over, no reply yet"}`).catch(() => {});
         note(`  -> claude channel · ${done ? "answered" : "no reply in time"} · ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
@@ -1249,6 +1255,8 @@ if (cmd === "help" || flags.help) {
     }
   };
   client.on("messageCreate", async (m: any) => {
+    // a channel session answers through REST as this bot: its message in a chat we handed over ends that wait
+    if (m.author.id === client.user?.id && !sent.has(m.id)) answered.get(m.channelId)?.();
     if (m.author.bot || m.author.id === client.user?.id) return;
     const g = await gate(m).catch((err) => (note(`  !! gate: ${String(err?.message ?? err)}\n`), null));
     if (!g) return;
