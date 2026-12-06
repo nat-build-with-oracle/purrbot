@@ -5,7 +5,7 @@ purrbot's page can also run as a static site on its own subdomain and talk to an
 | site | look | status |
 |---|---|---|
 | a.buildwithoracle.com | Classic (the page purrbot serves itself) | live |
-| b.buildwithoracle.com | Purple (cc-chat-ui look) | designed in Paper, not built yet |
+| b.buildwithoracle.com | Purple (cc-chat-ui look), Siamese cats | first cut live: colours, font, cats |
 | c.buildwithoracle.com | Claude look | designed in Paper, not built yet |
 
 ## Use
@@ -36,16 +36,21 @@ you deploy yourself.
 
 ## Build and deploy
 
-The build sets `VITE_SITE` and writes to `site-dist/<site>`. It never touches `dist/`, which the running server
-serves.
+`scripts/build-site.ts` builds one site into `site-dist/<site>` with `VITE_SITE` set. It never touches `dist/`, which
+the running server serves. Sites b and c get the Siamese icons from `web/site-icons/siamese/`. The bundle is public,
+so the script fails if it finds an IP, a tailnet name, a port or a home path.
 
 ```
-VITE_SITE=a bunx vite build --outDir ../site-dist/a --emptyOutDir
-rg -o '100\.[0-9]+\.[0-9]+\.[0-9]+|192\.168\.[0-9.]+|ts\.net|/opt/|/Users/' site-dist/a    # must print nothing
-bunx wrangler deploy -c deploy/wrangler.a.json
+bun scripts/build-site.ts a && bunx wrangler deploy -c deploy/wrangler.a.json
+bun scripts/build-site.ts b && bunx wrangler deploy -c deploy/wrangler.b.json
 ```
-
-The bundle is public, so run the grep before every deploy: no IPs, tailnet names, ports or home paths. Placeholders
-in forms use demo names.
 
 `deploy/wrangler.<site>.json` holds a Workers static-assets site with SPA fallback on its custom domain.
+
+## Looks
+
+- **b, Purple:** `[data-skin="purple"]` in `styles.css` swaps the colour tokens for cc-chat-ui's exact Pop colours,
+  light and dark, and sets the Avenir Next font.
+- **b and c, Siamese cats:** `cat.tsx` swaps the flat coats for six Siamese cats that Codex drew (seal, chocolate,
+  blue, lilac, flame, cream; one per bot, chosen from its folder name). The blue point is the brand mark.
+- **c, Claude look:** not built yet.

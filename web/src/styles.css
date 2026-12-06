@@ -38,6 +38,45 @@
   --danger: #f07167;
 }
 
+/* Site b, Purple (Nat 2026-12-06): cc-chat-ui's exact "Pop" colours and font. Same tokens, so every page follows. */
+[data-skin="purple"] {
+  --bg: #f5f5fc;
+  --side: #ffffff;
+  --raise: #eeeafb;
+  --line: #dcddeb;
+  --ink: #25243b;
+  --soft: #5d6076;
+  --faint: #686b80;
+  --ginger: #6842d8;
+  --ginger-fill: #6842d8;
+  --ginger-ink: #ffffff;
+  --ginger-wash: #eeeafb;
+  --user: #eeeafb;
+  --code: #f0f0f8;
+  --term: #171923;
+  --danger: #a32c39;
+}
+[data-skin="purple"][data-theme="dark"] {
+  --bg: #171923;
+  --side: #202330;
+  --raise: #2d3244;
+  --line: #464d65;
+  --ink: #f2f3fc;
+  --soft: #bec3d6;
+  --faint: #adb5cf;
+  --ginger: #bba5ff;
+  --ginger-fill: #bba5ff;
+  --ginger-ink: #241840;
+  --ginger-wash: #2d3244;
+  --user: #262a39;
+  --code: #262a39;
+  --term: #121420;
+  --danger: #ffb3bd;
+}
+[data-skin="purple"] body {
+  font-family: "Avenir Next", "Sukhumvit Set", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-side: var(--side);

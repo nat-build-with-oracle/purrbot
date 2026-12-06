@@ -5,10 +5,12 @@ import "./styles.css";
 import { installTelemetry } from "./telemetry";
 import { WorkspaceProvider } from "./workspace";
 import { ContextMenuProvider } from "./ContextMenu";
-import { backend, hosted, installHostRouting } from "./host";
+import { backend, hosted, installHostRouting, SITE } from "./host";
 import { ConnectPage } from "./ConnectPage";
 
 installHostRouting(); // first, so telemetry (wrapping it) logs the app's own /api paths
+// a hosted site's look (styles.css): b = Purple (cc-chat-ui), c = Claude look; Classic has none
+if (SITE === "b" || SITE === "c") document.documentElement.dataset.skin = SITE === "b" ? "purple" : "claude";
 installTelemetry();
 
 // After a rebuild the open page still points at the old chunk names; load the new build once instead of failing.
