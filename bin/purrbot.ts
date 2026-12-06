@@ -1493,10 +1493,10 @@ if (cmd === "help" || flags.help) {
         const working = /working/.test(o.writer);
         const dot = working ? `${G}●${R}` : o.writer.startsWith("herdr") ? `${D}●${R}` : `${A}○${R}`;
         const name = o.cwd.split("/").filter(Boolean).slice(-1)[0] ?? "?";
-        const head = fit(`  ${o.session.slice(0, 8)}${changed ? " *" : ""}`, cell - age.length - 1) + age + " ";
+        const head = fit(`${o.session.slice(0, 8)}${changed ? " *" : ""}`, cell - 3 - age.length - 1) + age + " ";
         const [l1, l2] = wrap2(`${o.last.kind} ${o.last.text}`, cell - 2);
         return [
-          ` ${dot} ${(changed ? A : "") + head.slice(2)}${R}`,
+          ` ${dot} ${(changed ? A : "") + head}${R}`,
           ` ${B}${fit(name, cell - 1)}${R}`,
           ` ${D}${fit(o.writer, cell - 1)}${R}`,
           ` ${fit("", cell - 1)}`,
