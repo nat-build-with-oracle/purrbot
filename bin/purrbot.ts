@@ -58,7 +58,7 @@
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
-//   purrbot active [--minutes 15] [--watch] [--all] [--json]   every transcript being written now: who writes it, newest line
+//   purrbot active [--minutes 15] [--cols 3] [--watch] [--all] [--json]   every transcript being written now: who writes it, newest line
 //   purrbot peek <session|bot|folder> [--last 25] [--since "<prompt text>"|HH:MM] [--follow] [--json]
 //                                       what a session is doing, from its transcript, in local time (read only)
 //   purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
@@ -1443,6 +1443,7 @@ if (cmd === "help" || flags.help) {
     }
     return { kind: "", text: "", cwd, who };
   };
+  const prevSeen = new Map<string, number>();
   const draw = async () => {
     const t0 = Date.now(), cut = t0 - mins * 60_000;
     const rows: { id: string; f: string; m: number; size: number }[] = [];
@@ -1474,6 +1475,48 @@ if (cmd === "help" || flags.help) {
       const folder = o.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, "");
       lines.push(`${loc(Date.parse(o.modified))} ${age.padStart(4)}  ${o.session.slice(0, 8)}  ${o.writer.padEnd(30).slice(0, 30)} ${folder}`.slice(0, W));
       lines.push(`${" ".repeat(16)}${o.last.kind.padEnd(4)} ${o.last.text}`.slice(0, W));
+    }
+    // --cols N: block cards in N columns with shared borders (Nat 2026-12-06: "block card", "3 cols"). A card whose
+    // transcript moved since the last redraw is marked * in amber; the dot is green while its pane works.
+    const cols = Number(flags.cols ?? 0);
+    if (cols > 0) {
+      const zero = /[\u0300-\u036f\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\u200b-\u200f\ufe0f]/;
+      const wide = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|[\ud800-\udbff][\udc00-\udfff]/;
+      const cw = (ch: string) => (zero.test(ch) ? 0 : wide.test(ch) ? 2 : 1);
+      const fit = (t: string, n: number) => { let o = "", w = 0; for (const ch of t) { const c = cw(ch); if (w + c > n) break; o += ch; w += c; } return o + " ".repeat(n - w); };
+      const wrap2 = (t: string, n: number) => { const a = fit(t, n); const rest = [...t].slice([...a.trimEnd()].length).join("").trimStart(); return [a, fit(rest, n)]; };
+      const A = "\x1b[38;5;214m", G = "\x1b[38;5;78m", D = "\x1b[38;5;245m", B = "\x1b[1m", R = "\x1b[0m";
+      const cell = Math.max(24, Math.floor((W - 1) / cols) - 1);
+      const cards = out.map((o) => {
+        const age = o.ageSeconds < 90 ? `${o.ageSeconds}s` : `${Math.round(o.ageSeconds / 60)}m`;
+        const changed = (prevSeen.get(o.session) ?? 0) < Date.parse(o.modified) && prevSeen.size > 0;
+        const working = /working/.test(o.writer);
+        const dot = working ? `${G}●${R}` : o.writer.startsWith("herdr") ? `${D}●${R}` : `${A}○${R}`;
+        const name = o.cwd.split("/").filter(Boolean).slice(-1)[0] ?? "?";
+        const head = fit(`  ${o.session.slice(0, 8)}${changed ? " *" : ""}`, cell - age.length - 1) + age + " ";
+        const [l1, l2] = wrap2(`${o.last.kind} ${o.last.text}`, cell - 2);
+        return [
+          ` ${dot} ${(changed ? A : "") + head.slice(3)}${R}`,
+          ` ${B}${fit(name, cell - 1)}${R}`,
+          ` ${D}${fit(o.writer, cell - 1)}${R}`,
+          ` ${fit("", cell - 1)}`,
+          ` ${l1} `,
+          ` ${D}${l2}${R} `,
+        ];
+      });
+      out.forEach((o) => prevSeen.set(o.session, Date.parse(o.modified)));
+      const g: string[] = [lines[0], ""];
+      const bar = (l: string, m: string, r: string, n: number) => l + Array(n).fill("─".repeat(cell)).join(m) + r;
+      for (let i = 0; i < cards.length; i += cols) {
+        const row = cards.slice(i, i + cols);
+        while (row.length < cols) row.push(Array(6).fill(" ".repeat(cell)));
+        g.push(i === 0 ? bar("┌", "┬", "┐", cols) : bar("├", "┼", "┤", cols));
+        for (let k = 0; k < 6; k++) g.push("│" + row.map((c) => c[k]).join("│") + "│");
+      }
+      if (cards.length) g.push(bar("└", "┴", "┘", cols));
+      g.push(`${A}*${R} changed since the last redraw   ${G}●${R} working   ${D}●${R} idle/done pane   ${A}○${R} no pane (headless)`);
+      if (flags.watch) process.stdout.write("\x1b[3J\x1b[H\x1b[2J");
+      return console.log(g.join("\n"));
     }
     if (flags.watch) process.stdout.write("\x1b[3J\x1b[H\x1b[2J"); // scrollback too: no old lines above the board
     console.log(lines.join("\n"));
