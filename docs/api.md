@@ -132,9 +132,27 @@ session (`~/.config/purrbot/discord/<repo>.json`).
   wakes. `--stateless` is the test path with no open Claude Code: it never types into a pane and never resumes, so
   every message is a fresh one-time turn (no session kept per chat). The status line says which (`-# live in herdr laris-co wQR:p6 · ...` or `-# one-time wake ...`), and the
   answer tags the person who wrote.
+- Like the sbs channel fork (Soul-Brews-Studio/claude-discord-channel): a room with `threadOnMention: true` opens a
+  thread on a tagged message and answers there; follow-ups in that thread need no tag and the thread is its own chat
+  (its own session; joined threads are kept in `~/.config/purrbot/discord/<repo>.joined.json`). `@bot !here`,
+  `!here 30m`, `!here 2h` unlocks a room: untagged messages are answered inline until the room is idle for the set
+  time (default 10 min, `here.idleMinutes`); `!lock` locks it now (🔓 / 🔒; in memory, a restart locks every room).
+  `access.local.json` beside `access.json` holds this machine's own overrides, merged room by room, key by key;
+  `deny: true` silences a room here. `--dry` prints every room's merged policy.
 - Who may talk: the channel plugin's own `~/.claude/channels/<repo>/access.json`, gated in the plugin's order:
   DM allowlist; a room by channel id or its thread's parent, else its guild; room `allowFrom`; `requireMention`
   (a real tag of this bot or a reply to it, never `@here`). `--state <dir>` picks another state folder.
+- `--allow-all` (same as `--skip`): a one-time wake runs with Skip all (bypassPermissions), but only for a trusted
+  human (top-level `allowFrom` of `access.json`). Anyone else a room lets in keeps the folder's own mode (ask = denied),
+  so an open room never hands out a shell. A live herdr pane keeps its own mode.
+- Claude channel first: a Claude Code session in the oracle's folder started with purrbot's channel
+  (`purrbot channel <oracle>` prints the command: `claude --mcp-config ~/.config/purrbot/channel.mcp.json
+  --dangerously-load-development-channels server:purrbot`) marks `<cwd>/.discord-relay/alive` every 15 s. While it
+  is fresh, the bridge writes each message into `<cwd>/.discord-relay/in/` (the laris plugin's relay format), the
+  session gets it as a real `<channel source="purrbot">` event and answers with its own `reply` / `react` tools
+  (Discord REST as the bot, key from `pass discord/<bot>-token`, the writer tagged). The answer is noted in
+  `out/<message_id>.json` for the bridge's status line. Order: channel, else live pane, else one-time wake.
+  `--no-channel` skips it; `PURRBOT_CHANNEL_DRY=1` on the session writes replies to `out/` only.
 - Bot key: `DISCORD_BOT_TOKEN`, else `pass show discord/<repo>-token` (`--token-pass <path>`). Never printed.
 - In Discord: the ack reaction from `access.json`, typing while it works, one status line edited as tools run
   (`-# Bash · Read`), the answer in 2000-character chunks, the first replying to the message. `!new` starts a fresh

@@ -34,7 +34,10 @@
 //                      where {checked, reported}, ms, turns, ran, file, steps (thinking + every tool call with input,
 //                      result, time), costUsd (errors: {ok:false, error}); --verbose keeps stderr
 //           --ndjson = every server event as it streams (the old --json of ask)
-//   purrbot discord <oracle|folder> [--token-pass discord/<repo>-token] [--state ~/.claude/channels/<repo>] [--dry]
+//   purrbot discord <oracle|folder> [--token-pass discord/<repo>-token] [--state ~/.claude/channels/<repo>] [--dry] [--allow-all]
+//                                       --allow-all (or --skip): Skip all (bypassPermissions) for a one-time wake, but
+//                                       only when the writer is a trusted human (access.json top-level allowFrom);
+//                                       anyone else a room lets in gets the folder's own permission mode
 //                                       the oracle's Discord bot, answered by the purrbot engine (no claude --channels
 //                                       session): the gateway runs here, each allowed message is one turn in the oracle's
 //                                       folder on the pool engine, one continuing session per chat (thread/channel/DM).
@@ -44,6 +47,9 @@
 //                                       (maw hey) and its answer, read from that session's transcript, goes back to
 //                                       Discord; nothing open or busy -> a one-time wake (ad hoc). --adhoc: always wake.
 //                                       --stateless: always wake AND forget: a new session per message, no pane
+//                                       Like the sbs channel: threadOnMention (a tag opens a thread, follow-ups need no
+//                                       tag, one session per thread), "!here [30m|2h]" / "!lock" (answer untagged in a
+//                                       room until idle), access.local.json (this machine only; deny: true = silent).
 //                                       In Discord: "!new" starts a fresh session for that chat, "!where" says where it runs
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
@@ -75,9 +81,9 @@
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json),
 // else "local" (This computer).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
 const CFG = join(homedir(), ".config", "purrbot", "cli.json");
@@ -360,6 +366,32 @@ async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (
   return { text, ms: Date.now() - t0 };
 }
 
+// the channel spool shared with the laris discord plugin's relay mode (mcp/channel.ts reads it): one JSON file per
+// message in <cwd>/.discord-relay/in/, written only while a reader marks <cwd>/.discord-relay/alive (every 15 s)
+function relayAlive(cwd: string): boolean {
+  try {
+    return Date.now() - statSync(join(cwd, ".discord-relay", "alive")).mtimeMs < 45_000;
+  } catch {
+    return false;
+  }
+}
+function writeRelay(cwd: string, m: Record<string, unknown> & { message_id: string }) {
+  const root = join(cwd, ".discord-relay");
+  for (const d of [root, join(root, "in")]) mkdirSync(d, { recursive: true, mode: 0o700 }), chmodSync(d, 0o700);
+  if (!existsSync(join(root, ".gitignore"))) writeFileSync(join(root, ".gitignore"), "*\n");
+  const name = `${Date.now()}-${m.message_id}.json`;
+  const tmp = join(root, "in", `.${name}.tmp`);
+  writeFileSync(tmp, JSON.stringify(m) + "\n", { mode: 0o600 });
+  renameSync(tmp, join(root, "in", name));
+  return join(root, "in", name);
+}
+// purrbot's channel notes each answer in out/<message_id>.json (the laris reader does not: then this times out)
+async function waitRelayOut(cwd: string, id: string, ms: number): Promise<boolean> {
+  const f = join(cwd, ".discord-relay", "out", `${id}.json`);
+  for (const until = Date.now() + ms; Date.now() < until; await Bun.sleep(1500)) if (existsSync(f)) return true;
+  return false;
+}
+
 // asked into a prompt (ask --where, and by default for an oracle found through maw): the answer ends with where it ran
 const WHERE_ASK =
   "\n\n---\nEnd your reply with one line, measured by running commands, never guessed:\n" +
@@ -377,7 +409,7 @@ function parseWhere(text: string): Record<string, string> | null {
 }
 
 // ask, talk and chat share these three steps: resolve the target once, pick the session, run one turn
-type Target = { ref: string; cwd: string; bot?: WsBot & { machine?: string }; ws?: Workspace; oracle?: Oracle; kind: string; name: string; askWhere: boolean; remote: boolean };
+type Target = { ref: string; cwd: string; bot?: WsBot & { machine?: string }; ws?: Workspace; oracle?: Oracle; kind: string; name: string; askWhere: boolean; remote: boolean; permissionMode?: string };
 async function target(ref: string): Promise<Target> {
   const { cwd, bot, ws, oracle } = await resolveBot(ref);
   const b = bot as (WsBot & { machine?: string }) | undefined;
@@ -512,7 +544,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     // talk/chat: the pool engine keeps the process warm between turns of one session (2-3 s a turn instead of 7-12 s)
     engine: typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
-    ...(flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
+    ...(t.permissionMode ? { permissionMode: t.permissionMode } : flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
   };
   // a member that lives on another machine is asked on that machine, through its purrbot (never a copy of its
@@ -910,7 +942,24 @@ if (cmd === "help" || flags.help) {
   // piped input (a script) ends here too, after every line it sent has been answered
   console.log(dim(`\nbye · continue later: purrbot chat ${t.ref}${pick.sessionId ? ` (session ${pick.sessionId})` : ""}`));
   process.exit(0);
+} else if (cmd === "channel") {
+  // purrbot as a Claude Code channel: --config prints the MCP config, --print the claude command for a folder
+  const server = join(dirname(import.meta.dir), "mcp", "channel.ts");
+  const cfg = JSON.stringify({ mcpServers: { purrbot: { command: "bun", args: [server] } } });
+  if (flags.config) console.log(cfg);
+  else {
+    const dir = pos[1] ? (await resolveBot(pos[1])).cwd : process.cwd();
+    const file = join(homedir(), ".config", "purrbot", "channel.mcp.json");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, cfg + "\n");
+    console.log(`cd ${dir} && claude --mcp-config ${file} --dangerously-load-development-channels server:purrbot`);
+    note(`· then \`purrbot discord <oracle>\` hands that folder's Discord messages to this session (.discord-relay/)\n`);
+  }
 } else if (cmd === "discord") {
+  // one chat, one memory (Nat 2026-12-06 "not sure why diff session id?"): a busy live pane used to send the message to
+  // a one-time wake on the chat's OWN session, so a chat alternated between the pane's session and its wake session.
+  // Now a busy pane is waited for (up to --minutes); --no-wait brings the old behaviour back
+  if (!flags["no-wait"]) flags.wait = true;
   // An oracle's Discord bot body, run by the purrbot engine instead of a claude --channels session. Learned from the
   // channel plugin (claude-plugins-official/discord + the laris-co patches): same access.json, same gate (DM allowlist,
   // a room by channel id or its thread's parent, else its guild; room allowFrom; requireMention = a real tag of this
@@ -922,20 +971,53 @@ if (cmd === "help" || flags.help) {
   const repo = t.cwd.split("/").filter(Boolean).pop() ?? t.name;
   const stateDir = typeof flags.state === "string" ? flags.state.replace(/^~(?=\/|$)/, homedir()) : join(homedir(), ".claude", "channels", repo);
   const accessFile = join(stateDir, "access.json");
-  type Policy = { requireMention?: boolean; allowFrom?: string[] };
-  type Access = { dmPolicy?: string; allowFrom?: string[]; groups?: Record<string, Policy>; guilds?: Record<string, Policy>; mentionPatterns?: string[]; ackReaction?: string };
-  const access = (): Access => {
+  // Policy and Access follow the sbs channel fork (Soul-Brews-Studio/claude-discord-channel, docs/PATCHES.md):
+  // threadOnMention, here (!here / !lock), and access.local.json (this machine only, merged over access.json room by
+  // room, key by key; deny: true silences a room here)
+  type Policy = { requireMention?: boolean; allowFrom?: string[]; threadOnMention?: boolean; deny?: boolean };
+  type Access = {
+    dmPolicy?: string;
+    allowFrom?: string[];
+    groups?: Record<string, Policy>;
+    guilds?: Record<string, Policy>;
+    mentionPatterns?: string[];
+    ackReaction?: string;
+    here?: { unlock?: string; lock?: string; idleMinutes?: number };
+  };
+  const readJson = <T,>(f: string): T | null => {
     try {
-      return JSON.parse(readFileSync(accessFile, "utf8"));
+      return JSON.parse(readFileSync(f, "utf8"));
     } catch {
-      return { dmPolicy: "allowlist", allowFrom: [] };
+      return null;
     }
+  };
+  const access = (): Access => {
+    const a: Access = readJson<Access>(accessFile) ?? { dmPolicy: "allowlist", allowFrom: [] };
+    const local = readJson<Access>(join(stateDir, "access.local.json"));
+    if (local) {
+      for (const k of ["groups", "guilds"] as const) {
+        const merged: Record<string, Policy> = { ...(a[k] ?? {}) };
+        for (const [id, p] of Object.entries(local[k] ?? {})) merged[id] = { ...(merged[id] ?? {}), ...p };
+        a[k] = merged;
+      }
+    }
+    return a;
   };
   if (!existsSync(accessFile)) note(`· no ${accessFile}: DMs only, and nobody is allowed until it exists\n`);
   const a0 = access();
   note(`· access ${accessFile}: dm ${a0.dmPolicy ?? "allowlist"} · allowFrom ${(a0.allowFrom ?? []).length} · rooms ${Object.keys(a0.groups ?? {}).length} · guilds ${Object.keys(a0.guilds ?? {}).length}\n`);
+  const pol = (p: Policy) => [p.deny ? "deny" : (p.requireMention ?? true) ? "tag" : "no tag", p.threadOnMention ? "thread" : "", (p.allowFrom ?? []).length ? `allowFrom ${p.allowFrom!.length}` : ""].filter(Boolean).join(" ");
+  for (const [k, label] of [["groups", "room"], ["guilds", "guild"]] as const)
+    for (const [id, p] of Object.entries(a0[k] ?? {})) note(`  ${label} ${id}: ${pol(p)}\n`);
+  if (existsSync(join(stateDir, "access.local.json"))) note(`  (merged with ${join(stateDir, "access.local.json")}: this machine only)\n`);
+  note(`  !here: "${a0.here?.unlock ?? "!here"}" / "${a0.here?.lock ?? "!lock"}", idle ${a0.here?.idleMinutes ?? 10} min\n`);
   // the bot key: DISCORD_BOT_TOKEN, else pass (default discord/<repo>-token). Never printed, never written anywhere.
   const passPath = typeof flags["token-pass"] === "string" ? flags["token-pass"] : `discord/${repo}-token`;
+  // how a channel session answers: as this bot, key from pass. The laris plugin's relay reader only accepts this exact
+  // "BOT=<bot> <path>/discord-say.sh" shape, so give that path when laris-team is cloned here; purrbot's reader needs BOT= only
+  const sayBot = passPath.replace(/^discord\//, "").replace(/-token$/, "");
+  const larisSay = join(dirname(dirname(t.cwd)), "laris-co", "laris-team", "tools", "discord-say.sh");
+  const answerCmd = `BOT=${sayBot} ${existsSync(larisSay) ? larisSay : "/purrbot/discord-say.sh"}`;
   let token = process.env.DISCORD_BOT_TOKEN ?? "";
   if (!token) {
     const r = Bun.spawnSync(["pass", "show", passPath], { stdout: "pipe", stderr: "pipe" });
@@ -952,6 +1034,23 @@ if (cmd === "help" || flags.help) {
       return {};
     }
   })();
+  // threads this bot opened or was tagged in: follow-ups there need no tag (kept across restarts, like joined.json)
+  const joinedFile = join(homedir(), ".config", "purrbot", "discord", `${repo}.joined.json`);
+  const joined = new Set<string>(readJson<string[]>(joinedFile) ?? []);
+  const join_ = (id: string) => {
+    if (joined.has(id)) return;
+    joined.add(id);
+    mkdirSync(join(homedir(), ".config", "purrbot", "discord"), { recursive: true });
+    writeFileSync(joinedFile, JSON.stringify([...joined], null, 2));
+  };
+  // rooms unlocked with !here: answered without a tag, inline, until idle for the set time (in memory: a restart locks)
+  const unlocked = new Map<string, { idleMs: number; last: number }>();
+  const isUnlocked = (id: string) => {
+    const u = unlocked.get(id);
+    if (!u) return false;
+    if (Date.now() - u.last > u.idleMs) return unlocked.delete(id), false;
+    return true;
+  };
   const remember = (chat: string, sid: string | undefined) => {
     if (sid) mem[chat] = sid;
     else delete mem[chat];
@@ -981,18 +1080,31 @@ if (cmd === "help" || flags.help) {
       }
     });
   };
-  // the gate, in the plugin's order. null = drop (silently, like the plugin)
-  const gate = async (m: any): Promise<string | null> => {
+  // the gate, in the plugin's order. null = drop (silently, like the plugin). A joined thread or a room unlocked with
+  // !here passes without a tag; the room's allowFrom still applies.
+  type Gate = { kind: string; policy?: Policy; tagged: boolean };
+  const answered = new Map<string, () => void>(); // chat -> ends the wait of a message handed to a channel session
+  // --allow-all / --skip: every tool runs without asking, for trusted humans only (top-level allowFrom). A room with an
+  // empty allowFrom lets anyone in: they must not get a shell on this machine, so they keep the folder's own mode.
+  const allowAll = !!(flags["allow-all"] || flags.skip);
+  const permFor = (who: string): string | undefined =>
+    allowAll ? ((access().allowFrom ?? []).includes(who) ? "bypassPermissions" : "default") : undefined;
+  const gate = async (m: any): Promise<Gate | null> => {
     const a = access();
     if (a.dmPolicy === "disabled") return null;
     const who = m.author.id;
-    if (m.channel.type === ChannelType.DM) return (a.allowFrom ?? []).includes(who) ? "dm" : null;
+    if (m.channel.type === ChannelType.DM) return (a.allowFrom ?? []).includes(who) ? { kind: "dm", tagged: true } : null;
     const parent = m.channel.isThread?.() ? m.channel.parentId : null;
     const policy = a.groups?.[m.channelId] ?? (parent ? a.groups?.[parent] : undefined) ?? (m.guildId ? a.guilds?.[m.guildId] : undefined);
-    if (!policy) return null;
+    if (!policy || policy.deny) return null;
     if ((policy.allowFrom ?? []).length && !policy.allowFrom!.includes(who)) return null;
-    if ((policy.requireMention ?? true) && !(await mentioned(m, a.mentionPatterns))) return null;
-    return a.groups?.[m.channelId] ? "room" : parent && a.groups?.[parent] ? "thread" : "guild";
+    const kind = a.groups?.[m.channelId] ? "room" : parent && a.groups?.[parent] ? "thread" : "guild";
+    const tagged = await mentioned(m, a.mentionPatterns);
+    if (tagged) return { kind, policy, tagged };
+    if (joined.has(m.channelId)) return { kind: "joined thread", policy, tagged };
+    if (isUnlocked(m.channelId)) return { kind: "unlocked room", policy, tagged };
+    if (!(policy.requireMention ?? true)) return { kind, policy, tagged };
+    return null;
   };
   const chunks = (x: string, n = 1960): string[] => {
     const out: string[] = [];
@@ -1010,10 +1122,43 @@ if (cmd === "help" || flags.help) {
     return out;
   };
   const busy = new Map<string, Promise<void>>(); // one turn at a time per chat; other chats run side by side
-  const handle = async (m: any, kind: string) => {
-    const chat = m.channelId;
-    const text = m.content.replace(new RegExp(`<@!?${client.user!.id}>`, "g"), "").trim();
+  const handle = async (m: any, g: Gate) => {
+    const kind = g.kind;
+    let text = m.content.replace(new RegExp(`<@!?${client.user!.id}>`, "g"), "").trim();
     const a = access();
+    // !here [30m|2h] unlocks this room for untagged messages (only when tagged); !lock locks it now
+    const unlockWord = a.here?.unlock ?? "!here";
+    const lockWord = a.here?.lock ?? "!lock";
+    const inRoom = m.channel.type !== ChannelType.DM && !m.channel.isThread?.();
+    if (inRoom && text === lockWord) {
+      unlocked.delete(m.channelId);
+      void m.react("🔒").catch(() => {});
+      return;
+    }
+    if (inRoom && g.tagged && (text === unlockWord || text.startsWith(unlockWord + " "))) {
+      let rest = text.slice(unlockWord.length).trim();
+      const d = rest.match(/^(\d+)(m|h)\b/);
+      const idleMs = d ? Number(d[1]) * (d[2] === "h" ? 3_600_000 : 60_000) : (a.here?.idleMinutes ?? 10) * 60_000;
+      if (d) rest = rest.slice(d[0].length).trim();
+      unlocked.set(m.channelId, { idleMs, last: Date.now() });
+      void m.react("🔓").catch(() => {});
+      if (!rest) return;
+      text = rest;
+    }
+    if (unlocked.has(m.channelId)) unlocked.get(m.channelId)!.last = Date.now();
+    // threadOnMention: a tag in a plain room opens a thread on that message and the answer goes there; follow-ups in
+    // it need no tag, and the thread is its own chat (its own session). Not while the room is unlocked with !here.
+    let ch = m.channel;
+    if (inRoom && g.tagged && g.policy?.threadOnMention && !isUnlocked(m.channelId) && text !== "!new") {
+      try {
+        ch = await m.startThread({ name: (text || "purrbot").replace(/\s+/g, " ").slice(0, 90), autoArchiveDuration: 1440 });
+        join_(ch.id);
+      } catch (err) {
+        note(`  !! could not open a thread (needs Create Public Threads): ${String((err as Error)?.message ?? err)}\n`);
+        ch = m.channel;
+      }
+    } else if (m.channel.isThread?.() && g.tagged) join_(m.channelId);
+    const chat = ch.id;
     if (a.ackReaction) void m.react(a.ackReaction).catch(() => {});
     if (text === "!new") {
       remember(chat, undefined);
@@ -1032,8 +1177,8 @@ if (cmd === "help" || flags.help) {
     // --stateless: no open Claude Code at all, and no memory: every message is a fresh one-time turn on the pool engine
     const pick: Pick = !flags.stateless && mem[chat] ? { sessionId: mem[chat], how: "continue discord chat" } : { how: flags.stateless ? "stateless" : "new session" };
     const t0 = Date.now();
-    const typing = setInterval(() => void m.channel.sendTyping().catch(() => {}), 8000);
-    void m.channel.sendTyping().catch(() => {});
+    const typing = setInterval(() => void ch.sendTyping().catch(() => {}), 8000);
+    void ch.sendTyping().catch(() => {});
     // a status line that grows as tools run, edited in place (one message, not one per tool)
     let status: any = null;
     const steps: string[] = [];
@@ -1043,7 +1188,7 @@ if (cmd === "help" || flags.help) {
       last = Date.now();
       const body = `-# ${steps.slice(-6).join(" · ")}`;
       try {
-        status = status ? await status.edit(body) : await m.channel.send({ content: body, allowedMentions: { parse: [] } });
+        status = status ? await status.edit(body) : await ch.send({ content: body, allowedMentions: { parse: [] } });
         if (status) sent.add(status.id);
       } catch {}
     };
@@ -1051,18 +1196,51 @@ if (cmd === "help" || flags.help) {
     try {
       // like purrbot talk (maw hey): the oracle open and idle in herdr -> the message is typed into its pane and its answer
       // is read back from that session's transcript; nothing open (or busy) -> a one-time wake, an ad-hoc turn
-      const live = !flags.adhoc && !flags.stateless && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
+      // a Claude Code session in the folder that loaded purrbot's channel (mcp/channel.ts), or the laris plugin's
+      // relay mode: the message is handed to it as a real <channel> event; it answers itself with its reply tool
+      let viaChannel = !flags.adhoc && !flags.stateless && !flags["no-channel"] && !where && relayAlive(t.cwd);
+      if (viaChannel) {
+        const room = m.channel.type === ChannelType.DM ? "DM" : `#${m.channel.name ?? chat}`;
+        const atts = [...m.attachments.values()].map((x: any) => ({ name: String(x.name), path: String(x.url) }));
+        const file = writeRelay(t.cwd, {
+          chat_id: chat, message_id: m.id, user: m.author.username, user_id: m.author.id, ts: m.createdAt.toISOString(),
+          text, room, tagged: g.tagged, attachments: atts, answer_cmd: answerCmd, host: repo,
+        });
+        // a reader claims within ~1 s. Still there after 10 s: the session died without clearing alive; take it back
+        // and fall through to the live pane or a one-time wake, so the message is never left unanswered
+        for (let i = 0; i < 10 && existsSync(file); i++) await Bun.sleep(1000);
+        if (existsSync(file)) {
+          try { rmSync(file); } catch {}
+          viaChannel = false;
+          note(`  !! channel marked alive but nobody took the message in 10 s: waking instead\n`);
+        }
+      }
+      const live = viaChannel ? null : !flags.adhoc && !flags.stateless && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
       let out: string;
       let session: string;
       let how: string;
-      if (live) {
+      if (viaChannel) {
+        how = "claude channel";
+        steps.push("channel"), void show();
+        // the session answers on its own (reply tool, Discord REST); wait for its out/ note only for the status line
+        // done when the session's channel notes it (purrbot reader: out/) or this bot posts in the chat (any reader)
+        const done = await Promise.race([
+          waitRelayOut(t.cwd, m.id, Number(flags.minutes ?? 10) * 60_000),
+          new Promise<boolean>((ok) => answered.set(chat, () => ok(true))),
+        ]);
+        answered.delete(chat);
+        clearInterval(typing);
+        if (status) await status.edit(`-# claude channel · ${done ? `answered in ${((Date.now() - t0) / 1000).toFixed(0)} s` : "handed over, no reply yet"}`).catch(() => {});
+        note(`  -> claude channel · ${done ? "answered" : "no reply in time"} · ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
+        return;
+      } else if (live) {
         how = `live in herdr ${live.herdr} ${live.pane}`;
         steps.push(`live ${live.herdr} ${live.pane}`), void show();
         const a = await liveAnswer(t.cwd, live, `message ${m.id}]`, (tool) => (steps.push(tool), void show()));
         out = a.text || `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
         session = live.session;
       } else {
-        const r = await turn({ ...t, askWhere: where }, where ? "Where are you running?" : prompt, pick, "none", undefined, (e) => {
+        const r = await turn({ ...t, askWhere: where, permissionMode: permFor(m.author.id) }, where ? "Where are you running?" : prompt, pick, "none", undefined, (e) => {
           if (e.type === "phase" && e.phase === "tool" && e.tool) steps.push(e.tool), void show();
         });
         if (r.session && !flags.stateless) remember(chat, r.session);
@@ -1074,9 +1252,12 @@ if (cmd === "help" || flags.help) {
       const parts = chunks(out);
       for (let i = 0; i < parts.length; i++) {
         // the first part tags the person who wrote (like the channel plugin): a phone pings, the answer is easy to find
+        // in a thread it opened, the answer cannot reply across channels: it tags the person instead
         const msg = i === 0
-          ? await m.reply({ content: `<@${m.author.id}> ${parts[i]}`, allowedMentions: { repliedUser: true, users: [m.author.id] } })
-          : await m.channel.send({ content: parts[i], allowedMentions: { parse: [] } });
+          ? ch === m.channel
+            ? await m.reply({ content: `<@${m.author.id}> ${parts[i]}`, allowedMentions: { repliedUser: true, users: [m.author.id] } })
+            : await ch.send({ content: `<@${m.author.id}> ${parts[i]}`, allowedMentions: { users: [m.author.id] } })
+          : await ch.send({ content: parts[i], allowedMentions: { parse: [] } });
         sent.add(msg.id);
       }
       if (status) await status.edit(`-# ${how} · ${steps.length} steps · ${((Date.now() - t0) / 1000).toFixed(0)} s · ${r.session.slice(0, 8)}`).catch(() => {});
@@ -1089,18 +1270,23 @@ if (cmd === "help" || flags.help) {
     }
   };
   client.on("messageCreate", async (m: any) => {
+    // a channel session answers through REST as this bot: its message in a chat we handed over ends that wait
+    // (never our own "-# ..." status line: it is posted before its id is in `sent`)
+    if (m.author.id === client.user?.id && !sent.has(m.id) && !String(m.content ?? "").startsWith("-#")) answered.get(m.channelId)?.();
     if (m.author.bot || m.author.id === client.user?.id) return;
-    const kind = await gate(m).catch((err) => (note(`  !! gate: ${String(err?.message ?? err)}\n`), null));
-    if (!kind) return;
+    const g = await gate(m).catch((err) => (note(`  !! gate: ${String(err?.message ?? err)}\n`), null));
+    if (!g) return;
     const prev = busy.get(m.channelId) ?? Promise.resolve();
-    const next = prev.then(() => handle(m, kind));
+    const next = prev.then(() => handle(m, g));
     busy.set(m.channelId, next.catch(() => {}));
   });
   client.once("clientReady", () => {
     console.log(`purrbot discord: ${client.user?.tag} (${client.user?.id}) answers for ${t.kind} ${t.name} · ${t.cwd} · engine ${typeof flags.engine === "string" ? flags.engine : "pool"}`);
+    if (allowAll) console.log(`  allow all: Skip all for ${(access().allowFrom ?? []).length} trusted humans (allowFrom); everyone else asks (= denied)`);
     console.log(`  in ${client.guilds.cache.size} servers · ${Object.keys(mem).length} chats remembered · Ctrl-C to stop`);
   });
   if (flags.dry) {
+    if (flags["allow-all"] || flags.skip) note(`  allow all: Skip all for the ${(a0.allowFrom ?? []).length} trusted humans (allowFrom); everyone else asks (= denied)\n`);
     note("· dry run: not connecting\n");
     process.exit(0);
   }
