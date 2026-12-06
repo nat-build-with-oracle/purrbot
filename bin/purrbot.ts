@@ -1190,7 +1190,7 @@ if (cmd === "help" || flags.help) {
     // threadOnMention: a tag in a plain room opens a thread on that message and the answer goes there; follow-ups in
     // it need no tag, and the thread is its own chat (its own session). Not while the room is unlocked with !here.
     let ch = m.channel;
-    if (inRoom && g.tagged && g.policy?.threadOnMention && !isUnlocked(m.channelId) && text !== "!new") {
+    if (inRoom && g.tagged && g.policy?.threadOnMention && !isUnlocked(m.channelId) && !["!new", "!stay", "!sleep"].includes(text)) {
       try {
         ch = await m.startThread({ name: (text || "purrbot").replace(/\s+/g, " ").slice(0, 90), autoArchiveDuration: 1440 });
         join_(ch.id);
