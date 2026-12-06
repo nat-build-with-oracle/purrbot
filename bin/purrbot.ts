@@ -58,7 +58,8 @@
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
-//   purrbot active [--minutes 15] [--cols 3] [--watch] [--all] [--json]   every transcript being written now: who writes it, newest line
+//   purrbot active [--minutes 15] [--cols 3] [--watch] [--all] [--json]
+//   purrbot active --tab [--cols 3] [--max 6] [--minutes 15]   a new herdr tab: one peek --follow pane per active session   every transcript being written now: who writes it, newest line
 //   purrbot peek <session|bot|folder> [--last 25] [--since "<prompt text>"|HH:MM] [--follow] [--json]
 //                                       what a session is doing, from its transcript, in local time (read only)
 //   purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
@@ -1444,6 +1445,45 @@ if (cmd === "help" || flags.help) {
     return { kind: "", text: "", cwd, who };
   };
   const prevSeen = new Map<string, number>();
+  // --tab (Nat 2026-12-06: "we should new tab and split pane in herdr! easy!"): no drawing of our own. One new herdr
+  // tab, split into a grid (--cols, default 3; at most --max panes, default 6), one `purrbot peek <id> --follow` per
+  // active session, each pane named after its folder. herdr does the layout, the panes stay live.
+  if (flags.tab) {
+    const me = String(process.argv[1]);
+    const j = Bun.spawnSync([process.execPath, me, "active", "--json", "--minutes", String(mins)], { stdout: "pipe", stderr: "pipe" });
+    const ses = (JSON.parse(j.stdout.toString()).sessions as { session: string; cwd: string }[]).filter((x) => x.session !== process.env.PURRBOT_SELF_SKIP);
+    const list = ses.slice(0, Number(flags.max ?? 6));
+    if (!list.length) die(`no transcript written in the last ${mins} min`);
+    const ws = typeof flags.workspace === "string" ? flags.workspace : String(process.env.HERDR_PANE_ID ?? "").split(":")[0];
+    if (!ws) die("not inside herdr: pass --workspace <id>");
+    const h = (args: string[]) => {
+      const r = Bun.spawnSync(["herdr", ...args], { stdout: "pipe", stderr: "pipe" });
+      if (r.exitCode !== 0) die(`herdr ${args.slice(0, 2).join(" ")}: ${r.stderr.toString().slice(0, 200)}`);
+      try { return JSON.parse(r.stdout.toString()).result; } catch { return {}; } // pane run / rename print nothing
+    };
+    const cols = Math.min(Number(flags.cols ?? 3), list.length), rows = Math.ceil(list.length / cols);
+    const t = h(["tab", "create", "--workspace", ws, "--cwd", homedir(), "--label", "active", typeof flags.focus === "boolean" && !flags.focus ? "--no-focus" : "--focus"]);
+    // columns first (each split takes an equal share of what is left), then rows inside each column
+    const colTop: string[] = [t.root_pane.pane_id];
+    for (let c = 1; c < cols; c++) colTop.push(h(["pane", "split", colTop[c - 1], "--direction", "right", "--ratio", String(1 / (cols - c + 1)), "--no-focus"]).pane.pane_id);
+    const grid: string[][] = colTop.map((top) => [top]);
+    for (let c = 0; c < cols; c++) {
+      const inCol = list.filter((_, k) => k % cols === c).length;
+      for (let r = 1; r < inCol; r++) grid[c].push(h(["pane", "split", grid[c][r - 1], "--direction", "down", "--ratio", String(1 / (inCol - r + 1)), "--no-focus"]).pane.pane_id);
+    }
+    const placed = list.map((x, k) => {
+      const pane = grid[k % cols][Math.floor(k / cols)];
+      const name = x.cwd.split("/").filter(Boolean).slice(-1)[0] ?? x.session.slice(0, 8);
+      h(["pane", "rename", pane, `${name} ${x.session.slice(0, 8)}`]);
+      h(["pane", "run", pane, `purrbot peek ${x.session} --last 40 --follow`]);
+      return { pane, session: x.session, name };
+    });
+    out({ ok: true, tab: t.tab.tab_id, cols, rows, panes: placed }, () => {
+      console.log(`tab ${t.tab.tab_id} "active": ${placed.length} session${placed.length > 1 ? "s" : ""} in ${cols} x ${rows}${ses.length > placed.length ? ` (${ses.length - placed.length} more: --max)` : ""}`);
+      placed.forEach((p) => console.log(`  ${p.pane.padEnd(8)} ${p.session.slice(0, 8)}  ${p.name}`));
+    });
+    process.exit(0);
+  }
   const draw = async () => {
     const t0 = Date.now(), cut = t0 - mins * 60_000;
     const rows: { id: string; f: string; m: number; size: number }[] = [];
