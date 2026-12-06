@@ -1496,7 +1496,7 @@ if (cmd === "help" || flags.help) {
         const head = fit(`  ${o.session.slice(0, 8)}${changed ? " *" : ""}`, cell - age.length - 1) + age + " ";
         const [l1, l2] = wrap2(`${o.last.kind} ${o.last.text}`, cell - 2);
         return [
-          ` ${dot} ${(changed ? A : "") + head.slice(3)}${R}`,
+          ` ${dot} ${(changed ? A : "") + head.slice(2)}${R}`,
           ` ${B}${fit(name, cell - 1)}${R}`,
           ` ${D}${fit(o.writer, cell - 1)}${R}`,
           ` ${fit("", cell - 1)}`,
