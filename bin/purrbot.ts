@@ -167,6 +167,15 @@ type Oracle = { name: string; org: string; repo: string; local_path: string; via
 // then the ghq tree, matched on the folder name without "-oracle" and without separators ("sai samorn" =
 // sai-samorn-oracle). Two or more matches -> say which, never guess.
 const squash = (x: string) => x.toLowerCase().replace(/-oracle$/, "").replace(/[^a-z0-9]/g, "");
+// live herdr agents a name points at by what a person sees: the herdr workspace label ("homekeeper-oracle") or the
+// agent's own name. Homekeeper runs in laris-co/homelab under a workspace named homekeeper-oracle, so neither maw
+// locate (homekeeper-oracle checkout, nothing open there) nor the folder name found it (Nat 2026-12-06)
+async function liveByLabel(ref: string): Promise<LiveAgent[]> {
+  const want = squash(ref.split("/").pop() ?? ref);
+  if (!want) return [];
+  const all = await api<LiveAgent[]>("/api/herdr").catch(() => [] as LiveAgent[]);
+  return all.filter((a) => a.cwd && [a.workspace, a.name].some((n) => n && squash(n) === want));
+}
 async function findByName(ref: string): Promise<Oracle | null> {
   const want = squash(ref.split("/").pop() ?? ref);
   if (!want) return null;
@@ -178,6 +187,9 @@ async function findByName(ref: string): Promise<Oracle | null> {
   const liveDirs = [...new Set(live.map((a) => a.cwd!))];
   if (liveDirs.length === 1) return asOracle(liveDirs[0], `found open in herdr ${live[0].hsession} ${live[0].pane}`);
   if (liveDirs.length > 1) die(`"${ref}" matches several folders open in herdr: ${liveDirs.join(", ")}: give the path`);
+  const byLabel = await liveByLabel(ref);
+  const labelDirs = [...new Set(byLabel.map((a) => a.cwd!))];
+  if (labelDirs.length === 1) return asOracle(labelDirs[0], `found open in herdr ${byLabel[0].hsession} ${byLabel[0].pane} (workspace ${byLabel[0].workspace ?? byLabel[0].name})`);
   const g = Bun.spawnSync(["ghq", "list", "-p"], { stdout: "pipe", stderr: "ignore" });
   const dirs = g.stdout.toString().split("\n").filter((d) => d && squash(d.split("/").pop()!) === want);
   if (dirs.length === 1) return asOracle(dirs[0], "found in the ghq tree");
@@ -202,7 +214,16 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
     die(`no such folder: ${p}`);
   }
   const oracle = mawLocate(ref);
-  if (oracle) return { cwd: oracle.local_path, oracle };
+  if (oracle) {
+    // maw's checkout has nothing open, but a herdr workspace with that name runs the oracle in another folder: use it
+    const all = await api<LiveAgent[]>("/api/herdr").catch(() => [] as LiveAgent[]);
+    if (!all.some((a) => a.cwd === oracle.local_path)) {
+      const byLabel = await liveByLabel(ref);
+      const dirs = [...new Set(byLabel.map((a) => a.cwd!))];
+      if (dirs.length === 1) return { cwd: dirs[0], oracle: { ...oracle, local_path: dirs[0], via: `maw locate, but open in herdr ${byLabel[0].hsession} ${byLabel[0].pane} (workspace ${byLabel[0].workspace ?? byLabel[0].name})` } };
+    }
+    return { cwd: oracle.local_path, oracle };
+  }
   if (existsSync(p)) return { cwd: p };
   const found = await findByName(ref);
   if (found) return { cwd: found.local_path, oracle: found };
@@ -245,7 +266,7 @@ function whereOf(cwd: string, machine?: string): Where {
 // talk memory key: the machine the session lives on (a peer bot's sessions are on that peer), then the folder
 const base0 = (bot?: { machine?: string }) => bot?.machine ?? "local";
 
-type LiveAgent = { sessionId: string; pane: string; hsession: string; status: string; cwd?: string; title?: string };
+type LiveAgent = { sessionId: string; pane: string; hsession: string; status: string; cwd?: string; title?: string; name?: string; workspace?: string };
 const IDLE = new Set(["idle", "done"]);
 // talk: find the agent open in herdr in this folder; idle -> type the message into its pane and say where it went.
 // none open, or busy without --wait -> null, and the caller asks ad hoc.
