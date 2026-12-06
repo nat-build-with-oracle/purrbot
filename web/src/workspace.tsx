@@ -93,7 +93,7 @@ export function WorkspaceSwitcher() {
       >
         <img src="/purrbot.png" alt="" width={26} height={26} className="shrink-0 rounded-[24%]" />
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px] leading-tight font-semibold">purrbot</span>
+          <span className="brand-name block text-[15px] leading-tight font-semibold">purrbot</span>
           <span className="block truncate text-[12px] leading-tight text-faint">{current.name}</span>
         </span>
         <ChevronDown size={15} className="shrink-0 text-faint" />
@@ -440,7 +440,7 @@ export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) 
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[1080px] px-8 pt-12 pb-16">
         <div className="flex items-start gap-4">
-          <h2 className="min-w-0 flex-1 text-[44px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
+          <h2 className="min-w-0 flex-1 page-title text-[44px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
           {ws.source.type === "charter" && (
             <a href="#/team" className="mt-2 flex shrink-0 items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink">
               Team control
@@ -588,7 +588,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
         <div className="flex flex-wrap items-center gap-5">
           <BotAvatar of={bot.cwd} size={72} />
           <div className="min-w-[260px] flex-1">
-            <h2 className="flex items-center gap-2 truncate text-[38px] leading-[1.1] font-bold tracking-[-0.03em]">
+            <h2 className="flex items-center gap-2 truncate page-title text-[38px] leading-[1.1] font-bold tracking-[-0.03em]">
               {bot.name} {bot.chief && <Crown size={22} className="text-ginger" />}
             </h2>
             <p className="mt-1 text-[14px] text-soft">{bot.title}</p>
@@ -790,7 +790,7 @@ export function WorkspacesPage() {
       <div className="mx-auto max-w-[760px] px-8 pt-12 pb-16">
         <div className="flex items-start gap-4">
           <div className="min-w-0 flex-1">
-            <h2 className="text-[36px] leading-[1.1] font-bold tracking-[-0.03em]">Workspaces</h2>
+            <h2 className="page-title text-[36px] leading-[1.1] font-bold tracking-[-0.03em]">Workspaces</h2>
             <p className="mt-2 text-soft">Like accounts: pick one and purrbot shows only its bots and sessions.</p>
           </div>
           <NewWorkspaceButton />

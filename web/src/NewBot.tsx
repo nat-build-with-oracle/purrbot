@@ -117,7 +117,7 @@ export function NewBotPage() {
         <div className="flex items-center gap-5">
           <Cat folder={folderName} size={72} />
           <div className="min-w-0">
-            <h2 className="truncate text-[34px] leading-[1.1] font-bold tracking-[-0.03em]">{fullName || "New bot"}</h2>
+            <h2 className="truncate page-title text-[34px] leading-[1.1] font-bold tracking-[-0.03em]">{fullName || "New bot"}</h2>
             <p className="mt-1 truncate text-[14px] text-soft">
               {form.title.trim() || "Name it, say who it is, pick how it runs."} <span className="text-faint">· adds to {where}</span>
             </p>

@@ -44,7 +44,7 @@ export function ProofPage() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[1080px] px-8 pt-10 pb-16">
-        <h2 className="text-[40px] leading-[1.05] font-bold tracking-[-0.03em]">Proof</h2>
+        <h2 className="page-title text-[40px] leading-[1.05] font-bold tracking-[-0.03em]">Proof</h2>
         <p className="mt-2 max-w-[70ch] text-[15px] text-soft">
           What every turn really ran: the engine, the process the server started, where its API calls went, which credential it carried (names only, never a value) and the model that answered.
         </p>

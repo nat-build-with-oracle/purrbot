@@ -75,7 +75,7 @@ export function SettingsPage({ dark, setDark }: { dark: boolean; setDark: (v: bo
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[820px] px-8 pt-12 pb-24">
-        <h2 className="text-[36px] leading-[1.1] font-bold tracking-[-0.03em]">Settings</h2>
+        <h2 className="page-title text-[36px] leading-[1.1] font-bold tracking-[-0.03em]">Settings</h2>
         <p className="mt-2 text-soft">How purrbot runs Claude Code on this computer, and what it starts with.</p>
 
         <Group title="Claude Code">

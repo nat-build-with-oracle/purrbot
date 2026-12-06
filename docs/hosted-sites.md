@@ -6,7 +6,7 @@ purrbot's page can also run as a static site on its own subdomain and talk to an
 |---|---|---|
 | a.buildwithoracle.com | Classic (the page purrbot serves itself) | live |
 | b.buildwithoracle.com | Purple (cc-chat-ui look), Siamese cats | first cut live: colours, font, cats |
-| c.buildwithoracle.com | Claude look | designed in Paper, not built yet |
+| c.buildwithoracle.com | Claude look, Siamese cats | first cut live: colours, fonts, dark default, cats |
 
 ## Use
 
@@ -43,6 +43,7 @@ so the script fails if it finds an IP, a tailnet name, a port or a home path.
 ```
 bun scripts/build-site.ts a && bunx wrangler deploy -c deploy/wrangler.a.json
 bun scripts/build-site.ts b && bunx wrangler deploy -c deploy/wrangler.b.json
+bun scripts/build-site.ts c && bunx wrangler deploy -c deploy/wrangler.c.json
 ```
 
 `deploy/wrangler.<site>.json` holds a Workers static-assets site with SPA fallback on its custom domain.
@@ -53,4 +54,9 @@ bun scripts/build-site.ts b && bunx wrangler deploy -c deploy/wrangler.b.json
   light and dark, and sets the Avenir Next font.
 - **b and c, Siamese cats:** `cat.tsx` swaps the flat coats for six Siamese cats that Codex drew (seal, chocolate,
   blue, lilac, flame, cream; one per bot, chosen from its folder name). The blue point is the brand mark.
-- **c, Claude look:** not built yet.
+- **c, Claude look:** `[data-skin="claude"]` sets claude.ai's colours, dark by default with a calm light one, and
+  claude.ai's light button with black text as the primary fill. Inter is the UI font. Source Serif 4 sets the page
+  headings, the wordmark and the assistant's reading text. Both fonts are self-hosted (`skin-claude.css`, loaded on c
+  only).
+- **Hooks:** the big page headings carry `page-title`, and the wordmark carries `brand-name`, so a look can restyle
+  them. Classic gives them no style.

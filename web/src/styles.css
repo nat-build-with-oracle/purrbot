@@ -76,6 +76,72 @@
 [data-skin="purple"] body {
   font-family: "Avenir Next", "Sukhumvit Set", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
 }
+/* cc-chat-ui's agents heading: heavy and tight (Avenir Next has no 800, so 900) */
+[data-skin="purple"] .page-title {
+  font-weight: 900;
+  letter-spacing: -0.04em;
+}
+
+/* Site c, Claude look (Nat 2026-12-06): claude.ai's dark by default, sampled from its screens; a calm light one too.
+   The primary fill is claude.ai's light button with black text. */
+[data-skin="claude"] {
+  --bg: #faf9f5;
+  --side: #f5f4ee;
+  --raise: #ecebe4;
+  --line: #e3e1d8;
+  --ink: #1f1e1d;
+  --soft: #5e5d59;
+  --faint: #6f6e69;
+  --ginger: #b8573a;
+  --ginger-fill: #1f1e1d;
+  --ginger-ink: #ffffff;
+  --ginger-wash: #f3e9e2;
+  --user: #efede5;
+  --code: #f1f0ea;
+  --term: #141414;
+  --danger: #b3261e;
+}
+[data-skin="claude"][data-theme="dark"] {
+  --bg: #181818;
+  --side: #1d1d1d;
+  --raise: #2a2a2a;
+  --line: #2e2e2e;
+  --ink: #ececec;
+  --soft: #b3b3b3;
+  --faint: #8f8f8f;
+  --ginger: #e08b6c;
+  --ginger-fill: #ededed;
+  --ginger-ink: #000000;
+  --ginger-wash: #2b2420;
+  --user: #2a2a2a;
+  --code: #242424;
+  --term: #111111;
+  --danger: #ff9795;
+}
+[data-skin="claude"] body {
+  font-family: "Inter Variable", "Sukhumvit Set", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
+}
+/* serif for the page headings, the wordmark and the assistant's reading text, like claude.ai */
+[data-skin="claude"] .page-title,
+[data-skin="claude"] .brand-name,
+[data-skin="claude"] .md:not(.md-user) {
+  font-family: "Source Serif 4 Variable", "Sukhumvit Set", Georgia, serif;
+}
+[data-skin="claude"] .page-title {
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+[data-skin="claude"] .page-title .text-ginger {
+  color: inherit;
+}
+[data-skin="claude"] .brand-name {
+  font-size: 18px;
+  font-weight: 500;
+}
+[data-skin="claude"] .md:not(.md-user) {
+  font-size: 17px;
+  line-height: 1.65;
+}
 
 @theme inline {
   --color-bg: var(--bg);

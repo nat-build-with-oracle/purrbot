@@ -68,7 +68,7 @@ export function Home({
       <div className="mx-auto max-w-[1080px] px-8 pt-12 pb-16">
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div>
-            <h2 className="text-[44px] leading-[1.05] font-bold tracking-[-0.03em] text-balance">
+            <h2 className="page-title text-[44px] leading-[1.05] font-bold tracking-[-0.03em] text-balance">
               {need ? (
                 <>
                   <span className="text-ginger tabular">{need}</span> need{need === 1 ? "s" : ""} you

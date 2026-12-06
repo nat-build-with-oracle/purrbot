@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { Bug, Moon, PanelLeft, Sun } from "lucide-react";
 import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type TurnEvent, type Writer, getAuth, getHerdr, getModels, getOmpModels, getPrefs, getWriter, listSessions, loadSession, putPrefs, runTurn, sendToLive, stopTurn, moveFromHerdr, fileSession, getWaiting, getWaitingInfo, getWorking, forkSessionApi, openInHerdr, summonToHerdr, setMainSession, answerApproval, getApprovals, type Permission } from "./api";
 import { Cat } from "./cat";
+import { SITE } from "./host";
 import { shortPath } from "./util";
 import { botKeyOf } from "./bots";
 import { type Info, type Route, type View, botName, setHashParam } from "./lib";
@@ -224,7 +225,7 @@ export function App() {
   const [model, setModel] = useState<string | undefined>();
   const [newCwd, setNewCwd] = useState("");
   const [info, setInfo] = useState<Info | null>(null);
-  const [dark, setDark] = useState(() => localStorage.getItem("purrbot-theme") === "dark");
+  const [dark, setDark] = useState(() => (localStorage.getItem("purrbot-theme") ?? (SITE === "c" ? "dark" : "light")) === "dark");
   // phone (< 768 px): the sidebar is a drawer, closed by default, and closes after a pick (mobile app, Nat 2026-11-29)
   const narrowQ = typeof window !== "undefined" ? window.matchMedia("(max-width: 767px)") : null;
   const [narrow, setNarrow] = useState(() => Boolean(narrowQ?.matches));

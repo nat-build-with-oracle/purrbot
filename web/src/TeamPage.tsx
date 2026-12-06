@@ -70,7 +70,7 @@ export function TeamPage() {
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-0 flex-1">
             <p className="text-[13px] font-medium tracking-wide text-faint uppercase">Team charter</p>
-            <h2 className="text-[40px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
+            <h2 className="page-title text-[40px] leading-[1.05] font-bold tracking-[-0.03em]">{ws.name}</h2>
             <p className="mt-2 text-[14.5px] text-soft tabular">
               {rows.length} {rows.length === 1 ? "member" : "members"} · <span className="font-semibold text-[#3f9a5a]">{awake} awake</span> · {rows.length - awake} asleep
             </p>

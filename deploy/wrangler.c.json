@@ -1,0 +1,7 @@
+{
+  "name": "purrbot-site-c",
+  "account_id": "a5eabdc2b11aae9bd5af46bd6a88179e",
+  "compatibility_date": "2025-01-01",
+  "assets": { "directory": "../site-dist/c", "not_found_handling": "single-page-application" },
+  "routes": [{ "pattern": "c.buildwithoracle.com", "custom_domain": true }]
+}

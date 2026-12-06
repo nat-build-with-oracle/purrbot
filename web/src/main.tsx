@@ -11,6 +11,7 @@ import { ConnectPage } from "./ConnectPage";
 installHostRouting(); // first, so telemetry (wrapping it) logs the app's own /api paths
 // a hosted site's look (styles.css): b = Purple (cc-chat-ui), c = Claude look; Classic has none
 if (SITE === "b" || SITE === "c") document.documentElement.dataset.skin = SITE === "b" ? "purple" : "claude";
+if (SITE === "c") void import("./skin-claude.css");
 installTelemetry();
 
 // After a rebuild the open page still points at the old chunk names; load the new build once instead of failing.
