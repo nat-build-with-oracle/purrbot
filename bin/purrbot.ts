@@ -1472,10 +1472,10 @@ if (cmd === "help" || flags.help) {
     for (const o of out) {
       const age = o.ageSeconds < 90 ? `${o.ageSeconds}s` : `${Math.round(o.ageSeconds / 60)}m`;
       const folder = o.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, "");
-      lines.push(`${loc(Date.parse(o.modified))} ${age.padStart(4)}  ${o.session.slice(0, 8)}  ${o.writer.padEnd(24).slice(0, 24)} ${folder}`.slice(0, W));
+      lines.push(`${loc(Date.parse(o.modified))} ${age.padStart(4)}  ${o.session.slice(0, 8)}  ${o.writer.padEnd(30).slice(0, 30)} ${folder}`.slice(0, W));
       lines.push(`${" ".repeat(16)}${o.last.kind.padEnd(4)} ${o.last.text}`.slice(0, W));
     }
-    if (flags.watch) process.stdout.write("\x1b[H\x1b[2J");
+    if (flags.watch) process.stdout.write("\x1b[3J\x1b[H\x1b[2J"); // scrollback too: no old lines above the board
     console.log(lines.join("\n"));
   };
   await draw();
