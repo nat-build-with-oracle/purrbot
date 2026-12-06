@@ -1421,8 +1421,8 @@ if (cmd === "help" || flags.help) {
   const proj = join(homedir(), ".claude", "projects");
   const mins = Number(flags.minutes ?? 15);
   const loc = (ms: number) => { const d = new Date(ms); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":"); };
-  const tail = (f: string, size: number) => {
-    const n = Math.min(size, 65536), fd = fs.openSync(f, "r"), b = Buffer.alloc(n);
+  const tail = (f: string, size: number, max = 65536) => {
+    const n = Math.min(size, max), fd = fs.openSync(f, "r"), b = Buffer.alloc(n);
     fs.readSync(fd, b, 0, n, size - n); fs.closeSync(fd);
     return b.toString("utf8").split("\n").slice(1).filter(Boolean);
   };
@@ -1484,6 +1484,25 @@ if (cmd === "help" || flags.help) {
     });
     process.exit(0);
   }
+  // the newest few events of a transcript (oldest first), one line each: for the fluid --cols cards
+  const recent = (lines: string[], k: number): { kind: string; text: string }[] => {
+    const o: { kind: string; text: string }[] = [];
+    for (let i = lines.length - 1; i >= 0 && o.length < k; i--) {
+      let d: any;
+      try { d = JSON.parse(lines[i]); } catch { continue; }
+      const c = d.message?.content;
+      if (d.type === "user" && typeof c === "string") o.push({ kind: "USER", text: c });
+      else if (d.type === "user" && Array.isArray(c) && c[0]?.type === "tool_result") {
+        const r = c[0].content; o.push({ kind: "<-", text: typeof r === "string" ? r : (r ?? []).map((y: any) => y.text ?? "").join(" ") });
+      } else if (d.type === "assistant" && Array.isArray(c))
+        for (const x of [...c].reverse()) {
+          if (o.length >= k) break;
+          if (x.type === "tool_use") o.push({ kind: "->", text: `${x.name} ${JSON.stringify(x.input)}` });
+          else if (x.type === "text" && x.text.trim()) o.push({ kind: "SAY", text: x.text });
+        }
+    }
+    return o.reverse().map((e) => ({ kind: e.kind, text: e.text.replace(/\s+/g, " ") }));
+  };
   const draw = async () => {
     const t0 = Date.now(), cut = t0 - mins * 60_000;
     const rows: { id: string; f: string; m: number; size: number }[] = [];
@@ -1499,16 +1518,17 @@ if (cmd === "help" || flags.help) {
     const live = await api<{ sessionId: string; pane: string; hsession?: string; status: string }[]>("/api/herdr").catch(() => []);
     const working = new Set(await api<string[]>("/api/working").catch(() => [] as string[]));
     const all_ = rows.map((r) => {
-      const e = lastEvent(tail(r.f, r.size));
+      const tl = tail(r.f, r.size, flags.cols ? 256 * 1024 : 65536); // fluid cards list many events: read deeper
+      const e = lastEvent(tl);
       const h = live.find((a) => a.sessionId === r.id);
       const writer = h ? `herdr ${h.hsession ?? ""} ${h.pane} ${h.status}` : working.has(r.id) ? "purrbot turn" : e.who === "sdk-cli" ? "headless (done?)" : "no pane";
-      return { session: r.id, file: r.f, modified: new Date(r.m).toISOString(), ageSeconds: Math.round((t0 - r.m) / 1000), mb: +(r.size / 1e6).toFixed(1), writer, cwd: e.cwd ?? "", last: { kind: e.kind, text: e.text.replace(/\s+/g, " ").slice(0, 300) } };
+      return { session: r.id, file: r.f, modified: new Date(r.m).toISOString(), ageSeconds: Math.round((t0 - r.m) / 1000), mb: +(r.size / 1e6).toFixed(1), writer, cwd: e.cwd ?? "", last: { kind: e.kind, text: e.text.replace(/\s+/g, " ").slice(0, 300) }, recent: recent(tl, 40) };
     });
     // a transcript with no prompt, tool or text yet (probes, sessions that only started) is noise: --all shows it
     const out = flags.all ? all_ : all_.filter((o) => o.last.kind);
     const hidden = all_.length - out.length;
     if (asJson) return console.log(JSON.stringify({ ok: true, now: new Date(t0).toISOString(), minutes: mins, sessions: out }, null, 2));
-    const W = process.stdout.columns ?? 160;
+    const W = process.stdout.columns ?? (Number(process.env.COLUMNS) || 160);
     const lines = [`· now ${loc(t0)} · ${out.length} transcript${out.length === 1 ? "" : "s"} written in the last ${mins} min${hidden ? ` (+${hidden} empty, --all)` : ""} · scan ${Date.now() - t0} ms${flags.watch ? " · every 5 s, Ctrl-C to stop" : ""}`, ""];
     for (const o of out) {
       const age = o.ageSeconds < 90 ? `${o.ageSeconds}s` : `${Math.round(o.ageSeconds / 60)}m`;
@@ -1527,6 +1547,12 @@ if (cmd === "help" || flags.help) {
       const wrap2 = (t: string, n: number) => { const a = fit(t, n); const rest = [...t].slice([...a.trimEnd()].length).join("").trimStart(); return [a, fit(rest, n)]; };
       const A = "\x1b[38;5;214m", G = "\x1b[38;5;78m", D = "\x1b[38;5;245m", B = "\x1b[1m", R = "\x1b[0m";
       const cell = Math.max(24, Math.floor((W - 1) / cols) - 1);
+      // fluid (Nat 2026-12-06: "can we fluid full?"): cards share the pane's height; the extra lines list the
+      // session's newest events, one per line, newest at the bottom. Re-measured on every redraw (resize works).
+      const nRows = Math.max(1, Math.ceil(out.length / cols));
+      const H = process.stdout.rows ?? (Number(process.env.LINES) || 40);
+      const L = Math.max(6, Math.floor((H - 3 - (nRows + 1)) / nRows));
+      const evN = L - 4;
       const cards = out.map((o) => {
         const age = o.ageSeconds < 90 ? `${o.ageSeconds}s` : `${Math.round(o.ageSeconds / 60)}m`;
         const changed = (prevSeen.get(o.session) ?? 0) < Date.parse(o.modified) && prevSeen.size > 0;
@@ -1534,14 +1560,18 @@ if (cmd === "help" || flags.help) {
         const dot = working ? `${G}●${R}` : o.writer.startsWith("herdr") ? `${D}●${R}` : `${A}○${R}`;
         const name = o.cwd.split("/").filter(Boolean).slice(-1)[0] ?? "?";
         const head = fit(`${o.session.slice(0, 8)}${changed ? " *" : ""}`, cell - 3 - age.length - 1) + age + " ";
-        const [l1, l2] = wrap2(`${o.last.kind} ${o.last.text}`, cell - 2);
+        const evs = (o as any).recent.slice(-evN) as { kind: string; text: string }[];
+        const body = evs.map((x, i) => {
+          const tag = x.kind === "->" ? `${A}->${R}` : x.kind === "<-" ? `${D}<-${R}` : x.kind === "USER" ? `${G}${B}U ${R}` : `${B}SY${R}`;
+          return ` ${tag} ${i === evs.length - 1 ? "" : D}${fit(x.text, cell - 5)}${R} `;
+        });
+        while (body.length < evN) body.unshift(` ${fit("", cell - 1)}`);
         return [
           ` ${dot} ${(changed ? A : "") + head}${R}`,
           ` ${B}${fit(name, cell - 1)}${R}`,
           ` ${D}${fit(o.writer, cell - 1)}${R}`,
-          ` ${fit("", cell - 1)}`,
-          ` ${l1} `,
-          ` ${D}${l2}${R} `,
+          ` ${D}${"·".repeat(cell - 2)}${R} `,
+          ...body,
         ];
       });
       out.forEach((o) => prevSeen.set(o.session, Date.parse(o.modified)));
@@ -1549,12 +1579,12 @@ if (cmd === "help" || flags.help) {
       const bar = (l: string, m: string, r: string, n: number) => l + Array(n).fill("─".repeat(cell)).join(m) + r;
       for (let i = 0; i < cards.length; i += cols) {
         const row = cards.slice(i, i + cols);
-        while (row.length < cols) row.push(Array(6).fill(" ".repeat(cell)));
+        while (row.length < cols) row.push(Array(L).fill(" ".repeat(cell)));
         g.push(i === 0 ? bar("┌", "┬", "┐", cols) : bar("├", "┼", "┤", cols));
-        for (let k = 0; k < 6; k++) g.push("│" + row.map((c) => c[k]).join("│") + "│");
+        for (let k = 0; k < L; k++) g.push("│" + row.map((c) => c[k]).join("│") + "│");
       }
       if (cards.length) g.push(bar("└", "┴", "┘", cols));
-      g.push(`${A}*${R} changed since the last redraw   ${G}●${R} working   ${D}●${R} idle/done pane   ${A}○${R} no pane (headless)`);
+      g.push(`${A}*${R} changed since the last redraw   ${G}●${R} working   ${D}●${R} idle/done pane   ${A}○${R} no pane (headless)   ${A}->${R} tool  ${D}<-${R} result  ${B}SY${R} said  ${G}${B}U${R} prompt`);
       if (flags.watch) process.stdout.write("\x1b[3J\x1b[H\x1b[2J");
       return console.log(g.join("\n"));
     }
