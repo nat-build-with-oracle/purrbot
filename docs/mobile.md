@@ -19,7 +19,8 @@ keeps its sidebar.
 ## Phone screens (`web/src/mobile/`)
 
 - **Today** (`MobileToday.tsx`, the phone's home): "Right now": the sessions that ask you (amber, with Reply), how many
-  are working, and **Open live board**; then **Your bots** as a row of cats with a state dot.
+  are working, the tasks still open (`GET /api/tasks`, links to Tasks) and **Open live board**; then **Your bots** as a
+  row of cats with a state dot.
 - **Chats** (`MobileChats.tsx`, route `#/chats`, also on tablet and desktop): every session, the ones that ask you
   first, filtered by All / Needs you / Working.
 - **Live board sheet** (`LiveSheet.tsx` on `Sheet.tsx`): what is live on this machine, without leaving Today; the full
@@ -27,6 +28,9 @@ keeps its sidebar.
   and Close drops `?live=1` so a reload does not open it again.
 - Colours (`tone.ts`): amber = asks you, the look's accent = working, green = idle. Every other colour comes from
   the look's tokens, so all four looks and dark mode work.
+
+Settings (Classic look) puts each label above its control when the card is narrower than 560 px (a container query),
+which covers a phone and the iPad mini's split view.
 
 A chat (`#/s/…`) keeps the whole screen: no tab bar, the composer at the bottom. Its header is cut down on a phone: a
 back arrow to Chats, the title, the pin and the live badge; the session id and the ask / summon / peek commands stay on
