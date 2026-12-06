@@ -132,6 +132,13 @@ session (`~/.config/purrbot/discord/<repo>.json`).
   wakes. `--stateless` is the test path with no open Claude Code: it never types into a pane and never resumes, so
   every message is a fresh one-time turn (no session kept per chat). The status line says which (`-# live in herdr laris-co wQR:p6 · ...` or `-# one-time wake ...`), and the
   answer tags the person who wrote.
+- Like the sbs channel fork (Soul-Brews-Studio/claude-discord-channel): a room with `threadOnMention: true` opens a
+  thread on a tagged message and answers there; follow-ups in that thread need no tag and the thread is its own chat
+  (its own session; joined threads are kept in `~/.config/purrbot/discord/<repo>.joined.json`). `@bot !here`,
+  `!here 30m`, `!here 2h` unlocks a room: untagged messages are answered inline until the room is idle for the set
+  time (default 10 min, `here.idleMinutes`); `!lock` locks it now (🔓 / 🔒; in memory, a restart locks every room).
+  `access.local.json` beside `access.json` holds this machine's own overrides, merged room by room, key by key;
+  `deny: true` silences a room here. `--dry` prints every room's merged policy.
 - Who may talk: the channel plugin's own `~/.claude/channels/<repo>/access.json`, gated in the plugin's order:
   DM allowlist; a room by channel id or its thread's parent, else its guild; room `allowFrom`; `requireMention`
   (a real tag of this bot or a reply to it, never `@here`). `--state <dir>` picks another state folder.

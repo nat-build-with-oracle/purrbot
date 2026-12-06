@@ -44,6 +44,9 @@
 //                                       (maw hey) and its answer, read from that session's transcript, goes back to
 //                                       Discord; nothing open or busy -> a one-time wake (ad hoc). --adhoc: always wake.
 //                                       --stateless: always wake AND forget: a new session per message, no pane
+//                                       Like the sbs channel: threadOnMention (a tag opens a thread, follow-ups need no
+//                                       tag, one session per thread), "!here [30m|2h]" / "!lock" (answer untagged in a
+//                                       room until idle), access.local.json (this machine only; deny: true = silent).
 //                                       In Discord: "!new" starts a fresh session for that chat, "!where" says where it runs
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
@@ -922,18 +925,46 @@ if (cmd === "help" || flags.help) {
   const repo = t.cwd.split("/").filter(Boolean).pop() ?? t.name;
   const stateDir = typeof flags.state === "string" ? flags.state.replace(/^~(?=\/|$)/, homedir()) : join(homedir(), ".claude", "channels", repo);
   const accessFile = join(stateDir, "access.json");
-  type Policy = { requireMention?: boolean; allowFrom?: string[] };
-  type Access = { dmPolicy?: string; allowFrom?: string[]; groups?: Record<string, Policy>; guilds?: Record<string, Policy>; mentionPatterns?: string[]; ackReaction?: string };
-  const access = (): Access => {
+  // Policy and Access follow the sbs channel fork (Soul-Brews-Studio/claude-discord-channel, docs/PATCHES.md):
+  // threadOnMention, here (!here / !lock), and access.local.json (this machine only, merged over access.json room by
+  // room, key by key; deny: true silences a room here)
+  type Policy = { requireMention?: boolean; allowFrom?: string[]; threadOnMention?: boolean; deny?: boolean };
+  type Access = {
+    dmPolicy?: string;
+    allowFrom?: string[];
+    groups?: Record<string, Policy>;
+    guilds?: Record<string, Policy>;
+    mentionPatterns?: string[];
+    ackReaction?: string;
+    here?: { unlock?: string; lock?: string; idleMinutes?: number };
+  };
+  const readJson = <T,>(f: string): T | null => {
     try {
-      return JSON.parse(readFileSync(accessFile, "utf8"));
+      return JSON.parse(readFileSync(f, "utf8"));
     } catch {
-      return { dmPolicy: "allowlist", allowFrom: [] };
+      return null;
     }
+  };
+  const access = (): Access => {
+    const a: Access = readJson<Access>(accessFile) ?? { dmPolicy: "allowlist", allowFrom: [] };
+    const local = readJson<Access>(join(stateDir, "access.local.json"));
+    if (local) {
+      for (const k of ["groups", "guilds"] as const) {
+        const merged: Record<string, Policy> = { ...(a[k] ?? {}) };
+        for (const [id, p] of Object.entries(local[k] ?? {})) merged[id] = { ...(merged[id] ?? {}), ...p };
+        a[k] = merged;
+      }
+    }
+    return a;
   };
   if (!existsSync(accessFile)) note(`· no ${accessFile}: DMs only, and nobody is allowed until it exists\n`);
   const a0 = access();
   note(`· access ${accessFile}: dm ${a0.dmPolicy ?? "allowlist"} · allowFrom ${(a0.allowFrom ?? []).length} · rooms ${Object.keys(a0.groups ?? {}).length} · guilds ${Object.keys(a0.guilds ?? {}).length}\n`);
+  const pol = (p: Policy) => [p.deny ? "deny" : (p.requireMention ?? true) ? "tag" : "no tag", p.threadOnMention ? "thread" : "", (p.allowFrom ?? []).length ? `allowFrom ${p.allowFrom!.length}` : ""].filter(Boolean).join(" ");
+  for (const [k, label] of [["groups", "room"], ["guilds", "guild"]] as const)
+    for (const [id, p] of Object.entries(a0[k] ?? {})) note(`  ${label} ${id}: ${pol(p)}\n`);
+  if (existsSync(join(stateDir, "access.local.json"))) note(`  (merged with ${join(stateDir, "access.local.json")}: this machine only)\n`);
+  note(`  !here: "${a0.here?.unlock ?? "!here"}" / "${a0.here?.lock ?? "!lock"}", idle ${a0.here?.idleMinutes ?? 10} min\n`);
   // the bot key: DISCORD_BOT_TOKEN, else pass (default discord/<repo>-token). Never printed, never written anywhere.
   const passPath = typeof flags["token-pass"] === "string" ? flags["token-pass"] : `discord/${repo}-token`;
   let token = process.env.DISCORD_BOT_TOKEN ?? "";
@@ -952,6 +983,23 @@ if (cmd === "help" || flags.help) {
       return {};
     }
   })();
+  // threads this bot opened or was tagged in: follow-ups there need no tag (kept across restarts, like joined.json)
+  const joinedFile = join(homedir(), ".config", "purrbot", "discord", `${repo}.joined.json`);
+  const joined = new Set<string>(readJson<string[]>(joinedFile) ?? []);
+  const join_ = (id: string) => {
+    if (joined.has(id)) return;
+    joined.add(id);
+    mkdirSync(join(homedir(), ".config", "purrbot", "discord"), { recursive: true });
+    writeFileSync(joinedFile, JSON.stringify([...joined], null, 2));
+  };
+  // rooms unlocked with !here: answered without a tag, inline, until idle for the set time (in memory: a restart locks)
+  const unlocked = new Map<string, { idleMs: number; last: number }>();
+  const isUnlocked = (id: string) => {
+    const u = unlocked.get(id);
+    if (!u) return false;
+    if (Date.now() - u.last > u.idleMs) return unlocked.delete(id), false;
+    return true;
+  };
   const remember = (chat: string, sid: string | undefined) => {
     if (sid) mem[chat] = sid;
     else delete mem[chat];
@@ -981,18 +1029,25 @@ if (cmd === "help" || flags.help) {
       }
     });
   };
-  // the gate, in the plugin's order. null = drop (silently, like the plugin)
-  const gate = async (m: any): Promise<string | null> => {
+  // the gate, in the plugin's order. null = drop (silently, like the plugin). A joined thread or a room unlocked with
+  // !here passes without a tag; the room's allowFrom still applies.
+  type Gate = { kind: string; policy?: Policy; tagged: boolean };
+  const gate = async (m: any): Promise<Gate | null> => {
     const a = access();
     if (a.dmPolicy === "disabled") return null;
     const who = m.author.id;
-    if (m.channel.type === ChannelType.DM) return (a.allowFrom ?? []).includes(who) ? "dm" : null;
+    if (m.channel.type === ChannelType.DM) return (a.allowFrom ?? []).includes(who) ? { kind: "dm", tagged: true } : null;
     const parent = m.channel.isThread?.() ? m.channel.parentId : null;
     const policy = a.groups?.[m.channelId] ?? (parent ? a.groups?.[parent] : undefined) ?? (m.guildId ? a.guilds?.[m.guildId] : undefined);
-    if (!policy) return null;
+    if (!policy || policy.deny) return null;
     if ((policy.allowFrom ?? []).length && !policy.allowFrom!.includes(who)) return null;
-    if ((policy.requireMention ?? true) && !(await mentioned(m, a.mentionPatterns))) return null;
-    return a.groups?.[m.channelId] ? "room" : parent && a.groups?.[parent] ? "thread" : "guild";
+    const kind = a.groups?.[m.channelId] ? "room" : parent && a.groups?.[parent] ? "thread" : "guild";
+    const tagged = await mentioned(m, a.mentionPatterns);
+    if (tagged) return { kind, policy, tagged };
+    if (joined.has(m.channelId)) return { kind: "joined thread", policy, tagged };
+    if (isUnlocked(m.channelId)) return { kind: "unlocked room", policy, tagged };
+    if (!(policy.requireMention ?? true)) return { kind, policy, tagged };
+    return null;
   };
   const chunks = (x: string, n = 1960): string[] => {
     const out: string[] = [];
@@ -1010,10 +1065,43 @@ if (cmd === "help" || flags.help) {
     return out;
   };
   const busy = new Map<string, Promise<void>>(); // one turn at a time per chat; other chats run side by side
-  const handle = async (m: any, kind: string) => {
-    const chat = m.channelId;
-    const text = m.content.replace(new RegExp(`<@!?${client.user!.id}>`, "g"), "").trim();
+  const handle = async (m: any, g: Gate) => {
+    const kind = g.kind;
+    let text = m.content.replace(new RegExp(`<@!?${client.user!.id}>`, "g"), "").trim();
     const a = access();
+    // !here [30m|2h] unlocks this room for untagged messages (only when tagged); !lock locks it now
+    const unlockWord = a.here?.unlock ?? "!here";
+    const lockWord = a.here?.lock ?? "!lock";
+    const inRoom = m.channel.type !== ChannelType.DM && !m.channel.isThread?.();
+    if (inRoom && text === lockWord) {
+      unlocked.delete(m.channelId);
+      void m.react("🔒").catch(() => {});
+      return;
+    }
+    if (inRoom && g.tagged && (text === unlockWord || text.startsWith(unlockWord + " "))) {
+      let rest = text.slice(unlockWord.length).trim();
+      const d = rest.match(/^(\d+)(m|h)\b/);
+      const idleMs = d ? Number(d[1]) * (d[2] === "h" ? 3_600_000 : 60_000) : (a.here?.idleMinutes ?? 10) * 60_000;
+      if (d) rest = rest.slice(d[0].length).trim();
+      unlocked.set(m.channelId, { idleMs, last: Date.now() });
+      void m.react("🔓").catch(() => {});
+      if (!rest) return;
+      text = rest;
+    }
+    if (unlocked.has(m.channelId)) unlocked.get(m.channelId)!.last = Date.now();
+    // threadOnMention: a tag in a plain room opens a thread on that message and the answer goes there; follow-ups in
+    // it need no tag, and the thread is its own chat (its own session). Not while the room is unlocked with !here.
+    let ch = m.channel;
+    if (inRoom && g.tagged && g.policy?.threadOnMention && !isUnlocked(m.channelId) && text !== "!new") {
+      try {
+        ch = await m.startThread({ name: (text || "purrbot").replace(/\s+/g, " ").slice(0, 90), autoArchiveDuration: 1440 });
+        join_(ch.id);
+      } catch (err) {
+        note(`  !! could not open a thread (needs Create Public Threads): ${String((err as Error)?.message ?? err)}\n`);
+        ch = m.channel;
+      }
+    } else if (m.channel.isThread?.() && g.tagged) join_(m.channelId);
+    const chat = ch.id;
     if (a.ackReaction) void m.react(a.ackReaction).catch(() => {});
     if (text === "!new") {
       remember(chat, undefined);
@@ -1032,8 +1120,8 @@ if (cmd === "help" || flags.help) {
     // --stateless: no open Claude Code at all, and no memory: every message is a fresh one-time turn on the pool engine
     const pick: Pick = !flags.stateless && mem[chat] ? { sessionId: mem[chat], how: "continue discord chat" } : { how: flags.stateless ? "stateless" : "new session" };
     const t0 = Date.now();
-    const typing = setInterval(() => void m.channel.sendTyping().catch(() => {}), 8000);
-    void m.channel.sendTyping().catch(() => {});
+    const typing = setInterval(() => void ch.sendTyping().catch(() => {}), 8000);
+    void ch.sendTyping().catch(() => {});
     // a status line that grows as tools run, edited in place (one message, not one per tool)
     let status: any = null;
     const steps: string[] = [];
@@ -1043,7 +1131,7 @@ if (cmd === "help" || flags.help) {
       last = Date.now();
       const body = `-# ${steps.slice(-6).join(" · ")}`;
       try {
-        status = status ? await status.edit(body) : await m.channel.send({ content: body, allowedMentions: { parse: [] } });
+        status = status ? await status.edit(body) : await ch.send({ content: body, allowedMentions: { parse: [] } });
         if (status) sent.add(status.id);
       } catch {}
     };
@@ -1074,9 +1162,12 @@ if (cmd === "help" || flags.help) {
       const parts = chunks(out);
       for (let i = 0; i < parts.length; i++) {
         // the first part tags the person who wrote (like the channel plugin): a phone pings, the answer is easy to find
+        // in a thread it opened, the answer cannot reply across channels: it tags the person instead
         const msg = i === 0
-          ? await m.reply({ content: `<@${m.author.id}> ${parts[i]}`, allowedMentions: { repliedUser: true, users: [m.author.id] } })
-          : await m.channel.send({ content: parts[i], allowedMentions: { parse: [] } });
+          ? ch === m.channel
+            ? await m.reply({ content: `<@${m.author.id}> ${parts[i]}`, allowedMentions: { repliedUser: true, users: [m.author.id] } })
+            : await ch.send({ content: `<@${m.author.id}> ${parts[i]}`, allowedMentions: { users: [m.author.id] } })
+          : await ch.send({ content: parts[i], allowedMentions: { parse: [] } });
         sent.add(msg.id);
       }
       if (status) await status.edit(`-# ${how} · ${steps.length} steps · ${((Date.now() - t0) / 1000).toFixed(0)} s · ${r.session.slice(0, 8)}`).catch(() => {});
@@ -1090,10 +1181,10 @@ if (cmd === "help" || flags.help) {
   };
   client.on("messageCreate", async (m: any) => {
     if (m.author.bot || m.author.id === client.user?.id) return;
-    const kind = await gate(m).catch((err) => (note(`  !! gate: ${String(err?.message ?? err)}\n`), null));
-    if (!kind) return;
+    const g = await gate(m).catch((err) => (note(`  !! gate: ${String(err?.message ?? err)}\n`), null));
+    if (!g) return;
     const prev = busy.get(m.channelId) ?? Promise.resolve();
-    const next = prev.then(() => handle(m, kind));
+    const next = prev.then(() => handle(m, g));
     busy.set(m.channelId, next.catch(() => {}));
   });
   client.once("clientReady", () => {
