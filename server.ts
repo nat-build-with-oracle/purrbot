@@ -3,6 +3,7 @@
 //   GET  /api/sessions/:id      -> getSessionMessages()      (load: its history)
 //   POST /api/turn              -> query() one turn, NDJSON  (start a new session, or resume one)
 //   GET  /api/info              -> server facts for the footer
+//   GET  /api/peers             -> the other purrbots on the tailnet (tailnet.ts; the hosted Connect page)
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { githubUrls } from "./github";
@@ -10,6 +11,7 @@ import { logProof, readProofs, runProof, turnProof } from "./proof";
 import { isRemote, pairGate, pairToken } from "./pair";
 import { loadRecall, saveRecall } from "./brain";
 import { machines, paneText, peerMachines, peerPaneText } from "./machines";
+import { tailnetPeers } from "./tailnet";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Server } from "bun";
@@ -55,7 +57,8 @@ import { contentFor, saveUpload } from "./uploads";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
 
 const HOST = "127.0.0.1";
-const PORT = Number(process.env.PURRBOT_PORT ?? 4747);
+const DEFAULT_PORT = 4747;
+const PORT = Number(process.env.PURRBOT_PORT ?? DEFAULT_PORT);
 // herdr-sleep / herdr-room: on PATH, else the user's own ~/.local/bin. Not purrbot's HOME: a purrbot with its own
 // HOME (a demo) has no ~/.local/bin, and Open failed with ENOENT (found 2026-11-29 on the demo instance).
 function fleetTool(name: string): string {
@@ -787,11 +790,54 @@ settleTasks();
 refreshClaude();
 poolLog((kind, session, data) => dlog(kind, session, data));
 
-// Only pages served from this machine may drive the API. A WebSocket has no CORS, so without this
-// any website open in the browser could type into the Claude Code terminal.
+// The hosted copies of this page (Nat 2026-12-06: ginger = Classic, lilac = Purple, flame = Claude look, each on its own subdomain,
+// pointed at a machine with ?host=). Exact origins only, never a wildcard: a page on one of these sites can drive this
+// purrbot like a page served by it. PURRBOT_SITES="" turns them all off.
+const SITES = new Set(
+  (process.env.PURRBOT_SITES ?? "https://ginger.buildwithoracle.com,https://lilac.buildwithoracle.com,https://flame.buildwithoracle.com")
+    .split(",")
+    .map((x) => x.trim().replace(/\/+$/, ""))
+    .filter(Boolean),
+);
+const siteOf = (req: Request) => {
+  const o = req.headers.get("origin");
+  return o && SITES.has(o) ? o : null;
+};
+// CORS for an allowed site: no cookies (credentials stay off), so pairing still decides by address / tailnet login
+function withCors(res: Response | undefined, site: string | null) {
+  if (!res || !site) return res; // a WebSocket upgrade answers with no Response
+  try {
+    res.headers.set("access-control-allow-origin", site);
+    res.headers.append("vary", "Origin");
+    return res;
+  } catch {
+    // immutable headers (a fetched or static Response): copy it
+    const h = new Headers(res.headers);
+    h.set("access-control-allow-origin", site);
+    h.append("vary", "Origin");
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+  }
+}
+const preflight = (req: Request, site: string) =>
+  new Response(null, {
+    status: 204,
+    headers: {
+      "access-control-allow-origin": site,
+      "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+      "access-control-allow-headers": req.headers.get("access-control-request-headers") ?? "content-type",
+      // Chrome's Private Network Access / Local Network Access: a public site asking a loopback or tailnet address
+      "access-control-allow-private-network": "true",
+      "access-control-max-age": "600",
+      vary: "Origin",
+    },
+  });
+
+// Only pages served from this machine (or an allowed hosted site, above) may drive the API. A WebSocket has no CORS,
+// so without this any website open in the browser could type into the Claude Code terminal.
 function sameOrigin(req: Request) {
   const origin = req.headers.get("origin");
   if (!origin) return true; // curl and other non-browser clients
+  if (SITES.has(origin)) return true;
   const o = new URL(origin);
   if (o.hostname === "127.0.0.1" || o.hostname === "localhost") return true;
   // the page's own address (a paired phone through tailscale serve: Origin = Host). Pairing (pair.ts) already
@@ -814,6 +860,14 @@ const server = Bun.serve<TermSocketData>({
   websocket: termHandlers,
   async fetch(req, srv) {
     const url = new URL(req.url);
+    const site = siteOf(req);
+    if (site && req.method === "OPTIONS" && url.pathname.startsWith("/api/")) return preflight(req, site);
+    return withCors(await serve(req, srv, url), site);
+  },
+});
+
+async function serve(req: Request, srv: Server<TermSocketData>, url: URL): Promise<Response | undefined> {
+  {
     // a phone through tailscale serve must be paired (pair.ts); this computer itself is never asked
     const gate = pairGate(req, url, srv.requestIP(req)?.address);
     if (gate) {
@@ -837,8 +891,8 @@ const server = Bun.serve<TermSocketData>({
       dlog("app.http", null, { method: req.method, path: url.pathname + (url.search.length < 200 ? url.search : ""), status: res?.status ?? 101, ms: Math.round(performance.now() - t0) });
     if (act) audit({ ...whoIs(req, srv.requestIP(req)?.address), action: `${req.method} ${url.pathname}`, query: url.search.replace(/([?&]pair=)[^&]+/, "$1***").slice(0, 200) || undefined, body: actBody, status: res?.status ?? 101, ms: Math.round(performance.now() - t0), machine: HOST_NAME });
     return res;
-  },
-});
+  }
+}
 
 async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promise<Response | undefined> {
     {
@@ -1416,6 +1470,15 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       // workspace right away (when its folder exists here). POST {name, role?, body?, machine?, token?}
       // the charter itself, read-only (Nat 2026-11-29: "it should have team charter file display yaml?"): the team file and
       // each member's oracles/<name>/config.yaml as they are in the charter repo, with its HEAD commit
+      // the workspace's own team file as a download (only that one file, never a path from the request)
+      const cdl = url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/charter\/file$/);
+      if (cdl && req.method === "GET") {
+        const ws = getWorkspace(cdl[1]);
+        const f = ws && ws.source.type !== "charter" && ws.source.path ? expandDir(ws.source.path) : "";
+        if (!f || !existsSync(f) || statSync(f).isDirectory()) return json({ error: "this workspace has no team file" }, 404);
+        const name = (f.split("/").pop() ?? "team-file").replace(/[^\w.-]/g, "_");
+        return new Response(Bun.file(f), { headers: { "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
+      }
       const cf = url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/charter$/);
       if (cf && req.method === "GET") {
         const ws = getWorkspace(cf[1]);
@@ -1424,7 +1487,15 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (ws.source.type !== "charter") {
           const f = ws.source.path ? expandDir(ws.source.path) : "";
           if (!f || !existsSync(f) || statSync(f).isDirectory()) return json({ error: "this workspace has no team file" }, 404);
-          return json({ repo: f, head: "team file", files: [{ path: f.split("/").pop() ?? f, text: readFileSync(f, "utf8") }] });
+          const name = f.split("/").pop() ?? f;
+          // an OpenBot import .zip printed as garbage text (Nat 2026-12-06): a file that is not text gets its kind, size
+          // and a download link instead of its bytes
+          const head = new Uint8Array(await Bun.file(f).slice(0, 8000).arrayBuffer());
+          if (/\.(zip|gz|tgz|7z|rar)$/i.test(f) || head.includes(0)) {
+            const kind = name.match(/\.(zip|gz|tgz|7z|rar)$/i)?.[1].toLowerCase() ?? "binary";
+            return json({ repo: f, head: "team file", files: [{ path: name, kind, size: statSync(f).size, download: `/api/workspaces/${cf[1]}/charter/file` }] });
+          }
+          return json({ repo: f, head: "team file", files: [{ path: name, text: readFileSync(f, "utf8") }] });
         }
         const root = ws.source.path;
         const team = readTeams(root).teams.find((t) => t.name === ws.teams[0]?.name);
@@ -1643,8 +1714,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(readPrefs());
       }
       if (url.pathname === "/api/info") {
-        return json({ host: HOST, port: PORT, claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: CONFIG_FILE, charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
+        return json({ host: HOST, port: PORT, machine: HOST_NAME, sites: [...SITES], claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: CONFIG_FILE, charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
       }
+      // the other purrbots on the tailnet, tried from here over https (tailnet.ts); the hosted Connect page lists them
+      if (url.pathname === "/api/peers" && req.method === "GET") return json({ tailnet: await tailnetPeers(req.headers.get("origin"), PORT, DEFAULT_PORT) });
       if (url.pathname === "/api/sessions" && req.method === "GET") return await sessions(url);
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);
       if (m && req.method === "GET") return await history(m[1]);

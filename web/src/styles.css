@@ -13,12 +13,19 @@
   --faint: #6e6861;
   --ginger: #c4631a;
   --ginger-fill: #e8892b;
+  --ginger-hover: #f09a45;
   --ginger-ink: #24140a;
   --ginger-wash: #fbeee2;
   --user: #f3f1ee;
   --code: #f7f6f4;
   --term: #171513;
   --danger: #b3261e;
+  /* the newer frame (Paper designs): selected row, card, field, secondary text, shortcut hints */
+  --select: var(--raise);
+  --card: var(--bg);
+  --field: var(--bg);
+  --mute: var(--soft);
+  --hint: var(--faint);
 }
 [data-theme="dark"] {
   --bg: #161514;
@@ -30,12 +37,209 @@
   --faint: #8f8a83;
   --ginger: #f0a15a;
   --ginger-fill: #e8892b;
+  --ginger-hover: #f09a45;
   --ginger-ink: #1c1107;
   --ginger-wash: #33241a;
   --user: #262422;
   --code: #1f1d1b;
   --term: #121110;
   --danger: #f07167;
+}
+
+/* Site b, Purple (Nat 2026-12-06): cc-chat-ui's exact "Pop" colours and font. Same tokens, so every page follows. */
+[data-skin="purple"] {
+  --bg: #f5f5fc;
+  --side: #ffffff;
+  --raise: #eeeafb;
+  --ink: #25243b;
+  --soft: #5d6076;
+  --faint: #686b80;
+  --ginger: #6842d8;
+  --ginger-fill: #6842d8;
+  --ginger-hover: #5a35c8;
+  --ginger-ink: #ffffff;
+  --ginger-wash: #eeeafb;
+  --user: #eeeafb;
+  --code: #f0f0f8;
+  --term: #171923;
+  --danger: #a32c39;
+  --line: #e7e1fa;
+  --select: #eeeafb;
+  --card: #ffffff;
+  --field: #ffffff;
+  --mute: #5d6076;
+  --hint: #a6a8bb;
+}
+[data-skin="purple"][data-theme="dark"] {
+  --bg: #171923;
+  --side: #202330;
+  --raise: #2d3244;
+  --line: #464d65;
+  --ink: #f2f3fc;
+  --soft: #bec3d6;
+  --faint: #adb5cf;
+  --ginger: #bba5ff;
+  --ginger-fill: #bba5ff;
+  --ginger-hover: #cbbaff;
+  --ginger-ink: #241840;
+  --ginger-wash: #2d3244;
+  --user: #262a39;
+  --code: #262a39;
+  --term: #121420;
+  --danger: #ffb3bd;
+  --select: #2d3244;
+  --card: #202330;
+  --field: #202330;
+  --mute: #bec3d6;
+  --hint: #8a91a8;
+}
+[data-skin="purple"] body {
+  font-family: "Avenir Next", "Sukhumvit Set", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
+}
+/* cc-chat-ui's agents heading: heavy and tight (Avenir Next has no 800, so 900) */
+[data-skin="purple"] .page-title {
+  font-weight: 900;
+  letter-spacing: -0.04em;
+}
+/* Purple's chat reads larger (Paper b · 03 Conversation: 17 px text on 28 px lines, 26 px in your own bubbles) */
+[data-skin="purple"] .md {
+  font-size: 17px;
+  line-height: 28px;
+}
+[data-skin="purple"] .md-user {
+  line-height: 26px;
+}
+
+/* Site c, Claude look (Nat 2026-12-06): claude.ai's dark by default, sampled from its screens; a calm light one too.
+   The primary fill is claude.ai's light button with black text. */
+[data-skin="claude"] {
+  --bg: #faf9f5;
+  --side: #f5f4ee;
+  --raise: #ecebe4;
+  --line: #e3e1d8;
+  --ink: #1f1e1d;
+  --soft: #5e5d59;
+  --faint: #6f6e69;
+  --ginger: #b8573a;
+  --ginger-fill: #1f1e1d;
+  --ginger-hover: #3d3c39;
+  --ginger-ink: #ffffff;
+  --ginger-wash: #f3e9e2;
+  --user: #efede5;
+  --code: #f1f0ea;
+  --term: #141414;
+  --danger: #b3261e;
+  --select: #e4e2d9;
+  --card: #ffffff;
+  --field: #ffffff;
+  --mute: #6f6e69;
+  --hint: #9b9a94;
+}
+[data-skin="claude"][data-theme="dark"] {
+  --bg: #181818;
+  --side: #1d1d1d;
+  --raise: #2a2a2a;
+  --line: #262626;
+  --ink: #ececec;
+  --soft: #b3b3b3;
+  --faint: #858585;
+  --ginger: #e08b6c;
+  --ginger-fill: #ededed;
+  --ginger-hover: #ffffff;
+  --ginger-ink: #000000;
+  --ginger-wash: #2b2420;
+  --user: #2a2a2a;
+  --code: #242424;
+  --term: #111111;
+  --danger: #ff9795;
+  --select: #3a3a3a;
+  --card: #1e1e1e;
+  --field: #202020;
+  --mute: #9a9a9a;
+  --hint: #6b6b6b;
+}
+[data-skin="claude"] body {
+  font-family: "Inter Variable", "Sukhumvit Set", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
+}
+/* serif for the page headings, the wordmark and the assistant's reading text, like claude.ai */
+[data-skin="claude"] .page-title,
+[data-skin="claude"] .brand-name,
+[data-skin="claude"] .md:not(.md-user) {
+  font-family: "Source Serif 4 Variable", "Sukhumvit Set", Georgia, serif;
+}
+[data-skin="claude"] .page-title {
+  font-weight: 400; /* the Paper designs set the serif headings in the regular weight */
+  letter-spacing: -0.015em;
+}
+[data-skin="claude"] .page-title .text-ginger {
+  color: inherit;
+}
+[data-skin="claude"] .brand-name {
+  font-weight: 500;
+}
+[data-skin="claude"] .md:not(.md-user) {
+  font-size: 17px;
+  line-height: 1.65;
+}
+
+/* Build with Oracle (Nat 2026-12-06: "support the buildwithoracle theme too"): buildwithoracle.com's look, read from its
+   live CSS: night navy, slate borders, the oracle green (#22c55e / #4ade80) and the blue of "oracle" in its wordmark.
+   Dark by default, like the site; a plain light one too. System font, as there. */
+[data-skin="oracle"] {
+  --bg: #ffffff;
+  --side: #f6f8fb;
+  --raise: #eef2f7;
+  --line: #e2e8f0;
+  --ink: #0f172a;
+  --soft: #475569;
+  --faint: #64748b;
+  --ginger: #15803d;
+  --ginger-fill: #16a34a;
+  --ginger-hover: #15803d;
+  --ginger-ink: #ffffff;
+  --ginger-wash: #dcfce7;
+  --user: #f1f5f9;
+  --code: #f8fafc;
+  --term: #0b1020;
+  --danger: #dc2626;
+}
+[data-skin="oracle"][data-theme="dark"] {
+  --bg: #070a12;
+  --side: #0b101c;
+  --raise: #141b2b;
+  --line: #243044;
+  --ink: #f1f5f9;
+  --soft: #b4bfcf;
+  --faint: #8090a6;
+  --ginger: #4ade80;
+  --ginger-fill: #22c55e;
+  --ginger-hover: #4ade80;
+  --ginger-ink: #03140a;
+  --ginger-wash: #0f2a1b;
+  --user: #141b2b;
+  --code: #0d1322;
+  --term: #04060b;
+  --danger: #f87171;
+}
+[data-skin="oracle"] .page-title {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+/* the wordmark in the site's colours, two solid words like "build with oracle": purr in the green, bot in the blue */
+[data-skin="oracle"] .brand-name {
+  font-weight: 700;
+}
+[data-skin="oracle"] .brand-purr {
+  color: #16a34a;
+}
+[data-skin="oracle"] .brand-bot {
+  color: #2563eb;
+}
+[data-skin="oracle"][data-theme="dark"] .brand-purr {
+  color: #4ade80;
+}
+[data-skin="oracle"][data-theme="dark"] .brand-bot {
+  color: #60a5fa;
 }
 
 @theme inline {
@@ -48,12 +252,18 @@
   --color-faint: var(--faint);
   --color-ginger: var(--ginger);
   --color-ginger-fill: var(--ginger-fill);
+  --color-ginger-hover: var(--ginger-hover);
   --color-ginger-ink: var(--ginger-ink);
   --color-ginger-wash: var(--ginger-wash);
   --color-user: var(--user);
   --color-code: var(--code);
   --color-term: var(--term);
   --color-danger: var(--danger);
+  --color-select: var(--select);
+  --color-card: var(--card);
+  --color-field: var(--field);
+  --color-mute: var(--mute);
+  --color-hint: var(--hint);
   --font-sans: -apple-system, BlinkMacSystemFont, "Sukhumvit Set", "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
@@ -79,10 +289,13 @@ body {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--soft) 40%, transparent) transparent;
 }
-:focus-visible {
-  outline: 2px solid var(--ginger-fill);
-  outline-offset: 2px;
-  border-radius: 6px;
+/* in the base layer, so a field's own outline-none (it shows focus with its border) wins over this ring */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ginger-fill);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
 }
 textarea,
 input {

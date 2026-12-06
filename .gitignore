@@ -6,3 +6,5 @@ dist/
 ψ
 ψ/
 .claude/PSI_CARETAKER
+site-dist/
+.wrangler/

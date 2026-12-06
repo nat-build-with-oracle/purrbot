@@ -18,7 +18,8 @@ export function loadNotes(): Note[] {
 }
 export const saveNotes = (n: Note[]) => localStorage.setItem(KEY, JSON.stringify(n.slice(0, 50)));
 
-export function NotificationBell({ notes, waiting, onChange }: { notes: Note[]; waiting: string[]; onChange: (n: Note[]) => void }) {
+// compact: the small button in the b/c sidebar's brand row (SiteSidebar); its list opens to the right
+export function NotificationBell({ notes, waiting, onChange, compact = false }: { notes: Note[]; waiting: string[]; onChange: (n: Note[]) => void; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const unread = notes.filter((n) => !n.read).length;
@@ -44,17 +45,23 @@ export function NotificationBell({ notes, waiting, onChange }: { notes: Note[]; 
         aria-expanded={open}
         title="Notifications: approvals waiting and turns that finished"
         onClick={() => setOpen(!open)}
-        className={`relative grid size-9 place-items-center rounded-lg hover:bg-side ${open ? "bg-side text-ink" : "text-soft hover:text-ink"}`}
+        className={
+          compact
+            ? `relative grid h-[26px] w-[30px] place-items-center rounded-[7px] hover:bg-select ${open ? "bg-select text-ink" : "text-soft hover:text-ink"}`
+            : `relative grid size-9 place-items-center rounded-lg hover:bg-side ${open ? "bg-side text-ink" : "text-soft hover:text-ink"}`
+        }
       >
-        <Bell size={17} className={waiting.length ? "text-ginger" : ""} />
+        <Bell size={compact ? 16 : 17} className={waiting.length ? "text-ginger" : ""} />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#e5484d] px-1 text-[10.5px] font-bold text-white tabular ring-2 ring-bg">
+          <span
+            className={`absolute grid place-items-center rounded-full bg-[#e5484d] font-bold text-white tabular ring-2 ring-bg ${compact ? "-top-1 -right-1 h-[15px] min-w-[15px] px-0.5 text-[9.5px]" : "-top-0.5 -right-0.5 h-[18px] min-w-[18px] px-1 text-[10.5px]"}`}
+          >
             {unread > 9 ? "9+" : unread}
           </span>
         )}
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-50 mt-2 w-[380px] origin-top-right animate-[pop_140ms_ease-out] overflow-hidden rounded-2xl border border-line bg-bg shadow-[0_18px_44px_-14px_rgb(0_0_0/0.35)]">
+        <div className={`absolute top-full z-50 mt-2 w-[380px] animate-[pop_140ms_ease-out] ${compact ? "left-0 origin-top-left" : "right-0 origin-top-right"} overflow-hidden rounded-2xl border border-line bg-bg shadow-[0_18px_44px_-14px_rgb(0_0_0/0.35)]`}>
           <div className="flex items-center gap-2 border-b border-line px-4 py-3">
             <p className="flex-1 text-[14px] font-semibold">Notifications</p>
             {unread > 0 && (

@@ -166,6 +166,8 @@ export function Picker({
   width = 300,
   align,
   className = "",
+  buttonClass,
+  chevron = 12,
 }: {
   value: string;
   options: PickOption[];
@@ -180,6 +182,8 @@ export function Picker({
   // left edge of the scroll area it lives in (a picker near the left of a page), then left.
   align?: "left" | "right";
   className?: string;
+  buttonClass?: string; // a look's own trigger style (the newer looks' composer), replacing the default
+  chevron?: number | false; // the chevron's size, or none
 }) {
   const [open, setOpen] = useState(false);
   const [side, setSide] = useState<"left" | "right">(align ?? "right");
@@ -231,11 +235,11 @@ export function Picker({
         aria-expanded={open}
         aria-label={ariaLabel}
         title={title}
-        className={`flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-[12.5px] text-soft hover:bg-side ${open ? "bg-side text-ink" : ""}`}
+        className={buttonClass ?? `flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-[12.5px] text-soft hover:bg-side ${open ? "bg-side text-ink" : ""}`}
       >
         {icon && <span className="shrink-0">{icon}</span>}
-        <span className="min-w-0 truncate">{label}</span>
-        <ChevronDown size={12} className={`shrink-0 text-faint transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
+        {label && <span className="min-w-0 truncate">{label}</span>}
+        {chevron !== false && <ChevronDown size={chevron} className={`shrink-0 text-faint transition-transform duration-150 ${open ? "rotate-180" : ""}`} />}
       </button>
       {open && (
         <div

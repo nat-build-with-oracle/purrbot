@@ -5,7 +5,17 @@ import "./styles.css";
 import { installTelemetry } from "./telemetry";
 import { WorkspaceProvider } from "./workspace";
 import { ContextMenuProvider } from "./ContextMenu";
+import { backend, hosted, installHostRouting } from "./host";
+import { DARK_BY_DEFAULT, LOOK } from "./look";
+import { ConnectPage } from "./ConnectPage";
 
+installHostRouting(); // first, so telemetry (wrapping it) logs the app's own /api paths
+// the look (look.ts, styles.css): Purple (cc-chat-ui), Claude look, Build with Oracle; Classic has none
+// the look (look.ts): each site has a default, Settings can pick another
+if (LOOK !== "classic") document.documentElement.dataset.skin = LOOK;
+if (LOOK === "claude") void import("./skin-claude.css");
+// the theme App would set, applied before the first paint (Connect renders without App)
+document.documentElement.dataset.theme = localStorage.getItem("purrbot-theme") ?? (DARK_BY_DEFAULT ? "dark" : "light");
 installTelemetry();
 
 // After a rebuild the open page still points at the old chunk names; load the new build once instead of failing.
@@ -34,11 +44,17 @@ setInterval(async () => {
 }, 20_000);
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <WorkspaceProvider>
-      <ContextMenuProvider>
-        <App />
-      </ContextMenuProvider>
-    </WorkspaceProvider>
-  </StrictMode>,
+  hosted && !backend() ? (
+    <StrictMode>
+      <ConnectPage />
+    </StrictMode>
+  ) : (
+    <StrictMode>
+      <WorkspaceProvider>
+        <ContextMenuProvider>
+          <App />
+        </ContextMenuProvider>
+      </WorkspaceProvider>
+    </StrictMode>
+  ),
 );

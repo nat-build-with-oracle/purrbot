@@ -1,5 +1,24 @@
 // Each project folder gets one cat colour, so sessions of the same project read as one litter.
+import { NEW_FRAME } from "./look";
+import seal from "./assets/cats/seal.jpg";
+import chocolate from "./assets/cats/chocolate.jpg";
+import blue from "./assets/cats/blue.jpg";
+import lilac from "./assets/cats/lilac.jpg";
+import flame from "./assets/cats/flame.jpg";
+import cream from "./assets/cats/cream.jpg";
+
 const COATS = ["#e8892b", "#d9577a", "#8b6cf0", "#3fa7d6", "#4cbf8a", "#c9a227", "#e0664a", "#7f8c9a"];
+// the newer looks (Nat 2026-12-06: "can siamese cat?"): Siamese cats drawn by Codex, the bot's colour in
+// its points (ears, mask, paws); the coat colour is the point colour, for tints and the awaken scene
+const SIAMESE = NEW_FRAME;
+const POINTS = [
+  { src: seal, coat: "#3b2a21" },
+  { src: chocolate, coat: "#6b4a36" },
+  { src: blue, coat: "#586678" },
+  { src: lilac, coat: "#978b9c" },
+  { src: flame, coat: "#cc6f3e" },
+  { src: cream, coat: "#c9a273" },
+];
 
 function hash(s: string) {
   let h = 2166136261;
@@ -7,9 +26,16 @@ function hash(s: string) {
   return h >>> 0;
 }
 
-export const coatFor = (folder: string) => COATS[hash(folder || "~") % COATS.length];
+export const coatFor = (folder: string) => (SIAMESE ? POINTS[hash(folder || "~") % POINTS.length].coat : COATS[hash(folder || "~") % COATS.length]);
 
 export function Cat({ folder, size = 40, live = false, className = "" }: { folder: string; size?: number; live?: boolean; className?: string }) {
+  if (SIAMESE)
+    return (
+      <span className={`relative inline-flex shrink-0 ${className}`} style={{ width: size, height: size }} aria-hidden="true">
+        <img src={POINTS[hash(folder || "~") % POINTS.length].src} alt="" width={size} height={size} className="size-full rounded-[28%] object-cover" />
+        {live && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-bg bg-[#4cae6a]" />}
+      </span>
+    );
   const coat = coatFor(folder);
   return (
     <span className={`relative inline-flex shrink-0 ${className}`} style={{ width: size, height: size }} aria-hidden="true">

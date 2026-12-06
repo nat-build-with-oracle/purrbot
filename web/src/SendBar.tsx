@@ -119,7 +119,7 @@ export function SendBar({ ws, bots, start, onClose }: { ws: string; bots: WsBot[
             type="button"
             onClick={() => void send()}
             disabled={!text.trim() || sending || !tree}
-            className="grid size-10 shrink-0 place-items-center rounded-xl bg-ginger-fill text-ginger-ink hover:bg-[#f09a45] disabled:bg-raise disabled:text-faint"
+            className="grid size-10 shrink-0 place-items-center rounded-xl bg-ginger-fill text-ginger-ink hover:bg-ginger-hover disabled:bg-raise disabled:text-faint"
             aria-label="Send"
           >
             <Send size={16} />

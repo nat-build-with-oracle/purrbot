@@ -4,6 +4,8 @@ import { ImagePlus, Trash2, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useIdentities } from "./identity";
 import { useDismiss } from "./ui";
+import { LOOK, NEW_FRAME } from "./look";
+import { siteBtn } from "./workspace";
 
 export function BotIconEditor({ botKey, folder }: { botKey: string; folder: string }) {
   const { ids, refresh } = useIdentities();
@@ -45,12 +47,15 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side"
+        className={NEW_FRAME ? siteBtn(open) : "flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side"}
       >
-        <ImagePlus size={15} className="text-soft" /> Icon
+        <ImagePlus size={15} strokeWidth={LOOK === "purple" ? 2 : NEW_FRAME ? 1.7 : 2} className={NEW_FRAME ? "" : "text-soft"} /> Icon
       </button>
       {open && (
-        <div className="absolute right-0 z-20 mt-2 w-[300px] rounded-xl border border-line bg-bg p-4 text-[13px] shadow-[0_12px_32px_-12px_rgb(0_0_0/0.3)]">
+        // the Claude look puts the bot's buttons on their own row at the left, so the box opens to the right
+        <div
+          className={`absolute z-20 mt-2 w-[300px] rounded-xl border border-line bg-bg p-4 text-[13px] shadow-[0_12px_32px_-12px_rgb(0_0_0/0.3)] ${NEW_FRAME && LOOK !== "purple" ? "left-0" : "right-0"}`}
+        >
           <div className="flex items-center">
             <p className="font-semibold">Bot icon</p>
             <button type="button" onClick={close} aria-label="Close" className="ml-auto -mr-1.5 grid size-7 place-items-center rounded-md text-faint hover:bg-side hover:text-ink">
@@ -63,14 +68,14 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
           <fieldset className="mt-3 space-y-1.5">
             <legend className="sr-only">Where to keep it</legend>
             <label className="flex items-start gap-2">
-              <input type="radio" name="scope" checked={scope === "repo"} onChange={() => setScope("repo")} className="mt-1 accent-[#e8892b]" />
+              <input type="radio" name="scope" checked={scope === "repo"} onChange={() => setScope("repo")} className={`mt-1 ${NEW_FRAME ? "accent-ginger" : "accent-[#e8892b]"}`} />
               <span>
                 In the repo <span className="font-mono text-[12px] text-faint">.purrbot/</span>
                 <span className="block text-[12px] text-faint">every computer sees it after a commit; an agent can set it too</span>
               </span>
             </label>
             <label className="flex items-start gap-2">
-              <input type="radio" name="scope" checked={scope === "local"} onChange={() => setScope("local")} className="mt-1 accent-[#e8892b]" />
+              <input type="radio" name="scope" checked={scope === "local"} onChange={() => setScope("local")} className={`mt-1 ${NEW_FRAME ? "accent-ginger" : "accent-[#e8892b]"}`} />
               <span>
                 Only this computer
                 <span className="block text-[12px] text-faint">kept in ~/.config/purrbot, nothing to commit</span>
@@ -93,7 +98,7 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
               type="button"
               disabled={busy || (scope === "repo" && !folder)}
               onClick={() => picker.current?.click()}
-              className="rounded-full bg-ginger-fill px-4 py-1.5 font-semibold text-ginger-ink hover:bg-[#f09a45] disabled:opacity-50"
+              className={`bg-ginger-fill px-4 py-1.5 text-ginger-ink hover:bg-ginger-hover disabled:opacity-50 ${NEW_FRAME && LOOK !== "purple" ? "rounded-[9px] font-medium" : "rounded-full font-semibold"}`}
             >
               {busy ? "Saving…" : "Choose image"}
             </button>

@@ -1,10 +1,13 @@
 // The page's own telemetry, sent to the server's debug log (POST /api/debug/client).
+import { apiUrl, backend, hosted } from "./host";
 type Payload = { kind: string; session?: string | null; data?: unknown };
 
 export function report(kind: string, data: unknown = {}, session: string | null = null) {
   const body: Payload = { kind, session, data };
-  navigator.sendBeacon?.("/api/debug/client", new Blob([JSON.stringify(body)], { type: "application/json" })) ||
-    fetch("/api/debug/client", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+  if (hosted && !backend()) return; // a hosted page with no machine chosen yet has nobody to tell
+  // a hosted page (another origin) skips sendBeacon: it always sends cookies, and purrbot's CORS allows none
+  (!backend() && navigator.sendBeacon?.("/api/debug/client", new Blob([JSON.stringify(body)], { type: "application/json" }))) ||
+    fetch(apiUrl("/api/debug/client"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true }).catch(() => {});
 }
 
 export function installTelemetry() {
