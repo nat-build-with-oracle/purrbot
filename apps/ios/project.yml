@@ -53,7 +53,7 @@ targets:
           UIColorName: ""
         UIRequiresFullScreen: false
         UIStatusBarStyle: UIStatusBarStyleLightContent
-        NSCameraUsageDescription: Scan the pairing QR code from purrbot pair.
+        NSCameraUsageDescription: Scan the pairing QR code purrbot shows on your computer.
         CFBundleURLTypes:
           - CFBundleURLSchemes: [purrbot]
         UISupportedInterfaceOrientations:

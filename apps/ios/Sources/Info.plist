@@ -34,7 +34,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the pairing QR code from purrbot pair.</string>
+	<string>Scan the pairing QR code purrbot shows on your computer.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
