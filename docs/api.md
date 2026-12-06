@@ -33,7 +33,9 @@ purrbot open [session-id]
 `active` lists every transcript written in the last N minutes (default 15), newest first: when, who writes it (a
 herdr pane and its state, a running purrbot turn, or no pane) and its newest line. It reads only the last 64 KB of each
 file. `--watch` redraws every 5 s: run it in a herdr pane as a live board. Empty transcripts are hidden (`--all`). `--cols 3` draws block cards in 3 columns with shared borders (session,
-folder, writer, newest line in two rows); a card whose transcript moved since the last redraw is marked `*` in amber.
+folder, writer, then the newest events one per line: `->` tool, `<-` result, `SY` said, `U` prompt); a card whose transcript
+moved since the last redraw is marked `*` in amber. The grid is fluid: it fills the pane's width and height, re-measured on
+every redraw, so fewer sessions give taller cards with more events (no TTY: `LINES` / `COLUMNS`).
 `--tab` draws nothing itself: it opens a new herdr tab "active" in the current workspace, splits it into a grid
 (`--cols`, default 3; at most `--max` panes, default 6) and runs `purrbot peek <session> --follow` in each pane, named
 after the session's folder. Close the tab to stop them all.
