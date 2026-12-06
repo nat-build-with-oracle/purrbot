@@ -956,6 +956,10 @@ if (cmd === "help" || flags.help) {
     note(`· then \`purrbot discord <oracle>\` hands that folder's Discord messages to this session (.discord-relay/)\n`);
   }
 } else if (cmd === "discord") {
+  // one chat, one memory (Nat 2026-12-06 "not sure why diff session id?"): a busy live pane used to send the message to
+  // a one-time wake on the chat's OWN session, so a chat alternated between the pane's session and its wake session.
+  // Now a busy pane is waited for (up to --minutes); --no-wait brings the old behaviour back
+  if (!flags["no-wait"]) flags.wait = true;
   // An oracle's Discord bot body, run by the purrbot engine instead of a claude --channels session. Learned from the
   // channel plugin (claude-plugins-official/discord + the laris-co patches): same access.json, same gate (DM allowlist,
   // a room by channel id or its thread's parent, else its guild; room allowFrom; requireMention = a real tag of this
