@@ -58,6 +58,7 @@
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
+//   purrbot active [--minutes 15] [--watch] [--all] [--json]   every transcript being written now: who writes it, newest line
 //   purrbot peek <session|bot|folder> [--last 25] [--since "<prompt text>"|HH:MM] [--follow] [--json]
 //                                       what a session is doing, from its transcript, in local time (read only)
 //   purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
@@ -1411,6 +1412,74 @@ if (cmd === "help" || flags.help) {
       })();
   const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await api<{ stopped: boolean }>("/api/turn/stop", { sessionId })) })));
   out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? "stopped" : "nothing running"}`)) : console.log("nothing running for that bot")));
+} else if (cmd === "active") {
+  // active (Nat 2026-12-06: "1 herdr with current active running jsonl"): every Claude Code transcript written in the
+  // last few minutes, newest first: how long ago, who writes it (a herdr pane, a headless purrbot turn, or neither),
+  // the folder, and its newest line. Reads only the last 64 KB of each file. --watch redraws every 5 s (run it in a pane).
+  const fs = await import("node:fs");
+  const proj = join(homedir(), ".claude", "projects");
+  const mins = Number(flags.minutes ?? 15);
+  const loc = (ms: number) => { const d = new Date(ms); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":"); };
+  const tail = (f: string, size: number) => {
+    const n = Math.min(size, 65536), fd = fs.openSync(f, "r"), b = Buffer.alloc(n);
+    fs.readSync(fd, b, 0, n, size - n); fs.closeSync(fd);
+    return b.toString("utf8").split("\n").slice(1).filter(Boolean);
+  };
+  const lastEvent = (lines: string[]): { kind: string; text: string; cwd?: string; who?: string } => {
+    let cwd: string | undefined, who: string | undefined;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let d: any;
+      try { d = JSON.parse(lines[i]); } catch { continue; }
+      cwd ??= d.cwd; who ??= d.entrypoint;
+      const c = d.message?.content;
+      if (d.type === "user" && typeof c === "string") return { kind: "USER", text: c, cwd, who };
+      if (d.type === "user" && Array.isArray(c) && c[0]?.type === "tool_result") {
+        const r = c[0].content; return { kind: "<-", text: typeof r === "string" ? r : (r ?? []).map((y: any) => y.text ?? "").join(" "), cwd, who };
+      }
+      if (d.type === "assistant" && Array.isArray(c)) {
+        const x = [...c].reverse().find((y: any) => y.type === "tool_use" || (y.type === "text" && y.text.trim()));
+        if (x) return x.type === "tool_use" ? { kind: "->", text: `${x.name} ${JSON.stringify(x.input)}`, cwd, who } : { kind: "SAY", text: x.text, cwd, who };
+      }
+    }
+    return { kind: "", text: "", cwd, who };
+  };
+  const draw = async () => {
+    const t0 = Date.now(), cut = t0 - mins * 60_000;
+    const rows: { id: string; f: string; m: number; size: number }[] = [];
+    for (const d of fs.readdirSync(proj)) {
+      let names: string[] = [];
+      try { names = fs.readdirSync(join(proj, d)); } catch { continue; }
+      for (const n of names) {
+        if (!n.endsWith(".jsonl")) continue;
+        try { const st = statSync(join(proj, d, n)); if (st.mtimeMs >= cut) rows.push({ id: n.slice(0, -6), f: join(proj, d, n), m: st.mtimeMs, size: st.size }); } catch {}
+      }
+    }
+    rows.sort((a, b) => b.m - a.m);
+    const live = await api<{ sessionId: string; pane: string; hsession?: string; status: string }[]>("/api/herdr").catch(() => []);
+    const working = new Set(await api<string[]>("/api/working").catch(() => [] as string[]));
+    const all_ = rows.map((r) => {
+      const e = lastEvent(tail(r.f, r.size));
+      const h = live.find((a) => a.sessionId === r.id);
+      const writer = h ? `herdr ${h.hsession ?? ""} ${h.pane} ${h.status}` : working.has(r.id) ? "purrbot turn" : e.who === "sdk-cli" ? "headless (done?)" : "no pane";
+      return { session: r.id, file: r.f, modified: new Date(r.m).toISOString(), ageSeconds: Math.round((t0 - r.m) / 1000), mb: +(r.size / 1e6).toFixed(1), writer, cwd: e.cwd ?? "", last: { kind: e.kind, text: e.text.replace(/\s+/g, " ").slice(0, 300) } };
+    });
+    // a transcript with no prompt, tool or text yet (probes, sessions that only started) is noise: --all shows it
+    const out = flags.all ? all_ : all_.filter((o) => o.last.kind);
+    const hidden = all_.length - out.length;
+    if (asJson) return console.log(JSON.stringify({ ok: true, now: new Date(t0).toISOString(), minutes: mins, sessions: out }, null, 2));
+    const W = process.stdout.columns ?? 160;
+    const lines = [`· now ${loc(t0)} · ${out.length} transcript${out.length === 1 ? "" : "s"} written in the last ${mins} min${hidden ? ` (+${hidden} empty, --all)` : ""} · scan ${Date.now() - t0} ms${flags.watch ? " · every 5 s, Ctrl-C to stop" : ""}`, ""];
+    for (const o of out) {
+      const age = o.ageSeconds < 90 ? `${o.ageSeconds}s` : `${Math.round(o.ageSeconds / 60)}m`;
+      const folder = o.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, "");
+      lines.push(`${loc(Date.parse(o.modified))} ${age.padStart(4)}  ${o.session.slice(0, 8)}  ${o.writer.padEnd(24).slice(0, 24)} ${folder}`.slice(0, W));
+      lines.push(`${" ".repeat(16)}${o.last.kind.padEnd(4)} ${o.last.text}`.slice(0, W));
+    }
+    if (flags.watch) process.stdout.write("\x1b[H\x1b[2J");
+    console.log(lines.join("\n"));
+  };
+  await draw();
+  if (flags.watch) while (true) { await Bun.sleep(5000); await draw(); }
 } else if (cmd === "peek") {
   // peek (Nat 2026-12-06: "can you peek his jsonl?" ... "make purrbot cli? check date time too"): what a session is
   // doing right now, read from its transcript, every line in LOCAL time (the jsonl stores UTC), with now and the file's
