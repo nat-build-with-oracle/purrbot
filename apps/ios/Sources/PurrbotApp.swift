@@ -138,8 +138,10 @@ struct Welcome: View {
             Text("purrbot").font(.system(size: 40, weight: .bold))
             Text("Your Claude Code bots, from anywhere on your tailnet.").multilineTextAlignment(.center).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {
-                Label("On your computer, run  purrbot pair", systemImage: "1.circle.fill")
-                Label("Scan its QR code here (or paste the link)", systemImage: "2.circle.fill")
+                Label("On your computer, open purrbot and pick Pair a phone (or run  purrbot pair)", systemImage: "1.circle.fill")
+                    .fixedSize(horizontal: false, vertical: true)
+                Label("Scan its QR code here, or paste the link", systemImage: "2.circle.fill")
+                    .fixedSize(horizontal: false, vertical: true)
             }.font(.callout).padding().background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
             Button { showAdd = true } label: {
                 Label("Pair a computer", systemImage: "qrcode.viewfinder").font(.headline).frame(maxWidth: 280).padding(.vertical, 14)

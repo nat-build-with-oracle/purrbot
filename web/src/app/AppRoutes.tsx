@@ -167,8 +167,9 @@ export function AppRoutes(p: Props) {
           )}
           {sessionId && (remoteTurn || liveWriter) && (
             // a small floating pill, centred over the composer: why it is locked, and the way out
-            <div className="mb-2.5 flex justify-center px-6">
-              <div className="flex items-center gap-2 rounded-full border border-line bg-bg py-1 pr-1 pl-3.5 text-[12.5px] text-soft shadow-[0_6px_20px_-10px_rgb(0_0_0/0.25)]">
+            <div className="mb-2.5 flex justify-center px-3 sm:px-6">
+              {/* on a phone the row scrolls sideways instead of running off the screen */}
+              <div className="flex max-w-full items-center gap-2 overflow-x-auto rounded-full border border-line bg-bg py-1 pr-1 pl-3.5 text-[12.5px] text-soft shadow-[0_6px_20px_-10px_rgb(0_0_0/0.25)] [scrollbar-width:none]">
                 <Lock size={12} className="shrink-0 text-faint" />
                 <span className="truncate">
                   {remoteTurn ? "A turn is still writing this session" : `${liveWriter?.by === "herdr" ? `herdr pane ${liveWriter.pane}` : "The Terminal view"} is writing this session`}

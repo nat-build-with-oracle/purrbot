@@ -186,7 +186,7 @@ export function PurpleSessionHeading({ id, session, cwd, live, pinned, onPin }: 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex min-w-0 items-center gap-2">
-        <h1 className="truncate text-[19px] leading-6 font-semibold" title={titleOf(session)}>
+        <h1 className="truncate text-[19px] leading-6 font-semibold max-sm:text-[17px]" title={titleOf(session)}>
           {titleOf(session)}
         </h1>
         <button type="button" onClick={onPin} aria-label={pinned ? "Unpin session" : "Pin session"} title={pinned ? "Unpin" : "Pin"} className="shrink-0">
@@ -194,12 +194,13 @@ export function PurpleSessionHeading({ id, session, cwd, live, pinned, onPin }: 
         </button>
         {live && <HerdrBadge agent={live} />}
       </div>
-      <div className="flex items-center gap-2 text-[11px] leading-[14px]">
+      {/* on a phone the title is enough: the id and the commands stay on a wider screen (mobile, 2026-12-07) */}
+      <div className="flex items-center gap-2 text-[11px] leading-[14px] max-sm:hidden">
         <span className="text-soft">Session</span>
         <span className="font-mono text-ink">{id.slice(0, 8)}</span>
         {copyIcon("id", id, "Copy the session id")}
       </div>
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2 max-sm:hidden">
         <span className="truncate font-mono text-[11px] leading-[14px] text-ink" title={c.ask}>
           {c.askShown}
         </span>
@@ -207,7 +208,7 @@ export function PurpleSessionHeading({ id, session, cwd, live, pinned, onPin }: 
         {chip("summon", c.summon, "Copy summon")}
         {chip("peek", c.peek, "Copy peek")}
       </div>
-      <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className="self-start text-[12px] leading-4 font-medium text-[#5132bb] hover:underline dark:text-ginger">
+      <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className="self-start text-[12px] leading-4 font-medium text-[#5132bb] hover:underline max-sm:hidden dark:text-ginger">
         {all ? "⌄ Hide the commands" : "› Show all commands"}
       </button>
       {all && (

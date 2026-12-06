@@ -90,6 +90,19 @@ export function App() {
   // the tab bar at the bottom; a chat keeps the whole screen for itself and its composer
   const phone = useSize() === "phone";
   const [liveSheet, setLiveSheet] = useState(false);
+  // ...?live=1 in the address opens the Live board sheet (a link from a notification or the iOS app); moving anywhere
+  // else (a row in the sheet, a tab, Back) closes it, so it never stays over the next page
+  useEffect(() => {
+    const on = () => setLiveSheet(/[?&]live=1\b/.test(location.hash));
+    on();
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const closeLive = () => {
+    setLiveSheet(false);
+    // drop ?live=1 so a reload does not open it again (replaceState fires no hashchange: the page stays as it is)
+    if (/[?&]live=1\b/.test(location.hash)) history.replaceState(history.state, "", location.hash.replace(/([?&])live=1\b&?/, "$1").replace(/[?&]$/, ""));
+  };
   const tabs = phone && route.page !== "session" && route.page !== "new" && route.page !== "awaken" && !(route.page === "rooms" && route.room);
   const ownHead = phone && (route.page === "home" || route.page === "chats");
 
@@ -245,7 +258,7 @@ export function App() {
     </div>
       <Lightbox />
       {tabs && <MobileTabs route={route} waiting={waiting.length} onMore={() => setSideOpen(true)} />}
-      {liveSheet && <LiveSheet sessions={wsSessions} working={working} waiting={waiting} machine={info?.machine ?? null} onClose={() => setLiveSheet(false)} />}
+      {liveSheet && <LiveSheet sessions={wsSessions} working={working} waiting={waiting} machine={info?.machine ?? null} onClose={closeLive} />}
       {herdrPick && (
         <HerdrPicker
           sessionId={herdrPick.id}

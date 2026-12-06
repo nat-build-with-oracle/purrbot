@@ -38,7 +38,7 @@ export function PairPage() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[660px] flex-col gap-5 px-4 py-6 sm:px-6 sm:py-10">
-        <section className="flex flex-col gap-5 rounded-[28px] border border-line bg-card p-5 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.35)] sm:p-7">
+        <section className="@container flex flex-col gap-5 rounded-[28px] border border-line bg-card p-5 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.35)] sm:p-7">
           <div className="flex items-start justify-between gap-3">
             <div className="flex flex-col gap-1">
               <span className="text-[12px] leading-4 font-bold tracking-[0.08em] text-ginger uppercase">Scan to pair</span>
@@ -54,7 +54,7 @@ export function PairPage() {
 
           {p?.link && p.qr && (
             <>
-              <div className="flex flex-col items-center gap-6 sm:flex-row">
+              <div className="flex flex-col items-center gap-6 @min-[540px]:flex-row">
                 <div
                   aria-label="QR code with the pairing link"
                   role="img"
