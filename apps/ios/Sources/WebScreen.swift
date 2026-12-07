@@ -6,13 +6,15 @@ import WebKit
 struct WebScreen: View {
     let server: Server
     @Binding var showAdd: Bool
+    var route: String? = nil      // a page of the web app (its hash, e.g. "/office"); nil = the home page
+    var menu = true               // the server menu (switch, pair, reload, forget) in the top corner
     @EnvironmentObject var store: ServerStore
     @State private var loading = true
     @State private var failed: String?
     @State private var reloadTick = 0
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            PurrWebView(url: server.pairLink ?? server.base, reloadTick: reloadTick, loading: $loading, failed: $failed) { finalURL in
+            PurrWebView(url: address, reloadTick: reloadTick, loading: $loading, failed: $failed) { finalURL in
                 if server.pairLink != nil, finalURL.query?.contains("pair=") != true { store.paired(server.id) }
             }
             .ignoresSafeArea(edges: .bottom)
@@ -27,7 +29,7 @@ struct WebScreen: View {
                 }.padding(24).background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 20)).padding(30)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Menu {
+            if menu { Menu {
                 ForEach(store.servers) { s in
                     Button { store.current = s.id; store.save() } label: { Label(s.name, systemImage: s.id == server.id ? "checkmark" : "desktopcomputer") }
                 }
@@ -39,8 +41,15 @@ struct WebScreen: View {
                 Image(systemName: "ellipsis.circle.fill").font(.title2).symbolRenderingMode(.hierarchical).foregroundStyle(.orange)
                     .padding(10)
             }
-            .padding(.trailing, 6).padding(.top, 64)   // under purrbot's own header bar, not on its buttons
+            .padding(.trailing, 6).padding(.top, 64) }  // under purrbot's own header bar, not on its buttons
         }
+    }
+    // the home page pairs a new server (pairLink); a page by route opens after that, with the cookie the home page set
+    var address: URL {
+        guard let route else { return server.pairLink ?? server.base }
+        var c = URLComponents(url: server.base, resolvingAgainstBaseURL: false)!
+        c.fragment = route
+        return c.url ?? server.base
     }
 }
 

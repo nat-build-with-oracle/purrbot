@@ -213,31 +213,3 @@ struct ChatView: View {
         Task { await client.approve(id, allow: allow, always: always) }
     }
 }
-
-
-/// The session's terminal, full screen: purrbot's own Terminal view for this session. The pairing token goes in the
-/// URL once; the server answers with a cookie and a redirect that keeps the #/s/<id>?view=terminal part.
-struct TerminalScreen: View {
-    let client: PurrClient; let sessionId: String
-    @Environment(\.dismiss) var dismiss
-    @State private var loading = true
-    @State private var failed: String?
-    var url: URL {
-        var c = URLComponents(url: client.base, resolvingAgainstBaseURL: false)!
-        c.path = "/"; c.queryItems = [URLQueryItem(name: "pair", value: client.token)]; c.fragment = "/s/\(sessionId)?view=terminal"
-        return c.url!
-    }
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.black.ignoresSafeArea()
-            PurrWebView(url: url, reloadTick: 0, loading: $loading, failed: $failed) { _ in }.ignoresSafeArea(edges: .bottom)
-            if loading { ProgressView().tint(ginger).frame(maxWidth: .infinity, maxHeight: .infinity) }
-            if let f = failed { Text(f).foregroundStyle(.red).padding().frame(maxWidth: .infinity, maxHeight: .infinity) }
-            Button { dismiss() } label: {
-                Label("Chat", systemImage: "chevron.left").font(.headline).padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: Capsule())
-            }.padding(.leading, 12).padding(.top, 6)
-        }
-        .statusBarHidden()
-    }
-}
