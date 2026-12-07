@@ -88,6 +88,9 @@ export function ClassicSettings({ s }: { s: SettingsState }) {
               {siteLinks("rounded-full border border-line px-3.5 py-1.5 text-[13px] hover:bg-raise")}
             </Row>
           )}
+          <Row label="Phone" note="Scan a QR code with the phone to pair it (scan to pair).">
+            <a href="#/pair" className="inline-block rounded-full border border-line px-3.5 py-1.5 text-[13px] hover:bg-raise">Pair a phone</a>
+          </Row>
           <Row label="Theme">
             <Segmented label="Theme" value={dark ? "dark" : "light"} onChange={(v) => setDark(v === "dark")} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
           </Row>

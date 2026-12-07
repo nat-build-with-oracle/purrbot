@@ -84,6 +84,9 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
             {siteLinks("rounded-lg border border-select px-3 py-1.5 text-[13px] hover:bg-raise")}
           </CRow>
         )}
+        <CRow label="Phone" note="Scan a QR code with the phone to pair it (scan to pair).">
+          <a href="#/pair" className="rounded-lg border border-select px-3 py-1.5 text-[13px] hover:bg-raise">Pair a phone</a>
+        </CRow>
         <CRow label="Theme">
           <Segmented {...theme} />
         </CRow>

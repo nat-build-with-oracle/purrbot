@@ -1,5 +1,6 @@
 // App's core state: the view, the session list and transcript, prefs, theme, the sidebar drawer, debug; and the
 // effects that keep them in step with the hash, the theme and the server.
+import { PHONE_Q } from "../mobile/useSize";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type Writer, getPrefs, listSessions } from "../api";
 import { DARK_BY_DEFAULT } from "../look";
@@ -21,8 +22,9 @@ export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
   const [newCwd, setNewCwd] = useState("");
   const [info, setInfo] = useState<Info | null>(null);
   const [dark, setDark] = useState(() => (localStorage.getItem("purrbot-theme") ?? (DARK_BY_DEFAULT ? "dark" : "light")) === "dark");
-  // phone (< 768 px): the sidebar is a drawer, closed by default, and closes after a pick (mobile app, Nat 2026-11-29)
-  const narrowQ = typeof window !== "undefined" ? window.matchMedia("(max-width: 767px)") : null;
+  // phone (< 640 px): the sidebar is a drawer, closed by default, and closes after a pick (mobile app, Nat 2026-11-29).
+  // From 640 px (iPad mini, iPhone Duo open) it stays beside the page: a split view (mobile design, Nat 2026-12-07)
+  const narrowQ = typeof window !== "undefined" ? window.matchMedia(PHONE_Q) : null;
   const [narrow, setNarrow] = useState(() => Boolean(narrowQ?.matches));
   useEffect(() => {
     if (!narrowQ) return;

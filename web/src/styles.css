@@ -455,3 +455,10 @@ select:disabled {
 .orb-btn:hover .orb-ring { --orb-t: 5s; }
 .orb-core { animation: orb-core 2.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .orb-ring, .orb-ring .orb-face, .orb-core { animation: none; } }
+
+/* phone sheets (mobile/Sheet.tsx): slide up over a fading scrim. transform, not translate: Tailwind's translate-x
+   utilities use the translate property, so the two compose on a wide screen where the sheet is centred */
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+.sheet-panel { animation: sheet-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sheet-scrim { animation: aw-fade 0.2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .sheet-panel, .sheet-scrim { animation: none; } }

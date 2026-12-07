@@ -48,6 +48,10 @@ export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, 
         <h1 className={barTitle}>Rooms</h1>
       ) : route.page === "tasks" ? (
         <h1 className={barTitle}>Tasks</h1>
+      ) : route.page === "chats" ? (
+        <h1 className={barTitle}>Chats</h1>
+      ) : route.page === "pair" ? (
+        <h1 className={barTitle}>Pair a phone</h1>
       ) : route.page === "data" ? (
         <h1 className={barTitle}>{LOOK === "purple" ? "Settings" : "Your data"}</h1>
       ) : route.page === "wbot" && wsBot ? (

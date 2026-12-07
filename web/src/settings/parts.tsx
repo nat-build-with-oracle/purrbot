@@ -8,7 +8,9 @@ export type Info = { claude: string; claudeVersion: string | null; gateway: stri
 
 export function Row({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[220px_1fr] items-start gap-6 border-b border-line py-4 last:border-0">
+    // in a narrow card (a phone, the iPad mini's split view) the label sits above its control: side by side, the 220 px
+    // label column left the control 45-60 px wide. The card (Group) is the container; max-sm covers a Row outside one.
+    <div className="grid grid-cols-[220px_1fr] items-start gap-6 border-b border-line py-4 last:border-0 max-sm:grid-cols-1 max-sm:gap-2.5 @max-[560px]:grid-cols-1 @max-[560px]:gap-2.5">
       <div>
         <p className="text-[14px] font-medium">{label}</p>
         {note && <p className="mt-0.5 text-[12.5px] text-faint">{note}</p>}
@@ -22,7 +24,7 @@ export function Group({ title, children }: { title: string; children: React.Reac
   return (
     <section className="mt-10">
       <h3 className="text-[13px] font-semibold text-soft">{title}</h3>
-      <div className="mt-2 rounded-xl border border-line px-5">{children}</div>
+      <div className="@container mt-2 rounded-xl border border-line px-5">{children}</div>
     </section>
   );
 }
