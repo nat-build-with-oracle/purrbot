@@ -29,6 +29,8 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
   const { purpleSession } = title;
   // a chat on a phone: a back arrow to Chats instead of the sidebar button (the tab bar's More opens the sidebar)
   const chatPage = route.page === "session" || route.page === "new";
+  // Claude and Build with Oracle keep the bell and Debug in the sidebar's pill: with the sidebar hidden they move up here
+  const pillHere = siteLook && LOOK !== "purple" && !sideOpen;
   return (
     <header
       className={`@container flex shrink-0 ${
@@ -64,7 +66,7 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
       <div className="ml-auto flex items-center gap-2">
         {(route.page === "session" || (route.page === "new" && view === "terminal")) && (LOOK === "claude" || LOOK === "oracle") && <ClaudeViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}
         {(route.page === "session" || route.page === "new") && !siteLook && <ViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}
-        {(!siteLook || (LOOK === "purple" && (waiting.length > 0 || notes.some((n) => !n.read)))) && <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />}
+        {(!siteLook || pillHere || (LOOK === "purple" && (waiting.length > 0 || notes.some((n) => !n.read)))) && <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />}
         {LOOK === "purple" && (
           <button
             type="button"
@@ -77,10 +79,11 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
             <InfoIcon size={20} strokeWidth={1.8} />
           </button>
         )}
-        {!siteLook && (
+        {(!siteLook || pillHere) && (
         <button
           type="button"
           aria-pressed={debugOpen}
+          aria-label="Debug: what happens behind the page"
           title="Debug: what happens behind the page"
           onClick={() => setDebugOpen(!debugOpen)}
           className={`grid size-9 place-items-center rounded-lg hover:bg-side max-sm:hidden ${debugOpen ? "bg-ginger-wash text-ginger" : "text-soft hover:text-ink"}`}
