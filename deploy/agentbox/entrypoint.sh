@@ -1,6 +1,7 @@
 #!/bin/bash
 # agentbox start (runs as root under tini): the ssh host key (made once), who may ssh in, the Claude token into
-# ~/.envrc when `docker compose up` passed one, purrbot's server (restarted if it stops), then sshd in the foreground.
+# ~/.envrc when `docker compose up` passed one, the box's own tailnet machine with purrbot served on it, purrbot's
+# server (restarted if it stops), then sshd in the foreground. Output goes to `docker logs agentbox`.
 set -euo pipefail
 
 K=/etc/ssh/hostkeys/ssh_host_ed25519_key
@@ -12,18 +13,48 @@ if [ -f /run/agentbox/authorized_keys ]; then
   install -m 600 -o nat -g nat /run/agentbox/authorized_keys /home/nat/.ssh/authorized_keys
 fi
 
-# the token comes from the environment of `docker compose up` (deploy.sh reads it from the host's own pass) and is kept
-# the agent-os way: ~/.envrc, 0600, loaded by direnv. Without one, the token saved before stays.
-if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
-  (umask 077 && printf 'export CLAUDE_CODE_OAUTH_TOKEN=%q\n' "$CLAUDE_CODE_OAUTH_TOKEN" > /home/nat/.envrc)
+# the token comes as a compose secret file (deploy.sh reads it from the host's own pass), never as an environment
+# variable, and is kept the agent-os way: ~/.envrc, 0600, loaded by direnv. Empty: the token saved before stays.
+tok=$(head -n1 /run/secrets/claude_token 2>/dev/null || true)
+if [ -n "$tok" ]; then
+  (umask 077 && printf 'export CLAUDE_CODE_OAUTH_TOKEN=%q\n' "$tok" > /home/nat/.envrc)
   chown nat:nat /home/nat/.envrc
   su nat -c 'direnv allow /home/nat' >/dev/null 2>&1 || true
 fi
-unset CLAUDE_CODE_OAUTH_TOKEN
+unset tok
+rm -f /run/secrets/claude_token 2>/dev/null || true
 
-# purrbot's server on the box's own loopback (127.0.0.1:4747, as everywhere). Nothing outside the box reaches it:
-# a plain port forward would make every request look local, and local requests skip pairing.
-( while :; do
+# The box's own tailnet machine (Nat 2026-12-07: "and vpn?"), as agent-os is one: tailscaled in kernel mode, its login
+# kept in the tsstate volume. The first start logs in with the ts_authkey secret, or prints a login link and waits for
+# a person to open it (`docker exec agentbox tailscale status` shows it too). Then purrbot is served to the tailnet over
+# HTTPS on :4748, the fleet's purrbot port. DNS stays Docker's, which already resolves tailnet names; no firewall rules
+# (netfilter off): they would drop the fallback ssh below, which arrives from a tailnet address on eth0.
+( set +e   # a loop under set -e ends at the first failure, and nothing would restart it again
+  while :; do
+    tailscaled --state=/var/lib/tailscale/tailscaled.state --statedir=/var/lib/tailscale 2>&1 | sed -u 's/^/tailscaled: /'
+    sleep 3
+  done ) &
+# Replies to connections that came in through the host's published port leave the way they came (eth0), not through
+# tailscale0, whose routes would otherwise catch them (the fallback ssh comes from a tailnet address).
+ip rule add from "$(ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1)" lookup main priority 5200 2>/dev/null || true
+( set +e
+  ts_state() { tailscale status --json 2>/dev/null | jq -r '.BackendState // empty'; }
+  until s=$(ts_state); [ -n "$s" ] && [ "$s" != NoState ]; do sleep 1; done
+  if [ "$s" = NeedsLogin ]; then
+    key=(); [ -s /run/secrets/ts_authkey ] && key=(--auth-key=file:/run/secrets/ts_authkey)
+    until tailscale up --hostname="$HOSTNAME" --operator=nat --accept-dns=false --netfilter-mode=off "${key[@]}"; do
+      key=(); sleep 10   # a key that failed is not tried again: the next round prints a login link
+    done
+  fi
+  rm -f /run/secrets/ts_authkey 2>/dev/null
+  until [ "$(ts_state)" = Running ]; do sleep 2; done
+  tailscale serve --bg --https=4748 http://127.0.0.1:4747
+) 2>&1 | sed -u 's/^/tailscale: /' &
+
+# purrbot's server on the box's own loopback (127.0.0.1:4747, as everywhere). Only `tailscale serve` reaches it from
+# outside: it adds the Tailscale-User-Login header purrbot trusts, where a plain port forward would look local.
+( set +e
+  while :; do
     su - nat -c 'set -a; [ -f ~/.envrc ] && . ~/.envrc; set +a; cd ~/Code/purrbot && exec bun server.ts >> ~/purrbot.log 2>&1'
     sleep 3
   done ) &
