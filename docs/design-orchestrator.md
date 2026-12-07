@@ -1,6 +1,6 @@
-# Orchestrator: one main agent per bot, many worktree agents (design, not built)
+# Orchestrator: one main agent per bot, many worktree agents
 
-Status: proposal, 2026-11-28. Based on what the fleet already does in herdr (relic5 trace 6f22288a04).
+Status: built (orchestra.ts, `/api/orchestra/*`, CLI `tree` / `sync` / `send` / `reply` / `report`, the ⌘J send bar); proposed 2026-11-28. Based on what the fleet already does in herdr (relic5 trace 6f22288a04).
 
 ## What already exists in herdr
 

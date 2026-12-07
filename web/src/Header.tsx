@@ -47,7 +47,7 @@ export function SessionHeading({
   if (route.page === "new")
     return (
       <div className="min-w-0">
-        <h1 className="truncate text-[15px] font-semibold">New session</h1>
+        <h1 className="truncate text-[15px] font-semibold">New chat</h1>
         <p className="truncate text-[12px] text-faint">{cwd ? shortPath(cwd) : "Pick a folder below"}</p>
       </div>
     );

@@ -4,6 +4,7 @@
 // The newer looks follow their Paper designs (Nat 2026-12-06): the Claude look a column of rooms with its own serif
 // heading and the room read like a chat on claude.ai (day lines, your words in bubbles, the bots' in serif); Purple the
 // list and the room inside one white card, every message with its name and time above it.
+import { NeedsWorkspace } from "./workspace/NeedsWorkspace";
 import { useCallback, useEffect, useState } from "react";
 import { MessagesSquare, Plus, Users } from "lucide-react";
 import { useWorkspace } from "./workspace";
@@ -29,7 +30,7 @@ export function RoomsPage({ roomId }: { roomId?: string }) {
     return () => clearInterval(t);
   }, [load]);
 
-  if (!ws || wsId === "local") return <div className="grid flex-1 place-items-center text-soft">Rooms belong to a workspace: pick one with bots first.</div>;
+  if (!ws || wsId === "local") return <NeedsWorkspace title="Rooms belong to a workspace" what="Rooms are chats with a workspace's bots, one to one or as a group." />;
   if (NEW_FRAME) return <SiteRooms rooms={rooms} roomId={roomId} bots={ws.bots} wsId={wsId} making={making} setMaking={setMaking} load={load} />;
   return (
     <div className="flex min-h-0 flex-1">

@@ -300,6 +300,7 @@ export function ProofPage() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="@container mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-12">
         <div className="flex flex-col gap-1.5">
+          <a href="#/settings" className="w-fit text-[13px] leading-4 text-mute hover:text-ink">← Settings</a>
           <h2 className="page-title text-[34px] leading-10">Proof</h2>
           <p className="max-w-[700px] text-[14px] leading-5 text-mute">
             What every turn really ran: the engine, the process, where its calls went, which login it used (names only, never a value) and the model that answered.

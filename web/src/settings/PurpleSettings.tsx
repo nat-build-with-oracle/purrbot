@@ -102,9 +102,6 @@ export function PurpleSettings({ s }: { s: SettingsState }) {
               <PRow label="Theme" narrow center>
                 <PSeg {...theme} />
               </PRow>
-              <PRow label="Sidebar groups by" note="on This computer" narrow center>
-                <PSeg {...sidebar} />
-              </PRow>
               <PRow label="Debug" narrow>
                 <PCheck checked={debugOpen} onChange={setDebugOpen}>
                   Open the Debug panel

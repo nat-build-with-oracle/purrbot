@@ -10,6 +10,7 @@ export function readRoute(): Route {
   const h = location.hash.slice(1);
   const m = h.match(/^\/s\/([0-9a-f-]{36})/);
   if (m) return { page: "session", id: m[1] };
+  if (h === "/bots" || h.startsWith("/bots?")) return { page: "bots" };
   if (h.startsWith("/bot/")) return { page: "bot", key: decodeURIComponent(h.slice(5)) };
   if (h.startsWith("/wbot/")) return { page: "wbot", bot: decodeURIComponent(h.slice(6).split("?")[0]) };
   if (h.startsWith("/workspaces")) return { page: "workspaces" };

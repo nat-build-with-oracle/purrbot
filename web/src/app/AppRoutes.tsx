@@ -133,7 +133,7 @@ export function AppRoutes(p: Props) {
         ) : (
           <div className="grid flex-1 place-items-center text-soft">This bot is not in the current workspace.</div>
         )
-      ) : route.page === "home" ? (
+      ) : route.page === "home" || route.page === "bots" ? (
         ws ? (
           <WorkspaceHome sessions={wsSessions} />
         ) : (

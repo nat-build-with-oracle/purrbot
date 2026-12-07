@@ -130,6 +130,19 @@ export function ClassicSettings({ s }: { s: SettingsState }) {
 
         <HiddenSessions />
 
+        <Group title="Your data and proof">
+          <Row label="Your data" note="What purrbot keeps, where, and how big; export or import it.">
+            <a href="#/data" className="inline-block rounded-full border border-line px-4 py-1.5 text-[13.5px] font-medium hover:bg-side">
+              Open Your data
+            </a>
+          </Row>
+          <Row label="Proof" note="What every turn really ran: engine, process, login and model.">
+            <a href="#/proof" className="inline-block rounded-full border border-line px-4 py-1.5 text-[13.5px] font-medium hover:bg-side">
+              Open Proof
+            </a>
+          </Row>
+        </Group>
+
         <Group title="Workspaces and reset">
           <Row label="Workspaces" note="Switch, import a team, delete, or reset purrbot.">
             <a href="#/workspaces" className="inline-block rounded-full border border-line px-4 py-1.5 text-[13.5px] font-medium hover:bg-side">

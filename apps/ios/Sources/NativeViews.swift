@@ -3,27 +3,36 @@ import SwiftUI
 let ginger = Color(red: 0.91, green: 0.54, blue: 0.17)
 let ink = Color(red: 0.086, green: 0.075, blue: 0.059)
 
-// purrbot, native: Bots -> sessions -> chat (streaming, approval cards), Recent, and the full web app as a tab.
+// purrbot, native: Bots -> sessions -> chat (streaming, approval cards), Chats, the 3D Office, Machines, and the full web
+// app as the first tab.
 struct MainTabs: View {
     let server: Server; let client: PurrClient
     @Binding var showAdd: Bool
     @StateObject private var model = PurrModel()
     @Environment(\.horizontalSizeClass) var hsc
+    // the tab to open on: home, bots, chats, office or machines. A launch argument picks it for tests and screenshots
+    // (`xcrun simctl launch <device> co.laris.purrbot -PurrbotTab office`).
+    @State private var tab = UserDefaults.standard.string(forKey: "PurrbotTab") ?? "home"
     var body: some View {
         // Nat 2026-11-29: "the web is best ... we should back to the web". The web app is the first tab and the
         // home; the native tabs are what the web cannot do on a tablet (Ghostty terminal, other machines).
-        TabView {
+        // Tab names follow the web's menu (web/src/nav.ts, 2026-12-07): Bots, Chats, Office, as the sidebar and the
+        // phone tab bar call them.
+        TabView(selection: $tab) {
             WebScreen(server: server, showAdd: $showAdd)
-                .tabItem { Label("purrbot", systemImage: "cat.fill") }
+                .tabItem { Label("purrbot", systemImage: "cat.fill") }.tag("home")
             Group {
                 if hsc == .regular { SplitBots(model: model, client: client, showAdd: $showAdd) }
                 else { NavigationStack { BotsView(model: model, client: client, showAdd: $showAdd) } }
             }
-            .tabItem { Label("Sessions", systemImage: "bubble.left.and.text.bubble.right") }
-            NavigationStack { MachinesView(client: client) }
-                .tabItem { Label("Machines", systemImage: "server.rack") }
+            .tabItem { Label("Bots", systemImage: "cat") }.tag("bots")
             NavigationStack { RecentView(model: model, client: client) }
-                .tabItem { Label("Recent", systemImage: "clock") }
+                .tabItem { Label("Chats", systemImage: "bubble.left.and.text.bubble.right") }.tag("chats")
+            // the 3D office, full screen: every bot at its desk, live
+            WebScreen(server: server, showAdd: $showAdd, route: "/office", menu: false)
+                .tabItem { Label("Office", systemImage: "building.2") }.tag("office")
+            NavigationStack { MachinesView(client: client) }
+                .tabItem { Label("Machines", systemImage: "server.rack") }.tag("machines")
         }
         .tint(ginger)
         .task { await model.load(client); await model.poll(client) }
@@ -47,7 +56,7 @@ struct SplitBots: View {
         } content: {
             if let g = group {
                 List(selection: $pick) {
-                    Label("New session", systemImage: "square.and.pencil").foregroundStyle(ginger).font(.headline).tag("new")
+                    Label("New chat", systemImage: "square.and.pencil").foregroundStyle(ginger).font(.headline).tag("new")
                     ForEach(g.sessions) { s in
                         SessionRow(s: s, working: model.working.contains(s.sessionId), waiting: model.waiting.contains(s.sessionId)).tag(s.sessionId)
                     }
@@ -64,7 +73,7 @@ struct SplitBots: View {
     @ViewBuilder var detail: some View {
         if let g = group, let p = pick {
             if p == "new" {
-                ChatView(client: client, title: "New session", sessionId: nil, cwd: g.sessions.first?.cwd ?? "").id("new-" + g.name)
+                ChatView(client: client, title: "New chat", sessionId: nil, cwd: g.sessions.first?.cwd ?? "").id("new-" + g.name)
             } else if let s = g.sessions.first(where: { $0.sessionId == p }) {
                 ChatView(client: client, title: s.title, sessionId: s.sessionId, cwd: s.cwd ?? "").id(s.sessionId)
             }
@@ -190,8 +199,8 @@ struct SessionsView: View {
     var body: some View {
         List {
             if let cwd = list.first?.cwd {
-                NavigationLink { ChatView(client: client, title: "New session", sessionId: nil, cwd: cwd) } label: {
-                    Label("New session", systemImage: "square.and.pencil").foregroundStyle(ginger).font(.headline)
+                NavigationLink { ChatView(client: client, title: "New chat", sessionId: nil, cwd: cwd) } label: {
+                    Label("New chat", systemImage: "square.and.pencil").foregroundStyle(ginger).font(.headline)
                 }
             }
             ForEach(list) { s in

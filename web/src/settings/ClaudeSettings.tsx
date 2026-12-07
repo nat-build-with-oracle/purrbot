@@ -90,9 +90,6 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
         <CRow label="Theme">
           <Segmented {...theme} />
         </CRow>
-        <CRow label="Sidebar groups by" note="On This computer.">
-          <Segmented {...sidebar} />
-        </CRow>
         <CRow label="Debug">
           <label className="flex items-center gap-2 text-[14px] leading-[18px]">
             <input type="checkbox" checked={debugOpen} onChange={(e) => setDebugOpen(e.target.checked)} className="accent-ginger" /> Open the Debug panel

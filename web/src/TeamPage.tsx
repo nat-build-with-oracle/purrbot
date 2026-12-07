@@ -7,6 +7,7 @@
 // The newer looks follow their Paper designs (Nat 2026-12-06): Purple a heavy "N of M awake." heading, four cards a row,
 // then the charter and the audit log as two panels; the Claude look a serif heading, three cards a row on a short band,
 // and the charter and the audit log behind two quiet links at the foot.
+import { NeedsWorkspace } from "./workspace/NeedsWorkspace";
 import { useCallback, useEffect, useState } from "react";
 import { FileCode, Moon, Power, RefreshCw } from "lucide-react";
 import { GithubLink } from "./github";
@@ -66,7 +67,7 @@ export function TeamPage() {
   };
 
   if (!ws || wsId === "local")
-    return <div className="grid flex-1 place-items-center p-10 text-center text-soft">Pick a team workspace first (Workspaces → Import → Team charter).</div>;
+    return <NeedsWorkspace title="Team works on a workspace" what="Team shows a workspace's bots, who is awake, and wakes or sleeps them." />;
   if (NEW_FRAME)
     return <SiteTeam ws={ws} wsId={wsId} live={live} busy={busy} note={note} act={act} chat={chat} load={load} prefill={prefill} setPrefill={setPrefill} onAdded={(n) => (setNote(n), reloadWs())} />;
   const rows = ws.bots;

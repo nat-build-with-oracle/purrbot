@@ -163,7 +163,7 @@ export function sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPi
     forBot: (b: WsBot): MenuItem[] => [
       { label: "Open", icon: <Play size={14} />, onSelect: () => (location.hash = `#/wbot/${b.id}`) },
       {
-        label: "New session",
+        label: "New chat",
         icon: <SquareTerminal size={14} />,
         onSelect: () => (location.hash = `#/new?cwd=${encodeURIComponent(b.cwd)}&bot=${b.id}${b.token ? `&auth=${encodeURIComponent(`token:${b.token}`)}` : ""}`),
       },

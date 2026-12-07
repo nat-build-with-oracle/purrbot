@@ -1,4 +1,4 @@
-// App's keyboard shortcuts (⌘J send bar, ⌘K palette, ⇧⌘O new chat) and the overlays they open.
+// App's keyboard shortcuts (⌘J send bar, ⌘K palette, ⇧⌘O new chat, ⌘, settings) and the overlays they open.
 import { useEffect, useState } from "react";
 
 export function useShortcuts() {
@@ -22,6 +22,11 @@ export function useShortcuts() {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") {
         e.preventDefault();
         location.hash = "#/new";
+      }
+      // ⌘, (Ctrl+,): Settings, as in every Mac app
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
+        e.preventDefault();
+        location.hash = "#/settings";
       }
     };
     window.addEventListener("keydown", k);

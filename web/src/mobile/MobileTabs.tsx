@@ -1,14 +1,10 @@
 // The phone's tab bar (Paper M1): a floating pill at the bottom. The open tab is a dark pill with its name; the
 // others are icons. Chats carries how many sessions ask you. More opens the sidebar (settings, team, workspaces...).
-import { CalendarCheck, Menu, MessageCircle, SquareTerminal, Sun } from "lucide-react";
+import { Menu } from "lucide-react";
 import type { Route } from "../lib";
+import { NAV, PHONE_TABS, isOn, segmentOfRoute } from "../nav";
 
-const TABS = [
-  { id: "home", href: "#/", label: "Today", Icon: Sun },
-  { id: "chats", href: "#/chats", label: "Chats", Icon: MessageCircle },
-  { id: "herdr", href: "#/herdr", label: "Live", Icon: SquareTerminal },
-  { id: "tasks", href: "#/tasks", label: "Tasks", Icon: CalendarCheck },
-] as const;
+const TABS = PHONE_TABS.map((id) => ({ id, href: "#" + NAV[id].route, label: NAV[id].short ?? NAV[id].label, Icon: NAV[id].Icon }));
 
 export function MobileTabs({ route, waiting, onMore }: { route: Route; waiting: number; onMore: () => void }) {
   return (
@@ -17,7 +13,7 @@ export function MobileTabs({ route, waiting, onMore }: { route: Route; waiting: 
       className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-30 flex items-center justify-between rounded-full border border-line bg-card/95 p-1.5 shadow-[0_14px_30px_-12px_rgb(37_36_59/0.3)] backdrop-blur-md"
     >
       {TABS.map(({ id, href, label, Icon }) => {
-        const on = route.page === id || (id === "chats" && route.page === "session");
+        const on = isOn(id, segmentOfRoute(route));
         return (
           <a
             key={id}
@@ -36,7 +32,7 @@ export function MobileTabs({ route, waiting, onMore }: { route: Route; waiting: 
           </a>
         );
       })}
-      <button type="button" aria-label="More: settings, team, workspaces" onClick={onMore} className="flex h-11 w-12 items-center justify-center rounded-full text-soft active:bg-raise">
+      <button type="button" aria-label="More: bots, team, rooms, tasks, workspaces, settings" onClick={onMore} className="flex h-11 w-12 items-center justify-center rounded-full text-soft active:bg-raise">
         <Menu size={22} strokeWidth={2} />
       </button>
     </nav>
