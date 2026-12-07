@@ -35,7 +35,9 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
             />
           ) : (
             <span className="truncate font-mono text-[12px]" title={folder}>
-              {shortPath(folder) || "~"}
+              {/* a session's folder is empty only until the session list has loaded (or for one the list misses): it is
+                  not the home folder, so it is never shown as "~" */}
+              {shortPath(folder) || <span className="font-sans text-faint">folder not known yet</span>}
             </span>
           )}
           {!(folderEditable && onChangeFolder) && <span className="ml-auto shrink-0 text-faint">{folderEditable ? "New session folder" : "Session folder"}</span>}

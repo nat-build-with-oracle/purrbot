@@ -195,7 +195,7 @@ export function ComposerNewLook({ folder, folderEditable, onFolder, model, busy,
                   <input value={folder} onChange={(e) => onFolder(e.target.value)} placeholder="~/path/to/project" aria-label="Project folder for the new session" className="min-w-0 flex-1 bg-transparent font-mono text-[13px] leading-4 text-ink outline-none placeholder:text-faint" />
                 ) : (
                   <span className="truncate font-mono text-[13px] leading-4 text-ink" title={folder}>
-                    {folder || "~"}
+                    {folder || <span className="font-sans text-faint">folder not known yet</span>}
                   </span>
                 )}
               </div>

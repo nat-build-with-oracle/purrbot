@@ -1,7 +1,7 @@
 // App's top bar: the sidebar button, the bar title, and the view switch, bell and debug buttons, per look; the Theme pill
 // is the last item in every look.
 import { type Dispatch, type SetStateAction } from "react";
-import { Bug, ChevronLeft, Info as InfoIcon, PanelLeft } from "lucide-react";
+import { Bug, ChevronLeft, PanelLeft } from "lucide-react";
 import { LOOK, NEW_FRAME } from "../look";
 import { type Route, type View } from "../lib";
 import { IconButton } from "../ui";
@@ -76,7 +76,8 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
             onClick={() => setDebugOpen(!debugOpen)}
             className={`grid size-8 shrink-0 place-items-center rounded-lg hover:bg-select ${debugOpen ? "bg-select text-ginger" : "text-soft hover:text-ink"}`}
           >
-            <InfoIcon size={20} strokeWidth={1.8} />
+            {/* the same Bug as every other look's debug button: an "i" read as help, not as the page's inner workings */}
+            <Bug size={19} strokeWidth={1.8} />
           </button>
         )}
         {(!siteLook || pillHere) && (

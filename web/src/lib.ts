@@ -48,7 +48,7 @@ export function botState(b: Bot): { label: string; tone: "need" | "work" | "idle
   if (b.live.some(needsYou)) return { label: "needs you", tone: "need" };
   if (b.live.some((a) => a.status === "working")) return { label: "working", tone: "work" };
   if (b.live.length) return { label: "live, idle", tone: "idle" };
-  return { label: `last ${ago(b.last)}`, tone: "rest" };
+  return { label: b.last ? `last ${ago(b.last)}` : "no sessions yet", tone: "rest" };
 }
 
 // One colour per state on every page, the Office's (office/model.ts, mobile/tone.ts): amber needs you, the look's

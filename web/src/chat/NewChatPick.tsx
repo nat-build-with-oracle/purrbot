@@ -11,14 +11,7 @@ import { DOT, TONE, botState, botsFrom, titleOf } from "../lib";
 import { ago, pathTail, plural, shortPath } from "../util";
 import { type FolderRow, looksLikePath, searchRows, startRows } from "./folderPick";
 
-type Repos = { root: string | null; repos: string[] };
-
-// one request per page load; the server keeps ghq's answer a minute
-let reposOnce: Promise<Repos | null> | null = null;
-const loadRepos = () =>
-  (reposOnce ??= fetch("/api/repos")
-    .then((r) => (r.ok ? (r.json() as Promise<Repos>) : null))
-    .catch(() => null));
+import { loadRepos, type Repos } from "./repos";
 
 // the composer's folder row focuses the search box by this id
 export const SEARCH_ID = "newchat-folder-search";

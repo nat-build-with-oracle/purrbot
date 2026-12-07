@@ -2,6 +2,7 @@
 // writes .purrbot/bot.json, and adds it to the current workspace (or to This computer). Then its page opens,
 // where the icon can be set and the first session started.
 import { Cpu, KeyRound, Sparkles } from "lucide-react";
+import { FolderInput } from "./chat/FolderInput";
 import { useEffect, useMemo, useState } from "react";
 import { type AuthOptions, getAuth, getModels, type ModelOption } from "./api";
 import { useAwakening } from "./awakening";
@@ -227,8 +228,8 @@ export function NewBotPage() {
             </div>
           </div>
           <label className="mt-4 block text-[13px] font-medium">
-            Folder <span className="font-normal text-faint">· where its sessions start; made if missing</span>
-            <input className={`${field} font-mono text-[13px]`} value={form.cwd} placeholder={defaultFolder} onChange={(e) => setForm({ ...form, cwd: e.target.value })} />
+            Folder <span className="font-normal text-faint">· where its sessions start: empty makes a new one, or type to find a repo</span>
+            <FolderInput className={`${field} font-mono text-[13px]`} value={form.cwd} placeholder={defaultFolder} onChange={(v) => setForm({ ...form, cwd: v })} />
           </label>
         </section>
 
