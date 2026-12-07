@@ -40,6 +40,18 @@ const TerminalView = lazy(() =>
     }),
 );
 
+// Office 3D (three.js) loads only when someone opens #/office; a pruned build reloads once, as above
+const OfficePage = lazy(() =>
+  import("../office/OfficePage")
+    .then((m) => ({ default: m.OfficePage }))
+    .catch((err) => {
+      if (sessionStorage.getItem("purrbot-reloaded") === location.href) throw err;
+      sessionStorage.setItem("purrbot-reloaded", location.href);
+      location.reload();
+      return new Promise<never>(() => {});
+    }),
+);
+
 type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInject" | "setNewCwd" | "model" | "info" | "loading" | "items" | "busy" | "phase" | "authOpts" | "models" | "queue" | "setQueue" | "turn" | "abort" | "herdr" | "prefs" | "listError"> &
   Pick<ReturnType<typeof useSessionLive>, "live" | "liveWriter" | "remoteTurn" | "remoteSince" | "forkHere"> &
   Pick<ReturnType<typeof useTurnSettings>, "auth" | "setAuth" | "modelChoice" | "args" | "permission" | "engineChoice" | "setEngine" | "setPermission" | "setModelChoice" | "setArgs"> & {
@@ -49,6 +61,8 @@ type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInjec
     wsBot: WsBot | undefined;
     wsSessions: SessionInfo[] | null;
     visible: SessionInfo[] | null;
+    working: string[];
+    waiting: string[];
     togglePin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
     sessionId: string | null;
     cwd: string;
@@ -109,6 +123,10 @@ export function AppRoutes(p: Props) {
         <TasksPage />
       ) : route.page === "data" ? (
         <DataPage />
+      ) : route.page === "office" ? (
+        <Suspense fallback={<div className="flex-1 bg-bg" />}>
+          <OfficePage sessions={wsSessions} herdr={herdr} working={p.working} waiting={p.waiting} ws={ws} pinned={prefs.pinnedFolders} machine={info?.machine ?? null} demo={route.demo} />
+        </Suspense>
       ) : route.page === "wbot" ? (
         wsBot ? (
           <WsBotPage bot={wsBot} sessions={wsSessions} prefs={prefs} herdr={herdr} onPin={togglePin} />

@@ -213,6 +213,8 @@ export function App() {
           listError={listError}
           prefs={prefs}
           herdr={herdr}
+          working={working}
+          waiting={waiting}
           togglePin={togglePin}
           dark={dark}
           setDark={setDark}

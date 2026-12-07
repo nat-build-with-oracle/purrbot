@@ -54,6 +54,8 @@ export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, 
         <h1 className={barTitle}>Pair a phone</h1>
       ) : route.page === "data" ? (
         <h1 className={barTitle}>{LOOK === "purple" ? "Settings" : "Your data"}</h1>
+      ) : route.page === "office" ? (
+        <h1 className={barTitle}>Office</h1>
       ) : route.page === "wbot" && wsBot ? (
         <div className="flex min-w-0 items-center gap-3">
           <BotAvatar of={wsBot.cwd} size={30} />
