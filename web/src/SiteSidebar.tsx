@@ -3,7 +3,8 @@
 // Classic (ginger, and the page purrbot serves itself) keeps Sidebar.tsx unchanged.
 // Media, Artifacts and Scheduled are in the designs as planned features; their rows come with the features.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Bot, Bug, Check, ChevronsUpDown, Download, Layers, ListChecks, type LucideIcon, MessagesSquare, PanelLeft, Search, Settings, Smartphone, Settings2, SquareCheck, SquarePen, Users } from "lucide-react";
+import { Bug, Check, ChevronsUpDown, Download, type LucideIcon, PanelLeft, Search, Settings, Smartphone, Settings2 } from "lucide-react";
+import { NAV, type NavId, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "./nav";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { useActions, useMenu } from "./ContextMenu";
 import { botKeyOf } from "./bots";
@@ -55,26 +56,19 @@ export function SiteSidebar({
 }) {
   const menu = useMenu();
   const actions = useActions();
-  const [page, setPage] = useState(() => location.hash.replace(/^#\/?/, "").split(/[/?]/)[0]);
+  const [page, setPage] = useState(() => segmentOfHash(location.hash));
   useEffect(() => {
-    const f = () => setPage(location.hash.replace(/^#\/?/, "").split(/[/?]/)[0]);
+    const f = () => setPage(segmentOfHash(location.hash));
     addEventListener("hashchange", f);
     return () => removeEventListener("hashchange", f);
   }, []);
 
-  const top: Row[] = [
-    { Icon: SquarePen, label: "New chat", hint: "⇧⌘O", active: page === "new", onClick: () => go("/new") },
-    { Icon: Search, label: "Search", hint: "⌘K", onClick: onSearch },
-  ];
-  const live: Row = { Icon: Activity, label: "Live board", active: page === "herdr", onClick: () => go("/herdr") };
+  // rows from the one menu (nav.ts); Search opens the palette, so it is this sidebar's own row
+  const navRow = (id: NavId): Row => ({ Icon: NAV[id].Icon, label: NAV[id].label, hint: NAV[id].hint, active: isOn(id, page), onClick: () => go(NAV[id].route) });
+  const [newChat, ...watch] = SIDEBAR_MAIN.map(navRow);
+  const top: Row[] = [newChat, { Icon: Search, label: "Search", hint: "⌘K", onClick: onSearch }];
   // Team, Rooms and Tasks are always listed, as in the designs; outside a workspace their page says how to get one
-  const rest: Row[] = [
-    { Icon: Bot, label: "Bots", active: page === "" || page === "bot" || page === "wbot" || page === "newbot", onClick: () => go("/") },
-    { Icon: Users, label: "Team", active: page === "team", onClick: () => go("/team") },
-    { Icon: MessagesSquare, label: "Rooms", active: page === "rooms", onClick: () => go("/rooms") },
-    { Icon: P ? ListChecks : SquareCheck, label: "Tasks", active: page === "tasks", onClick: () => go("/tasks") },
-    { Icon: Layers, label: "Workspaces", active: page === "workspaces", onClick: () => go("/workspaces") },
-  ];
+  const rest: Row[] = SIDEBAR_REST.map(navRow);
 
   // History: pinned first, then the newest; archived ones stay out (the Bots page still lists them)
   const history = useMemo(() => {
@@ -158,7 +152,7 @@ export function SiteSidebar({
           <WorkspaceBrand />
         </div>
         <nav className="flex shrink-0 flex-col gap-0.5 px-3.5">
-          {[...top, live].map((r) => row(r))}
+          {[...top, ...watch].map((r) => row(r))}
         </nav>
         <nav className="flex shrink-0 flex-col gap-0.5 px-3.5 pt-2">
           <div className="h-px shrink-0 bg-line" />
@@ -168,7 +162,7 @@ export function SiteSidebar({
         <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3.5 pt-4 pb-2">
           <div className="flex shrink-0 items-center justify-between px-1.5 pb-1.5">
             <p className="text-[14px] leading-[18px] font-semibold">History</p>
-            <a href="#/" className="text-[12.5px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger">
+            <a href="#/chats" className="text-[12.5px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger">
               All chats
             </a>
           </div>
@@ -224,7 +218,7 @@ export function SiteSidebar({
         <div className="px-2.5 py-[5px]">
           <div className="h-px bg-line" />
         </div>
-        {[live, ...rest].map((r) => row(r))}
+        {[...watch, ...rest].map((r) => row(r))}
       </nav>
 
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto pt-[18px]">

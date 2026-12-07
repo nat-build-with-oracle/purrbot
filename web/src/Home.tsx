@@ -104,7 +104,7 @@ function ClassicHome({
             href="#/new"
             className="flex items-center gap-2 rounded-full bg-ginger-fill px-5 py-2.5 text-[14.5px] font-semibold text-ginger-ink hover:bg-ginger-hover"
           >
-            <Plus size={17} strokeWidth={2.4} /> New session
+            <Plus size={17} strokeWidth={2.4} /> New chat
           </a>
           )}
         </div>
@@ -145,7 +145,7 @@ function ClassicHome({
         <SessionList sessions={list.slice(0, 120)} prefs={prefs} herdr={herdr} onPin={onPin} />
         {sessions && !list.length && (
           <p className="mt-10 text-center text-soft">
-            {sessions.length ? `No session matches “${q}”.` : "No Claude Code sessions yet. Start one with New session."}
+            {sessions.length ? `No session matches “${q}”.` : "No Claude Code sessions yet. Start one with New chat."}
           </p>
         )}
       </div>

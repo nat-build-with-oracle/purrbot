@@ -1,5 +1,6 @@
 // The title in App's top bar: the page name, the bot, or the session heading, per look.
 import { type Prefs, type HerdrAgent, type SessionInfo, type WsBot } from "../api";
+import { NAV } from "../nav";
 import { LOOK, NEW_FRAME } from "../look";
 import { shortPath } from "../util";
 import { botKeyOf } from "../bots";
@@ -43,7 +44,7 @@ export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, 
       ) : route.page === "team" ? (
         <h1 className={barTitle}>Team</h1>
       ) : route.page === "herdr" ? (
-        <h1 className={barTitle}>{NEW_FRAME ? "Live board" : "herdr"}</h1>
+        <h1 className={barTitle}>{NAV.live.label}</h1>
       ) : route.page === "rooms" ? (
         <h1 className={barTitle}>Rooms</h1>
       ) : route.page === "tasks" ? (
@@ -62,7 +63,7 @@ export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, 
             <p className="truncate text-[12px] text-faint">{ws?.name}</p>
           </div>
         </div>
-      ) : route.page === "home" ? (
+      ) : route.page === "home" || route.page === "bots" ? (
         <h1 className={barTitle}>{ws ? ws.name : "Bots"}</h1>
       ) : route.page === "bot" ? (
         <div className="flex min-w-0 items-center gap-3">

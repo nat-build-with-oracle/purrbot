@@ -176,6 +176,7 @@ export function DataPage() {
       <div className="mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-12">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <a href="#/settings" className="w-fit text-[13px] leading-4 text-mute hover:text-ink">← Settings</a>
             <h2 className="page-title text-[34px] leading-10">Your data</h2>
             <p className="max-w-[640px] text-[14px] leading-5 text-mute">Everything purrbot keeps is a plain file on this machine. No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.</p>
           </div>

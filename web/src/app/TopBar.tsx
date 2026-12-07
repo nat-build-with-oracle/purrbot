@@ -62,7 +62,7 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
       <div className={`flex w-full min-w-0 gap-3 ${purpleSession ? "items-start pl-[22px] max-sm:pl-2.5" : LOOK === "purple" ? "items-center pl-[22px] max-sm:pl-2.5" : LOOK === "claude" ? "items-center" : "mx-auto max-w-[1100px] items-center pl-3"}`}>
           <BarTitle route={route} {...title} />
       <div className="ml-auto flex items-center gap-2">
-        {(route.page === "session" || (route.page === "new" && view === "terminal")) && LOOK === "claude" && <ClaudeViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}
+        {(route.page === "session" || (route.page === "new" && view === "terminal")) && (LOOK === "claude" || LOOK === "oracle") && <ClaudeViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}
         {(route.page === "session" || route.page === "new") && !siteLook && <ViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}
         {(!siteLook || (LOOK === "purple" && (waiting.length > 0 || notes.some((n) => !n.read)))) && <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />}
         {LOOK === "purple" && (

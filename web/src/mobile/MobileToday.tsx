@@ -57,7 +57,7 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
             <button type="button" aria-label="Search" onClick={onSearch} className="grid size-9 place-items-center rounded-full text-ink active:bg-raise">
               <Search size={19} />
             </button>
-            <a href="#/new" aria-label="New session" className="grid size-9 place-items-center rounded-full text-ink active:bg-raise">
+            <a href="#/new" aria-label="New chat" className="grid size-9 place-items-center rounded-full text-ink active:bg-raise">
               <Plus size={20} />
             </a>
             {machine && (
@@ -130,7 +130,7 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
           <section aria-label="Your bots" className="flex flex-col gap-3">
             <div className="flex items-baseline justify-between">
               <h2 className="text-[18px] leading-6 font-bold text-ink">Your bots</h2>
-              <a href="#/chats" className="text-[14px] leading-5 font-semibold text-ginger">See all</a>
+              <a href="#/bots" className="text-[14px] leading-5 font-semibold text-ginger">See all</a>
             </div>
             <div className="-mx-4 flex gap-3.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
               {bots.map((g) => {

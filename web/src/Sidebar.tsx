@@ -1,7 +1,8 @@
 import { useActions, useMenu } from "./ContextMenu";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BotMessageSquare, ChevronRight, Folder, GitBranch, MessagesSquare, Plus, RefreshCw, Search, SquarePen, LayoutGrid, Settings, Users, Server, MessageCircle, ListTodo, HardDrive, Smartphone } from "lucide-react";
+import { ChevronRight, Folder, GitBranch, Plus, RefreshCw, Search, Settings, Server, Smartphone } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
+import { NAV, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "./nav";
 import { Cat } from "./cat";
 import { ago } from "./util";
 import { type Group, botKeyOf, byWorktree, checkoutLabel, groupByBot, worktreeOf } from "./bots";
@@ -45,9 +46,9 @@ export function Sidebar({
   const menu = useMenu();
   const actions = useActions();
   // which page is open, for the active menu item (#/new, #/newbot, #/workspaces, #/wbot/…, home)
-  const [page, setPage] = useState(() => location.hash.replace(/^#\/?/, "").split(/[/?]/)[0]);
+  const [page, setPage] = useState(() => segmentOfHash(location.hash));
   useEffect(() => {
-    const f = () => setPage(location.hash.replace(/^#\/?/, "").split(/[/?]/)[0]);
+    const f = () => setPage(segmentOfHash(location.hash));
     window.addEventListener("hashchange", f);
     return () => window.removeEventListener("hashchange", f);
   }, []);
@@ -63,8 +64,6 @@ export function Sidebar({
   );
   useEffect(() => localStorage.setItem("purrbot-session-order", order), [order]);
   const { ws } = useWorkspace();
-  // every workspace has a Team page (a hand-made one too: its herdr session is named after it)
-  const teamCharter = Boolean(ws);
   useEffect(() => localStorage.setItem("purrbot-sidebar", mode), [mode]);
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -91,15 +90,10 @@ export function Sidebar({
     <aside className="flex w-[280px] shrink-0 flex-col border-r border-line bg-side">
       <WorkspaceSwitcher />
       <nav className="space-y-0.5 px-3">
-        <NavItem icon={<SquarePen size={17} />} label="New session" active={page === "new"} onClick={() => go("/new")} />
-        <NavItem icon={<BotMessageSquare size={17} />} label="New bot" active={page === "newbot"} onClick={() => go("/newbot")} />
-        <NavItem icon={<MessagesSquare size={17} />} label="Bots" active={page === "" || page === "bot" || page === "wbot"} onClick={() => go("/")} />
-        {teamCharter && <NavItem icon={<Users size={17} />} label="Team" active={page === "team"} onClick={() => go("/team")} />}
-        {teamCharter && <NavItem icon={<MessageCircle size={17} />} label="Rooms" active={page === "rooms"} onClick={() => go("/rooms")} />}
-        {teamCharter && <NavItem icon={<ListTodo size={17} />} label="Tasks" active={page === "tasks"} onClick={() => go("/tasks")} />}
-        <NavItem icon={<Server size={17} />} label="herdr sessions" active={page === "herdr"} onClick={() => go("/herdr")} />
-        <NavItem icon={<LayoutGrid size={17} />} label="Workspaces" active={page === "workspaces"} onClick={() => go("/workspaces")} />
-        <NavItem icon={<HardDrive size={17} />} label="Your data" active={page === "data"} onClick={() => go("/data")} />
+        {[...SIDEBAR_MAIN, ...SIDEBAR_REST].map((id) => {
+          const n = NAV[id];
+          return <NavItem key={id} icon={<n.Icon size={17} />} label={n.label} active={isOn(id, page)} onClick={() => go(n.route)} />;
+        })}
       </nav>
       <div className={`mt-2 flex items-center justify-between px-3 text-[12.5px] font-medium text-faint ${ws ? "hidden" : ""}`}>
         <Segmented
@@ -251,7 +245,7 @@ export function Sidebar({
                     href={`#/new?cwd=${encodeURIComponent(g.folder)}`}
                     className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12.5px] text-faint hover:bg-raise hover:text-ink"
                   >
-                    <Plus size={13} /> New session here
+                    <Plus size={13} /> New chat here
                   </a>
                 </div>
               )}

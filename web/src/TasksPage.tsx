@@ -3,6 +3,7 @@
 // The newer looks follow their Paper designs (Nat 2026-12-06): a big composer (title, detail, the bot as a chip, "Add to
 // do" and "Run now"), then the four columns. A failed card shows its error and "Run again"; an opened card shows what
 // the bot said and the rest of the actions.
+import { NeedsWorkspace } from "./workspace/NeedsWorkspace";
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, Play, Plus, RotateCcw, RotateCw } from "lucide-react";
 import type { Workspace, WsBot } from "./api";
@@ -41,7 +42,7 @@ export function TasksPage() {
     if (!r.ok) setError((await r.json()).error ?? `HTTP ${r.status}`);
     void load();
   };
-  if (!ws || wsId === "local") return <div className="grid flex-1 place-items-center text-soft">Tasks belong to a workspace: pick one with bots first.</div>;
+  if (!ws || wsId === "local") return <NeedsWorkspace title="Tasks belong to a workspace" what="Tasks are jobs you hand to a workspace's bots, from To do to Done." />;
   if (NEW_FRAME) return <SiteTasks tasks={tasks} ws={ws} wsId={wsId} call={call} error={error} />;
   const botOf = (id: string) => ws.bots.find((b) => b.id === id);
   return (

@@ -154,7 +154,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
             <Settings2 size={15} /> Bot settings
           </button>
           <a href={newHref} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-ginger-hover">
-            <Plus size={16} strokeWidth={2.4} /> New session
+            <Plus size={16} strokeWidth={2.4} /> New chat
           </a>
         </div>
         {live.length > 0 && <LiveNow agents={live} sessions={mine} />}
@@ -178,7 +178,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
         {ws && ws.source.type !== "manual" && <CharterFiles wsId={ws.id} mark={bot.id} />}
         <h3 className="mt-10 text-[13px] font-semibold text-soft">{live.length ? "Other sessions" : "Sessions in this workspace"}</h3>
         <SessionList className="mt-1" sessions={mine.filter((s) => !live.some((a) => a.sessionId === s.sessionId))} prefs={prefs} herdr={herdr} onPin={onPin} />
-        {!mine.length && <p className="mt-6 text-soft">No session yet. New session starts one with this bot's soul.</p>}
+        {!mine.length && <p className="mt-6 text-soft">No session yet. New chat starts one with this bot's soul.</p>}
       </div>
     </div>
     {settings && <BotSettings bot={bot} onClose={() => showSettings(false)} />}

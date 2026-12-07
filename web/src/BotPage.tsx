@@ -111,7 +111,7 @@ export function BotPage({
           action={
             <a
               href={`#/new?cwd=${encodeURIComponent(cwd)}`}
-              title={`New session in ${shortPath(cwd)}`}
+              title={`New chat in ${shortPath(cwd)}`}
               className={
                 PURPLE
                   ? "flex shrink-0 items-center gap-1 text-[13px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger"
@@ -197,7 +197,7 @@ export function BotPage({
                 href={`#/new?cwd=${encodeURIComponent(bot.folder)}`}
                 className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-ginger-hover"
               >
-                <Plus size={16} strokeWidth={2.4} /> New session
+                <Plus size={16} strokeWidth={2.4} /> New chat
               </a>
             )}
           </div>
@@ -229,7 +229,7 @@ export function BotPage({
             <SessionList className="mt-1" sessions={ordered(w.sessions)} prefs={prefs} herdr={herdr} onPin={onPin} />
           </section>
         ))}
-        {sessions && !mine.length && <p className="mt-8 text-soft">No sessions for this bot yet. Start one with New session.</p>}
+        {sessions && !mine.length && <p className="mt-8 text-soft">No sessions for this bot yet. Start one with New chat.</p>}
       </div>
     </div>
   );

@@ -1,11 +1,12 @@
 // ⌘K (Ctrl+K): go anywhere, do anything, from any page (Nat 2026-11-29: "add cmd + k"). The fleet's ⌘K is a palette
 // (arra-oracle-v3 #25 "Command bar + ⌘K palette", herdr's goto picker), so this is one too: type to filter pages,
 // workspaces, bots, recent sessions and team actions; ↑/↓ to move, Enter to run, Esc to close. ⌘J stays the send bar.
-import { Bot, Command, LayoutGrid, MessagesSquare, Moon, Plus, Power, Search, Settings, SquareTerminal, Users } from "lucide-react";
+import { Command, MessagesSquare, Moon, Power, Search, SquareTerminal, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SessionInfo } from "./api";
 import { BotAvatar } from "./identity";
 import { titleOf } from "./lib";
+import { NAV, PALETTE } from "./nav";
 import { useWorkspace } from "./workspace";
 
 type Item = { id: string; group: string; label: string; sub?: string; icon: React.ReactNode; run: () => void | Promise<void>; keys?: string };
@@ -38,13 +39,11 @@ export function CommandPalette({ sessions, onClose, onSendBar, onNote }: {
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [
-      { id: "p:home", group: "Go to", label: "Home", icon: <LayoutGrid size={15} />, run: go("#/") },
-      { id: "p:new", group: "Go to", label: "New session", icon: <Plus size={15} />, run: go("#/new") },
-      { id: "p:newbot", group: "Go to", label: "New bot", icon: <Bot size={15} />, run: go("#/newbot") },
-      { id: "p:ws", group: "Go to", label: "Workspaces", icon: <LayoutGrid size={15} />, run: go("#/workspaces") },
-      { id: "p:settings", group: "Go to", label: "Settings", icon: <Settings size={15} />, run: go("#/settings") },
+      ...PALETTE.map((id): Item => {
+        const n = NAV[id];
+        return { id: `p:${id}`, group: "Go to", label: n.label, sub: id === "team" && ws ? ws.name : undefined, keys: n.hint, icon: <n.Icon size={15} />, run: go("#" + n.route) };
+      }),
     ];
-    if (ws?.source.type === "charter") out.splice(1, 0, { id: "p:team", group: "Go to", label: "Team control", sub: ws.name, icon: <Users size={15} />, run: go("#/team") });
     if (ws && ws.bots.length) out.push({ id: "a:send", group: "Do", label: "Send a line to a bot", sub: "send bar", keys: "⌘J", icon: <Command size={15} />, run: onSendBar });
     if (ws?.source.type === "charter") {
       out.push({ id: "a:wakeall", group: "Do", label: "Wake all members", sub: ws.name, icon: <Power size={15} />, run: post("wake-all", "Wake all") });
