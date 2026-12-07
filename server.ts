@@ -28,6 +28,8 @@ import { configFile, readConfig, writeConfig } from "./config";
 import { dataDir } from "./datadir";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, machineName, paneAuthPrefix, parseAuth } from "./env";
+import { pluginAction, PluginError, pluginDirs, pluginViews, setPlugin, startPlugins } from "./plugin-manager";
+import { botKeyOf } from "./web/src/bots";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
@@ -1131,6 +1133,20 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === m);
         return json({ local: false, machine: m, url: peer ?? null });
       }
+      // The plugin library (plugin-manager.ts, plugins/README.md): MQTT, the Cloudflare tunnel, any plugin folder. Each
+      // runs as its own process while it is on. (GET/POST /api/plugins further down are maw plugins, a different thing.)
+      if (url.pathname === "/api/plugin-library" && req.method === "GET") return json({ plugins: pluginViews(), dirs: pluginDirs(), machine: HOST_NAME });
+      const plib = url.pathname.match(/^\/api\/plugin-library\/([a-z0-9-]+)(?:\/action\/([a-z0-9-]+))?$/);
+      if (plib && (req.method === "PUT" || (plib[2] && req.method === "POST"))) {
+        try {
+          if (!plib[2]) return json(await setPlugin(plib[1], await req.json().catch(() => ({}))));
+          return json(await pluginAction(plib[1], plib[2]));
+        } catch (e) {
+          return json({ error: (e as Error).message }, e instanceof PluginError ? e.status : 500);
+        }
+      }
+      // what every live session is doing (needs you / working / idle), as one list: the MQTT plugin's feed, and anyone's
+      if (url.pathname === "/api/session-states" && req.method === "GET") return json(await sessionStates());
       if (url.pathname === "/api/repos") {
         // every repo in the ghq tree, for New chat's picker (repos.ts); { root: null, repos: [] } without ghq
         return json(await ghqRepos());
@@ -2150,6 +2166,22 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
   }
 }
 console.log(`purrbot on http://${server.hostname}:${server.port}`);
+// What every live session is doing (GET /api/session-states, read by the MQTT plugin): its herdr pane plus purrbot's
+// own turns and approvals, in the Office's words (web/src/office/model.ts stateOf): asks you > working > live and idle.
+type SessionState = { session: string; state: "need" | "work" | "idle"; title?: string; bot?: string; cwd?: string; pane?: string; hsession?: string };
+async function sessionStates(): Promise<SessionState[]> {
+  const asks = new Set([...approvals.values()].map((a) => a.session).filter((x): x is string => Boolean(x)));
+  const out = new Map<string, SessionState>();
+  for (const a of await herdrAgentsAsync()) {
+    const state = asks.has(a.sessionId) || a.status === "blocked" ? "need" : chatBusy.has(a.sessionId) || a.status === "working" ? "work" : "idle";
+    out.set(a.sessionId, { session: a.sessionId, state, title: a.title.replace(/^[^\p{L}\p{N}]+/u, "").trim() || undefined, bot: a.cwd ? botKeyOf(a.cwd).name : undefined, cwd: a.cwd || undefined, pane: a.pane, hsession: a.hsession });
+  }
+  for (const id of chatBusy.local) if (!out.has(id)) out.set(id, { session: id, state: asks.has(id) ? "need" : "work" });
+  for (const id of asks) if (!out.has(id)) out.set(id, { session: id, state: "need" });
+  return [...out.values()];
+}
+// the plugins that are on (config.json "plugins"), each as its own process; they stop when purrbot does
+void startPlugins({ port: PORT, machine: HOST_NAME });
 // New chat's repo list (repos.ts): ghq walks the whole tree (6 s on m5), so walk once, a little after start, and a
 // person opening New chat gets the list at once
 setTimeout(warmRepos, 15_000).unref?.();

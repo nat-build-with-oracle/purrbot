@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["web/src", "server.ts", "bin"]
+  "include": ["web/src", "server.ts", "bin", "plugins", "plugin-manager.ts"]
 }

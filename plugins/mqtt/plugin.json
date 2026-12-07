@@ -1,0 +1,22 @@
+{
+  "id": "mqtt",
+  "name": "MQTT",
+  "version": "1.0.0",
+  "description": "Publishes what every live session is doing (needs you, working, idle) to an MQTT broker, so a desk light, a dashboard or another oracle can follow along. Publish only: nothing is taken in over MQTT.",
+  "entry": "index.ts",
+  "fields": [
+    {
+      "key": "url",
+      "label": "Broker",
+      "placeholder": "mqtt://127.0.0.1:1883",
+      "note": "mqtt:// or mqtts://, with no login in the address. Empty: the local mosquitto on 1883."
+    },
+    {
+      "key": "prefix",
+      "label": "Topic prefix",
+      "placeholder": "purrbot/<machine>",
+      "note": "Plain words split by /. Empty: purrbot/ and this machine's name."
+    }
+  ],
+  "actions": [{ "id": "test", "label": "Send a test message", "note": "Publishes to <prefix>/test." }]
+}

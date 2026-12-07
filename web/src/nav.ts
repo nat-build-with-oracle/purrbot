@@ -13,6 +13,7 @@ import {
   type LucideIcon,
   MessageCircle,
   MessagesSquare,
+  Puzzle,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -23,7 +24,7 @@ import {
 } from "lucide-react";
 import type { Route } from "./lib";
 
-export type NavId = "new" | "live" | "office" | "bots" | "newbot" | "team" | "rooms" | "tasks" | "workspaces" | "data" | "pair" | "settings" | "proof" | "today" | "chats";
+export type NavId = "new" | "live" | "office" | "bots" | "newbot" | "team" | "rooms" | "tasks" | "workspaces" | "data" | "pair" | "settings" | "proof" | "plugins" | "today" | "chats";
 
 export type NavItem = {
   label: string;
@@ -50,6 +51,8 @@ export const NAV: Record<NavId, NavItem> = {
   pair: { label: "Pair a phone", route: "/pair", Icon: Smartphone, on: ["pair"] },
   settings: { label: "Settings", route: "/settings", Icon: Settings, hint: "⌘,", on: ["settings"] },
   proof: { label: "Proof", route: "/proof", Icon: ShieldCheck, on: ["proof"] },
+  // the plugin library (MQTT, a Cloudflare tunnel...): a section of Settings, and a page of its own for the palette
+  plugins: { label: "Plugins", route: "/plugins", Icon: Puzzle, on: ["plugins"] },
   // phone only: its home is Today, and Chats lists the sessions the desktop shows in the sidebar's history
   today: { label: "Today", route: "/", Icon: Sun, on: [""] },
   chats: { label: "Chats", route: "/chats", Icon: MessageCircle, on: ["chats", "s"] },
@@ -64,7 +67,7 @@ export const SIDEBAR_FOOTER: NavId[] = ["pair", "settings"];
 // The phone's floating tab bar; More opens the sidebar with everything else.
 export const PHONE_TABS: NavId[] = ["today", "chats", "live", "office"];
 // The command palette's "Go to" group: every page a person may want by name.
-export const PALETTE: NavId[] = ["new", "chats", "live", "office", "bots", "newbot", "team", "rooms", "tasks", "workspaces", "data", "proof", "pair", "settings"];
+export const PALETTE: NavId[] = ["new", "chats", "live", "office", "bots", "newbot", "team", "rooms", "tasks", "workspaces", "data", "proof", "plugins", "pair", "settings"];
 
 // "#/rooms/abc?x=1" -> "rooms"; "#/" -> ""; "#/s/<id>" -> "s"
 export const segmentOfHash = (hash: string): string => hash.replace(/^#\/?/, "").split(/[/?]/)[0];

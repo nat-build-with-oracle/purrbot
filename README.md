@@ -35,6 +35,13 @@ purrbot ask ./repo "what changed today?" --dry
 
 `--json` gives machine output; exits are 0 ok, 1 error, 2 usage. The CLI section of `docs/api.md` has the rest.
 
+## Plugins
+
+Extra pieces run beside purrbot, each in its own process, on and off in Settings → Plugins or with `purrbot plugins`:
+[`mqtt`](plugins/mqtt/README.md) publishes what every session is doing to a broker, and
+[`cloudflare-tunnel`](plugins/cloudflare-tunnel/README.md) gives this purrbot a public https address. A plugin is a
+folder with a `plugin.json`; [`plugins/README.md`](plugins/README.md) says how to write one.
+
 ## Bot icons
 
 A bot's face comes from, in order:

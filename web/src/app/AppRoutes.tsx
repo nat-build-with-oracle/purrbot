@@ -20,6 +20,7 @@ import { HerdrPage } from "../HerdrPage";
 import { RoomsPage } from "../RoomsPage";
 import { TasksPage } from "../TasksPage";
 import { DataPage } from "../DataPage";
+import { PluginsPage } from "../PluginsPage";
 import { WorkspaceHome, WorkspacesPage, WsBotPage, type useWorkspace } from "../workspace";
 import { AwakenAll, AwakenPreview } from "./AwakenPages";
 import { Empty, Skeleton } from "./AppBits";
@@ -139,6 +140,8 @@ export function AppRoutes(p: Props) {
         <RoomsPage roomId={route.room} />
       ) : route.page === "tasks" ? (
         <TasksPage />
+      ) : route.page === "plugins" ? (
+        <PluginsPage />
       ) : route.page === "data" ? (
         <DataPage />
       ) : route.page === "office" ? (

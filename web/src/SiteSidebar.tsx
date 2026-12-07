@@ -209,7 +209,7 @@ export function SiteSidebar({
             <a href="#/pair" aria-label="Pair a phone" title="Pair a phone: scan a QR code" className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${page === "pair" ? "bg-select text-ginger" : "text-soft"}`}>
               <Smartphone size={17} strokeWidth={1.8} />
             </a>
-            <a href="#/settings" aria-label="Settings" title="Settings" className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${["settings", "data", "proof"].includes(page) ? "bg-select text-ginger" : "text-soft"}`}>
+            <a href="#/settings" aria-label="Settings" title="Settings" className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${["settings", "data", "proof", "plugins"].includes(page) ? "bg-select text-ginger" : "text-soft"}`}>
               <Settings size={18} strokeWidth={1.8} />
             </a>
           </div>
@@ -266,7 +266,7 @@ export function SiteSidebar({
         <a href="#/pair" aria-label="Pair a phone" title="Pair a phone: scan a QR code" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${page === "pair" ? "bg-select text-ink" : "text-soft"}`}>
           <Smartphone size={16} strokeWidth={1.9} />
         </a>
-        <a href="#/settings" aria-label="Settings" title="Settings" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${["settings", "data", "proof"].includes(page) ? "bg-select text-ink" : "text-soft"}`}>
+        <a href="#/settings" aria-label="Settings" title="Settings" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${["settings", "data", "proof", "plugins"].includes(page) ? "bg-select text-ink" : "text-soft"}`}>
           <Settings size={17} strokeWidth={1.9} />
         </a>
       </footer>

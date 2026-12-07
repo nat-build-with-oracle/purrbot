@@ -23,6 +23,7 @@ export function readRoute(): Route {
   if (h.startsWith("/data")) return { page: "data" };
   if (h.startsWith("/settings")) return { page: "settings" };
   if (h.startsWith("/proof")) return { page: "proof" };
+  if (h.startsWith("/plugins")) return { page: "plugins" };
   if (h.startsWith("/newbot")) return { page: "newbot" };
   // Office 3D; ?demo=N fills it with N made-up cats (the office module caps N)
   if (h.startsWith("/office")) {

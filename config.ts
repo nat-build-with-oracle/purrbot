@@ -19,7 +19,11 @@ export type Config = {
   defaultPermission?: string; // "default" (ask) | "acceptEdits" | "bypassPermissions" (skip all) for folders with none set
   providers?: Provider[]; // model services chosen per turn as auth "provider:<id>" (Settings → Providers)
   engine?: "pool" | "oneshot" | "cli" | "omp"; // cli (default): plain `claude -p` per turn; pool: keep a session's claude warm 5 min after a turn; oneshot: one SDK process per turn
+  plugins?: Record<string, PluginConfig>; // the plugin library (plugin-manager.ts), by plugin id: written by setPluginConfig only
 };
+
+// One plugin's switch and settings (plugin-manager.ts). A "pass" field holds the NAME of a pass entry, never a secret.
+export type PluginConfig = { on?: boolean; settings?: Record<string, string> };
 
 // the file, found again at each use (datadir.ts: a test points PURRBOT_DATA_DIR at its own folder)
 export const configFile = () => dataDir("config.json");
@@ -47,6 +51,21 @@ export function writeConfig(input: unknown): Config {
     } else if (typeof v === "string" && v.trim()) (next as Record<string, string>)[k] = v.trim().slice(0, 1000);
   }
   if (next.claudePath && !existsSync(next.claudePath)) throw new Error(`no such file: ${next.claudePath}`);
+  // Settings' Save sends the whole page, which may hold plugin switches from before a toggle: plugins keep their own
+  const plugins = readConfig().plugins;
+  if (plugins) next.plugins = plugins;
+  return save(next);
+}
+
+// one plugin's switch and/or settings (plugin-manager.ts checks them against the plugin's plugin.json first)
+export function setPluginConfig(id: string, patch: PluginConfig): Config {
+  const cur = readConfig();
+  const was = cur.plugins?.[id] ?? {};
+  const one: PluginConfig = { on: patch.on ?? was.on ?? false, settings: patch.settings ?? was.settings ?? {} };
+  return save({ ...cur, plugins: { ...cur.plugins, [id]: one } });
+}
+
+function save(next: Config): Config {
   const file = configFile();
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.tmp`, JSON.stringify(next, null, 2));

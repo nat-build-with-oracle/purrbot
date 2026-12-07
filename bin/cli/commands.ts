@@ -430,6 +430,24 @@ export const COMMANDS: Command[] = [
 
   // ── Server
   {
+    name: "plugins",
+    group: "Server",
+    summary: "the plugin library (MQTT, a Cloudflare tunnel...): list, turn on or off, settings, buttons",
+    usage: ["plugins [ls]", "plugins on <id>", "plugins off <id>", "plugins set <id> <key>=<value>...", "plugins run <id> <action>"],
+    notes: [
+      "A plugin is a folder with a plugin.json: purrbot's own plugins/ folder, or ~/.config/purrbot/plugins. purrbot runs each one that is on as its own process; Settings → Plugins shows the same switches.",
+      "on waits up to 15 s for the plugin to come up and prints how it went (exit 1 when it fails).",
+      "set changes only the keys given; key= clears one. A pass field takes the NAME of a pass entry, never the secret.",
+    ],
+    examples: [
+      "purrbot plugins",
+      "purrbot plugins on cloudflare-tunnel",
+      "purrbot plugins set mqtt url=mqtt://127.0.0.1:1883 prefix=fleet/m5",
+      "purrbot plugins run mqtt test",
+      "purrbot plugins off cloudflare-tunnel",
+    ],
+  },
+  {
     name: "status",
     group: "Server",
     summary: "the server: address, machine, version, Claude Code, workspace, herdr panes",

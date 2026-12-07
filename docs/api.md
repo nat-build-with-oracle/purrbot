@@ -16,7 +16,7 @@ Rooms & tasks     rooms · room · tasks · task
 Wake & sleep      wake · sleep · keep · summon · release
 Machines & peers  herdr · discord · channel · pair
 Data              data
-Server            status (serve) · doctor · help · version
+Server            plugins · status (serve) · doctor · help · version
 ```
 
 - `--ws` defaults to `purrbot ws use <id>` (stored in `~/.config/purrbot/cli.json`; `PURRBOT_CLI_CONFIG` moves that
@@ -128,7 +128,23 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | GET | /api/brain/graph | `cwd` | real layout (points, links) |
 | GET | /api/models, /api/auth | `cwd`, `auth` | model and credential options |
 | GET/PUT | /api/config, /api/prefs | | settings |
+| GET | /api/plugin-library | | `{plugins, dirs, machine}`: every plugin found, its switch, settings, status and log |
+| PUT | /api/plugin-library/:id | `{on?, settings?}` | turns it on or off and/or saves its settings (checked against its plugin.json), at once |
+| POST | /api/plugin-library/:id/action/:action | | `{ok, message}`: one of its buttons, answered by the running plugin (409 when off) |
+| GET | /api/session-states | | every live session: `{session, state: need\|work\|idle, title, bot, cwd, pane, hsession}` |
 | WS | /api/term | `session`, `cwd`, `model`, `args`, `auth`, `pane` | the Terminal view (PTY) |
+
+## Plugins (plugin-manager.ts)
+
+The plugin library: folders with a `plugin.json` in purrbot's `plugins/` and in `~/.config/purrbot/plugins`
+(`PURRBOT_PLUGIN_DIRS` replaces both). Each plugin that is on runs as its own process and speaks JSON lines with
+purrbot; MQTT and the Cloudflare tunnel ship with purrbot this way. Switches and settings live in config.json under
+`"plugins"`, written only through `PUT /api/plugin-library/:id` (Settings' own Save leaves them alone). A `pass` field
+holds the name of a pass entry; purrbot reads it at start and hands the value to the plugin in its environment.
+How to write one: [`plugins/README.md`](../plugins/README.md).
+
+Not the same as `GET /api/plugins` / `POST /api/plugins/:name`: those call maw plugins (CLI handlers) on demand,
+allowed by `PURRBOT_PLUGINS`.
 
 ## Rooms and tasks (rooms.ts)
 

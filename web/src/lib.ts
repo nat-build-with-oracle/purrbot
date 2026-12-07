@@ -2,7 +2,7 @@ import { type HerdrAgent, type SessionInfo } from "./api";
 import { ago, baseName } from "./util";
 import { type Group, botKeyOf, groupByBot, prettyOracle } from "./bots";
 
-export type Route = { page: "home" } | { page: "bots" } | { page: "session"; id: string } | { page: "new"; cwd: string; auth?: string; bot?: string } | { page: "bot"; key: string } | { page: "wbot"; bot: string } | { page: "workspaces" } | { page: "team" } | { page: "herdr" } | { page: "rooms"; room?: string } | { page: "tasks" } | { page: "chats" } | { page: "pair" } | { page: "data" } | { page: "settings" } | { page: "proof" } | { page: "newbot" } | { page: "office"; demo?: number } | { page: "awaken"; name: string; folder?: string; all?: boolean; at?: number };
+export type Route = { page: "home" } | { page: "bots" } | { page: "session"; id: string } | { page: "new"; cwd: string; auth?: string; bot?: string } | { page: "bot"; key: string } | { page: "wbot"; bot: string } | { page: "workspaces" } | { page: "team" } | { page: "herdr" } | { page: "rooms"; room?: string } | { page: "tasks" } | { page: "chats" } | { page: "pair" } | { page: "data" } | { page: "settings" } | { page: "proof" } | { page: "plugins" } | { page: "newbot" } | { page: "office"; demo?: number } | { page: "awaken"; name: string; folder?: string; all?: boolean; at?: number };
 
 export type View = "chat" | "terminal";
 

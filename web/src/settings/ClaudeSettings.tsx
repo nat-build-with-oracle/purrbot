@@ -5,6 +5,7 @@ import { Segmented } from "../ui";
 import { shortPath } from "../util";
 import { SelectBox, cBox, CRow, CCard, type Sec, SECTIONS, KEYS } from "./parts";
 import { HiddenSessions } from "./HiddenSessions";
+import { PluginList } from "./Plugins";
 import { type SettingsState } from "./useSettings";
 
 export function ClaudeSettings({ s }: { s: SettingsState }) {
@@ -64,6 +65,11 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
       </CCard>
     ),
     providers: <CCard>{providers}</CCard>,
+    plugins: (
+      <CCard>
+        <PluginList />
+      </CCard>
+    ),
     import: (
       <CCard>
         <CRow label="Team file" note="Default for Import a team (fleet YAML)." dot={changed("teamFilePath")}>

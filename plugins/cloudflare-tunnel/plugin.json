@@ -1,0 +1,24 @@
+{
+  "id": "cloudflare-tunnel",
+  "name": "Cloudflare tunnel",
+  "version": "1.0.0",
+  "description": "A public https address for this purrbot through cloudflared. With no token: a quick tunnel, a new random trycloudflare.com address each start, no Cloudflare account. With a token: your own tunnel and its hostname.",
+  "entry": "index.ts",
+  "warning": "The address is public. Anyone who opens it sees only the pairing page, and must pair (purrbot pair) before anything else.",
+  "fields": [
+    {
+      "key": "tokenRef",
+      "label": "Tunnel token",
+      "type": "pass",
+      "placeholder": "cloudflare/tunnel-m5",
+      "note": "The NAME of the pass entry that holds your tunnel's token, never the token itself. Empty: a quick tunnel."
+    },
+    {
+      "key": "hostname",
+      "label": "Hostname",
+      "placeholder": "purr.example.com",
+      "note": "With a token: the public hostname you routed to the tunnel in Cloudflare."
+    }
+  ],
+  "actions": [{ "id": "renew", "label": "New address", "note": "Quick tunnels only: the old address stops working." }]
+}
