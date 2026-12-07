@@ -45,9 +45,10 @@ struct SplitBots: View {
     @Binding var showAdd: Bool
     @State private var bot: String?
     @State private var pick: String?     // a session id, or "new" for a new session in this bot's folder
+    @State private var columns: NavigationSplitViewVisibility = .all   // the bot list shows on open, also in portrait
     var group: BotGroup? { model.bots.first { $0.name == bot } }
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(model.bots, selection: $bot) { b in
                 BotRow(model: model, client: client, bot: b).tag(b.name)
             }
@@ -222,7 +223,7 @@ struct RecentView: View {
                 HStack(spacing: 12) { BotAvatar(name: s.bot, cwd: s.cwd ?? "", client: client, size: 30); SessionRow(s: s, working: model.working.contains(s.sessionId), waiting: model.waiting.contains(s.sessionId)) }
             }
         }
-        .navigationTitle("Recent")
+        .navigationTitle("Chats")
         .refreshable { await model.load(client) }
     }
 }
