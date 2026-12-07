@@ -1,34 +1,52 @@
-# agentbox: agent-os as one container (Dockerfile). deploy.sh copies this folder to ~/agentbox on the Docker host.
-# Its own volumes and one published port (ssh, for `herdr --machine` and a terminal), bound to the address in .env
-# (deploy.sh writes the host's tailnet address there; without .env it is loopback only).
 name: agentbox
 services:
   box:
     build: .
     image: agentbox:local
     container_name: agentbox
-    hostname: agentbox
+    hostname: agentbox                 # also the box's tailnet machine name
     restart: unless-stopped
     environment:
-      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       TZ: Asia/Bangkok
+    # The Claude token and a tailscale auth key come in as files (/run/secrets/*), not as environment variables, so
+    # `docker inspect` never shows them. The entrypoint keeps the token in ~/.envrc and deletes both files.
+    # Empty = keep what the box saved before (the token in ~/.envrc, the tailnet login in the tsstate volume).
+    secrets:
+      - claude_token
+      - ts_authkey
     volumes:
       - home:/home/nat
       - hostkeys:/etc/ssh/hostkeys
+      - tsstate:/var/lib/tailscale
       - ./authorized_keys:/run/agentbox/authorized_keys:ro
+    # tailscaled makes its own tailscale0 inside the box's network namespace (kernel mode, as on agent-os)
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    # the way in when the box's own tailnet node is down: ssh on the host's tailnet address
     ports:
       - "${AGENTBOX_BIND:-127.0.0.1}:${AGENTBOX_SSH_PORT:-2222}:22"
-    # up: sshd runs and purrbot answers on the box's loopback (`docker compose up --wait` waits for this)
     healthcheck:
       test: ["CMD-SHELL", "pgrep -x sshd >/dev/null && curl -fsS -m 3 http://127.0.0.1:4747/api/working >/dev/null"]
       interval: 15s
       timeout: 5s
       start_period: 40s
       start_interval: 2s
-    # agent-os's size: 4 vCPU, 7.8 GiB
+    logging:                           # sshd, tailscaled and the tailnet login link: `docker logs agentbox`
+      options:
+        max-size: 10m
+        max-file: "3"
     cpus: 4
     mem_limit: 8g
     pids_limit: 4096
+# deploy.sh passes both (read from the host's pass); .env holds empty defaults so a plain `docker compose up` works too
+secrets:
+  claude_token:
+    environment: CLAUDE_CODE_OAUTH_TOKEN
+  ts_authkey:
+    environment: TS_AUTHKEY
 volumes:
   home:
   hostkeys:
+  tsstate:

@@ -1,7 +1,7 @@
 # agentbox: agent-os in one container (Nat 2026-12-07: "can we survive living in docker compose … very same agent-os /
 # terminal / claude code / cli"). Ubuntu 24.04 + herdr + Claude Code + maw-cli + bun + purrbot, user nat, ssh by key
-# only. The home folder is a named volume, so Claude's history, herdr's state, repos and purrbot's data outlive the
-# container, a rebuild and a reboot of the host.
+# only, its own tailnet machine. The home folder is a named volume, so Claude's history, herdr's state, repos and
+# purrbot's data outlive the container, a rebuild and a reboot of the host.
 FROM ubuntu:24.04
 ARG MAW_REF=v26.9.28-alpha.359
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8 TZ=Asia/Bangkok
@@ -46,6 +46,12 @@ RUN cat ~/.bashrc.agentbox >> ~/.bashrc && rm ~/.bashrc.agentbox && chmod 755 ~/
  && mv $f.new $f
 
 USER root
+# tailscale (Nat 2026-12-07: "and vpn?"): the box joins the tailnet as its own machine, as agent-os does. Installed late
+# so the layers above stay cached.
+RUN curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
+ && curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list \
+ && apt-get update && apt-get install -y --no-install-recommends tailscale \
+ && rm -rf /var/lib/apt/lists/*
 # ssh sessions start with a fresh environment (pam_env reads this), so `ssh box herdr …` finds the tools too
 RUN echo 'PATH="/home/nat/.local/bin:/home/nat/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"' > /etc/environment
 COPY entrypoint.sh /usr/local/bin/agentbox-entrypoint
