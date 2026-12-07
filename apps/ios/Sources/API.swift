@@ -15,12 +15,24 @@ struct SessionInfo: Decodable, Identifiable, Hashable {
         let t = (customTitle?.isEmpty == false ? customTitle : summary?.isEmpty == false ? summary : firstPrompt) ?? "Untitled session"
         return t.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
     }
-    /// the bot a session belongs to: the "-oracle" folder in its path, else the folder name
+    /// the bot a session belongs to, by the web's rule (web/src/bots.ts botKeyOf): a folder with a `<name>-oracle`
+    /// segment belongs to that Oracle; a worktree joins its repo (<repo>/wt/<slug>, ~/.herdr/worktrees/<repo>/<slug>,
+    /// <repo>/.claude/worktrees/<slug>); any other folder is a bot of its own
     var bot: String {
-        let parts = (cwd ?? "").split(separator: "/").map(String.init)
-        return parts.first(where: { $0.hasSuffix("-oracle") }) ?? parts.last ?? "?"
+        let path = cwd ?? ""
+        let parts = path.split(separator: "/").map(String.init)
+        if let oracle = parts.first(where: { $0.range(of: #"^[A-Za-z0-9._-]+-oracle$"#, options: .regularExpression) != nil }) { return oracle }
+        return repoOf(path).split(separator: "/").last.map(String.init) ?? "?"
     }
     var date: Date { Date(timeIntervalSince1970: lastModified / 1000) }
+}
+
+/// the repo a session folder belongs to: a worktree's own repo, else the folder itself (web/src/bots.ts placeOf)
+func repoOf(_ cwd: String) -> String {
+    for pattern in [#"^.*/\.herdr/worktrees/[^/]+(?=/[^/]+)"#, #"^.*?(?=/(?:wt|\.claude/worktrees)/[^/]+)"#] {
+        if let r = cwd.range(of: pattern, options: .regularExpression) { return String(cwd[r]) }
+    }
+    return cwd
 }
 
 struct Block: Decodable { let type: String; let text: String?; let name: String?; let input: JSONValue?; let toolUseId: String?; let isError: Bool? }
