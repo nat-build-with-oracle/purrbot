@@ -17,7 +17,7 @@ import { pairQrText, servedBase } from "../pair";
 import { parseArgs } from "./cli/args";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
-import { closest, colorEnabled, fit, humanBytes, paint, table } from "./cli/format";
+import { ago, closest, colorEnabled, fit, humanBytes, paint, table } from "./cli/format";
 import { commandJson, helpJson, renderCommand, renderOverview, usageLines } from "./cli/help";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
@@ -1646,7 +1646,7 @@ if (cmd === "doctor") {
     const W = process.stdout.columns ?? (Number(process.env.COLUMNS) || 160);
     const lines = [`· now ${loc(t0)} · ${out.length} transcript${out.length === 1 ? "" : "s"} written in the last ${mins} min${hidden ? ` (+${hidden} empty, --all)` : ""} · scan ${Date.now() - t0} ms${flags.watch ? " · every 5 s, Ctrl-C to stop" : ""}`, ""];
     for (const o of out) {
-      const age = o.ageSeconds < 90 ? `${o.ageSeconds}s` : `${Math.round(o.ageSeconds / 60)}m`;
+      const age = ago(o.ageSeconds * 1000); // 42s 7m 3h 2d: 4 columns at most, so the rows stay straight
       const folder = o.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, "");
       lines.push(`${loc(Date.parse(o.modified))} ${age.padStart(4)}  ${o.session.slice(0, 8)}  ${o.writer.padEnd(30).slice(0, 30)} ${folder}`.slice(0, W));
       lines.push(`${" ".repeat(16)}${o.last.kind.padEnd(4)} ${o.last.text}`.slice(0, W));
@@ -1667,7 +1667,7 @@ if (cmd === "doctor") {
       const L = Math.max(6, Math.floor((H - 3 - (nRows + 1)) / nRows));
       const evN = L - 4;
       const cards = out.map((o) => {
-        const age = o.ageSeconds < 90 ? `${o.ageSeconds}s` : `${Math.round(o.ageSeconds / 60)}m`;
+        const age = ago(o.ageSeconds * 1000);
         const changed = (prevSeen.get(o.session) ?? 0) < Date.parse(o.modified) && prevSeen.size > 0;
         const working = /working/.test(o.writer);
         const dot = working ? `${G}●${R}` : o.writer.startsWith("herdr") ? `${D}●${R}` : `${A}○${R}`;
@@ -1910,6 +1910,8 @@ if (cmd === "doctor") {
   const r = await api<{ waiting: number; delivered: unknown }>(`/api/orchestra/sync/${pos[1]}/report`, { session: pos[2], text: pos.slice(3).join(" ") });
   out(r, () => console.log(`reported · ${r.waiting} still waiting${r.delivered ? " · sent to main" : ""}`));
 } else if (cmd === "open") {
+  // a session id is checked like wake/sleep/keep: a typo is a usage error, not a link to a page that finds nothing
+  if (pos[1] && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(pos[1])) usage(`"${pos[1]}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
   const url = pos[1] ? `${BASE}/#/s/${pos[1]}` : `${BASE}/`;
   out({ url }, () => console.log(url));
 } else usage(`unknown command "${cmd}"`, null);

@@ -80,6 +80,16 @@ const topic = (t = "") => t.replace(/^[^\p{L}\p{N}]+/u, "").trim();
 const titleOf = (s: SessionLike) => s.customTitle || s.summary || s.firstPrompt || "Untitled session";
 // a blocked pane says the most, then a working one, then any other
 const paneRank = (status: string) => (status === "blocked" ? 0 : status === "working" ? 1 : 2);
+// one pane per session (a session can be open in two): the one that says the most
+export function panesBySession(herdr: AgentLike[]): Map<string, AgentLike> {
+  const agentOf = new Map<string, AgentLike>();
+  for (const a of herdr) {
+    if (!a.sessionId) continue;
+    const prev = agentOf.get(a.sessionId);
+    if (!prev || paneRank(a.status) < paneRank(prev.status)) agentOf.set(a.sessionId, a);
+  }
+  return agentOf;
+}
 
 export function stateOf(id: string, x: { agent?: AgentLike; working: Set<string>; waiting: Set<string>; keep?: KeepEntry | null; memberKeep?: KeepEntry | null }): DeskState {
   if (x.waiting.has(id) || x.agent?.status === "blocked") return "need";
@@ -100,12 +110,7 @@ export function buildOffice(inp: OfficeInput, limits = LIMITS): Office {
   const working = new Set(inp.working);
   const waiting = new Set(inp.waiting);
   const keep = inp.keep ?? {};
-  const agentOf = new Map<string, AgentLike>();
-  for (const a of inp.herdr) {
-    if (!a.sessionId) continue;
-    const prev = agentOf.get(a.sessionId);
-    if (!prev || paneRank(a.status) < paneRank(prev.status)) agentOf.set(a.sessionId, a);
-  }
+  const agentOf = panesBySession(inp.herdr);
   // a team member's long run is kept by folder (keep.ts member:<ws>/<bot>): it counts for that folder's sessions
   const memberKeep = new Map<string, KeepEntry>();
   for (const [k, v] of Object.entries(keep)) if (k.startsWith("member:") && v?.cwd) memberKeep.set(v.cwd, v);
