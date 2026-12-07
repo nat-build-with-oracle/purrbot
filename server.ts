@@ -20,12 +20,16 @@ import { join } from "node:path";
 import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { listWithoutProbes } from "./probe-sessions";
 import { fillCwd } from "./session-cwd";
+import { ghqRepos, warmRepos } from "./repos";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
-import { CONFIG_FILE, readConfig, writeConfig } from "./config";
+import { configFile, readConfig, writeConfig } from "./config";
+import { dataDir } from "./datadir";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, machineName, paneAuthPrefix, parseAuth } from "./env";
+import { pluginAction, PluginError, pluginDirs, pluginViews, setPlugin, startPlugins } from "./plugin-manager";
+import { botKeyOf } from "./web/src/bots";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
 import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
@@ -133,7 +137,9 @@ export const isFable = (m: string | null | undefined) => Boolean(m && /fable/i.t
 const claudeName = (m: string | null | undefined) => Boolean(m && m !== "default" && /^(claude-|fable|opus|sonnet|haiku|best|opusplan)/i.test(m));
 // the composer's per-bot model key (web/src/bots.ts botKeyOf): an oracle by its folder name, else the repo of a worktree
 const prefKeyOf = (cwd: string) => {
-  const seg = cwd.split("/").find((x) => /^[A-Za-z0-9._-]+-oracle$/.test(x));
+  // an owner folder right under github.com (nat-build-with-oracle) is an org, not an oracle (web/src/bots.ts)
+  const parts = cwd.split("/");
+  const seg = parts.find((x, i) => /^[A-Za-z0-9._-]+-oracle$/.test(x) && !(i > 0 && /^[^.][^/]*\.[A-Za-z]{2,}$/.test(parts[i - 1])));
   if (seg) return `oracle:${seg}`;
   return cwd.match(/^(.*\/\.herdr\/worktrees\/[^/]+)\//)?.[1] ?? cwd.match(/^(.*?)\/(?:wt|\.claude\/worktrees)\//)?.[1] ?? cwd;
 };
@@ -666,8 +672,8 @@ async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
 // session would both append to its JSONL from their own memory and fork the conversation.
 // chatBusy is also mirrored to a lock file per session (~/.config/purrbot/locks/<id> = "<pid> <port>"), so two
 // purrbot servers on one machine (e.g. a test instance on another port) never write the same session at once.
-const LOCKS = join(homedir(), ".config", "purrbot", "locks");
-mkdirSync(LOCKS, { recursive: true });
+const locks = () => dataDir("locks");
+mkdirSync(locks(), { recursive: true });
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -681,7 +687,7 @@ const chatBusy = {
   has(id: string) {
     if (this.local.has(id)) return true;
     try {
-      const [pid] = readFileSync(join(LOCKS, id), "utf8").split(" ").map(Number);
+      const [pid] = readFileSync(join(locks(), id), "utf8").split(" ").map(Number);
       return pid !== process.pid && alive(pid);
     } catch {
       return false;
@@ -690,13 +696,13 @@ const chatBusy = {
   add(id: string) {
     this.local.add(id);
     try {
-      writeFileSync(join(LOCKS, id), `${process.pid} ${PORT}`);
+      writeFileSync(join(locks(), id), `${process.pid} ${PORT}`);
     } catch {}
   },
   delete(id: string) {
     this.local.delete(id);
     try {
-      if (readFileSync(join(LOCKS, id), "utf8").startsWith(`${process.pid} `)) renameSync(join(LOCKS, id), join(LOCKS, `.done-${id}`));
+      if (readFileSync(join(locks(), id), "utf8").startsWith(`${process.pid} `)) renameSync(join(locks(), id), join(locks(), `.done-${id}`));
     } catch {}
   },
   [Symbol.iterator]() {
@@ -724,10 +730,10 @@ function claudeIn(cwd: string): number[] {
 }
 
 // where a team member went to sleep (herdr session), so Open wakes it in the same session (~/.config/purrbot/slept.json)
-const SLEPT = join(homedir(), ".config", "purrbot", "slept.json");
+const sleptFile = () => dataDir("slept.json");
 function sleptIn(): Record<string, string> {
   try {
-    return JSON.parse(readFileSync(SLEPT, "utf8")) as Record<string, string>;
+    return JSON.parse(readFileSync(sleptFile(), "utf8")) as Record<string, string>;
   } catch {
     return {};
   }
@@ -735,7 +741,7 @@ function sleptIn(): Record<string, string> {
 function saveSleptIn(label: string, hs: string) {
   const m = sleptIn();
   m[label] = hs;
-  writeFileSync(SLEPT, JSON.stringify(m, null, 2));
+  writeFileSync(sleptFile(), JSON.stringify(m, null, 2));
 }
 // sessions this server summoned into herdr: session id -> its pane and when (see wakeSession)
 const summoned = new Map<string, { hsession: string; pane: string; at: number }>();
@@ -1119,13 +1125,31 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       if (url.pathname === "/api/pool") return json({ engine: readConfig().engine ?? "cli", warm: poolStatus() });
       if (url.pathname === "/api/working")
         // this server's turns, and any other purrbot server's (from the lock files)
-        return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
+        return json([...new Set([...chatBusy, ...readdirSync(locks()).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
       if (url.pathname === "/api/peer") {
         // which purrbot runs a machine's bots: this one (local) or a peer from PURRBOT_PEERS (the CLI asks there)
         const m = (url.searchParams.get("machine") ?? "").toLowerCase();
         if (!m || m === HOST_NAME) return json({ local: true, host: HOST_NAME });
         const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === m);
         return json({ local: false, machine: m, url: peer ?? null });
+      }
+      // The plugin library (plugin-manager.ts, plugins/README.md): MQTT, the Cloudflare tunnel, any plugin folder. Each
+      // runs as its own process while it is on. (GET/POST /api/plugins further down are maw plugins, a different thing.)
+      if (url.pathname === "/api/plugin-library" && req.method === "GET") return json({ plugins: pluginViews(), dirs: pluginDirs(), machine: HOST_NAME });
+      const plib = url.pathname.match(/^\/api\/plugin-library\/([a-z0-9-]+)(?:\/action\/([a-z0-9-]+))?$/);
+      if (plib && (req.method === "PUT" || (plib[2] && req.method === "POST"))) {
+        try {
+          if (!plib[2]) return json(await setPlugin(plib[1], await req.json().catch(() => ({}))));
+          return json(await pluginAction(plib[1], plib[2]));
+        } catch (e) {
+          return json({ error: (e as Error).message }, e instanceof PluginError ? e.status : 500);
+        }
+      }
+      // what every live session is doing (needs you / working / idle), as one list: the MQTT plugin's feed, and anyone's
+      if (url.pathname === "/api/session-states" && req.method === "GET") return json(await sessionStates());
+      if (url.pathname === "/api/repos") {
+        // every repo in the ghq tree, for New chat's picker (repos.ts); { root: null, repos: [] } without ghq
+        return json(await ghqRepos());
       }
       if (url.pathname === "/api/where") {
         // branch + worktree of folders, for the cards and rows: ?cwd=a&cwd=b
@@ -1927,7 +1951,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(readPrefs());
       }
       if (url.pathname === "/api/info") {
-        return json({ host: HOST, port: PORT, machine: HOST_NAME, version: VERSION, sites: [...SITES], claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: CONFIG_FILE, charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
+        return json({ host: HOST, port: PORT, machine: HOST_NAME, version: VERSION, sites: [...SITES], claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: configFile(), charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
       }
       // the other purrbots on the tailnet, tried from here over https (tailnet.ts); the hosted Connect page lists them
       if (url.pathname === "/api/peers" && req.method === "GET") return json({ tailnet: await tailnetPeers(req.headers.get("origin"), PORT, DEFAULT_PORT) });
@@ -2142,6 +2166,25 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
   }
 }
 console.log(`purrbot on http://${server.hostname}:${server.port}`);
+// What every live session is doing (GET /api/session-states, read by the MQTT plugin): its herdr pane plus purrbot's
+// own turns and approvals, in the Office's words (web/src/office/model.ts stateOf): asks you > working > live and idle.
+type SessionState = { session: string; state: "need" | "work" | "idle"; title?: string; bot?: string; cwd?: string; pane?: string; hsession?: string };
+async function sessionStates(): Promise<SessionState[]> {
+  const asks = new Set([...approvals.values()].map((a) => a.session).filter((x): x is string => Boolean(x)));
+  const out = new Map<string, SessionState>();
+  for (const a of await herdrAgentsAsync()) {
+    const state = asks.has(a.sessionId) || a.status === "blocked" ? "need" : chatBusy.has(a.sessionId) || a.status === "working" ? "work" : "idle";
+    out.set(a.sessionId, { session: a.sessionId, state, title: a.title.replace(/^[^\p{L}\p{N}]+/u, "").trim() || undefined, bot: a.cwd ? botKeyOf(a.cwd).name : undefined, cwd: a.cwd || undefined, pane: a.pane, hsession: a.hsession });
+  }
+  for (const id of chatBusy.local) if (!out.has(id)) out.set(id, { session: id, state: asks.has(id) ? "need" : "work" });
+  for (const id of asks) if (!out.has(id)) out.set(id, { session: id, state: "need" });
+  return [...out.values()];
+}
+// the plugins that are on (config.json "plugins"), each as its own process; they stop when purrbot does
+void startPlugins({ port: PORT, machine: HOST_NAME });
+// New chat's repo list (repos.ts): ghq walks the whole tree (6 s on m5), so walk once, a little after start, and a
+// person opening New chat gets the list at once
+setTimeout(warmRepos, 15_000).unref?.();
 // long-run sessions stay awake across restarts of herdr, the machine or the container (keep.ts): a pass every 30 s.
 // It only acts on sessions someone set to long run here; PURRBOT_KEEPER=0 turns it off.
 if (process.env.PURRBOT_KEEPER !== "0")

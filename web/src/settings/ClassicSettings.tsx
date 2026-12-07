@@ -3,6 +3,7 @@ import { Check } from "lucide-react";
 import { Segmented } from "../ui";
 import { Row, Group, input } from "./parts";
 import { HiddenSessions } from "./HiddenSessions";
+import { PluginList } from "./Plugins";
 import { type SettingsState } from "./useSettings";
 
 export function ClassicSettings({ s }: { s: SettingsState }) {
@@ -78,6 +79,10 @@ export function ClassicSettings({ s }: { s: SettingsState }) {
           )}
           {error && <span className="text-[13px] text-danger">{error}</span>}
         </div>
+
+        <Group title="Plugins">
+          <PluginList />
+        </Group>
 
         <Group title="This browser">
           <Row label="Look" note="Kept in this browser. Each site has its own default; a change reloads the page.">

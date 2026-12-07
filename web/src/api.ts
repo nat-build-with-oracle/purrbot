@@ -243,6 +243,42 @@ export const getConfig = () => fetch("/api/config").then((r) => asJson<Config>(r
 export const putConfig = (c: Config) =>
   fetch("/api/config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(c) }).then((r) => asJson<Config>(r));
 
+// The plugin library (plugin-manager.ts, plugins/README.md): MQTT, the Cloudflare tunnel and any other plugin folder,
+// each its own process while it is on. A "pass" field holds the NAME of a pass entry, never a secret.
+export type PluginField = { key: string; label: string; type: "text" | "pass"; placeholder?: string; note?: string };
+export type PluginAction = { id: string; label: string; note?: string };
+export type PluginStatus = {
+  state: "off" | "starting" | "on" | "error";
+  summary?: string;
+  url?: string;
+  error?: string;
+  facts?: { label: string; value: string }[];
+  copy?: string;
+  actions?: string[];
+};
+export type PluginInfo = {
+  id: string;
+  name: string;
+  version?: string;
+  description?: string;
+  warning?: string;
+  fields: PluginField[];
+  actions: PluginAction[];
+  from: "library" | "home" | "missing";
+  dir: string | null;
+  on: boolean;
+  settings: Record<string, string>;
+  status: PluginStatus;
+  log: string[];
+  since: number | null;
+};
+export type PluginLibrary = { plugins: PluginInfo[]; dirs: string[]; machine?: string };
+export const getPlugins = () => fetch("/api/plugin-library").then((r) => asJson<PluginLibrary>(r));
+export const setPlugin = (id: string, body: { on?: boolean; settings?: Record<string, string> }) =>
+  fetch(`/api/plugin-library/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => asJson<PluginInfo>(r));
+export const runPluginAction = (id: string, action: string) =>
+  fetch(`/api/plugin-library/${id}/action/${action}`, { method: "POST" }).then((r) => asJson<{ ok: boolean; message: string }>(r));
+
 // Orchestra: a bot's main + worktree sessions, ⌘J send, make main
 export type OrchNode = { cwd: string; main: boolean; branch: string | null; sessions: { id: string; title: string; at: number; writer: Writer }[] };
 export const getTree = (ws: string, bot: string) =>

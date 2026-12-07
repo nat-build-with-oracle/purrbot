@@ -33,6 +33,23 @@ export function byUrgency(list: SessionInfo[], working: string[], waiting: strin
 // the Office's state as a phone colour: amber asks you, the accent works, green for the rest
 export const toneOfState = (s: DeskState): Tone => (s === "need" ? "waiting" : s === "work" ? "working" : "idle");
 
+// purrbot's own working / waiting lists plus each session's herdr pane (office/model.ts stateOf), so a session that
+// works or asks in a pane counts on Today and Chats too, as it does in the Office and the Live sheet. Before this,
+// Today said "All quiet, every bot is idle" and Chats "Working 0" while two panes were working (2026-12-07).
+export function withPanes(sessions: SessionInfo[], working: string[], waiting: string[], herdr: AgentLike[]): { working: string[]; waiting: string[] } {
+  const panes = panesBySession(herdr);
+  const wk = new Set(working);
+  const wt = new Set(waiting);
+  const busy: string[] = [];
+  const asks: string[] = [];
+  for (const s of sessions) {
+    const state = stateOf(s.sessionId, { agent: panes.get(s.sessionId), working: wk, waiting: wt });
+    if (state === "need") asks.push(s.sessionId);
+    else if (state === "work") busy.push(s.sessionId);
+  }
+  return { working: busy, waiting: asks };
+}
+
 // The Live sheet's rows, in the Office's words and from the same inputs (office/model.ts stateOf): purrbot's own lists
 // and each session's herdr pane, so a session working in a pane is "working" here too, and one with no pane is
 // "not live", never "idle". What is live comes first (needs you, working, open but idle), then the newest sessions

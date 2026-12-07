@@ -8,7 +8,7 @@ import { Picker } from "../ui";
 // where a turn really goes, said in words: a gateway host ("api.z.ai") or Claude itself (null = its own login)
 const dest = (gateway: string | null | undefined) => (gateway ? (gateway.includes("z.ai") ? "Z.ai (GLM)" : gateway) : "Claude");
 
-export function AuthPicker({ value, options, onChange, buttonClass }: { value: string; options: AuthOptions; onChange: (a: string) => void; buttonClass?: string }) {
+export function AuthPicker({ value, options, onChange, buttonClass, labelClass }: { value: string; options: AuthOptions; onChange: (a: string) => void; buttonClass?: string; labelClass?: string }) {
   const f = options.folder;
   const folderLabel =
     f.status === "allowed"
@@ -38,6 +38,7 @@ export function AuthPicker({ value, options, onChange, buttonClass }: { value: s
       buttonClass={buttonClass}
       chevron={buttonClass ? false : 12}
       label={buttonClass ? "" : label}
+      labelClass={labelClass}
       options={[
         { value: "server", label: `Server env → ${serverTo}`, hint: options.server.gateway ?? undefined, note: "The environment purrbot itself started with" },
         ...(folderLabel

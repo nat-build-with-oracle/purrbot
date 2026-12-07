@@ -1,14 +1,14 @@
 // Bot identity (icon, display name). Source of truth: <bot folder>/.purrbot/bot.json, which travels with
 // the repo and an agent can write itself. Fallback: this computer's purrbot prefs. Else the automatic cat.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
+import { dataDir } from "./datadir";
 import { readPrefs, writePrefs } from "./prefs";
 
 export type BotFile = { name?: string; icon?: string; color?: string };
 export type Identity = { source: "repo" | "local" | null; name?: string; color?: string; iconUrl?: string };
 
-const LOCAL_ICONS = join(homedir(), ".config", "purrbot", "icons");
+const localIcons = () => dataDir("icons");
 const EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/svg+xml": ".svg" };
 const TYPE: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([t, e]) => [e, t]));
 
@@ -32,7 +32,7 @@ export function iconPath(key: string, folder: string): string | null {
     if (p.startsWith(`${repoDir(folder)}/`) && existsSync(p)) return p;
   }
   const local = (readPrefs() as { bots?: Record<string, BotFile> }).bots?.[key]?.icon;
-  return local && local.startsWith(`${LOCAL_ICONS}/`) && existsSync(local) ? local : null;
+  return local && local.startsWith(`${localIcons()}/`) && existsSync(local) ? local : null;
 }
 
 export function identityOf(key: string, folder: string): Identity {
@@ -71,8 +71,8 @@ export async function setIcon(req: Request, key: string, folder: string, scope: 
     writeFileSync(join(dir, "bot.json.tmp"), `${JSON.stringify(bf, null, 2)}\n`);
     renameSync(join(dir, "bot.json.tmp"), join(dir, "bot.json"));
   } else {
-    mkdirSync(LOCAL_ICONS, { recursive: true });
-    const file = join(LOCAL_ICONS, `${Bun.hash(key).toString(36)}${ext}`);
+    mkdirSync(localIcons(), { recursive: true });
+    const file = join(localIcons(), `${Bun.hash(key).toString(36)}${ext}`);
     for (const e of Object.values(EXT)) rmSync(file.replace(/\.\w+$/, e), { force: true });
     writeFileSync(file, buf);
     const prefs = readPrefs() as ReturnType<typeof readPrefs> & { bots?: Record<string, BotFile> };

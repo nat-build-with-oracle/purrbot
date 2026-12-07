@@ -161,10 +161,11 @@ export function PCheck({ checked, onChange, children }: { checked: boolean; onCh
 }
 
 // the Claude look's sections, in the list on the left
-export type Sec = "claude" | "providers" | "import" | "browser" | "kept" | "hidden";
+export type Sec = "claude" | "providers" | "plugins" | "import" | "browser" | "kept" | "hidden";
 export const SECTIONS: { id: Sec; label: string; note: string }[] = [
   { id: "claude", label: "Claude Code", note: "Used by every chat and terminal on this computer." },
   { id: "providers", label: "Providers", note: "Model services Claude Code can talk to instead of Claude." },
+  { id: "plugins", label: "Plugins", note: "Extra pieces purrbot runs beside itself, each on its own, on and off at once." },
   { id: "import", label: "Import defaults", note: "Where Import a team and Import from a team charter look first." },
   { id: "browser", label: "This browser", note: "Kept in this browser and used at once: nothing to save." },
   { id: "kept", label: "Where things are kept", note: "Plain files on this computer." },

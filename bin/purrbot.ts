@@ -13,6 +13,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { dataDir } from "../datadir";
 import { pairQrText, servedBase } from "../pair";
 import { parseArgs } from "./cli/args";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
@@ -21,7 +22,7 @@ import { ago, closest, colorEnabled, fit, humanBytes, paint, table } from "./cli
 import { commandJson, helpJson, renderCommand, renderOverview, usageLines } from "./cli/help";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
-const CFG = process.env.PURRBOT_CLI_CONFIG || join(homedir(), ".config", "purrbot", "cli.json");
+const CFG = process.env.PURRBOT_CLI_CONFIG || dataDir("cli.json");
 const cfg = (): { workspace?: string; talk?: Record<string, string> } => {
   try {
     return JSON.parse(readFileSync(CFG, "utf8"));
@@ -761,6 +762,49 @@ if (cmd === "doctor") {
     console.log(`Or show the code on this computer's screen: purrbot's page, Pair a phone (http://127.0.0.1:${r.port}/#/pair)\n`);
     console.log("Keep this link private: it is the key to purrbot. purrbot pair --new makes a new one.");
   }
+} else if (cmd === "plugins") {
+  // the plugin library (plugin-manager.ts): what is there, on and off, settings, buttons. Settings → Plugins is the same.
+  type Plug = { id: string; name: string; on: boolean; settings: Record<string, string>; status: { state: string; summary?: string; url?: string; error?: string } };
+  const sub = pos[1] ?? "ls";
+  const list = async () => (await api<{ plugins: Plug[]; dirs: string[] }>("/api/plugin-library"));
+  const stateOf = (p: Plug) => (p.on && p.status.state === "off" ? "starting" : p.status.state);
+  const word = (p: Plug) => ({ on: P.green("on"), error: P.yellow("needs a look"), starting: P.cyan("starting") })[stateOf(p)] ?? P.dim("off");
+  const said = (p: Plug) => p.status.url ?? (stateOf(p) === "error" ? p.status.error : p.status.summary) ?? "";
+  const id = pos[2];
+  if (sub === "ls") {
+    const r = await list();
+    out(r, () => (r.plugins.length ? printTable(r.plugins.map((p) => [p.id, word(p), said(p)]), { head: ["plugin", "state", ""], flex: 2 }) : none(`no plugins in ${r.dirs.join(" or ")}`)));
+  } else if (sub === "on" || sub === "off") {
+    if (!id) usage(`plugins ${sub} needs a plugin id (purrbot plugins lists them)`);
+    let p = await api<Plug>(`/api/plugin-library/${id}`, { on: sub === "on" }, "PUT");
+    // on: wait for it to come up (or fail), so the answer says how it went
+    for (let i = 0; sub === "on" && i < 30 && stateOf(p) === "starting"; i++) {
+      await Bun.sleep(500);
+      p = (await list()).plugins.find((x) => x.id === id) ?? p;
+    }
+    out(p, () => console.log(`${p.name}: ${word(p)}${said(p) ? `  ${stateOf(p) === "error" ? P.yellow(said(p)) : said(p)}` : ""}`));
+    if (stateOf(p) === "error") process.exit(1);
+  } else if (sub === "set") {
+    if (!id || pos.length < 4) usage("plugins set needs a plugin id and key=value pairs");
+    const cur = (await list()).plugins.find((x) => x.id === id);
+    if (!cur) die(`no plugin "${id}"`, "purrbot plugins lists them");
+    const settings = { ...cur.settings };
+    for (const kv of pos.slice(3)) {
+      const i = kv.indexOf("=");
+      if (i < 1) usage(`${kv}: write key=value (key= clears it)`);
+      settings[kv.slice(0, i)] = kv.slice(i + 1);
+    }
+    const p = await api<Plug>(`/api/plugin-library/${id}`, { settings }, "PUT");
+    out(p, () => {
+      console.log(`${p.name}: saved${p.on ? ", restarting with the new settings" : " (off: purrbot plugins on " + id + ")"}`);
+      printTable(Object.entries(p.settings).map(([k, v]) => [P.dim(k), v]), { indent: "  " });
+    });
+  } else if (sub === "run") {
+    if (!id || !pos[3]) usage("plugins run needs a plugin id and an action (Settings → Plugins shows its buttons)");
+    const r = await api<{ ok: boolean; message: string }>(`/api/plugin-library/${id}/action/${pos[3]}`, {}, "POST");
+    out(r, () => console.log(r.ok ? r.message : P.yellow(r.message)));
+    if (!r.ok) process.exit(1);
+  } else usage(`plugins ${sub}: ls, on, off, set or run`);
 } else if (cmd === "status") {
   type Info = { machine?: string; version?: string | null; claude?: string; claudeVersion?: string | null; configFile?: string; gateway?: string | null; terminals?: unknown[] };
   const info = await api<Info>("/api/info");
@@ -1063,7 +1107,7 @@ if (cmd === "doctor") {
   if (flags.config) console.log(cfg);
   else {
     const dir = pos[1] ? (await resolveBot(pos[1])).cwd : process.cwd();
-    const file = join(homedir(), ".config", "purrbot", "channel.mcp.json");
+    const file = dataDir("channel.mcp.json");
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, cfg + "\n");
     console.log(`cd ${dir} && claude --mcp-config ${file} --dangerously-load-development-channels server:purrbot`);
@@ -1148,7 +1192,7 @@ if (cmd === "doctor") {
     note(`· bot key from ${process.env.DISCORD_BOT_TOKEN ? "DISCORD_BOT_TOKEN" : `pass ${passPath}`}\n`);
   }
   // one session per chat, kept across restarts: ~/.config/purrbot/discord/<repo>.json { chatId: sessionId }
-  const memFile = join(homedir(), ".config", "purrbot", "discord", `${repo}.json`);
+  const memFile = dataDir("discord", `${repo}.json`);
   const mem: Record<string, string> = (() => {
     try {
       return JSON.parse(readFileSync(memFile, "utf8"));
@@ -1157,12 +1201,12 @@ if (cmd === "doctor") {
     }
   })();
   // threads this bot opened or was tagged in: follow-ups there need no tag (kept across restarts, like joined.json)
-  const joinedFile = join(homedir(), ".config", "purrbot", "discord", `${repo}.joined.json`);
+  const joinedFile = dataDir("discord", `${repo}.joined.json`);
   const joined = new Set<string>(readJson<string[]>(joinedFile) ?? []);
   const join_ = (id: string) => {
     if (joined.has(id)) return;
     joined.add(id);
-    mkdirSync(join(homedir(), ".config", "purrbot", "discord"), { recursive: true });
+    mkdirSync(dataDir("discord"), { recursive: true });
     writeFileSync(joinedFile, JSON.stringify([...joined], null, 2));
   };
   // rooms unlocked with !here: answered without a tag, inline, until idle for the set time (in memory: a restart locks)
@@ -1176,7 +1220,7 @@ if (cmd === "doctor") {
   const remember = (chat: string, sid: string | undefined) => {
     if (sid) mem[chat] = sid;
     else delete mem[chat];
-    mkdirSync(join(homedir(), ".config", "purrbot", "discord"), { recursive: true });
+    mkdirSync(dataDir("discord"), { recursive: true });
     writeFileSync(memFile, JSON.stringify(mem, null, 2));
   };
   const { Client, GatewayIntentBits, Partials, ChannelType } = await import("discord.js");

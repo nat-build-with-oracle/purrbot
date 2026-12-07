@@ -39,6 +39,8 @@ export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, 
         <h1 className={barTitle}>Settings</h1>
       ) : route.page === "proof" ? (
         <h1 className={barTitle}>{LOOK === "purple" ? "Settings" : "Proof"}</h1>
+      ) : route.page === "plugins" ? (
+        <h1 className={barTitle}>{NAV.plugins.label}</h1>
       ) : route.page === "workspaces" ? (
         <h1 className={barTitle}>Workspaces</h1>
       ) : route.page === "team" ? (
@@ -85,9 +87,11 @@ export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, 
       ) : (
         <>
         {LOOK !== "claude" && (
+        // on a phone the top bar has its own back arrow to Chats: two chevrons side by side read as a glitch
         <Crumb
           href={current?.cwd ? `#/bot/${encodeURIComponent(botKeyOf(current.cwd).key)}` : "#/"}
           label={current?.cwd ? botKeyOf(current.cwd).name : "Bots"}
+          className="max-sm:hidden"
         />
         )}
         <SessionHeading

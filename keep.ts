@@ -14,8 +14,8 @@
 // file or charter says who is a long run. Those members get an entry here keyed member:<workspace>/<bot>, which keeps
 // only how each one is doing; the file stays the truth for who is long run.
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
+import { dataDir } from "./datadir";
 import { dlog } from "./debug";
 import { herdrEnv } from "./env";
 import type { HerdrAgent } from "./herdr";
@@ -53,21 +53,22 @@ export type Keep = {
   member?: { ws: string; bot: string; name: string }; // a team member (key member:<ws>/<bot>), any session in its folder
 };
 
-const FILE = join(homedir(), ".config", "purrbot", "keep.json");
+const keepFile = () => dataDir("keep.json");
 
 export function readKeep(): Record<string, Keep> {
   try {
-    return JSON.parse(readFileSync(FILE, "utf8")) as Record<string, Keep>;
+    return JSON.parse(readFileSync(keepFile(), "utf8")) as Record<string, Keep>;
   } catch {
     return {};
   }
 }
 
 function writeKeep(all: Record<string, Keep>) {
-  mkdirSync(dirname(FILE), { recursive: true });
-  const tmp = `${FILE}.tmp`;
+  const file = keepFile();
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
   writeFileSync(tmp, JSON.stringify(all, null, 2));
-  renameSync(tmp, FILE); // never half a file, even if purrbot stops mid-write
+  renameSync(tmp, file); // never half a file, even if purrbot stops mid-write
 }
 
 export const keepOf = (id: string | null | undefined): Keep | null => (id ? (readKeep()[id] ?? null) : null);

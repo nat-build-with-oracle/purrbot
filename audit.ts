@@ -4,12 +4,10 @@
 // from (client address), what (method + path), the body's fields with secrets masked and long text cut, status, ms.
 // Nothing is ever rewritten or deleted here; GET /api/audit reads the newest lines back.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "fs";
-import { homedir } from "os";
-import { join } from "path";
+import { dataDir } from "./datadir";
 import { tailnetTrusted } from "./pair";
 
-const DIR = join(homedir(), ".config", "purrbot");
-export const AUDIT = join(DIR, "audit.jsonl");
+const auditFile = () => dataDir("audit.jsonl");
 const SECRET = /token|secret|password|passwd|key|auth|cookie|bearer|pair/i;
 
 function mask(v: unknown, depth = 0): unknown {
@@ -50,15 +48,15 @@ export async function bodyOf(req: Request): Promise<unknown> {
 
 export function audit(line: Record<string, unknown>) {
   try {
-    mkdirSync(DIR, { recursive: true });
-    appendFileSync(AUDIT, JSON.stringify({ at: new Date().toISOString(), ...line }) + "\n", { mode: 0o600 });
+    mkdirSync(dataDir(), { recursive: true });
+    appendFileSync(auditFile(), JSON.stringify({ at: new Date().toISOString(), ...line }) + "\n", { mode: 0o600 });
   } catch {}
 }
 
 export function readAudit(limit = 200): unknown[] {
-  if (!existsSync(AUDIT)) return [];
-  const size = statSync(AUDIT).size;
-  const text = readFileSync(AUDIT, "utf8").slice(size > 4_000_000 ? -4_000_000 : 0);
+  if (!existsSync(auditFile())) return [];
+  const size = statSync(auditFile()).size;
+  const text = readFileSync(auditFile(), "utf8").slice(size > 4_000_000 ? -4_000_000 : 0);
   return text.trim().split("\n").slice(-Math.min(2000, limit)).reverse().map((l) => {
     try {
       return JSON.parse(l);

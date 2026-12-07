@@ -73,10 +73,11 @@ function direnvInner(cwd: string): Direnv {
   }
 }
 
-// one pass entry's first line (a provider's key), by its full name
-function readPass(ref: string): string {
+// one pass entry's first line (a provider's key, a plugin's "pass" setting), by its full name
+export function readPass(ref: string): string {
   return traced("readPass() pass show", { ref }, () => {
-    const r = Bun.spawnSync(["pass", "show", ref], { stdout: "pipe", stderr: "pipe" });
+    // env given, so pass is looked up on the PATH as it is now (Bun otherwise uses the PATH it started with)
+    const r = Bun.spawnSync(["pass", "show", ref], { stdout: "pipe", stderr: "pipe", env: process.env as Record<string, string> });
     const value = r.stdout.toString().split("\n")[0].trim();
     if (r.exitCode !== 0 || !value) throw new Error(`could not read "${ref}" from pass`);
     return value;

@@ -1,6 +1,7 @@
 // New bot in the newer looks (Paper "New bot"): the Claude look's one column, Purple's cards. NewBotPage owns the
 // form, its state and the calls, and hands them in.
 import { Cpu, KeyRound, Sparkle } from "lucide-react";
+import { FolderInput } from "../chat/FolderInput";
 import type { Workspace } from "../api";
 import { Cat } from "../cat";
 import { Picker, type PickOption } from "../ui";
@@ -151,9 +152,9 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
                 {tokenPicker}
                 <label className="flex flex-col gap-1.5 pt-0.5" title="Where its sessions start">
                   <span className={label}>
-                    Folder <span className="font-normal text-soft">· made if missing</span>
+                    Folder <span className="font-normal text-soft">· empty makes a new one, or type to find a repo</span>
                   </span>
-                  <input className={`${box} h-10 px-3 font-mono text-[11.5px] leading-[15px]`} value={form.cwd} placeholder={defaultFolder} onChange={(e) => setForm({ ...form, cwd: e.target.value })} />
+                  <FolderInput className={`${box} h-10 px-3 font-mono text-[11.5px] leading-[15px]`} value={form.cwd} placeholder={defaultFolder} onChange={(v) => setForm({ ...form, cwd: v })} />
                 </label>
               </section>
               {/* a still of the awakening Awaken plays, with this bot's own cat and name (decoration only) */}
@@ -277,9 +278,9 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
           </div>
           <label className="flex flex-col gap-[7px]">
             <span className={label}>
-              Folder <span className="font-normal text-faint">· where its sessions start, made if missing</span>
+              Folder <span className="font-normal text-faint">· where its sessions start: empty makes a new one, or type to find a repo</span>
             </span>
-            <input className={`${box} h-[42px] px-[13px] font-mono text-[13.5px] leading-[18px]`} value={form.cwd} placeholder={defaultFolder} onChange={(e) => setForm({ ...form, cwd: e.target.value })} />
+            <FolderInput className={`${box} h-[42px] px-[13px] font-mono text-[13.5px] leading-[18px]`} value={form.cwd} placeholder={defaultFolder} onChange={(v) => setForm({ ...form, cwd: v })} />
           </label>
         </section>
         <div className="flex flex-col gap-3">

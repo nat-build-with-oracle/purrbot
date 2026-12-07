@@ -1,8 +1,9 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
-import { type Dispatch, type SetStateAction, Suspense, lazy } from "react";
+import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useState } from "react";
 import { GitFork, Info as InfoIcon, Lock, SquareTerminal } from "lucide-react";
 import { type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../api";
 import { SleepPicker } from "../chat/SleepPicker";
+import { NewChatPick, SEARCH_ID } from "../chat/NewChatPick";
 import { LOOK, NEW_FRAME } from "../look";
 import { botKeyOf } from "../bots";
 import { type Route, type View, botsFrom, titleOf } from "../lib";
@@ -19,6 +20,7 @@ import { HerdrPage } from "../HerdrPage";
 import { RoomsPage } from "../RoomsPage";
 import { TasksPage } from "../TasksPage";
 import { DataPage } from "../DataPage";
+import { PluginsPage } from "../PluginsPage";
 import { WorkspaceHome, WorkspacesPage, WsBotPage, type useWorkspace } from "../workspace";
 import { AwakenAll, AwakenPreview } from "./AwakenPages";
 import { Empty, Skeleton } from "./AppBits";
@@ -97,8 +99,25 @@ export function AppRoutes(p: Props) {
           .sort((a, b) => Number(prefs.pinnedFolders.includes(b.key)) - Number(prefs.pinnedFolders.includes(a.key)) || Number(b.kind === "oracle") - Number(a.kind === "oracle") || b.last - a.last)
           .slice(0, 40)
           .map((b) => ({ name: b.name, cwd: b.folder, live: b.live.length > 0 }));
+  // the lock pill over the composer (a pane or another turn holds the session) carries Focus and Fork itself: the line
+  // under the composer then leaves them out, so neither shows twice (2026-12-07)
+  const locked = Boolean(sessionId && (remoteTurn || liveWriter));
   const pickBot = (b: PickBot) => (location.hash = `#/new?cwd=${encodeURIComponent(b.cwd)}${b.id ? `&bot=${encodeURIComponent(b.id)}` : ""}${view === "terminal" ? "&view=terminal" : ""}`);
   const picked = pickBots.find((b) => b.cwd === cwd);
+  // Classic New chat picks its folder above the composer (chat/NewChatPick.tsx); Change reopens the picker
+  const classicNew = route.page === "new" && LOOK === "classic";
+  const [picking, setPicking] = useState(false);
+  useEffect(() => setPicking(false), [cwd, route.page]);
+  const pickFolder = (f: string) => {
+    if (f === cwd) setPicking(false);
+    else location.hash = `#/new?cwd=${encodeURIComponent(f)}`;
+    // then the message: the composer's box takes the keys (not on a phone, where it would raise the keyboard)
+    if (!matchMedia("(pointer: coarse)").matches) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea")?.focus());
+  };
+  const changeFolder = () => {
+    setPicking(true);
+    requestAnimationFrame(() => document.getElementById(SEARCH_ID)?.focus());
+  };
   return (
     <>
       {route.page === "awaken" ? (
@@ -121,6 +140,8 @@ export function AppRoutes(p: Props) {
         <RoomsPage roomId={route.room} />
       ) : route.page === "tasks" ? (
         <TasksPage />
+      ) : route.page === "plugins" ? (
+        <PluginsPage />
       ) : route.page === "data" ? (
         <DataPage />
       ) : route.page === "office" ? (
@@ -181,6 +202,8 @@ export function AppRoutes(p: Props) {
             <Skeleton />
           ) : items.length ? (
             <Transcript items={items} busy={busy || remoteTurn} phase={remoteTurn ? { label: "Still answering (it kept going while you were away)", since: remoteSince.current } : phase} />
+          ) : classicNew ? (
+            <NewChatPick sessions={visible} herdr={herdr} folder={cwd} picking={picking} onPick={pickFolder} onChange={changeFolder} onCancel={() => setPicking(false)} />
           ) : (
             <Empty route={route} />
           )}
@@ -259,11 +282,13 @@ export function AppRoutes(p: Props) {
             folder={cwd}
             folderEditable={route.page === "new"}
             onFolder={setNewCwd}
+            onChangeFolder={classicNew ? changeFolder : undefined}
             model={model}
             busy={busy}
             footer={
               sessionId ? (
                 <>
+                {!locked && (
                 <ConfirmButton
                   onConfirm={() => forkHere(sessionId)}
                   confirm="Fork → new session? click again"
@@ -273,9 +298,11 @@ export function AppRoutes(p: Props) {
                 >
                   <GitFork size={12} /> Fork
                 </ConfirmButton>
+                )}
                 {/* Sleep (Nat 2026-12-07): ad hoc / short / long run, in place of Summon (long run = the old Summon,
                     now kept awake across restarts) */}
                 {current?.engine !== "omp" && <SleepPicker sessionId={sessionId} cwd={cwd} buttonClass={footBtn} />}
+                {!(locked && liveWriter?.by === "herdr") && (
                 <button
                   type="button"
                   onClick={() =>
@@ -288,6 +315,7 @@ export function AppRoutes(p: Props) {
                 >
                   <SquareTerminal size={12} /> {live ? "Focus in herdr" : "Run in herdr"}
                 </button>
+                )}
                 </>
               ) : LOOK === "purple" && route.page === "new" && cwd ? (
                 <button type="button" onClick={() => onView("terminal")} disabled={!canTerminal} title="Start the new session in a terminal instead (claude in this folder)" className={`${footBtn} disabled:opacity-50`}>

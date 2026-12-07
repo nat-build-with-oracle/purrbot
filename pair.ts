@@ -6,18 +6,18 @@
 // The token lives in ~/.config/purrbot/pair-token (0600). `purrbot pair` prints the link and a QR code;
 // `purrbot pair --new` replaces the token, which unpairs every device.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { homedir } from "os";
-import { join } from "path";
+import { dirname } from "path";
 import { timingSafeEqual, randomBytes } from "crypto";
 import { renderSVG, renderUnicodeCompact } from "uqr";
+import { dataDir } from "./datadir";
 
-const FILE = join(homedir(), ".config", "purrbot", "pair-token");
 export function pairToken(renew = false): string {
-  if (!renew && existsSync(FILE)) return readFileSync(FILE, "utf8").trim();
-  mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
+  const file = dataDir("pair-token");
+  if (!renew && existsSync(file)) return readFileSync(file, "utf8").trim();
+  mkdirSync(dirname(file), { recursive: true });
   const t = randomBytes(24).toString("base64url");
-  writeFileSync(FILE, t + "\n", { mode: 0o600 });
-  chmodSync(FILE, 0o600);
+  writeFileSync(file, t + "\n", { mode: 0o600 });
+  chmodSync(file, 0o600);
   return t;
 }
 
@@ -47,7 +47,16 @@ export const pairQrText = (link: string) => renderUnicodeCompact(link, { ecc: "M
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
+// A request that came through a Cloudflare tunnel (the cloudflare-tunnel plugin, or a cloudflared started by hand): the
+// edge always sets Cf-Ray and Cf-Connecting-Ip, and a client cannot take them off. cloudflared connects from 127.0.0.1,
+// so without this a tunnel visitor would look like this computer. In core, not in the plugin: the gate must hold
+// whoever started cloudflared.
+export function viaCloudflare(req: Request) {
+  return Boolean(req.headers.get("cf-ray") || req.headers.get("cf-connecting-ip") || /cloudflare/i.test(req.headers.get("cdn-loop") ?? ""));
+}
+
 export function isRemote(req: Request, ip: string | undefined) {
+  if (viaCloudflare(req)) return true;
   if (req.headers.get("x-forwarded-for") || req.headers.get("forwarded")) return true;
   for (const k of req.headers.keys()) if (k.toLowerCase().startsWith("tailscale-")) return true;
   return !(ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1");
@@ -84,7 +93,9 @@ export function tailnetTrusted(req: Request): string | null {
 // null = let the request through; a Response = answer it here (redirect after pairing, or "pair first")
 export function pairGate(req: Request, url: URL, ip: string | undefined): Response | null {
   if (!isRemote(req, ip)) return null;
-  if (tailnetTrusted(req)) return null;
+  // the tailnet login counts only from tailscale serve, which strips a client's own Tailscale-User-Login; a Cloudflare
+  // tunnel passes any header a visitor sends, so a tunnel visitor pairs, whatever login it claims (2026-12-07)
+  if (!viaCloudflare(req) && tailnetTrusted(req)) return null;
   const token = pairToken();
   const q = url.searchParams.get("pair");
   if (q && same(q, token)) {

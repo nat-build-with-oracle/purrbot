@@ -3,8 +3,8 @@
 // purrbot searches the brain with the user's message and hands the hits to Claude Code as context.
 // Whether a bot uses its brain is kept in its folder: .purrbot/bot.json { "brain": false } turns it off.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { dataDir } from "./datadir";
 import { baseEnv } from "./env";
 import { dlog } from "./debug";
 
@@ -313,16 +313,16 @@ export function brainNode(cwd: string, i: number) {
 
 // What the bot remembered, kept per session (~/.config/purrbot/recall/<session>.jsonl), so the "Remembered N notes"
 // bar is still there when the conversation is loaded again (it lived only in the live stream: 2026-11-29 EP5).
-const RECALL_DIR = join(homedir(), ".config", "purrbot", "recall");
+const recallDir = () => dataDir("recall");
 export function saveRecall(session: string, prompt: string, r: { ms: number; hits: Recall[] }) {
   try {
-    mkdirSync(RECALL_DIR, { recursive: true });
-    appendFileSync(join(RECALL_DIR, `${session.replace(/[^0-9a-f-]/gi, "")}.jsonl`),
+    mkdirSync(recallDir(), { recursive: true });
+    appendFileSync(join(recallDir(), `${session.replace(/[^0-9a-f-]/gi, "")}.jsonl`),
       JSON.stringify({ at: Date.now(), prompt: prompt.slice(0, 200), ms: r.ms, hits: r.hits.map((h) => ({ where: h.where, score: h.score, text: h.text.slice(0, 400) })) }) + "\n");
   } catch {}
 }
 export function loadRecall(session: string): { prompt: string; ms: number; hits: { where: string; score: number; text: string }[] }[] {
-  const f = join(RECALL_DIR, `${session.replace(/[^0-9a-f-]/gi, "")}.jsonl`);
+  const f = join(recallDir(), `${session.replace(/[^0-9a-f-]/gi, "")}.jsonl`);
   if (!existsSync(f)) return [];
   return readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 }

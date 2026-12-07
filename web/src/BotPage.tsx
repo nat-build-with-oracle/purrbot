@@ -44,6 +44,11 @@ export function BotPage({
   const st = botState(bot);
   const { ids } = useIdentities();
   const pinned = prefs.pinnedFolders.includes(botKey);
+  // Nothing made up for a bot this computer does not know (a typo in a link, an old link, sessions moved away): the page
+  // used to show "last Jan 1", "on another machine" and Awaken / New chat buttons that act on nothing. A folder with no
+  // sessions yet (a new bot) or a pinned one keeps its page.
+  if (sessions === null && !pinned) return <p className="grid flex-1 place-items-center text-[14px] text-soft">Loading bots…</p>;
+  if (sessions && !mine.length && !bot.live.length && !pinned && !botKey.startsWith("/")) return <NoSuchBot botKey={botKey} sessions={sessions} herdr={herdr} />;
   const ordered = (list: SessionInfo[]) =>
     [...list].sort(
       (a, b) =>
@@ -260,4 +265,61 @@ function MoveHere({ live }: { live: HerdrAgent[] }) {
       {state && state !== "moving" ? state : state === "moving" ? "Moving…" : `Move ${idle.length} from herdr`}
     </button>
   );
+}
+
+// a bot key that matches nothing here: say so, offer the closest names this computer does know, and the way on
+function NoSuchBot({ botKey, sessions, herdr }: { botKey: string; sessions: SessionInfo[]; herdr: HerdrAgent[] }) {
+  const want = (botKey.startsWith("oracle:") ? botKey.slice(7) : botKey).toLowerCase();
+  const near = [...botsFrom(sessions, herdr).values()]
+    .map((b) => ({ b, d: nameDistance(want, b.name.toLowerCase()) }))
+    .filter((x) => x.d <= Math.max(2, Math.floor(want.length / 3)))
+    .sort((x, y) => x.d - y.d || y.b.last - x.b.last)
+    .slice(0, 4);
+  const link = "rounded-full border border-line px-3 py-1.5 text-[13px] leading-4 font-semibold text-ink hover:border-ginger/50";
+  return (
+    <div className="grid flex-1 place-items-center p-8">
+      <div className="flex max-w-md flex-col items-center gap-3 text-center">
+        <h1 className="text-[18px] font-semibold text-ink">No bot called “{want}” here</h1>
+        <p className="text-[14px] text-soft">
+          This computer has no sessions, live pane or pinned folder for it. The link may have a typo, or its sessions were moved
+          to another machine.
+        </p>
+        {near.length > 0 && (
+          <p className="text-[14px] text-soft">
+            Did you mean{" "}
+            {near.map((x, i) => (
+              <span key={x.b.key}>
+                {i > 0 && ", "}
+                <a href={`#/bot/${encodeURIComponent(x.b.key)}`} className="font-semibold text-ginger hover:underline">
+                  {x.b.name}
+                </a>
+              </span>
+            ))}
+            ?
+          </p>
+        )}
+        <div className="mt-1 flex flex-wrap justify-center gap-2">
+          <a href="#/bots" className={link}>
+            All bots
+          </a>
+          <a href="#/new" className={link}>
+            New chat
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// how far apart two names are: 0 when one holds the other, else the edit distance (a mistyped link is a letter or two off)
+function nameDistance(a: string, b: string): number {
+  if (!a || !b) return Infinity;
+  if (a.includes(b) || b.includes(a)) return 0;
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
 }

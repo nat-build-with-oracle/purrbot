@@ -1,9 +1,10 @@
 // The sidebar's Bots mode: oracles and folders, each repo checkout with its worktrees hanging off a guide line,
 // their sessions under them, and the right-click menu for a whole group.
 import { useEffect, useRef } from "react";
+import { ChevronRight } from "lucide-react";
 import { useActions, useMenu } from "../ContextMenu";
 import { type HerdrAgent, type Prefs, type SessionInfo, moveFromHerdr } from "../api";
-import { type Group, byWorktree, checkoutLabel, worktreeOf } from "../bots";
+import { type Group, byWorktree, checkoutLabel, isScratchFolder, worktreeOf } from "../bots";
 import { BotAvatar } from "../identity";
 import { statusOf, titleOf } from "../lib";
 import { ArchiveButton, PinButton } from "../ui";
@@ -63,10 +64,16 @@ export function BotTree({
         <span className="shrink-0 text-[11px] text-faint tabular">{ago(s.lastModified)}</span>
       </a>
     ));
-  return (
-    <div className="text-[13px]">
-      {groups.map((g, gi) => {
-        const header = gi === 0 || groups[gi - 1].kind !== g.kind;
+  // demo and temp folders (purrbot's own demo bots, /tmp test runs) fold into one closed group at the end, as on the
+  // Bots page: they were a third of the Oracles list on m5 (demo-pane-oracle, hang-probe-two-oracle ..., 2026-12-07).
+  // A pinned one, a live one, the open one and anything a filter finds stay where they were.
+  const scratchOf = (g: Group) =>
+    isScratchFolder(g.folder) && !prefs.pinnedFolders.includes(g.key) && !g.sessions.some((s) => liveIds.has(s.sessionId) || s.sessionId === activeId);
+  const real = filter ? groups : groups.filter((g) => !scratchOf(g));
+  const scratch = filter ? [] : groups.filter(scratchOf);
+  const scratchOpen = open["::scratch"] ?? false;
+  const renderGroup = (g: Group, gi: number, list: Group[], quiet = false) => {
+        const header = !quiet && (gi === 0 || list[gi - 1].kind !== g.kind);
         const parts = byWorktree(g.sessions);
         const root = parts.find((p) => p.worktree === null);
         const trees = parts.filter((p) => p.worktree !== null);
@@ -179,7 +186,25 @@ export function BotTree({
             )}
           </div>
         );
-      })}
+  };
+  return (
+    <div className="text-[13px]">
+      {real.map((g, gi) => renderGroup(g, gi, real))}
+      {scratch.length > 0 && (
+        <>
+          <button
+            type="button"
+            onClick={() => setOpen({ ...open, "::scratch": !scratchOpen })}
+            aria-expanded={scratchOpen}
+            className="mt-4 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase hover:bg-raise hover:text-ink"
+          >
+            <ChevronRight size={12} className={`shrink-0 transition-transform ${scratchOpen ? "rotate-90" : ""}`} />
+            Tests and demos
+            <span className="font-normal tabular">{scratch.length}</span>
+          </button>
+          {scratchOpen && scratch.map((g, gi) => renderGroup(g, gi, scratch, true))}
+        </>
+      )}
     </div>
   );
 }

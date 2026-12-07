@@ -4,6 +4,7 @@ import { type ModelOption, type Permission } from "../api";
 import { shortPath } from "../util";
 import { Picker } from "../ui";
 import { AuthPicker } from "./AuthPicker";
+import { modelName } from "./statusFacts";
 import { type ComposerView } from "./composerTypes";
 
 const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
@@ -13,13 +14,18 @@ const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
 
 const ENGINE_LABEL: Record<string, string> = { "": "Engine: default", pool: "SDK pool", oneshot: "SDK one-shot", cli: "claude -p", omp: "omp" };
 
-export function ComposerClassic({ folder, folderEditable, onFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, onModel, args, onArgs, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, head, headNote, aside, machine, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
+export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, onModel, args, onArgs, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, head, headNote, aside, machine, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
   return (
     <div className="@container shrink-0 px-6 pb-5">
       <div className="mx-auto max-w-[760px] rounded-2xl border border-line bg-bg shadow-[0_6px_24px_-12px_rgb(0_0_0/0.18)] focus-within:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]">
         <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px] text-soft">
           <FolderOpen size={14} className="shrink-0" />
-          {folderEditable ? (
+          {folderEditable && onChangeFolder ? (
+            <button type="button" onClick={onChangeFolder} title={folder ? `${folder}: pick another folder` : "Pick the folder above"} className="group flex min-w-0 flex-1 items-center gap-2 text-left">
+              <span className={`min-w-0 truncate font-mono text-[12px] ${folder ? "text-ink" : "text-faint"}`}>{folder ? shortPath(folder) : "none yet: pick one above"}</span>
+              <span className="ml-auto shrink-0 text-faint group-hover:text-ink group-hover:underline">{folder ? "Change" : "New session folder"}</span>
+            </button>
+          ) : folderEditable ? (
             <input
               value={folder}
               onChange={(e) => onFolder(e.target.value)}
@@ -29,10 +35,12 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
             />
           ) : (
             <span className="truncate font-mono text-[12px]" title={folder}>
-              {shortPath(folder) || "~"}
+              {/* a session's folder is empty only until the session list has loaded (or for one the list misses): it is
+                  not the home folder, so it is never shown as "~" */}
+              {shortPath(folder) || <span className="font-sans text-faint">folder not known yet</span>}
             </span>
           )}
-          <span className="ml-auto shrink-0 text-faint">{folderEditable ? "New session folder" : "Session folder"}</span>
+          {!(folderEditable && onChangeFolder) && <span className="ml-auto shrink-0 text-faint">{folderEditable ? "New session folder" : "Session folder"}</span>}
         </div>
         {queued.length > 0 && (
           <div className="space-y-1 border-b border-line px-4 py-2 text-[12.5px]">
@@ -136,6 +144,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
           {onPermission ? (
             <Picker
               ariaLabel="Permissions"
+              labelClass="@max-md:hidden"
               title="What Claude Code may do without asking"
               icon={permission === "bypassPermissions" ? <ShieldOff size={13} className="text-danger" /> : <Lock size={13} />}
               width={300}
@@ -153,11 +162,12 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
               <Lock size={13} /> <span className="@max-2xl:hidden">Default permissions</span>
             </span>
           )}
-          {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} />}
+          {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} labelClass="@max-md:hidden" />}
           {engine !== undefined &&
             (onEngine ? (
               <Picker
                 ariaLabel="Engine"
+              labelClass="@max-md:hidden"
                 title="How this folder's turns run"
                 icon={<Workflow size={13} />}
                 width={330}
@@ -181,6 +191,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
             <Picker
               className="ml-auto"
               ariaLabel="Model"
+              labelClass="@max-md:hidden"
               title={model ? `Last answer: ${model}` : "Model"}
               icon={<Cpu size={13} />}
               width={320}
@@ -201,7 +212,9 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
               ]}
             />
           ) : (
-            <span className="ml-auto truncate tabular">{model ?? "Claude Code default model"}</span>
+            // no model picker: a pane holds the session (the status line under the box names its model), or nothing
+            // is known yet; "Claude Code default model" here read as a fact while the pane ran Opus 5.5 (2026-12-07)
+            <span className="ml-auto truncate tabular">{modelName(model) ?? ""}</span>
           )}
           {onArgs && (
             <button
@@ -248,8 +261,9 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
         </div>
       </div>
       {status}
-      <div className="mx-auto mt-2 flex max-w-[760px] items-center justify-center gap-3 text-[12px] text-faint">
-        <span className="@max-2xl:hidden">Claude Code · runs on this computer · Shift + Enter for a new line</span>
+      <div className="mx-auto mt-1.5 flex max-w-[760px] items-center justify-center gap-3 text-[12px] text-faint">
+        {/* a session has its status line above instead: the hint is for a new one */}
+        {!status && <span className="@max-2xl:hidden">Claude Code · runs on this computer · Shift + Enter for a new line</span>}
         {footer}
       </div>
     </div>

@@ -3,12 +3,12 @@ import { ChevronRight, Plus, Search, Star } from "lucide-react";
 import { LOOK, NEW_FRAME } from "./look";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { Cat } from "./cat";
-import { ago, shortPath } from "./util";
+import { ago, pathTail, shortPath } from "./util";
 import { type Bot, DOT, TONE, botState, botsFrom, needsYou, titleOf } from "./lib";
 import { PinButton, Section } from "./ui";
 import { SessionList } from "./SessionList";
 import { BotAvatar, useIdentity } from "./identity";
-import { botKeyOf } from "./bots";
+import { botKeyOf, isScratchFolder } from "./bots";
 import { useActions, useMenu } from "./ContextMenu";
 
 export function BotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onPin: () => void }) {
@@ -22,7 +22,7 @@ export function BotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onP
       <div className="flex items-start gap-3">
         <BotAvatar of={bot.key} size={40} live={bot.live.length > 0} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15.5px] font-semibold">{name ?? bot.name}</p>
+          <p className="line-clamp-2 text-[15.5px] leading-5 font-semibold break-words">{name ?? bot.name}</p>
           <p className={`flex items-center gap-1.5 text-[12.5px] font-medium ${TONE[st.tone]}`}>
             <span className={`size-1.5 rounded-full ${DOT[st.tone]}`} />
             {st.label}
@@ -30,8 +30,8 @@ export function BotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onP
         </div>
         <PinButton on={pinned} label="bot" onClick={onPin} />
       </div>
-      <p className="truncate font-mono text-[11.5px] text-faint">
-        {bot.worktrees ? `${shortPath(bot.folder)} · ${bot.worktrees} worktree${bot.worktrees === 1 ? "" : "s"}` : shortPath(bot.folder)}
+      <p className="truncate font-mono text-[11.5px] text-faint" title={bot.folder}>
+        {bot.worktrees ? `${pathTail(bot.folder)} · ${bot.worktrees} worktree${bot.worktrees === 1 ? "" : "s"}` : pathTail(bot.folder)}
       </p>
       <p className="text-[12.5px] text-soft tabular">
         {bot.sessions.length} session{bot.sessions.length === 1 ? "" : "s"} · {bot.live.length} live
@@ -57,9 +57,12 @@ function ClassicHome({
   const bots = useMemo(() => botsFrom(sessions ?? [], herdr), [sessions, herdr]);
   const pinned = new Set(prefs.pinnedFolders);
   const all = [...bots.values()];
-  const oracles = [...all.filter((b) => b.kind === "oracle" && pinned.has(b.key)), ...all.filter((b) => b.kind === "oracle" && !pinned.has(b.key))];
+  // test and demo folders (temp dirs, purrbot's demo bots) fold into their own section at the end, unless pinned or live
+  const scratch = (b: Bot) => isScratchFolder(b.folder) && !pinned.has(b.key) && !b.live.length;
+  const oracles = [...all.filter((b) => b.kind === "oracle" && pinned.has(b.key)), ...all.filter((b) => b.kind === "oracle" && !pinned.has(b.key) && !scratch(b))];
   const pinnedBots = all.filter((b) => b.kind === "folder" && pinned.has(b.key));
   const liveBots = all.filter((b) => b.kind === "folder" && b.live.length && !pinned.has(b.key));
+  const scratchBots = all.filter((b) => b.kind === "oracle" && scratch(b));
   const need = herdr.filter(needsYou).length;
   const siteLook = NEW_FRAME; // the b/c designs keep the heading and put "N needs you" in the line under it
   const list = useMemo(() => {
@@ -86,7 +89,7 @@ function ClassicHome({
             <p className="mt-3 text-[15px] text-soft tabular">
               {siteLook && need > 0 && sessions && <span className="font-medium text-ginger">{need} need{need === 1 ? "s" : ""} you · </span>}
               {sessions
-                ? `${herdr.length} live in herdr · ${oracles.length} oracles · ${bots.size - oracles.length} folders · ${sessions.length} sessions`
+                ? `${herdr.length} live in herdr · ${oracles.length} oracles · ${all.filter((b) => b.kind === "folder").length} folders · ${sessions.length} sessions`
                 : "Reading the sessions on this computer…"}
             </p>
           </div>
@@ -100,12 +103,18 @@ function ClassicHome({
               </a>
             </div>
           ) : (
-          <a
-            href="#/new"
-            className="flex items-center gap-2 rounded-full bg-ginger-fill px-5 py-2.5 text-[14.5px] font-semibold text-ginger-ink hover:bg-ginger-hover"
-          >
-            <Plus size={17} strokeWidth={2.4} /> New chat
-          </a>
+          // the Bots page makes bots too: New bot left the sidebar for the Bots row's "+" (nav.ts), so it is here as well
+          <div className="flex shrink-0 items-center gap-2">
+            <a href="#/newbot" className="flex items-center gap-2 rounded-full border border-line px-4 py-2.5 text-[14.5px] font-semibold text-ink hover:bg-raise">
+              <Plus size={17} strokeWidth={2.4} /> New bot
+            </a>
+            <a
+              href="#/new"
+              className="flex items-center gap-2 rounded-full bg-ginger-fill px-5 py-2.5 text-[14.5px] font-semibold text-ginger-ink hover:bg-ginger-hover"
+            >
+              <Plus size={17} strokeWidth={2.4} /> New chat
+            </a>
+          </div>
           )}
         </div>
 
@@ -129,6 +138,23 @@ function ClassicHome({
               <BotCard key={b.key} bot={b} pinned={false} onPin={() => onPin("pinnedFolders", b.key)} />
             ))}
           </Section>
+        )}
+
+        {scratchBots.length > 0 && (
+          <details className="group mt-12">
+            <summary className="flex cursor-pointer list-none items-baseline gap-3 [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-1.5 text-[13px] font-semibold text-soft group-hover:text-ink">
+                <ChevronRight size={14} className="self-center transition-transform group-open:rotate-90" />
+                Tests and demos <span className="tabular">{scratchBots.length}</span>
+              </span>
+              <span className="text-[12.5px] text-faint">oracles in temp folders and purrbot's demo bots, folded away</span>
+            </summary>
+            <div className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
+              {scratchBots.map((b) => (
+                <BotCard key={b.key} bot={b} pinned={false} onPin={() => onPin("pinnedFolders", b.key)} />
+              ))}
+            </div>
+          </details>
         )}
 
         <h3 className="mt-12 text-[13px] font-semibold text-soft">All sessions</h3>
@@ -315,8 +341,9 @@ const PILL = {
   rest: "bg-[#f0f0f5] text-[#5d6076] dark:bg-raise dark:text-soft",
 };
 const PILL_DOT = { need: "bg-[#965010] dark:bg-[#f0b35a]", work: "bg-[#6842d8] dark:bg-ginger", idle: "bg-[#198154] dark:bg-[#5fc48a]", rest: "border-[1.5px] border-[#9a9bad]" };
-const WORD = { need: "text-[#b7791f] dark:text-[#f0b35a]", work: "text-[#2f8a4c] dark:text-[#5fc48a]", idle: "text-soft", rest: "text-faint" };
-const BADGE = { need: "bg-[#f0b35a]", work: "bg-[#5fc48a]", idle: "bg-[#5fc48a]" };
+// the same colours as lib.ts TONE / DOT: working is the accent, green is live and idle (they were both green)
+const WORD = { need: "text-[#b7791f] dark:text-[#f0b35a]", work: "text-ginger", idle: "text-[#198154] dark:text-[#5fc48a]", rest: "text-faint" };
+const BADGE = { need: "bg-[#f0b35a]", work: "bg-ginger", idle: "bg-[#198154] dark:bg-[#5fc48a]" };
 
 export function Pill({ tone, label }: { tone: keyof typeof PILL; label: string }) {
   return (
@@ -353,12 +380,12 @@ export function SiteBotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean;
         <div className="flex items-center gap-3">
           <BotAvatar of={bot.key} size={40} />
           <div className="flex min-w-0 flex-1 flex-col items-start gap-[5px]">
-            <p className="max-w-full truncate text-[16px] leading-5 font-semibold">{name}</p>
+            <p className="line-clamp-2 max-w-full text-[16px] leading-5 font-semibold break-words">{name}</p>
             <Pill tone={st.tone} label={st.label} />
           </div>
           {star}
         </div>
-        <p className="truncate font-mono text-[11.5px] leading-[15px] text-soft">{shortPath(bot.folder)}</p>
+        <p className="truncate font-mono text-[11.5px] leading-[15px] text-soft" title={bot.folder}>{pathTail(bot.folder)}</p>
         <p className="text-[13px] leading-4 font-medium text-soft tabular">{stats}</p>
       </a>
     );
@@ -373,13 +400,13 @@ export function SiteBotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean;
           {st.tone !== "rest" && <span className={`absolute -right-[3px] -bottom-[3px] size-3 rounded-full border-2 border-card ${BADGE[st.tone]}`} />}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
-          <p className="truncate text-[15px] leading-[18px] font-medium">{name}</p>
+          <p className="line-clamp-2 text-[15px] leading-[18px] font-medium break-words">{name}</p>
           <p className={`truncate text-[13px] leading-4 ${WORD[st.tone]}`}>{st.label}</p>
         </div>
         {star}
       </div>
       <div className="flex flex-col gap-[5px]">
-        <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint">{shortPath(bot.folder)}</p>
+        <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint" title={bot.folder}>{pathTail(bot.folder)}</p>
         <p className="text-[13px] leading-4 text-mute tabular">{stats}</p>
       </div>
     </a>

@@ -4,9 +4,19 @@
 //    <repo>/.claude/worktrees/<slug> (Claude Code);
 //  - any other folder is a bot of its own.
 import type { SessionInfo } from "./api";
-import { baseName } from "./util";
+import { baseName } from "./paths";
 
 const ORACLE = /^[A-Za-z0-9._-]+-oracle$/; // sai-samorn-oracle counts too
+const HOST = /^[^.][^/]*\.[A-Za-z]{2,}$/; // github.com, gitlab.com: the folder ghq keeps owners in
+
+// The oracle folder a path belongs to: the first `<name>-oracle` segment that is not an owner right under a forge
+// folder. /opt/Code/github.com/nat-build-with-oracle/purrbot is a repo of the org nat-build-with-oracle, not an oracle:
+// the old rule made purrbot and every repo of four such orgs one bot, "Nat Build With Oracle" (2026-12-07). The same
+// rule is in server.ts (prefKeyOf) and the iOS app (API.swift, SessionInfo.bot).
+export function oracleSegment(cwd = ""): string | undefined {
+  const parts = cwd.split("/");
+  return parts.find((seg, i) => ORACLE.test(seg) && !(i > 0 && HOST.test(parts[i - 1])));
+}
 
 export type BotKey = { key: string; name: string; kind: "oracle" | "folder" };
 export type Place = { repo: string; worktree: string | null };
@@ -31,7 +41,7 @@ export function prettyOracle(seg: string) {
 }
 
 export function botKeyOf(cwd = ""): BotKey {
-  const seg = cwd.split("/").find((s) => ORACLE.test(s));
+  const seg = oracleSegment(cwd);
   if (seg) return { key: `oracle:${seg}`, name: prettyOracle(seg), kind: "oracle" };
   const { repo } = placeOf(cwd);
   return { key: repo, name: baseName(repo), kind: "folder" };
@@ -60,6 +70,10 @@ export function groupByBot(list: SessionInfo[]): Group[] {
 
 // The worktree a session ran in, for labels: "quiet-valley-49ed-…", or null at the repo root.
 export const worktreeOf = (cwd = "") => placeOf(cwd).worktree;
+
+// A folder made for a test or a demo: a temp dir, or purrbot's own demo bots. The Bots page folds these away; they
+// were a third of the Oracles grid on m5 (Demo Pane, Demo Quiet, hang probe ... beside the real oracles, 2026-12-07).
+export const isScratchFolder = (p = "") => /^(?:\/private)?\/tmp\/|^\/opt\/tmp\/|^\/var\/folders\/|\/\.purrbot-bots\/demo\//.test(p);
 
 // Sessions of one bot, grouped by worktree (repo root first), each group newest first.
 export function byWorktree(sessions: SessionInfo[]): { worktree: string | null; sessions: SessionInfo[] }[] {

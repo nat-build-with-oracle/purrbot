@@ -3,14 +3,10 @@ import { marked } from "marked";
 
 export const home = () => "";
 
-export function shortPath(p = "") {
-  return p.replace(/^\/Users\/[^/]+/, "~").replace(/^\/home\/[^/]+/, "~");
-}
+export { baseName, pathTail, shortPath } from "./paths";
 
-export function baseName(p = "") {
-  const parts = p.replace(/\/+$/, "").split("/");
-  return parts[parts.length - 1] || p || "~";
-}
+// "1 agent", "3 agents": counts read as words, never "1 agents"
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function ago(ms: number) {
   const s = Math.max(0, (Date.now() - ms) / 1000);

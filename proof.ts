@@ -51,17 +51,17 @@ export function turnProof(o: { engine: string; env: Record<string, string>; sess
 
 // every turn's proof, kept: ~/.config/purrbot/proof-log.jsonl (one line a turn, names only, never a value)
 import { appendFileSync, existsSync, readFileSync } from "fs";
-import { homedir } from "os";
 import { join } from "path";
-const LOG = join(homedir(), ".config", "purrbot", "proof-log.jsonl");
+import { dataDir } from "./datadir";
+const proofLog = () => dataDir("proof-log.jsonl");
 export function logProof(p: ReturnType<typeof turnProof> & { session: string; cwd: string }) {
   try {
-    appendFileSync(LOG, JSON.stringify({ at: Date.now(), ...p }) + "\n");
+    appendFileSync(proofLog(), JSON.stringify({ at: Date.now(), ...p }) + "\n");
   } catch {}
 }
 export function readProofs(limit = 200) {
-  if (!existsSync(LOG)) return [];
-  const lines = readFileSync(LOG, "utf8").trim().split("\n").filter(Boolean);
+  if (!existsSync(proofLog())) return [];
+  const lines = readFileSync(proofLog(), "utf8").trim().split("\n").filter(Boolean);
   return lines.slice(-limit).reverse().map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 }
 // the 4-way check (scripts/prove-engine.ts) run against this server: two engines x server env / one maw token

@@ -92,7 +92,17 @@ export function Sidebar({
       <nav className="space-y-0.5 px-3">
         {[...SIDEBAR_MAIN, ...SIDEBAR_REST].map((id) => {
           const n = NAV[id];
-          return <NavItem key={id} icon={<n.Icon size={17} />} label={n.label} active={isOn(id, page)} onClick={() => go(n.route)} />;
+          const a = n.add ? NAV[n.add] : null;
+          return (
+            <NavItem
+              key={id}
+              icon={<n.Icon size={17} />}
+              label={n.label}
+              active={isOn(id, page) || Boolean(n.add && isOn(n.add, page))}
+              onClick={() => go(n.route)}
+              add={a && n.add ? { label: a.label, onClick: () => go(a.route), active: isOn(n.add, page) } : undefined}
+            />
+          );
         })}
       </nav>
       <div className={`mt-2 flex items-center justify-between px-3 text-[12.5px] font-medium text-faint ${ws ? "hidden" : ""}`}>

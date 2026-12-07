@@ -16,12 +16,16 @@ struct SessionInfo: Decodable, Identifiable, Hashable {
         return t.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
     }
     /// the bot a session belongs to, by the web's rule (web/src/bots.ts botKeyOf): a folder with a `<name>-oracle`
-    /// segment belongs to that Oracle; a worktree joins its repo (<repo>/wt/<slug>, ~/.herdr/worktrees/<repo>/<slug>,
+    /// segment (not an owner right under github.com) belongs to that Oracle; a worktree joins its repo (<repo>/wt/<slug>, ~/.herdr/worktrees/<repo>/<slug>,
     /// <repo>/.claude/worktrees/<slug>); any other folder is a bot of its own
     var bot: String {
         let path = cwd ?? ""
         let parts = path.split(separator: "/").map(String.init)
-        if let oracle = parts.first(where: { $0.range(of: #"^[A-Za-z0-9._-]+-oracle$"#, options: .regularExpression) != nil }) { return oracle }
+        // an owner folder right under github.com (nat-build-with-oracle/purrbot) is an org, not an oracle
+        let isHost = { (s: String) in s.range(of: #"^[^.][^/]*\.[A-Za-z]{2,}$"#, options: .regularExpression) != nil }
+        if let i = parts.indices.first(where: { i in
+            parts[i].range(of: #"^[A-Za-z0-9._-]+-oracle$"#, options: .regularExpression) != nil && !(i > 0 && isHost(parts[i - 1]))
+        }) { return parts[i] }
         return repoOf(path).split(separator: "/").last.map(String.init) ?? "?"
     }
     var date: Date { Date(timeIntervalSince1970: lastModified / 1000) }

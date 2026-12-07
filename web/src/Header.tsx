@@ -12,6 +12,7 @@ export function ViewSwitch({ view, onChange, canTerminal }: { view: View; onChan
   return (
     <Segmented
       label="View"
+      labelClass="max-sm:sr-only"
       value={view}
       onChange={onChange}
       options={[
@@ -48,7 +49,7 @@ export function SessionHeading({
     return (
       <div className="min-w-0">
         <h1 className="truncate text-[15px] font-semibold">New chat</h1>
-        <p className="truncate text-[12px] text-faint">{cwd ? shortPath(cwd) : "Pick a folder below"}</p>
+        <p className="truncate text-[12px] text-faint">{cwd ? shortPath(cwd) : "Choose where it runs"}</p>
       </div>
     );
   const id = route.page === "session" ? route.id : "";

@@ -182,7 +182,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
   // corners: the HUD starts under them and carries the page title itself
   const bare = NEW_FRAME && LOOK !== "purple";
   const chip = (on: boolean) =>
-    `flex shrink-0 items-center gap-1.5 rounded-full border py-1.5 leading-4 font-semibold backdrop-blur-md transition-colors ${phone ? "px-2.5 text-[12.5px]" : "px-3 text-[13px]"} ${on ? "border-ink bg-ink text-bg" : "border-line bg-card/85 text-soft hover:text-ink"}`;
+    `flex shrink-0 items-center rounded-full border py-1.5 leading-4 font-semibold backdrop-blur-md transition-colors ${phone ? "gap-1 px-2 text-[12.5px]" : "gap-1.5 px-3 text-[13px]"} ${on ? "border-ink bg-ink text-bg" : "border-line bg-card/85 text-soft hover:text-ink"}`;
   const needText = c?.need ? { color: palette.dark ? palette.state.need : "#9a5f10" } : undefined;
   const iconBtn = "grid size-9 shrink-0 place-items-center rounded-full border border-line bg-card/85 text-soft backdrop-blur-md hover:text-ink disabled:opacity-40";
   const countOf = (f: Filter) => (!c ? 0 : f === "all" ? c.desks : f === "live" ? c.live : f === "work" ? c.work : c.need);
@@ -254,7 +254,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
           </div>
         </div>
       </div>
-      <div role="group" aria-label="Show" className={`pointer-events-auto -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]! ${phone ? "" : "flex-wrap"}`}>
+      <div role="group" aria-label="Show" className={`pointer-events-auto -mx-1 flex overflow-x-auto px-1 pb-1 [scrollbar-width:none]! ${phone ? "gap-1" : "flex-wrap gap-1.5"}`}>
         {FILTERS.map((f) => (
           <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={chip(filter === f.id)}>
             {f.id === "need" && <span className="size-2 rounded-full" style={{ background: palette.state.need }} />}

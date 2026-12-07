@@ -1,11 +1,12 @@
-// keep.ts's keeper, with herdr faked: run with `bun test keep.test.ts`. HOME points at a temp folder, so the real
-// ~/.config/purrbot/keep.json is never touched.
+// keep.ts's keeper, with herdr faked: run with `bun test keep.test.ts`. Its own PURRBOT_DATA_DIR (a temp folder), so
+// this machine's ~/.config/purrbot/keep.json is never touched. (It used to set HOME, which moved nothing: Bun's
+// os.homedir() ignores a HOME changed at run time, and every run emptied the real keep.json. See datadir.ts.)
 import { beforeEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "purr-keep-"));
+process.env.PURRBOT_DATA_DIR = mkdtempSync(join(tmpdir(), "purr-keep-"));
 const { keeperTick, readKeep, setKeep, engineFor, memberKey, sleepOf, quietOf } = await import("./keep");
 type Deps = Parameters<typeof keeperTick>[0];
 

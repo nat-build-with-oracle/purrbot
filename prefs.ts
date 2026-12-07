@@ -1,7 +1,7 @@
 // Pins (sessions and folders) and per-folder auth choice, kept in ~/.config/purrbot/prefs.json.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { dataDir } from "./datadir";
 
 export type Prefs = {
   pinnedSessions: string[];
@@ -16,12 +16,12 @@ export type Prefs = {
   perm?: Record<string, string>; // permission per folder: default | acceptEdits | bypassPermissions (hub turns use it too)
 };
 
-const FILE = process.env.PURRBOT_PREFS || join(homedir(), ".config", "purrbot", "prefs.json");
+const prefsFile = () => process.env.PURRBOT_PREFS || dataDir("prefs.json");
 const EMPTY: Prefs = { pinnedSessions: [], pinnedFolders: [], auth: {}, model: {}, args: {} };
 
 export function readPrefs(): Prefs {
   try {
-    return { ...EMPTY, ...JSON.parse(readFileSync(FILE, "utf8")) };
+    return { ...EMPTY, ...JSON.parse(readFileSync(prefsFile(), "utf8")) };
   } catch {
     return { ...EMPTY };
   }
@@ -34,10 +34,10 @@ export function writePrefs(input: unknown): Prefs {
   const sent = (input ?? {}) as Partial<Prefs>;
   const p = { ...saved, ...Object.fromEntries(Object.entries(sent).filter(([, v]) => v !== undefined)) } as Partial<Prefs>;
   try {
-    if (existsSync(FILE)) {
-      const dir = join(dirname(FILE), "backups", "prefs");
+    if (existsSync(prefsFile())) {
+      const dir = join(dirname(prefsFile()), "backups", "prefs");
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, `prefs-${new Date().toISOString().replace(/[:.]/g, "-")}.json`), readFileSync(FILE));
+      writeFileSync(join(dir, `prefs-${new Date().toISOString().replace(/[:.]/g, "-")}.json`), readFileSync(prefsFile()));
       const old = readdirSync(dir).filter((f) => f.startsWith("prefs-")).sort();
       for (const f of old.slice(0, Math.max(0, old.length - 30))) renameSync(join(dir, f), join(dir, `.old-${f}`)); // set aside, not deleted
     }
@@ -69,8 +69,8 @@ export function writePrefs(input: unknown): Prefs {
     perm: Object.fromEntries(Object.entries(map(p.perm)).filter(([, v]) => ["default", "acceptEdits", "bypassPermissions"].includes(v))),
     engine: Object.fromEntries(Object.entries(map(p.engine)).filter(([, v]) => ["pool", "oneshot", "cli", "omp"].includes(v))),
   };
-  if (!existsSync(dirname(FILE))) mkdirSync(dirname(FILE), { recursive: true });
-  writeFileSync(`${FILE}.tmp`, JSON.stringify(next, null, 2));
-  renameSync(`${FILE}.tmp`, FILE);
+  if (!existsSync(dirname(prefsFile()))) mkdirSync(dirname(prefsFile()), { recursive: true });
+  writeFileSync(`${prefsFile()}.tmp`, JSON.stringify(next, null, 2));
+  renameSync(`${prefsFile()}.tmp`, prefsFile());
   return next;
 }

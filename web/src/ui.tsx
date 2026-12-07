@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, Star } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type HerdrAgent } from "./api";
 
@@ -16,17 +16,34 @@ export function IconButton({ label, onClick, children }: { label: string; onClic
   );
 }
 
-export function NavItem({ icon, label, onClick, active = false }: { icon: React.ReactNode; label: string; onClick: () => void; active?: boolean }) {
-  return (
+export function NavItem({ icon, label, onClick, active = false, add }: { icon: React.ReactNode; label: string; onClick: () => void; active?: boolean; add?: { label: string; onClick: () => void; active?: boolean } }) {
+  const main = (
     <button
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-[14.5px] font-medium ${active ? "bg-raise text-ink" : "hover:bg-raise"}`}
+      className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-[14.5px] font-medium ${add ? "pr-10" : ""} ${active ? "bg-raise text-ink" : "hover:bg-raise"}`}
     >
       <span className={active ? "text-ginger" : "text-soft"}>{icon}</span>
       {label}
     </button>
+  );
+  if (!add) return main;
+  // the row's own "+" (Bots: New bot), a button beside the row's button, not inside it
+  return (
+    <div className="relative">
+      {main}
+      <button
+        type="button"
+        onClick={add.onClick}
+        aria-label={add.label}
+        title={add.label}
+        aria-current={add.active ? "page" : undefined}
+        className={`absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md ${add.active ? "bg-ginger-wash text-ginger" : "text-faint hover:bg-bg hover:text-ink"}`}
+      >
+        <Plus size={15} />
+      </button>
+    </div>
   );
 }
 
@@ -68,11 +85,11 @@ export function PinButton({ on, onClick, label }: { on: boolean; onClick: () => 
   );
 }
 
-export function Crumb({ href, label }: { href: string; label: string }) {
+export function Crumb({ href, label, className = "" }: { href: string; label: string; className?: string }) {
   return (
     <a
       href={href}
-      className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-soft hover:bg-side hover:text-ink"
+      className={`flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-soft hover:bg-side hover:text-ink ${className}`}
       title={`Back to ${label}`}
     >
       <ChevronRight size={14} className="rotate-180" />
@@ -120,12 +137,14 @@ export function Segmented<T extends string>({
   onChange,
   label,
   size = "md",
+  labelClass = "",
 }: {
   value: T;
   options: { value: T; label: string; icon?: React.ReactNode; disabled?: boolean }[];
   onChange: (v: T) => void;
   label: string;
   size?: "sm" | "md";
+  labelClass?: string; // e.g. "max-sm:sr-only": icons only on a phone, the words still read out
 }) {
   const pad = size === "sm" ? "h-6 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]";
   return (
@@ -143,7 +162,7 @@ export function Segmented<T extends string>({
           } disabled:opacity-40`}
         >
           {o.icon}
-          {o.label}
+          {labelClass ? <span className={labelClass}>{o.label}</span> : o.label}
         </button>
       ))}
     </div>
@@ -167,6 +186,7 @@ export function Picker({
   align,
   className = "",
   buttonClass,
+  labelClass = "",
   chevron = 12,
 }: {
   value: string;
@@ -183,6 +203,9 @@ export function Picker({
   align?: "left" | "right";
   className?: string;
   buttonClass?: string; // a look's own trigger style (the newer looks' composer), replacing the default
+  // e.g. "@max-md:hidden": in a narrow container the trigger shows its icon only. A label cut to "E…" or "D…" (the
+  // phone composer, 2026-12-07) says nothing; the icon and the open card still say what it is.
+  labelClass?: string;
   chevron?: number | false; // the chevron's size, or none
 }) {
   const [open, setOpen] = useState(false);
@@ -238,7 +261,7 @@ export function Picker({
         className={buttonClass ?? `flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-[12.5px] text-soft hover:bg-side ${open ? "bg-side text-ink" : ""}`}
       >
         {icon && <span className="shrink-0">{icon}</span>}
-        {label && <span className="min-w-0 truncate">{label}</span>}
+        {label && <span className={`min-w-0 truncate ${labelClass}`}>{label}</span>}
         {chevron !== false && <ChevronDown size={chevron} className={`shrink-0 text-faint transition-transform duration-150 ${open ? "rotate-180" : ""}`} />}
       </button>
       {open && (
@@ -302,8 +325,9 @@ export function useDismiss(box: React.RefObject<HTMLElement | null>, open: boole
   }, [open, close, box]);
 }
 
-// a button that asks once: the first click turns it into "<confirm>?" for 4 s, the second click runs it
-export function ConfirmButton({ onConfirm, confirm, className, armedClassName, title, children }: { onConfirm: () => void; confirm: string; className: string; armedClassName: string; title?: string; children: React.ReactNode }) {
+// a button that asks once: the first click turns it into "<confirm>?" for 4 s, the second click runs it.
+// stop: the click does not reach a clickable row around it (a workspace row switches on click).
+export function ConfirmButton({ onConfirm, confirm, className, armedClassName, title, ariaLabel, stop = false, children }: { onConfirm: () => void; confirm: string; className: string; armedClassName: string; title?: string; ariaLabel?: string; stop?: boolean; children: React.ReactNode }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -314,7 +338,12 @@ export function ConfirmButton({ onConfirm, confirm, className, armedClassName, t
     <button
       type="button"
       title={title}
-      onClick={() => (armed ? (setArmed(false), onConfirm()) : setArmed(true))}
+      aria-label={armed ? confirm : ariaLabel}
+      onClick={(e) => {
+        if (stop) e.stopPropagation();
+        if (armed) (setArmed(false), onConfirm());
+        else setArmed(true);
+      }}
       onBlur={() => setArmed(false)}
       className={armed ? armedClassName : className}
     >
@@ -323,14 +352,17 @@ export function ConfirmButton({ onConfirm, confirm, className, armedClassName, t
   );
 }
 
-// where a session or member stands: git branch (or "no git"), worktree (main or its name), herdr workspace
+// where a session or member stands: git branch (or "no git"), the worktree when it is not the main checkout, herdr
+// workspace. "wt main" beside "⎇ main" said the same thing twice on most rows, so the main checkout shows no chip.
+// nowrap: one line that gives way (chips truncate) instead of pushing the row wider than the page; the session
+// list's long worktree names did that, and the Bots page grew a sideways scrollbar (2026-12-07).
 export type Where = { git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null };
-export function WhereLine({ w, className = "" }: { w: Where; className?: string }) {
-  const chip = "rounded bg-side px-1.5 py-px";
+export function WhereLine({ w, className = "", nowrap = false }: { w: Where; className?: string; nowrap?: boolean }) {
+  const chip = `rounded bg-side px-1.5 py-px ${nowrap ? "min-w-0 truncate" : ""}`;
   return (
-    <span className={`inline-flex flex-wrap items-center gap-1 font-mono text-[11px] text-faint ${className}`}>
+    <span className={`inline-flex items-center gap-1 font-mono text-[11px] text-faint ${nowrap ? "min-w-0 overflow-hidden whitespace-nowrap" : "flex-wrap"} ${className}`}>
       <span className={chip} title="git branch">{w.git === false ? "no git" : `⎇ ${w.branch ?? "?"}`}</span>
-      {w.git !== false && <span className={chip} title="git worktree">wt {w.worktree ?? "main"}</span>}
+      {w.git !== false && w.worktree && <span className={chip} title="git worktree">wt {w.worktree}</span>}
       {w.ws && <span className={chip} title="herdr workspace">ws {w.ws}</span>}
     </span>
   );

@@ -56,7 +56,7 @@ export function LeadBadge() {
 export function liveState(live: HerdrAgent[], last: number): { tone: "need" | "work" | "idle" | "rest"; label: string } {
   if (live.some((a) => a.status === "blocked")) return { tone: "need", label: "needs you" };
   if (live.some((a) => a.status === "working")) return { tone: "work", label: "working" };
-  if (live.length) return { tone: "idle", label: "idle in herdr" };
+  if (live.length) return { tone: "idle", label: "live, idle" };
   return { tone: "rest", label: last ? `last ${ago(last)}` : "no sessions yet" };
 }
 

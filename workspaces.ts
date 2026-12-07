@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { dataDir } from "./datadir";
 import { memberKey, quietOf, sleepOf, type Sleep, type TeamMember } from "./keep";
 import { readTeams } from "./teams";
 
@@ -42,7 +43,7 @@ export type Workspace = {
   bots: WsBot[];
 };
 
-const DIR = join(homedir(), ".config", "purrbot", "workspaces");
+const wsDir = () => dataDir("workspaces");
 const SOUL_MAX = 2000; // OpenBot's limit for instructions; a soul longer than this is cut
 const slug = (s: string, fallback = "bot") =>
   s
@@ -60,12 +61,12 @@ function modelAlias(m?: string) {
 }
 
 export function listWorkspaces(): Pick<Workspace, "id" | "name" | "kind" | "source" | "importedAt">[] {
-  if (!existsSync(DIR)) return [];
-  return readdirSync(DIR)
+  if (!existsSync(wsDir())) return [];
+  return readdirSync(wsDir())
     .filter((f) => f.endsWith(".json"))
     .map((f) => {
       try {
-        const w = JSON.parse(readFileSync(join(DIR, f), "utf8")) as Workspace;
+        const w = JSON.parse(readFileSync(join(wsDir(), f), "utf8")) as Workspace;
         return { id: w.id, name: w.name, kind: w.kind, source: w.source, importedAt: w.importedAt, bots: w.bots.length } as never;
       } catch {
         return null as never;
@@ -75,7 +76,7 @@ export function listWorkspaces(): Pick<Workspace, "id" | "name" | "kind" | "sour
 }
 
 export function getWorkspace(id: string): Workspace | null {
-  const f = join(DIR, `${slug(id)}.json`);
+  const f = join(wsDir(), `${slug(id)}.json`);
   if (!existsSync(f)) return null;
   const ws = JSON.parse(readFileSync(f, "utf8")) as Workspace;
   // a workspace made by hand has no charter to name its herdr session: it is the workspace's own id ("viral"),
@@ -86,7 +87,7 @@ export function getWorkspace(id: string): Workspace | null {
 }
 
 export function deleteWorkspace(id: string) {
-  rmSync(join(DIR, `${slug(id)}.json`), { force: true });
+  rmSync(join(wsDir(), `${slug(id)}.json`), { force: true });
 }
 
 function fromFleet(path: string): Omit<Workspace, "id" | "name" | "importedAt"> {
@@ -202,9 +203,9 @@ export function importWorkspace(req: { type: "fleet" | "charter" | "openbot"; pa
         const md = join(b.cwd, "CLAUDE.md");
         if (b.soul && !existsSync(md)) writeFileSync(md, `<!-- written by purrbot from ${path.replace(homedir(), "~")} (${ws.name}); edit freely, purrbot never overwrites it -->\n\n${b.soul}\n`);
       }
-    mkdirSync(DIR, { recursive: true });
-    writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
-    renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
+    mkdirSync(wsDir(), { recursive: true });
+    writeFileSync(join(wsDir(), `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
+    renameSync(join(wsDir(), `${ws.id}.json.tmp`), join(wsDir(), `${ws.id}.json`));
   }
   return ws;
 }
@@ -214,7 +215,7 @@ export const sessionTag = (ws: string, bot: string) => `purrbot:${ws}:${bot}`;
 // Reset purrbot's own state. Files move to ~/.config/purrbot/backups/<time>/ (nothing is deleted).
 // Never touched: Claude Code's sessions (~/.claude/projects), bot folders, oracle repos, .purrbot/ in repos.
 export function resetPurrbot(what: { workspaces?: boolean; prefs?: boolean; uploads?: boolean }) {
-  const root = join(homedir(), ".config", "purrbot");
+  const root = dataDir();
   const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
   const backup = join(root, "backups", stamp);
   const moved: string[] = [];
@@ -254,8 +255,8 @@ export function updateBot(wsId: string, botId: string, patch: Partial<Pick<WsBot
     bot.aliases = uniq.length ? uniq.map((a) => a.slice(0, 60)) : undefined;
   }
   if (bot.cwd) bot.cwd = bot.cwd.replace(/^~/, homedir());
-  writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
-  renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
+  writeFileSync(join(wsDir(), `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
+  renameSync(join(wsDir(), `${ws.id}.json.tmp`), join(wsDir(), `${ws.id}.json`));
   return bot;
 }
 
@@ -299,8 +300,8 @@ export function createBot(req: NewBot) {
   };
   if (ws) {
     ws.bots.push(bot);
-    writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
-    renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
+    writeFileSync(join(wsDir(), `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
+    renameSync(join(wsDir(), `${ws.id}.json.tmp`), join(wsDir(), `${ws.id}.json`));
   }
   const seg = cwd.split("/").reverse().find((x) => x.endsWith("-oracle"));
   return { bot, workspace: ws?.id ?? "local", folder: cwd, key: seg ? `oracle:${seg}` : cwd };
@@ -354,11 +355,11 @@ export function createWorkspace(nameIn: string) {
   if (!name) throw new Error("a workspace needs a name");
   let id = slug(name, "");
   if (!id || !/^[a-z0-9]/.test(id)) id = `ws-${Date.now().toString(36)}`;
-  while (existsSync(join(DIR, `${id}.json`))) id = `${id}-2`;
+  while (existsSync(join(wsDir(), `${id}.json`))) id = `${id}-2`;
   const ws: Workspace = { id, name, kind: "team", source: { type: "manual", path: "" }, importedAt: new Date().toISOString(), teams: [{ name }], bots: [] };
-  mkdirSync(DIR, { recursive: true });
-  writeFileSync(join(DIR, `${id}.json.tmp`), JSON.stringify(ws, null, 2));
-  renameSync(join(DIR, `${id}.json.tmp`), join(DIR, `${id}.json`));
+  mkdirSync(wsDir(), { recursive: true });
+  writeFileSync(join(wsDir(), `${id}.json.tmp`), JSON.stringify(ws, null, 2));
+  renameSync(join(wsDir(), `${id}.json.tmp`), join(wsDir(), `${id}.json`));
   return ws;
 }
 
@@ -404,7 +405,7 @@ export function addExistingBot(wsId: string, req: { cwd: string; name?: string; 
   const pretty = (req.name ?? "").trim() || base.replace(/-oracle$/, "").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) + (base.endsWith("-oracle") ? " Oracle" : "");
   const bot: WsBot = { id, name: pretty, title: req.title?.trim() || undefined, soul: req.soul?.trim() || undefined, model: req.model?.trim() || undefined, token: req.token?.trim() || undefined, cwd, team: ws.teams[0]?.name };
   ws.bots.push(bot);
-  writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
-  renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
+  writeFileSync(join(wsDir(), `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
+  renameSync(join(wsDir(), `${ws.id}.json.tmp`), join(wsDir(), `${ws.id}.json`));
   return bot;
 }

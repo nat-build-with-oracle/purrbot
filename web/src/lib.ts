@@ -2,7 +2,7 @@ import { type HerdrAgent, type SessionInfo } from "./api";
 import { ago, baseName } from "./util";
 import { type Group, botKeyOf, groupByBot, prettyOracle } from "./bots";
 
-export type Route = { page: "home" } | { page: "bots" } | { page: "session"; id: string } | { page: "new"; cwd: string; auth?: string; bot?: string } | { page: "bot"; key: string } | { page: "wbot"; bot: string } | { page: "workspaces" } | { page: "team" } | { page: "herdr" } | { page: "rooms"; room?: string } | { page: "tasks" } | { page: "chats" } | { page: "pair" } | { page: "data" } | { page: "settings" } | { page: "proof" } | { page: "newbot" } | { page: "office"; demo?: number } | { page: "awaken"; name: string; folder?: string; all?: boolean; at?: number };
+export type Route = { page: "home" } | { page: "bots" } | { page: "session"; id: string } | { page: "new"; cwd: string; auth?: string; bot?: string } | { page: "bot"; key: string } | { page: "wbot"; bot: string } | { page: "workspaces" } | { page: "team" } | { page: "herdr" } | { page: "rooms"; room?: string } | { page: "tasks" } | { page: "chats" } | { page: "pair" } | { page: "data" } | { page: "settings" } | { page: "proof" } | { page: "plugins" } | { page: "newbot" } | { page: "office"; demo?: number } | { page: "awaken"; name: string; folder?: string; all?: boolean; at?: number };
 
 export type View = "chat" | "terminal";
 
@@ -47,26 +47,29 @@ export const needsYou = (a: HerdrAgent) => a.status === "blocked";
 export function botState(b: Bot): { label: string; tone: "need" | "work" | "idle" | "rest" } {
   if (b.live.some(needsYou)) return { label: "needs you", tone: "need" };
   if (b.live.some((a) => a.status === "working")) return { label: "working", tone: "work" };
-  if (b.live.length) return { label: "idle in herdr", tone: "idle" };
-  return { label: `last ${ago(b.last)}`, tone: "rest" };
+  if (b.live.length) return { label: "live, idle", tone: "idle" };
+  return { label: b.last ? `last ${ago(b.last)}` : "no sessions yet", tone: "rest" };
 }
 
+// One colour per state on every page, the Office's (office/model.ts, mobile/tone.ts): amber needs you, the look's
+// accent is working, green is live and idle, grey is not live. The Bots page had green for working and the sidebar
+// yellow, so one bot read "working" in green here and "live, idle" in green in the Office (2026-12-07).
 export const TONE = {
-  need: "text-ginger",
-  work: "text-[#2f8a4c] dark:text-[#8fd3a0]",
-  idle: "text-soft",
+  need: "text-[#8a5a12] dark:text-[#f0c36d]",
+  work: "text-ginger",
+  idle: "text-[#198154] dark:text-[#6fd39b]",
   rest: "text-faint",
 };
 
-export const DOT = { need: "bg-ginger-fill", work: "bg-[#4cae6a]", idle: "bg-soft", rest: "bg-line" };
+export const DOT = { need: "bg-[#b7791f] dark:bg-[#e0a43a]", work: "bg-ginger", idle: "bg-[#198154] dark:bg-[#4cc184]", rest: "bg-line" };
 
 // Bots mode, drawn like the herdr sidebar: a status ring and the repo, its branch underneath,
 // worktrees hanging off it on tree lines. A row opens its sessions; the name of a repo opens the bot page.
 export function statusOf(sessions: SessionInfo[], herdr: HerdrAgent[]) {
   const live = herdr.filter((a) => sessions.some((s) => s.sessionId === a.sessionId));
-  if (live.some((a) => a.status === "blocked")) return { glyph: "●", cls: "text-ginger-fill", label: "needs you" };
-  if (live.some((a) => a.status === "working")) return { glyph: "◐", cls: "text-[#d9a400]", label: "working" };
-  if (live.length) return { glyph: "○", cls: "text-[#4cae6a]", label: "idle in herdr" };
+  if (live.some((a) => a.status === "blocked")) return { glyph: "●", cls: "text-[#b7791f] dark:text-[#e0a43a]", label: "needs you" };
+  if (live.some((a) => a.status === "working")) return { glyph: "◐", cls: "text-ginger", label: "working" };
+  if (live.length) return { glyph: "○", cls: "text-[#198154] dark:text-[#4cc184]", label: "live, idle" };
   return { glyph: "○", cls: "text-faint", label: "not running" };
 }
 

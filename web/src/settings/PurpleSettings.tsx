@@ -5,6 +5,7 @@ import { type Look, LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "../look";
 import { shortPath } from "../util";
 import { SettingsTabs, SelectBox, pBox, PCard, PRow, PMore, pBtn, pLink, PSeg, PCheck } from "./parts";
 import { HiddenSessions } from "./HiddenSessions";
+import { PluginList } from "./Plugins";
 import { type SettingsState } from "./useSettings";
 
 export function PurpleSettings({ s }: { s: SettingsState }) {
@@ -130,6 +131,11 @@ export function PurpleSettings({ s }: { s: SettingsState }) {
                   {siteLinks("rounded-full border border-[#dcddeb] px-3 py-1 text-[12.5px] hover:border-ginger/40 dark:border-line")}
                 </PRow>
               )}
+            </PCard>
+            <PCard title="Plugins" aside="on and off at once">
+              <div className="border-t border-select">
+                <PluginList />
+              </div>
             </PCard>
             <PCard title="More">
               <PMore

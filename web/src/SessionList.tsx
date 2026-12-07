@@ -36,7 +36,7 @@ export function SessionList({
                 <span className="block truncate text-[15px] font-medium">{titleOf(s)}</span>
                 <span className="flex min-w-0 items-center gap-2 text-[12.5px] text-faint">
                   <span className="truncate">{botKeyOf(s.cwd).kind === "oracle" ? botKeyOf(s.cwd).name : shortPath(s.cwd)}</span>
-                  <WhereLine className="shrink-0" w={{ ...(where[s.cwd ?? ""] ?? {}), ...(s.gitBranch && s.gitBranch !== "HEAD" ? { branch: s.gitBranch } : {}), ws: a?.workspace }} />
+                  <WhereLine nowrap w={{ ...(where[s.cwd ?? ""] ?? {}), ...(s.gitBranch && s.gitBranch !== "HEAD" ? { branch: s.gitBranch } : {}), ws: a?.workspace }} />
                 </span>
               </span>
               {a && <HerdrBadge agent={a} />}

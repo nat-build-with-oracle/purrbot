@@ -6,6 +6,7 @@ import { CheckReport } from "./CheckReport";
 import { shortPath } from "../util";
 import { BRAND, NEW_FRAME } from "../look";
 import { useWorkspace } from "./context";
+import { ConfirmButton } from "../ui";
 import { NewWorkspaceButton, ResetPanel } from "./WorkspaceControls";
 import { SiteWorkspacesPage, type TeamChoice } from "./SiteWorkspacesPage";
 
@@ -164,20 +165,23 @@ export function WorkspacesPage() {
                   <span className="shrink-0 text-[13px] font-medium text-soft opacity-0 transition-opacity group-hover:opacity-100">Switch →</span>
                 )}
                 {w.kind !== "local" && (
-                  <button
-                    type="button"
-                    aria-label={`Delete ${w.name}`}
+                  // one click arms it, the second deletes: a lone trash icon beside every row deleted on the first
+                  // click, a slip of the mouse away from losing a workspace (2026-12-07)
+                  <ConfirmButton
+                    stop
+                    ariaLabel={`Delete ${w.name}`}
                     title="Delete this workspace (its sessions stay on disk)"
-                    onClick={async (e) => {
-                      e.stopPropagation();
+                    confirm="Delete?"
+                    onConfirm={async () => {
                       await deleteWorkspace(w.id);
                       if (current) switchTo("local");
                       reload();
                     }}
                     className={`grid size-8 shrink-0 place-items-center rounded-md ${current ? "text-bg/70 hover:bg-bg/15 hover:text-bg" : "text-faint hover:bg-raise hover:text-danger"}`}
+                    armedClassName="shrink-0 rounded-md bg-danger px-2.5 py-1 text-[12.5px] font-semibold text-white"
                   >
                     <Trash2 size={14} />
-                  </button>
+                  </ConfirmButton>
                 )}
               </div>
             );
