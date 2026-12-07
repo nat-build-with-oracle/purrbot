@@ -47,6 +47,10 @@ ssh -p 2222 nat@<host>                       # fallback while the box's own tail
 - purrbot is served with `tailscale serve --https=4748` (the fleet's purrbot port) from inside the box. purrbot
   trusts requests whose `Tailscale-User-Login` is the login that owns this machine; anyone else pairs. Nothing else
   can reach it: the server listens on the box's loopback only.
+- The box logs in as the tailnet's owner, so trust goes both ways, as with agent-os: the owner's machines use the box's
+  purrbot without pairing, and every other purrbot on the tailnet trusts the box (and any agent in it) as the owner.
+  To make it a lesser machine, give it a tag in the tailnet policy and log it in with that tag (not tried here). Then
+  there is no owner's login on it, so every purrbot, its own included, asks for pairing.
 - Settings given at the first `tailscale up`: `--accept-dns=false` (Docker's DNS already resolves tailnet names) and
   `--netfilter-mode=off` (tailscaled's rule that drops tailnet addresses arriving on another interface would drop the
   fallback ssh, which comes in on `eth0` from a tailnet address). Change them later with `tailscale set` in the box.
@@ -93,8 +97,15 @@ Tailnet version, the same day:
 | tailscaled | 1.106.4 in the box, `tailscale0` up; prefs after `up`: hostname `agentbox`, accept-dns off, netfilter off, operator `nat` |
 | routing | `ip rule`: `5200 from <eth0 address> lookup main` ahead of tailscale's 5210-5270; the fallback ssh still answers |
 | restart loop | `pkill -f "bun server.ts"`: purrbot is back under a new pid and `/api/working` answers (before this change, a loop under `set -e` ended at the first failed exit) |
+| login | the link was opened once; the box is the machine `agentbox`, owned by the tailnet's owner. m5 reaches it directly, not through a relay (`tailscale ping`: 1 ms) |
+| purrbot over HTTPS | `tailscale serve status` in the box: `https://agentbox.<tailnet>:4748 (tailnet only)`, proxy to `127.0.0.1:4747`. From m5, `/api/working` is 200. `/api/pair` is behind the gate, yet answers m5 without pairing, and its link starts `https://agentbox.<tailnet>:4748/?pair=`. `http://agentbox.<tailnet>:4747` does not connect |
+| ssh | `ssh nat@agentbox.<tailnet>` arrives on `tailscale0`; `ssh-keyscan` shows the host key made on the first deploy (same SHA256). The fallback through the host's port 2222 arrives on `eth0` and still answers while the box's tailscale is `Running` |
+| herdr | `herdr --machine white-agentbox` (its target is the ssh alias `agentbox`) answers through the box's own tailnet name |
+| outgoing | from the box, `https://m5.<tailnet>:4748/api/working` is 200 with no pairing: m5's purrbot trusts the box as the owner |
+| Connect | m5's purrbot lists `agentbox` in `/api/peers` (`state: ok`), so the app's Connect offers it |
 
-On m5, `agentbox` is an ssh alias (white's tailnet name, port 2222, the m5 key) in `~/.ssh/config`.
+On m5, `~/.ssh/config` has `agentbox` (the box's own tailnet name, port 22) and `agentbox-white` (white's tailnet name,
+port 2222, the fallback), both with the m5 key and `HostKeyAlias agentbox`, so one `known_hosts` line covers both.
 
 Traps met on the way:
 
