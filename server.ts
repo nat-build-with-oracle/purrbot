@@ -18,6 +18,7 @@ import type { Server } from "bun";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { listWithoutProbes } from "./probe-sessions";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
@@ -197,13 +198,17 @@ export function lastModel(cwd: string, sessionId: string): string | null {
   return lastIn(text.slice(-200_000)) ?? (text.length > 200_000 ? lastIn(text) : null);
 }
 
+const probeState = { rowsPerChat: 1 }; // rows it took to reach a full page of real chats last time (probe-sessions.ts)
 async function sessions(url: URL) {
   return traced("sessions()", {}, () => sessionsInner(url));
 }
 async function sessionsInner(url: URL) {
   const dir = url.searchParams.get("dir") || undefined;
   const limit = Number(url.searchParams.get("limit") ?? 50);
-  const list = await traced("sdk.listSessions()", { dir: dir ?? "(all)", limit }, () => listSessions({ dir: dir ? expandDir(dir) : undefined, limit }));
+  // a folder's own list is as asked; the list across all folders leaves out the automated probe sessions (probe-sessions.ts)
+  const list = dir
+    ? await traced("sdk.listSessions()", { dir, limit }, () => listSessions({ dir: expandDir(dir), limit }))
+    : await traced("sdk.listSessions()", { dir: "(all)", limit }, () => listWithoutProbes(limit, (n) => listSessions({ limit: n }), probeState));
   // omp sessions live in their own store; merged in by time, marked engine: "omp"
   const omp = traced("omp.listSessions()", { dir: dir ?? "(all)" }, () => listOmpSessions(dir ? expandDir(dir) : undefined, limit));
   return json([...list, ...omp].sort((a, b) => b.lastModified - a.lastModified).slice(0, limit));
