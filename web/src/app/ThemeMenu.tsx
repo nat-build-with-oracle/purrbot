@@ -1,6 +1,13 @@
-// The Theme menu (Nat 2026-12-07: "can change theme easy around this?"): light or dark, and every look, one click from
-// the top bar (or the Claude look's sidebar). Picking a look reloads the page, like Settings > Look.
-import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+// The Theme menu (Nat 2026-12-07: "can change theme easy around this?"): light or dark, and every look, one click away.
+// Picking a look reloads the page, like Settings > Look.
+//
+// LookButton is the ONE way in, the same pill in the same place in every look (Nat 2026-12-07, /ux-navbar: "theme สีม่วง
+// มันมี switch theme ได้ แต่พอ switch theme ไป theme อื่น มัน switch กลับมาไม่ได้ ... Navbar มัน switching menu มันไม่เหมือนกัน").
+// Before, Purple had a Theme pill (hidden on phones), Classic a sun/moon icon, and the Claude and Oracle looks only a
+// palette icon in the sidebar footer, gone with the sidebar closed: a look you could enter but not leave. Now the
+// top-right corner of every page holds this pill: the top bar's last item, a floating corner on the pages that have
+// no top bar (Claude and Oracle looks), and the phone's own Today / Chats header.
+import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Check, Moon, Sun } from "lucide-react";
 import { LOOK, LOOKS, setLook } from "../look";
 
@@ -69,5 +76,33 @@ export function ThemeMenu({ dark, setDark, children, label, className, align = "
         </div>
       )}
     </div>
+  );
+}
+
+type Theme = { dark: boolean; setDark: Dispatch<SetStateAction<boolean>> };
+const ThemeCtx = createContext<Theme | null>(null);
+export const ThemeProvider = ThemeCtx.Provider;
+
+// the swatch of the look in use + "Theme" (on a phone, or with `compact`, the swatch alone, same round button)
+export function LookButton({ compact = false }: { compact?: boolean }) {
+  const t = useContext(ThemeCtx);
+  if (!t) return null;
+  const look = LOOKS.find((l) => l.id === LOOK) ?? LOOKS[0];
+  return (
+    <ThemeMenu
+      dark={t.dark}
+      setDark={t.setDark}
+      label={`Theme: ${look.name}, ${t.dark ? "dark" : "light"}. Change the look, or light and dark`}
+      className={`flex h-9 shrink-0 items-center gap-2 rounded-full border border-line bg-card text-[13.5px] leading-4 font-semibold text-ink hover:bg-raise ${
+        compact ? "w-9 justify-center" : "pr-3.5 pl-3 max-sm:w-9 max-sm:justify-center max-sm:px-0"
+      }`}
+    >
+      <span data-look-button={look.id} className="flex shrink-0 overflow-hidden rounded-full border border-line">
+        {look.swatch.map((c) => (
+          <span key={c} className="size-[9px]" style={{ background: c }} />
+        ))}
+      </span>
+      <span className={compact ? "sr-only" : "max-sm:sr-only"}>Theme</span>
+    </ThemeMenu>
   );
 }

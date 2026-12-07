@@ -1,13 +1,14 @@
-// App's top bar: the sidebar button, the bar title, and the view switch, bell, theme and debug buttons, per look.
+// App's top bar: the sidebar button, the bar title, and the view switch, bell and debug buttons, per look; the Theme pill
+// is the last item in every look.
 import { type Dispatch, type SetStateAction } from "react";
-import { Bug, ChevronLeft, Info as InfoIcon, Moon, PanelLeft, Sun } from "lucide-react";
+import { Bug, ChevronLeft, Info as InfoIcon, PanelLeft } from "lucide-react";
 import { LOOK, NEW_FRAME } from "../look";
 import { type Route, type View } from "../lib";
 import { IconButton } from "../ui";
 import { ClaudeViewSwitch, PanelButton, ViewSwitch } from "../Header";
 import { NotificationBell, type Note } from "../Notifications";
 import { BarTitle } from "./BarTitle";
-import { ThemeMenu } from "./ThemeMenu";
+import { LookButton } from "./ThemeMenu";
 
 type Props = Omit<Parameters<typeof BarTitle>[0], "route"> & {
   route: Route;
@@ -19,13 +20,11 @@ type Props = Omit<Parameters<typeof BarTitle>[0], "route"> & {
   waiting: string[];
   notes: Note[];
   setNotes: (n: Note[]) => void;
-  dark: boolean;
-  setDark: Dispatch<SetStateAction<boolean>>;
   debugOpen: boolean;
   setDebugOpen: Dispatch<SetStateAction<boolean>>;
 };
 
-export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen, waiting, notes, setNotes, dark, setDark, debugOpen, setDebugOpen, ...title }: Props) {
+export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen, waiting, notes, setNotes, debugOpen, setDebugOpen, ...title }: Props) {
   const siteLook = NEW_FRAME;
   const { purpleSession } = title;
   // a chat on a phone: a back arrow to Chats instead of the sidebar button (the tab bar's More opens the sidebar)
@@ -67,21 +66,16 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
         {(route.page === "session" || route.page === "new") && !siteLook && <ViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}
         {(!siteLook || (LOOK === "purple" && (waiting.length > 0 || notes.some((n) => !n.read)))) && <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />}
         {LOOK === "purple" && (
-          <>
-            <ThemeMenu dark={dark} setDark={setDark} label="Theme: light or dark, and the look" className="flex shrink-0 items-center gap-2 rounded-full bg-[#e7e1fa] px-[15px] py-[9px] text-[14px] leading-[18px] font-semibold hover:bg-[#ddd5f8] max-sm:hidden dark:bg-select dark:hover:bg-raise">
-              <span className="size-[11px] shrink-0 rounded-full bg-ginger" /> Theme
-            </ThemeMenu>
-            <button
-              type="button"
-              aria-pressed={debugOpen}
-              aria-label="Debug: what happens behind the page"
-              title="Debug: what happens behind the page"
-              onClick={() => setDebugOpen(!debugOpen)}
-              className={`-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg hover:bg-select ${debugOpen ? "bg-select text-ginger" : "text-soft hover:text-ink"}`}
-            >
-              <InfoIcon size={20} strokeWidth={1.8} />
-            </button>
-          </>
+          <button
+            type="button"
+            aria-pressed={debugOpen}
+            aria-label="Debug: what happens behind the page"
+            title="Debug: what happens behind the page"
+            onClick={() => setDebugOpen(!debugOpen)}
+            className={`grid size-8 shrink-0 place-items-center rounded-lg hover:bg-select ${debugOpen ? "bg-select text-ginger" : "text-soft hover:text-ink"}`}
+          >
+            <InfoIcon size={20} strokeWidth={1.8} />
+          </button>
         )}
         {!siteLook && (
         <button
@@ -89,15 +83,10 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
           aria-pressed={debugOpen}
           title="Debug: what happens behind the page"
           onClick={() => setDebugOpen(!debugOpen)}
-          className={`grid size-9 place-items-center rounded-lg hover:bg-side ${debugOpen ? "bg-ginger-wash text-ginger" : "text-soft hover:text-ink"}`}
+          className={`grid size-9 place-items-center rounded-lg hover:bg-side max-sm:hidden ${debugOpen ? "bg-ginger-wash text-ginger" : "text-soft hover:text-ink"}`}
         >
           <Bug size={17} />
         </button>
-        )}
-        {LOOK !== "claude" && LOOK !== "purple" && (
-        <ThemeMenu dark={dark} setDark={setDark} label="Theme: light or dark, and the look" className="grid size-9 place-items-center rounded-lg text-soft hover:bg-side hover:text-ink">
-          {dark ? <Sun size={17} /> : <Moon size={17} />}
-        </ThemeMenu>
         )}
         {LOOK === "claude" && (route.page === "session" || route.page === "new") && (
           <>
@@ -105,6 +94,8 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
             <PanelButton open={debugOpen} onClick={() => setDebugOpen(!debugOpen)} />
           </>
         )}
+        {/* the Theme pill: last, in the corner, the same in every look (app/ThemeMenu.tsx) */}
+        <LookButton />
       </div>
       </div>
     </header>
