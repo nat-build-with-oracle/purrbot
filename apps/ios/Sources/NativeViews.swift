@@ -39,23 +39,46 @@ struct MainTabs: View {
     }
 }
 
-// iPad: bots | sessions | chat, side by side
+// iPad: bots | sessions | chat side by side in landscape. Portrait has no room for three columns: iPadOS folds the
+// bot list away there, also with .balanced (checked 2026-12-07 on iPad mini and iPad Pro 13). So portrait gets two
+// columns, the bot list beside that bot's sessions, and a session opens its chat in place (the iPhone's SessionsView).
 struct SplitBots: View {
     @ObservedObject var model: PurrModel; let client: PurrClient
     @Binding var showAdd: Bool
-    @State private var bot: String?
+    // the bot to open on, like PurrbotTab: a launch argument for tests and screenshots (-PurrbotBot neo-oracle)
+    @State private var bot: String? = UserDefaults.standard.string(forKey: "PurrbotBot")
     @State private var pick: String?     // a session id, or "new" for a new session in this bot's folder
-    // all three columns where they fit (landscape). In portrait iPadOS still opens with the bot list folded away
-    // (checked 2026-12-07 on iPad mini and iPad Pro 13, also with .balanced): the sidebar button shows it.
     @State private var columns: NavigationSplitViewVisibility = .all
     var group: BotGroup? { model.bots.first { $0.name == bot } }
     var body: some View {
+        GeometryReader { geo in
+            if geo.size.width > geo.size.height { threeColumns } else { twoColumns }
+        }
+        .onChange(of: bot) { pick = nil }
+    }
+    var botList: some View {
+        List(model.bots, selection: $bot) { b in
+            BotRow(model: model, client: client, bot: b).tag(b.name)
+        }
+        .navigationTitle("Bots").refreshable { await model.load(client) }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showAdd = true } label: { Image(systemName: "qrcode.viewfinder") } } }
+    }
+    // portrait: the bot list stays beside the sessions (.balanced shares the width instead of laying the list over them)
+    var twoColumns: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            List(model.bots, selection: $bot) { b in
-                BotRow(model: model, client: client, bot: b).tag(b.name)
+            botList
+        } detail: {
+            if let b = bot {
+                NavigationStack { SessionsView(model: model, client: client, bot: b) }.id(b)
+            } else {
+                ContentUnavailableView("Pick a bot", systemImage: "cat", description: Text("Its sessions open here."))
             }
-            .navigationTitle("Bots").refreshable { await model.load(client) }
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showAdd = true } label: { Image(systemName: "qrcode.viewfinder") } } }
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+    var threeColumns: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            botList
         } content: {
             if let g = group {
                 List(selection: $pick) {
@@ -71,7 +94,6 @@ struct SplitBots: View {
         } detail: {
             detail
         }
-        .onChange(of: bot) { pick = nil }
     }
     @ViewBuilder var detail: some View {
         if let g = group, let p = pick {
