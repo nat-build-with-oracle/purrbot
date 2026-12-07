@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { listWithoutProbes } from "./probe-sessions";
 import { fillCwd } from "./session-cwd";
+import { ghqRepos, warmRepos } from "./repos";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
@@ -133,7 +134,9 @@ export const isFable = (m: string | null | undefined) => Boolean(m && /fable/i.t
 const claudeName = (m: string | null | undefined) => Boolean(m && m !== "default" && /^(claude-|fable|opus|sonnet|haiku|best|opusplan)/i.test(m));
 // the composer's per-bot model key (web/src/bots.ts botKeyOf): an oracle by its folder name, else the repo of a worktree
 const prefKeyOf = (cwd: string) => {
-  const seg = cwd.split("/").find((x) => /^[A-Za-z0-9._-]+-oracle$/.test(x));
+  // an owner folder right under github.com (nat-build-with-oracle) is an org, not an oracle (web/src/bots.ts)
+  const parts = cwd.split("/");
+  const seg = parts.find((x, i) => /^[A-Za-z0-9._-]+-oracle$/.test(x) && !(i > 0 && /^[^.][^/]*\.[A-Za-z]{2,}$/.test(parts[i - 1])));
   if (seg) return `oracle:${seg}`;
   return cwd.match(/^(.*\/\.herdr\/worktrees\/[^/]+)\//)?.[1] ?? cwd.match(/^(.*?)\/(?:wt|\.claude\/worktrees)\//)?.[1] ?? cwd;
 };
@@ -1126,6 +1129,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         if (!m || m === HOST_NAME) return json({ local: true, host: HOST_NAME });
         const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === m);
         return json({ local: false, machine: m, url: peer ?? null });
+      }
+      if (url.pathname === "/api/repos") {
+        // every repo in the ghq tree, for New chat's picker (repos.ts); { root: null, repos: [] } without ghq
+        return json(await ghqRepos());
       }
       if (url.pathname === "/api/where") {
         // branch + worktree of folders, for the cards and rows: ?cwd=a&cwd=b
@@ -2142,6 +2149,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
   }
 }
 console.log(`purrbot on http://${server.hostname}:${server.port}`);
+// New chat's repo list (repos.ts): ghq walks the whole tree (6 s on m5), so walk once, a little after start, and a
+// person opening New chat gets the list at once
+setTimeout(warmRepos, 15_000).unref?.();
 // long-run sessions stay awake across restarts of herdr, the machine or the container (keep.ts): a pass every 30 s.
 // It only acts on sessions someone set to long run here; PURRBOT_KEEPER=0 turns it off.
 if (process.env.PURRBOT_KEEPER !== "0")

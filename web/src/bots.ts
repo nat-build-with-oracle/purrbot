@@ -4,9 +4,19 @@
 //    <repo>/.claude/worktrees/<slug> (Claude Code);
 //  - any other folder is a bot of its own.
 import type { SessionInfo } from "./api";
-import { baseName } from "./util";
+import { baseName } from "./paths";
 
 const ORACLE = /^[A-Za-z0-9._-]+-oracle$/; // sai-samorn-oracle counts too
+const HOST = /^[^.][^/]*\.[A-Za-z]{2,}$/; // github.com, gitlab.com: the folder ghq keeps owners in
+
+// The oracle folder a path belongs to: the first `<name>-oracle` segment that is not an owner right under a forge
+// folder. /opt/Code/github.com/nat-build-with-oracle/purrbot is a repo of the org nat-build-with-oracle, not an oracle:
+// the old rule made purrbot and every repo of four such orgs one bot, "Nat Build With Oracle" (2026-12-07). The same
+// rule is in server.ts (prefKeyOf) and the iOS app (API.swift, SessionInfo.bot).
+export function oracleSegment(cwd = ""): string | undefined {
+  const parts = cwd.split("/");
+  return parts.find((seg, i) => ORACLE.test(seg) && !(i > 0 && HOST.test(parts[i - 1])));
+}
 
 export type BotKey = { key: string; name: string; kind: "oracle" | "folder" };
 export type Place = { repo: string; worktree: string | null };
@@ -31,7 +41,7 @@ export function prettyOracle(seg: string) {
 }
 
 export function botKeyOf(cwd = ""): BotKey {
-  const seg = cwd.split("/").find((s) => ORACLE.test(s));
+  const seg = oracleSegment(cwd);
   if (seg) return { key: `oracle:${seg}`, name: prettyOracle(seg), kind: "oracle" };
   const { repo } = placeOf(cwd);
   return { key: repo, name: baseName(repo), kind: "folder" };

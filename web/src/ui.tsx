@@ -120,12 +120,14 @@ export function Segmented<T extends string>({
   onChange,
   label,
   size = "md",
+  labelClass = "",
 }: {
   value: T;
   options: { value: T; label: string; icon?: React.ReactNode; disabled?: boolean }[];
   onChange: (v: T) => void;
   label: string;
   size?: "sm" | "md";
+  labelClass?: string; // e.g. "max-sm:sr-only": icons only on a phone, the words still read out
 }) {
   const pad = size === "sm" ? "h-6 px-2.5 text-[12px]" : "h-8 px-3 text-[13px]";
   return (
@@ -143,7 +145,7 @@ export function Segmented<T extends string>({
           } disabled:opacity-40`}
         >
           {o.icon}
-          {o.label}
+          {labelClass ? <span className={labelClass}>{o.label}</span> : o.label}
         </button>
       ))}
     </div>

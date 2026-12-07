@@ -1,8 +1,9 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
-import { type Dispatch, type SetStateAction, Suspense, lazy } from "react";
+import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useState } from "react";
 import { GitFork, Info as InfoIcon, Lock, SquareTerminal } from "lucide-react";
 import { type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../api";
 import { SleepPicker } from "../chat/SleepPicker";
+import { NewChatPick, SEARCH_ID } from "../chat/NewChatPick";
 import { LOOK, NEW_FRAME } from "../look";
 import { botKeyOf } from "../bots";
 import { type Route, type View, botsFrom, titleOf } from "../lib";
@@ -99,6 +100,20 @@ export function AppRoutes(p: Props) {
           .map((b) => ({ name: b.name, cwd: b.folder, live: b.live.length > 0 }));
   const pickBot = (b: PickBot) => (location.hash = `#/new?cwd=${encodeURIComponent(b.cwd)}${b.id ? `&bot=${encodeURIComponent(b.id)}` : ""}${view === "terminal" ? "&view=terminal" : ""}`);
   const picked = pickBots.find((b) => b.cwd === cwd);
+  // Classic New chat picks its folder above the composer (chat/NewChatPick.tsx); Change reopens the picker
+  const classicNew = route.page === "new" && LOOK === "classic";
+  const [picking, setPicking] = useState(false);
+  useEffect(() => setPicking(false), [cwd, route.page]);
+  const pickFolder = (f: string) => {
+    if (f === cwd) setPicking(false);
+    else location.hash = `#/new?cwd=${encodeURIComponent(f)}`;
+    // then the message: the composer's box takes the keys (not on a phone, where it would raise the keyboard)
+    if (!matchMedia("(pointer: coarse)").matches) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea")?.focus());
+  };
+  const changeFolder = () => {
+    setPicking(true);
+    requestAnimationFrame(() => document.getElementById(SEARCH_ID)?.focus());
+  };
   return (
     <>
       {route.page === "awaken" ? (
@@ -181,6 +196,8 @@ export function AppRoutes(p: Props) {
             <Skeleton />
           ) : items.length ? (
             <Transcript items={items} busy={busy || remoteTurn} phase={remoteTurn ? { label: "Still answering (it kept going while you were away)", since: remoteSince.current } : phase} />
+          ) : classicNew ? (
+            <NewChatPick sessions={visible} herdr={herdr} folder={cwd} picking={picking} onPick={pickFolder} onChange={changeFolder} onCancel={() => setPicking(false)} />
           ) : (
             <Empty route={route} />
           )}
@@ -259,6 +276,7 @@ export function AppRoutes(p: Props) {
             folder={cwd}
             folderEditable={route.page === "new"}
             onFolder={setNewCwd}
+            onChangeFolder={classicNew ? changeFolder : undefined}
             model={model}
             busy={busy}
             footer={

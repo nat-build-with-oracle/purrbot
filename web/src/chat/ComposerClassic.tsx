@@ -13,13 +13,18 @@ const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
 
 const ENGINE_LABEL: Record<string, string> = { "": "Engine: default", pool: "SDK pool", oneshot: "SDK one-shot", cli: "claude -p", omp: "omp" };
 
-export function ComposerClassic({ folder, folderEditable, onFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, onModel, args, onArgs, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, head, headNote, aside, machine, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
+export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, onModel, args, onArgs, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, head, headNote, aside, machine, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
   return (
     <div className="@container shrink-0 px-6 pb-5">
       <div className="mx-auto max-w-[760px] rounded-2xl border border-line bg-bg shadow-[0_6px_24px_-12px_rgb(0_0_0/0.18)] focus-within:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]">
         <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px] text-soft">
           <FolderOpen size={14} className="shrink-0" />
-          {folderEditable ? (
+          {folderEditable && onChangeFolder ? (
+            <button type="button" onClick={onChangeFolder} title={folder ? `${folder}: pick another folder` : "Pick the folder above"} className="group flex min-w-0 flex-1 items-center gap-2 text-left">
+              <span className={`min-w-0 truncate font-mono text-[12px] ${folder ? "text-ink" : "text-faint"}`}>{folder ? shortPath(folder) : "none yet: pick one above"}</span>
+              <span className="ml-auto shrink-0 text-faint group-hover:text-ink group-hover:underline">{folder ? "Change" : "New session folder"}</span>
+            </button>
+          ) : folderEditable ? (
             <input
               value={folder}
               onChange={(e) => onFolder(e.target.value)}
@@ -32,7 +37,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
               {shortPath(folder) || "~"}
             </span>
           )}
-          <span className="ml-auto shrink-0 text-faint">{folderEditable ? "New session folder" : "Session folder"}</span>
+          {!(folderEditable && onChangeFolder) && <span className="ml-auto shrink-0 text-faint">{folderEditable ? "New session folder" : "Session folder"}</span>}
         </div>
         {queued.length > 0 && (
           <div className="space-y-1 border-b border-line px-4 py-2 text-[12.5px]">
@@ -154,7 +159,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
               <Lock size={13} /> <span className="@max-2xl:hidden">Default permissions</span>
             </span>
           )}
-          {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} />}
+          {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} labelClass="@max-md:hidden" />}
           {engine !== undefined &&
             (onEngine ? (
               <Picker

@@ -12,6 +12,7 @@ status?: React.ReactNode;
 folder: string;
 folderEditable: boolean;
 onFolder: (f: string) => void;
+onChangeFolder?: () => void; // Classic New chat: the folder row opens the picker above (chat/NewChatPick.tsx) instead of a path box
 model?: string;
 busy: boolean;
 disabledReason?: string;
