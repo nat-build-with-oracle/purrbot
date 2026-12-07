@@ -1,0 +1,481 @@
+// Every purrbot command in one place: its group, one-line summary, usage, flags, notes and examples. The overview
+// (`purrbot help`), each command's help (`purrbot help <cmd>`, `<cmd> --help`, `help --json`) and the argument
+// parser (which flags a command takes, and of what kind) all read this list, so they cannot drift apart.
+import type { Flag, FlagSpec } from "./args";
+
+export type Group = "Chat & sessions" | "Bots & teams" | "Rooms & tasks" | "Wake & sleep" | "Machines & peers" | "Data" | "Server";
+export const GROUPS: Group[] = ["Chat & sessions", "Bots & teams", "Rooms & tasks", "Wake & sleep", "Machines & peers", "Data", "Server"];
+
+export type Command = {
+  name: string;
+  group: Group;
+  summary: string; // one line in the overview
+  usage: string[]; // without the leading "purrbot "
+  flags?: FlagSpec;
+  notes?: string[];
+  examples?: string[];
+  aliases?: string[]; // other names shown with it in the overview
+  aliasOf?: string; // a maw-style verb: what it runs
+  hidden?: boolean; // not listed in the overview (help <name> still works)
+};
+
+// accepted by every command
+export const GLOBAL: FlagSpec = {
+  ws: { kind: "value", arg: "<id>", help: "the team workspace (default: purrbot ws use, else local)" },
+  json: { kind: "bool", help: "machine-readable JSON on stdout" },
+  "no-color": { kind: "bool", help: "plain output (NO_COLOR=1 does the same)" },
+  help: { kind: "bool", help: "this help (also -h)" },
+  version: { kind: "bool", help: "the CLI's version (also -v)" },
+};
+
+const f = (kind: Flag["kind"], help: string, arg?: string, extra: Partial<Flag> = {}): Flag => ({ kind, help, ...(arg ? { arg } : {}), ...extra });
+const hide = (x: Flag): Flag => ({ ...x, hidden: true });
+
+// one turn: ask, talk, wake <bot>, chat (and the Discord bridge's turns)
+const PICK: FlagSpec = {
+  session: f("value", "continue this session", "<id>"),
+  resume: f("bool", "continue the folder's newest session (never one a herdr pane holds)"),
+  new: f("bool", "a fresh session (talk: always ad hoc, never the open pane)"),
+  fresh: hide(f("bool", "= --new")),
+};
+const RUN: FlagSpec = {
+  model: f("value", "the model for this turn", "<model>"),
+  engine: f("value", "how the turn runs (ask: cli; talk and chat: pool, warm between turns)", "<cli|pool|oneshot|omp>"),
+  auth: f("value", "which credentials", "<server|folder|token:<n>|provider:<id>>"),
+  zai: f("bool", "the Z.ai GLM provider (= --auth provider:zai)"),
+  edits: f("bool", "permission: Accept edits"),
+  skip: f("bool", "permission: Skip all (bypassPermissions)"),
+  ask: f("bool", "permission: Ask me (every tool asks)"),
+};
+const LOOK: FlagSpec = {
+  trace: f("bool", "under the hood as it happens: thinking, each tool with input and result, timing, cost"),
+  debug: f("optional", "--trace plus the server's own log of the turn (--debug raw: every line whole)", undefined, { values: ["raw"] }),
+};
+const TURN: FlagSpec = {
+  ...PICK,
+  ...RUN,
+  where: f("bool", "the reply ends with WHERE machine/folder/worktree/branch/session"),
+  "no-where": f("bool", "no WHERE line (on by default for an oracle found through maw)"),
+  dry: f("bool", "print the plan (target, herdr check, session, engine, model) and stop: nothing is sent"),
+  ...LOOK,
+  ndjson: f("bool", "every server event as it streams, one JSON object per line"),
+  verbose: f("bool", "with --json: keep the plan lines on stderr"),
+  wait: f("bool", "talk: wait until the open agent is idle, then for its answer, and print it"),
+  minutes: f("number", "how long --wait waits (default 10)", "<n>"),
+  live: hide(f("bool", "= talk")),
+};
+const hidden = (spec: FlagSpec): FlagSpec => Object.fromEntries(Object.entries(spec).map(([k, v]) => [k, hide(v)]));
+
+const ID = "5159fa75-1c2d-4e5f-8a9b-0c1d2e3f4a5b"; // an example session id
+
+export const COMMANDS: Command[] = [
+  // ── Chat & sessions
+  {
+    name: "ask",
+    group: "Chat & sessions",
+    summary: "one turn with a bot, folder or oracle; the reply streams to stdout",
+    usage: ['ask <bot|folder|oracle> "<message>" [flags]'],
+    flags: TURN,
+    notes: [
+      "A target is a workspace bot (id or name, with --ws), a folder path (./repo, ~/x, /abs), or an oracle name `maw locate` knows (neo, laris-co/drdo-oracle). A bare name is tried as an oracle first, then as a folder here.",
+      "Output: the reply on stdout; the plan, session, timing and transcript file on stderr. --json prints one object when the turn ends (ok, target, how, session, engine, model, reply, where, steps, costUsd); --ndjson prints every server event.",
+      "A session open in a herdr pane never gets a second writer: use talk (types into that pane), or ask without --resume.",
+    ],
+    examples: ['purrbot ask neo "what changed today?"', 'purrbot ask ./my-repo "summarise the README" --json', 'purrbot ask neo "run the tests" --resume --trace'],
+  },
+  {
+    name: "talk",
+    group: "Chat & sessions",
+    summary: "type into the agent open in herdr there; none open or busy: an ad-hoc turn",
+    usage: ['talk <bot|folder|oracle> "<message>" [--wait] [--minutes 10] [--new] [--dry] [flags]'],
+    aliasOf: "ask --live",
+    flags: TURN,
+    notes: [
+      "An agent open in herdr in that folder gets the message typed into its pane (maw hey), with your pane as the reply address. None open: an ad-hoc turn. Busy: ad hoc too, unless --wait, which waits until it is idle, then waits for its answer (read from its transcript) and prints it.",
+      "Ad hoc, talk continues its last session in that folder (remembered in ~/.config/purrbot/cli.json) on the warm pool engine: about 2 s a turn after the first. --new starts a fresh one.",
+      "It says where the message went: herdr session, pane, session id.",
+    ],
+    examples: ['purrbot talk neo "what are you on?" --wait', 'purrbot talk mycelium "pull main and run the tests" --dry', 'purrbot talk ./my-repo "hello" --new'],
+  },
+  {
+    name: "chat",
+    group: "Chat & sessions",
+    summary: "a terminal chat on the talk session; replies stream",
+    usage: ["chat <bot|folder|oracle> [--new] [--engine pool|cli] [--model <m>]"],
+    flags: { ...PICK, ...RUN, ...LOOK, live: hide(f("bool", "= chat")) },
+    notes: [
+      "In the chat: /new  /where  /hey <text>  /session  /json  /trace  /debug  /quit. Ctrl-C stops a reply, clears a half-typed line, or leaves on an empty one. A line ending in \\ goes on to the next.",
+      "Piped input works: every line gets its answer, then the chat ends.",
+    ],
+    examples: ["purrbot chat neo", "purrbot chat ./my-repo --new --model sonnet", "printf 'hello\\n/quit\\n' | purrbot chat neo"],
+  },
+  {
+    name: "sessions",
+    group: "Chat & sessions",
+    summary: "recent Claude Code sessions, newest first (with --ws: that team's)",
+    usage: ["sessions [--ws <id>] [--limit 20]"],
+    flags: { limit: f("number", "how many (default 20)", "<n>") },
+    examples: ["purrbot sessions --limit 5", "purrbot sessions --ws demo-team --json"],
+  },
+  {
+    name: "peek",
+    group: "Chat & sessions",
+    summary: "what a session is doing, from its transcript, in local time (read only)",
+    usage: ['peek <session|bot|folder|oracle> [--last 25] [--since "<prompt text>"|HH:MM] [--follow]'],
+    flags: {
+      last: f("number", "the newest N events (default 25)", "<n>"),
+      since: f("value", "from the last prompt holding <text>, or from HH:MM today", "<text|HH:MM>"),
+      follow: f("bool", "keep printing new lines (Ctrl-C stops)"),
+    },
+    notes: [
+      "A bot, folder or oracle peeks the session its live herdr pane holds, else its newest. Lines: USER prompts (cli = a pane, sdk-cli = a headless purrbot turn), -> tool calls, <- results, SAY text.",
+    ],
+    examples: ["purrbot peek neo", `purrbot peek ${ID} --since 13:05`, "purrbot peek ./my-repo --follow"],
+  },
+  {
+    name: "active",
+    group: "Chat & sessions",
+    summary: "every transcript being written now: who writes it, its newest line",
+    usage: ["active [--minutes 15] [--all] [--watch] [--cols 3]", "active --tab [--cols 3] [--max 6] [--minutes 15] [--workspace <id>]"],
+    flags: {
+      minutes: f("number", "written in the last N minutes (default 15)", "<n>"),
+      all: f("bool", "also empty transcripts (probes, sessions that only started)"),
+      watch: f("bool", "redraw every 5 s (run it in a pane)"),
+      cols: f("number", "block cards in N columns, fluid to the pane's size", "<n>"),
+      tab: f("bool", "a new herdr tab: one `purrbot peek --follow` pane per session"),
+      max: f("number", "--tab: at most N panes (default 6)", "<n>"),
+      workspace: f("value", "--tab: the herdr workspace (default: this pane's)", "<id>"),
+      "no-focus": f("bool", "--tab: leave the focus where it is"),
+      focus: hide(f("bool", "--tab: focus the new tab (the default)")),
+    },
+    notes: ["Reads only the last 64 KB of each transcript (256 KB with --cols)."],
+    examples: ["purrbot active", "purrbot active --watch --cols 3", "purrbot active --json --minutes 5"],
+  },
+  {
+    name: "stop",
+    group: "Chat & sessions",
+    summary: "stop a session's running turn, or every running turn of a bot",
+    usage: ["stop <session-id|bot>"],
+    examples: [`purrbot stop ${ID}`, "purrbot stop neo"],
+  },
+  {
+    name: "open",
+    group: "Chat & sessions",
+    summary: "the page's URL, or a session's",
+    usage: ["open [session-id]"],
+    examples: ["purrbot open", 'open "$(purrbot open)"     # macOS: in the browser'],
+  },
+
+  // ── Bots & teams
+  {
+    name: "ws",
+    group: "Bots & teams",
+    summary: "team workspaces: list, make, pick one for the CLI, show",
+    usage: ["ws [ls]", "ws new <name>", "ws use <id>", "ws show [id]"],
+    notes: ["ws use sets the CLI's default --ws in ~/.config/purrbot/cli.json (the page keeps its own choice); ws use local goes back to This computer."],
+    examples: ["purrbot ws", "purrbot ws use demo-team", "purrbot ws show --json"],
+  },
+  {
+    name: "bots",
+    group: "Bots & teams",
+    summary: "a team's bots: id, name, model, folder",
+    usage: ["bots [--ws <id>]"],
+    examples: ["purrbot bots --ws demo-team"],
+  },
+  {
+    name: "add",
+    group: "Bots & teams",
+    summary: "add a folder to a team workspace as a bot",
+    usage: ['add <folder> [--ws <id>] [--title "..."]'],
+    flags: { title: f("value", "what the bot does, one line", "<text>") },
+    examples: ['purrbot add ~/Code/my-repo --ws demo-team --title "Release notes"'],
+  },
+  {
+    name: "send",
+    group: "Bots & teams",
+    summary: "ask another bot through the hub; its answer comes back to you",
+    usage: ['send <bot> "<text>" [--to main|all|<session>] [--no-reply] [--ws <id>]'],
+    flags: {
+      to: f("value", "main (default), all (main + every worktree session), or one session", "<main|all|session>"),
+      "no-reply": f("bool", "a report: the answer is not sent back"),
+    },
+    notes: ["The answer comes back to whoever ran this: inside a purrbot turn ($PURRBOT_TURN) as a new turn in that session; inside a herdr pane ($HERDR_PANE_ID) typed into the pane."],
+    examples: ['purrbot send demo-shop "weekly numbers?" --ws demo-team', 'purrbot send demo-shop "status?" --to all --ws demo-team'],
+  },
+  {
+    name: "hey",
+    group: "Bots & teams",
+    summary: "send and forget: no answer comes back (maw hey)",
+    usage: ['hey <bot> "<text>" [--to main|all|<session>] [--ws <id>]'],
+    aliasOf: "send --no-reply",
+    flags: { to: f("value", "main (default), all, or one session", "<main|all|session>"), "no-reply": hide(f("bool", "always on for hey")) },
+    examples: ['purrbot hey demo-shop "the deploy is done" --ws demo-team'],
+  },
+  {
+    name: "reply",
+    group: "Bots & teams",
+    summary: "a live bot answers a session that asked it",
+    usage: ['reply <session> "<text>"'],
+    notes: ["Bots are given the exact command; the reply lands in that session as soon as it is free."],
+    examples: [`purrbot reply ${ID} "[reply from neo] done, PR #12"`],
+  },
+  {
+    name: "tree",
+    group: "Bots & teams",
+    summary: "a bot's main + worktree sessions: branch, git, who is writing",
+    usage: ["tree <bot> [--ws <id>]"],
+    examples: ["purrbot tree demo-shop --ws demo-team"],
+  },
+  {
+    name: "sync",
+    group: "Bots & teams",
+    summary: "ask every worktree session for a report, hand them to main",
+    usage: ['sync <bot> [--ask "..."] [--minutes 6] [--no-wait] [--ws <id>]'],
+    flags: {
+      ask: f("value", "the question (default: a status report)", "<text>"),
+      minutes: f("number", "how long to collect reports (default 6)", "<n>"),
+      "no-wait": f("bool", "start it and return"),
+    },
+    examples: ["purrbot sync demo-shop --ws demo-team", 'purrbot sync demo-shop --ask "what blocks you?" --no-wait --ws demo-team'],
+  },
+  {
+    name: "report",
+    group: "Bots & teams",
+    summary: "a live worktree agent answers a sync (it is told the command)",
+    usage: ['report <sync-id> <session> "<text>"'],
+    examples: ['purrbot report k3x9a1 5159fa75 "tests pass, PR open, waiting on review"'],
+  },
+  {
+    name: "move",
+    group: "Bots & teams",
+    summary: "bring herdr sessions into purrbot: close their panes, file them under team bots",
+    usage: ["move <session-id...> [--ws <id>]", "move --bot <folder-or-oracle> [--ws <id>]"],
+    flags: { bot: f("value", "every idle pane whose folder holds this", "<folder-or-oracle>") },
+    notes: ["A pane that is working is never closed. The session id stays the same: it continues in purrbot."],
+    examples: ["purrbot move --bot neo-oracle --ws demo-team"],
+  },
+  {
+    name: "file",
+    group: "Bots & teams",
+    summary: "file a session under its team bot (by the oracle in its path)",
+    usage: ["file <session-id> [--ws <id>]"],
+    examples: [`purrbot file ${ID} --ws demo-team`],
+  },
+  {
+    name: "brain",
+    group: "Bots & teams",
+    summary: "a bot's memory index: its status, or build it",
+    usage: ["brain <bot|folder> [--ws <id>]", "brain build <bot|folder> [--ws <id>]"],
+    notes: ["build streams the build log (--json: one JSON object per line)."],
+    examples: ["purrbot brain neo", "purrbot brain build neo"],
+  },
+  {
+    name: "recall",
+    group: "Bots & teams",
+    summary: "search a bot's memory (its brain)",
+    usage: ['recall <bot|folder> "<question>" [--ws <id>]'],
+    examples: ['purrbot recall neo "how do we deploy?"'],
+  },
+
+  // ── Rooms & tasks
+  {
+    name: "rooms",
+    group: "Rooms & tasks",
+    summary: "a team's group and one-to-one rooms",
+    usage: ["rooms [--ws <id>]"],
+    examples: ["purrbot rooms --ws demo-team"],
+  },
+  {
+    name: "room",
+    group: "Rooms & tasks",
+    summary: "make a room, or say something in one (its bots answer)",
+    usage: ['room new <bot>[,<bot>...] [--name "..."]', 'room <room-id> "<text>" [--from <bot>]'],
+    flags: {
+      name: f("value", "new: the room's name", "<text>"),
+      from: f("value", "post as this bot (a bot posts --from itself)", "<bot>"),
+    },
+    notes: ["@mentioned bots answer, else every member in turn; a bot's @mention hands the word on."],
+    examples: ['purrbot room new demo-shop,demo-ledger --name "Weekly numbers" --ws demo-team', 'purrbot room demo-weekly "totals for week 49?"'],
+  },
+  {
+    name: "tasks",
+    group: "Rooms & tasks",
+    summary: "the task board: status, bot, title, result",
+    usage: ["tasks [--ws <id>]"],
+    examples: ["purrbot tasks --ws demo-team"],
+  },
+  {
+    name: "task",
+    group: "Rooms & tasks",
+    summary: "give a bot a task: it runs now (one turn, fresh session) unless --later",
+    usage: ['task <bot> "<title>" [--detail "..."] [--later] [--by <name>] [--ws <id>]'],
+    flags: {
+      detail: f("value", "more about the task", "<text>"),
+      later: f("bool", "put it on the board without running it"),
+      by: f("value", "who asks (default: $PURRBOT_BOT_NAME, else you)", "<name>"),
+    },
+    examples: ['purrbot task demo-shop "count stock for week 49" --ws demo-team', 'purrbot task demo-ledger "check the totals" --later --ws demo-team'],
+  },
+
+  // ── Wake & sleep
+  {
+    name: "wake",
+    group: "Wake & sleep",
+    summary: "long run: a session stays awake in herdr, woken again after restarts",
+    usage: ["wake <session-id> [--quiet <min>]", 'wake <bot> [--prompt "..."]'],
+    flags: { quiet: f("number", "fall asleep after that many quiet minutes", "<min>"), prompt: f("value", "wake <bot>: what to say (default: read your soul, say you are up)", "<text>"), ...hidden(TURN) },
+    notes: ["wake <bot> is maw's verb: one turn on that bot (= ask <bot> <prompt>), with ask's flags."],
+    examples: [`purrbot wake ${ID} --quiet 30`, "purrbot wake neo"],
+  },
+  {
+    name: "sleep",
+    group: "Wake & sleep",
+    summary: "ad hoc again: its herdr pane closes, each message wakes it for one turn",
+    usage: ["sleep <session-id> [--short]"],
+    flags: { short: f("bool", "stay warm 5 min after each answer") },
+    examples: [`purrbot sleep ${ID} --short`],
+  },
+  {
+    name: "keep",
+    group: "Wake & sleep",
+    summary: "every session's Sleep choice, or set one",
+    usage: ["keep", "keep <session-id> <adhoc|short|longrun|default> [--quiet <min>]"],
+    flags: { quiet: f("number", "longrun: fall asleep after that many quiet minutes", "<min>") },
+    examples: ["purrbot keep", `purrbot keep ${ID} longrun --quiet 60`],
+  },
+  {
+    name: "summon",
+    group: "Wake & sleep",
+    summary: "the same session into a persistent herdr pane (claude --resume)",
+    usage: ["summon <session-id> [--hsession <herdr session>] [--show]"],
+    flags: { hsession: f("value", "the herdr session to open it in", "<name>"), show: f("bool", "bring the pane to the front") },
+    examples: [`purrbot summon ${ID} --show`],
+  },
+  {
+    name: "release",
+    group: "Wake & sleep",
+    summary: "close the herdr pane holding a session (refused while it works)",
+    usage: ["release <session-id>"],
+    examples: [`purrbot release ${ID}`],
+  },
+
+  // ── Machines & peers
+  {
+    name: "herdr",
+    group: "Machines & peers",
+    summary: "live Claude Code panes in every herdr session",
+    usage: ["herdr"],
+    examples: ["purrbot herdr", "purrbot herdr --json"],
+  },
+  {
+    name: "discord",
+    group: "Machines & peers",
+    summary: "an oracle's Discord bot, answered by the purrbot engine (runs until Ctrl-C)",
+    usage: ["discord <oracle|folder> [--token-pass discord/<repo>-token] [--state <dir>] [--dry] [--allow-all]"],
+    flags: {
+      "token-pass": f("value", "the bot key's pass entry (default discord/<repo>-token; DISCORD_BOT_TOKEN wins)", "<path>"),
+      state: f("value", "the channel state folder with access.json (default ~/.claude/channels/<repo>)", "<dir>"),
+      dry: f("bool", "show the access rules and stop: the key is not read, nothing connects"),
+      "allow-all": f("bool", "Skip all, but only for trusted humans (access.json top-level allowFrom)"),
+      skip: f("bool", "= --allow-all"),
+      adhoc: f("bool", "always a one-time wake, never the open pane"),
+      stateless: f("bool", "a new session for every message, no pane"),
+      "no-channel": f("bool", "never hand messages to a channel session"),
+      "no-wait": f("bool", "a busy pane: wake ad hoc instead of waiting for it"),
+      minutes: f("number", "how long to wait for a busy pane or an answer (default 10)", "<n>"),
+      engine: RUN.engine,
+      model: RUN.model,
+      auth: RUN.auth,
+      zai: RUN.zai,
+      edits: hide(RUN.edits),
+      ask: hide(RUN.ask),
+      live: hide(f("bool", "always on")),
+      wait: hide(f("bool", "always on, unless --no-wait")),
+    },
+    notes: [
+      "The gateway runs here. Each allowed message is one turn in the oracle's folder on the pool engine, one continuing session per chat (thread, channel or DM). The oracle open and idle in herdr gets it typed into its pane instead.",
+      "Who may talk: the channel plugin's access.json (dmPolicy, allowFrom, groups, guilds, requireMention), merged with access.local.json (this machine only). The key comes from pass and is never printed. Run it in a herdr pane.",
+      "In Discord: !new (a fresh session), !where, !here [30m|2h] and !lock (answer without a tag), !stay and !sleep (trusted: the chat's session into a herdr pane and back).",
+    ],
+    examples: ["purrbot discord neo --dry", "purrbot discord neo --allow-all"],
+  },
+  {
+    name: "channel",
+    group: "Machines & peers",
+    summary: "purrbot as a Claude Code channel: its MCP config, or the claude command for a folder",
+    usage: ["channel --config", "channel [<oracle|folder>]"],
+    flags: { config: f("bool", "print the MCP config JSON only"), print: f("bool", "print the claude command (the default)") },
+    notes: ["Without --config it writes ~/.config/purrbot/channel.mcp.json and prints the claude command that loads it; purrbot discord <oracle> then hands that folder's Discord messages to the session."],
+    examples: ["purrbot channel --config", "purrbot channel neo"],
+  },
+  {
+    name: "pair",
+    group: "Machines & peers",
+    summary: "the phone link and its QR code (tailnet HTTPS through tailscale serve)",
+    usage: ["pair [--new]"],
+    flags: { new: f("bool", "a new pairing token: every paired device must pair again") },
+    notes: ["Keep the link private: it is the key to purrbot."],
+    examples: ["purrbot pair"],
+  },
+
+  // ── Data
+  {
+    name: "data",
+    group: "Data",
+    summary: "what purrbot keeps (where, how many files, how big), or export it",
+    usage: ["data", "data export [file]"],
+    notes: ["export writes workspaces, bots, rooms and tasks (not the transcripts) as one JSON file, by default ./purrbot-data-<date>.json."],
+    examples: ["purrbot data", "purrbot data export ~/purrbot-backup.json"],
+  },
+
+  // ── Server
+  {
+    name: "status",
+    group: "Server",
+    summary: "the server: address, machine, version, Claude Code, workspace, herdr panes",
+    usage: ["status"],
+    aliases: ["serve"],
+    examples: ["purrbot status", "purrbot status --json"],
+  },
+  {
+    name: "serve",
+    group: "Server",
+    summary: "maw's verb: purrbot is the server (bun server.ts), so this shows its status",
+    usage: ["serve"],
+    aliasOf: "status",
+    hidden: true,
+  },
+  {
+    name: "doctor",
+    group: "Server",
+    summary: "check the setup: server, versions, data, herdr, Claude Code, peers (read only)",
+    usage: ["doctor"],
+    notes: ["Every check only reads. It exits 1 when a check fails (warnings do not)."],
+    examples: ["purrbot doctor", "PURRBOT_URL=http://127.0.0.1:4799 purrbot doctor --json"],
+  },
+  {
+    name: "help",
+    group: "Server",
+    summary: "this overview, or one command's usage, flags and examples",
+    usage: ["help [command]", "<command> --help"],
+    examples: ["purrbot help talk", "purrbot help --json"],
+  },
+  {
+    name: "version",
+    group: "Server",
+    summary: "the CLI's version",
+    usage: ["version", "--version"],
+  },
+];
+
+const BY_NAME = new Map(COMMANDS.map((c) => [c.name, c]));
+export const findCommand = (name: string | undefined): Command | undefined => (name ? BY_NAME.get(name) : undefined);
+export const commandNames = () => COMMANDS.map((c) => c.name);
+// the flags one command takes (null: no such command)
+export const specFor = (name: string): FlagSpec | null => {
+  const c = BY_NAME.get(name);
+  return c ? (c.flags ?? {}) : null;
+};
+// a flag that takes a value in at least one command (a flag written before its command skips its value)
+const VALUE_FLAGS = new Set(COMMANDS.flatMap((c) => Object.entries(c.flags ?? {}).filter(([, v]) => v.kind === "value" || v.kind === "number").map(([k]) => k)));
+export const anyValueFlag = (name: string) => VALUE_FLAGS.has(name);
