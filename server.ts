@@ -19,6 +19,7 @@ import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { listWithoutProbes } from "./probe-sessions";
+import { fillCwd } from "./session-cwd";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
@@ -205,10 +206,12 @@ async function sessions(url: URL) {
 async function sessionsInner(url: URL) {
   const dir = url.searchParams.get("dir") || undefined;
   const limit = Number(url.searchParams.get("limit") ?? 50);
-  // a folder's own list is as asked; the list across all folders leaves out the automated probe sessions (probe-sessions.ts)
+  // a folder's own list is as asked; the list across all folders leaves out the automated probe sessions (probe-sessions.ts).
+  // Rows the SDK lists without a folder get the one their transcript holds (session-cwd.ts), before the probe check.
+  const withCwd = <T extends { sessionId: string; cwd?: string | null }>(rows: T[]) => traced("fillCwd()", { rows: rows.length }, () => fillCwd(rows));
   const list = dir
-    ? await traced("sdk.listSessions()", { dir, limit }, () => listSessions({ dir: expandDir(dir), limit }))
-    : await traced("sdk.listSessions()", { dir: "(all)", limit }, () => listWithoutProbes(limit, (n) => listSessions({ limit: n }), probeState));
+    ? await traced("sdk.listSessions()", { dir, limit }, async () => withCwd(await listSessions({ dir: expandDir(dir), limit })))
+    : await traced("sdk.listSessions()", { dir: "(all)", limit }, () => listWithoutProbes(limit, async (n) => withCwd(await listSessions({ limit: n })), probeState));
   // omp sessions live in their own store; merged in by time, marked engine: "omp"
   const omp = traced("omp.listSessions()", { dir: dir ?? "(all)" }, () => listOmpSessions(dir ? expandDir(dir) : undefined, limit));
   return json([...list, ...omp].sort((a, b) => b.lastModified - a.lastModified).slice(0, limit));
