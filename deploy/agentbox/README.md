@@ -36,6 +36,7 @@ ssh nat@agentbox.<tailnet>                   # a shell in the box; herdr, claude
 ssh -t nat@agentbox.<tailnet> herdr          # herdr's terminal UI inside the box
 herdr machine add 'ssh://nat@agentbox.<tailnet>' --label agentbox   # see it from herdr like agent-os
 open https://agentbox.<tailnet>:4748/        # purrbot's web UI, HTTPS, tailnet only
+open "https://village.buildwithoracle.com/?host=https://agentbox.<tailnet>:3457"   # a fleet dashboard (below)
 ssh -p 2222 nat@<host>                       # fallback while the box's own tailnet machine is down
 ```
 
@@ -61,6 +62,62 @@ ssh -p 2222 nat@<host>                       # fallback while the box's own tail
   console, or log in again through the fallback ssh (`sudo tailscale up`).
 - Deleting the `tsstate` volume makes a new machine; the old one, still named `agentbox`, pushes the new one to
   `agentbox-1` until it is removed in the admin console.
+
+## Dashboards: god, village, bridge (Nat, 2026-12-07)
+
+Nat: "relic5 find you have maw plugin cli then can you make support to our https://god.buildwithoracle.com/ to agent
+box ts https!", then "fix and deploy all".
+
+god.buildwithoracle.com (maw-ui), village.buildwithoracle.com (maw-village) and bridge.buildwithoracle.com (maw-bridge)
+are static pages. The browser itself fetches the backend you give it; nothing passes through Cloudflare. All three
+were redeployed on 2026-12-07 (village and bridge had lost their domains in the 2026-11-28 Worker cleanup). On the box
+that backend is maw-herdr-plugin's `maw herdr serve`, which reads the box's herdr:
+
+```
+browser (any tailnet machine)
+  god: Change host -> https://agentbox.<tailnet>:3457   village / bridge: ?host=https://agentbox.<tailnet>:3457
+      │ fetch + WebSocket, Authorization: Bearer <operator token>
+      ▼
+tailscale serve --https=3457  (tailnet only, in the box)
+      ▼
+caddy 127.0.0.1:3458  (god.Caddyfile: Host set back to 127.0.0.1:3457)
+      ▼
+maw herdr serve 127.0.0.1:3457  (token required, Origin allowlist, loopback Host only)
+      ▼
+herdr in the box
+```
+
+- `maw herdr serve` refuses any Host header that is not loopback (`403 host_not_allowed`, its guard against DNS
+  rebinding), and `tailscale serve` passes the tailnet name on. The Caddy hop keeps the guard and fixes the header,
+  as on agent-os (2026-11-15). The hop's site address is `http://:3458` (any Host, bound to loopback): a site named
+  `127.0.0.1:3458` matches only that Host and answers the tailnet name with an empty 200.
+- Origins: god is allowed built in, village and bridge by `--allow-origin`. Any other site gets `403
+  origin_not_allowed`. An allowed site can read every pane, so there are no wildcards.
+- The operator token is `~/.maw-herdr-token` in the box (0600, made by the entrypoint once). Every request needs it,
+  reads too. Copy it to the clipboard without printing it, then paste it in the dashboard's operator gate (village and
+  bridge: press `t`):
+
+  ```bash
+  ssh agentbox 'cat ~/.maw-herdr-token' | tr -d '\n' | pbcopy
+  ```
+
+  A link with `#token=…` (maw-ui's one-click link) carries the token itself: treat it like the token.
+- How each page learns the backend:
+  - **god (maw-ui)** ignores `?host=` since 2026-08-19 (maw-ui #111: a link must not choose where the operator
+    token goes). Open the page, press **Change host**, type `https://agentbox.<tailnet>:3457`. It is kept in this
+    browser's localStorage (`maw-host`, recents in `maw-host-recent`). A `#token=` one-click link (maw-ui #119) carries
+    only the token, never the host, and is offered only to the host already chosen.
+  - **village, bridge** still read `?host=` once, keep it, and strip it from the address bar (`h` changes it later).
+  - Always write the scheme: a bare `host:port` means `https://` in maw-ui but `http://` in ui-oracle's apps. An
+    `https://` page may not fetch an `http://` backend unless it is loopback (mixed content): that is why the box
+    serves HTTPS.
+  - The first fetch from an https page to a tailnet address makes Chrome ask once for local network access
+    (Private Network Access); allow it. The serve answers the preflight with `Access-Control-Allow-Private-Network`.
+- Dashboard wakes start `claude` (`--wake-engine claude`; the model comes from `~/.claude/settings.json`, Sonnet), not
+  the plugin's default codex.
+- Logs: `~/maw-herdr-serve.log`, `~/caddy-god.log`. Both restart if they stop. The plugin is installed into the home
+  volume at the first start (`maw plugin install Soul-Brews-Studio/maw-herdr-plugin`); update it in the box with
+  `maw plugin update herdr`.
 
 ## What lives where
 

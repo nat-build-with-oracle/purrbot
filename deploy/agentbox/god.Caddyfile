@@ -1,0 +1,16 @@
+# The Host hop in front of `maw herdr serve` (see entrypoint.sh): the serve answers only a loopback Host header, its
+# guard against DNS rebinding, while `tailscale serve` passes the tailnet name on. This hop keeps the guard and sets
+# Host back to the serve's own address. WebSockets (/ws, /ws/pty) pass through as they are.
+{
+	admin off
+	auto_https off
+}
+
+# any Host (a site named 127.0.0.1:3458 would match only that Host and answer the tailnet name with an empty 200);
+# bind keeps it on loopback
+http://:3458 {
+	bind 127.0.0.1
+	reverse_proxy 127.0.0.1:3457 {
+		header_up Host 127.0.0.1:3457
+	}
+}
