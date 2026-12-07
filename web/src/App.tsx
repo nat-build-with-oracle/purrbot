@@ -104,7 +104,9 @@ export function App() {
     // drop ?live=1 so a reload does not open it again (replaceState fires no hashchange: the page stays as it is)
     if (/[?&]live=1\b/.test(location.hash)) history.replaceState(history.state, "", location.hash.replace(/([?&])live=1\b&?/, "$1").replace(/[?&]$/, ""));
   };
-  const tabs = phone && route.page !== "session" && route.page !== "new" && route.page !== "awaken" && !(route.page === "rooms" && route.room);
+  // ?inapp=1 in the hash: a page shown inside the iOS app's own tab (its Office tab), so the app's tab bar is the only one
+  const inAppTab = /[?&]inapp=1\b/.test(location.hash);
+  const tabs = phone && !inAppTab && route.page !== "session" && route.page !== "new" && route.page !== "awaken" && !(route.page === "rooms" && route.room);
   const ownHead = phone && (route.page === "home" || route.page === "chats");
 
   return (

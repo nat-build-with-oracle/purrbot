@@ -28,8 +28,8 @@ struct MainTabs: View {
             .tabItem { Label("Bots", systemImage: "cat") }.tag("bots")
             NavigationStack { RecentView(model: model, client: client) }
                 .tabItem { Label("Chats", systemImage: "bubble.left.and.text.bubble.right") }.tag("chats")
-            // the 3D office, full screen: every bot at its desk, live
-            WebScreen(server: server, showAdd: $showAdd, route: "/office", menu: false)
+            // the 3D office, full screen: every bot at its desk, live. inapp=1: no web tab bar over the app's own
+            WebScreen(server: server, showAdd: $showAdd, route: "/office?inapp=1", menu: false)
                 .tabItem { Label("Office", systemImage: "building.2") }.tag("office")
             NavigationStack { MachinesView(client: client) }
                 .tabItem { Label("Machines", systemImage: "server.rack") }.tag("machines")
