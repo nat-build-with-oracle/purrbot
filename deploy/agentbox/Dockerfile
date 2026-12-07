@@ -40,7 +40,7 @@ RUN git clone -q -b main ~/purrbot.bundle ~/Code/purrbot \
 # shell and Claude defaults like agent-os: direnv loads ~/.envrc (the token, 0600), Sonnet, no first-run prompts in
 # the box's own folders (agent-os's pane waited at "trust this folder?" after its reboot)
 COPY --chown=nat:nat home/ /home/nat/
-RUN cat ~/.bashrc.agentbox >> ~/.bashrc && rm ~/.bashrc.agentbox && chmod 755 ~/.local/bin/purrbot \
+RUN cat ~/.bashrc.agentbox >> ~/.bashrc && rm ~/.bashrc.agentbox && chmod 755 ~/.local/bin/purrbot ~/.local/bin/claude-glm \
  && f=$HOME/.claude.json && { [ -f $f ] || echo '{}' > $f; } \
  && jq '.hasCompletedOnboarding = true | .projects["/home/nat"].hasTrustDialogAccepted = true | .projects["/home/nat/Code/purrbot"].hasTrustDialogAccepted = true' $f > $f.new \
  && mv $f.new $f
