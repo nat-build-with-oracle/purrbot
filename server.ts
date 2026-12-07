@@ -29,12 +29,13 @@ import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
 import { createRoom, createTask, dataMap, exportData, importData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, taskStats, updateRoom, updateTask, type BotTurn } from "./rooms";
-import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, showInWezterm } from "./herdr";
+import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, runInPane, showInWezterm } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
 import { audit, bodyOf, isAction, readAudit, whoIs } from "./audit";
 import { charterAddMember, type NewMember } from "./charter-write";
+import { engineFor, herdrGeneration, keepOf, readKeep, setKeep, SLEEPS, startKeeper, type Keep, type Sleep } from "./keep";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
 
 // where a folder stands in git: its branch (null = not a git repo, "detached" = no branch) and its worktree (null = the
@@ -421,10 +422,12 @@ async function turn(
   // after the turn; "oneshot" = one SDK process per turn.
   // A debug turn always runs one-shot (its debug file belongs to one process).
   // "cli": the plain `claude -p` command (cli-claude.ts), one process per turn, approvals by permission mode only
-  // which engine: the turn's own (tests, hub) > an omp session stays omp > the folder's (prefs.engine) > Settings
+  // which engine: the turn's own (tests, hub) > an omp session stays omp > the session's Sleep choice > the folder's
+  // (prefs.engine) > Settings
   const cfgEngine =
     (body as { engine?: string }).engine ??
     (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
+    engineFor(body.sessionId) ?? // the session's Sleep choice (keep.ts): ad hoc = claude -p, short = the warm pool
     readPrefs().engine?.[cwd] ??
     readConfig().engine ??
     "cli"; // plain `claude -p` per turn by default (Nat 2026-11-29: "default to claude -p"); the SDK pool is a choice
@@ -673,15 +676,41 @@ function saveSleptIn(label: string, hs: string) {
   m[label] = hs;
   writeFileSync(SLEPT, JSON.stringify(m, null, 2));
 }
-// sessions this server summoned into herdr: session id -> its pane (see /summon)
-const summoned = new Map<string, { hsession: string; pane: string }>();
+// sessions this server summoned into herdr: session id -> its pane and when (see wakeSession)
+const summoned = new Map<string, { hsession: string; pane: string; at: number }>();
+function paneStillThere(m: { hsession: string; pane: string }) {
+  const r = Bun.spawnSync(["herdr", ...herdrArgs(m.hsession), "pane", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
+  try {
+    return (JSON.parse(r.stdout.toString())?.result?.panes ?? []).some((p: { pane_id: string }) => p.pane_id === m.pane);
+  } catch {
+    return false;
+  }
+}
+function herdrPaneIn(hs: string, pane: string): { cwd: string } | null {
+  const r = Bun.spawnSync(["herdr", ...herdrArgs(hs), "pane", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
+  try {
+    const p = (JSON.parse(r.stdout.toString())?.result?.panes ?? []).find((x: { pane_id: string }) => x.pane_id === pane);
+    return p ? { cwd: p.cwd ?? p.foreground_cwd ?? "" } : null;
+  } catch {
+    return null;
+  }
+}
+// a pane purrbot woke this session into in the last 3 min, still there, where claude has not shown its session id yet
+// (it is starting, or at a first-run prompt): it counts as the writer, or a chat turn would resume the same session
+// beside it
+function wakingIn(id: string) {
+  const m = summoned.get(id);
+  return m && Date.now() - m.at < 180_000 && paneStillThere(m) ? m : null;
+}
 function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: string; hsession?: string } | null {
   if (chatBusy.has(id)) return { by: "chat" };
   if (termRunning(id)) return { by: "terminal" };
   // the 3 s cache can still hold a pane closed a moment ago: only a fresh look may refuse a turn as "live in herdr"
   const live = herdrAgents().find((a) => a.sessionId === id) && herdrAgents(true).find((a) => a.sessionId === id);
   if (live) releaseWarm(id, "live in herdr"); // a parked process must not continue from a stale copy
-  return live ? { by: "herdr", pane: live.pane, hsession: live.hsession } : null;
+  if (live) return { by: "herdr", pane: live.pane, hsession: live.hsession };
+  const w = summoned.has(id) ? wakingIn(id) : null;
+  return w ? { by: "herdr", pane: w.pane, hsession: w.hsession } : null;
 }
 
 // Text from the Chat view for a session that a terminal or a herdr pane already runs: type it there.
@@ -696,6 +725,77 @@ async function sendToLive(id: string, text: string) {
   const r = Bun.spawnSync(["herdr", ...herdrArgs(w.hsession ?? ""), "agent", "prompt", w.pane!, text], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
   if (r.exitCode !== 0) return json({ error: `herdr agent prompt failed: ${r.stderr.toString().trim().slice(0, 200)}` }, 502);
   return json({ sent: true, to: `herdr ${w.pane}` });
+}
+
+// Wake a session for a long run (Summon, Wake, !stay, and the keeper after a restart): the SAME session in a herdr pane,
+// `claude --resume <id>` in its folder. Live already -> that pane (brought to the front when asked). Another writer ->
+// refused (one writer). No herdr session running -> the default one is started first.
+async function wakeSession(id: string, o: { hsession?: string; show?: boolean; pane?: string } = {}): Promise<
+  { ok: true; summoned: "new" | "already"; hsession: string; pane: string; workspace?: string } | { ok: false; status: number; error: string }
+> {
+  const mine = summoned.get(id);
+  const live = herdrAgents(true).find((a) => a.sessionId === id) ?? (mine && paneStillThere(mine) ? { ...mine } : undefined);
+  if (mine && !live) summoned.delete(id);
+  if (live) {
+    if (o.show !== false)
+      try {
+        showInWezterm(live.hsession, live.pane.split(":")[0], live.pane);
+      } catch {}
+    return { ok: true, summoned: "already", hsession: live.hsession, pane: live.pane };
+  }
+  const w = sessionWriter(id);
+  if (w) return { ok: false, status: 409, error: w.by === "chat" ? "a chat turn is running: wake it when it ends" : `the ${w.by} view is writing this session: close it first` };
+  if (ompSessionFile(id)) return { ok: false, status: 409, error: "an omp session: only Claude Code sessions run in herdr" };
+  const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id);
+  if (!info?.cwd) return { ok: false, status: 404, error: "no such session" };
+  const running = herdrSessions();
+  const repo = info.cwd.split("/").find((x) => x.endsWith("-oracle"));
+  const near = herdrAgents(true).find((a) => a.cwd && repo && a.cwd.includes(repo));
+  // a box where nobody has opened herdr yet (agentbox after a restart): start the default session headless
+  const hs = (o.hsession && (running.includes(o.hsession) || ensureHerdrSession(o.hsession)) ? o.hsession : undefined) ?? near?.hsession ?? running[0] ?? (ensureHerdrSession("default") ? "default" : undefined);
+  if (!hs) return { ok: false, status: 409, error: "no herdr session is running, and the default one did not start" };
+  releaseWarm(id, "woken in herdr");
+  try {
+    const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
+    const cmd = `${paneAuthPrefix(info.cwd)}${CLAUDE ?? "claude"} --resume ${id}${paneModel(info.cwd, id)}${skip}`;
+    // its own pane again when herdr restored it after a restart (still in its folder, nothing running in it)
+    const own = o.pane && hs === (o.hsession ?? hs) ? herdrPaneIn(hs, o.pane) : null;
+    const free = own && own.cwd === info.cwd && !herdrAgents(true).some((a) => a.pane === o.pane && a.hsession === hs) && !herdrWaiting().some((a) => a.pane === o.pane && a.hsession === hs);
+    const ran = free ? runInPane(hs, o.pane!, cmd) : runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "long run").slice(0, 40), cmd);
+    summoned.set(id, { hsession: ran.hsession, pane: ran.pane, at: Date.now() });
+    invalidateHerdrCache();
+    // WezTerm only where there is one (a Mac at its desk); a box in Docker has none, and the pane is up either way
+    if (o.show !== false)
+      try {
+        showInWezterm(hs, ran.workspace);
+      } catch {}
+    dlog("session.summon", id, ran);
+    return { ok: true, summoned: "new", ...ran };
+  } catch (e) {
+    return { ok: false, status: 500, error: (e as Error).message };
+  }
+}
+
+// Put a session to sleep: close the herdr pane that holds it (the transcript stays), so the next message wakes it
+// again as one turn. A pane that is working is not closed.
+function sleepSession(id: string): { ok: true; released: "closed" | "free"; hsession?: string; pane?: string } | { ok: false; status: number; error: string } {
+  const live = herdrAgents(true).find((a) => a.sessionId === id) ?? wakingIn(id) ?? undefined;
+  summoned.delete(id);
+  if (!live) return { ok: true, released: "free" };
+  if ("status" in live && live.status === "working") return { ok: false, status: 409, error: `herdr pane ${live.pane} is working: wait for it to finish, or stop it there` };
+  const r = Bun.spawnSync(["herdr", ...herdrArgs(live.hsession), "pane", "close", live.pane], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
+  invalidateHerdrCache();
+  dlog("session.release", id, { hsession: live.hsession, pane: live.pane, rc: r.exitCode });
+  return r.exitCode === 0 ? { ok: true, released: "closed", hsession: live.hsession, pane: live.pane } : { ok: false, status: 500, error: r.stderr.toString().trim().slice(0, 200) || "herdr pane close failed" };
+}
+
+// what a session's Sleep choice is now, for the page: the saved choice, or what its folder / Settings give
+function keepView(id: string, cwd?: string) {
+  const k = keepOf(id);
+  const eng = (cwd ? readPrefs().engine?.[cwd] : undefined) ?? readConfig().engine ?? "cli";
+  const fallback: Sleep = eng === "pool" ? "short" : "adhoc";
+  const live = herdrAgents().find((a) => a.sessionId === id);
+  return { sleep: k?.sleep ?? fallback, chosen: k?.sleep ?? null, fallback, keep: k, live: live ? { hsession: live.hsession, pane: live.pane, status: live.status } : null };
 }
 
 // Orchestra deps: one-shot SDK turns for sessions nobody has open (no process kept, no RAM), herdr / Terminal
@@ -1003,54 +1103,19 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           return json({ error: (e as Error).message }, 500);
         }
       }
-      // Summon (Nat 2026-11-29: "the summon like open in herdr"): the SAME session moves to a persistent herdr pane.
-      // live in herdr already -> brought to the front; a chat turn running -> 409 (one writer); otherwise the warm
-      // process lets go and `claude --resume <id>` starts in a new workspace of the bot's herdr session, in its folder.
+      // Summon = Wake for a long run (Nat 2026-11-29: "the summon like open in herdr"; 2026-12-07: "should wake and set
+      // sleep short adhoc or longrun"): the SAME session moves to a herdr pane and is kept awake (keep.ts), so purrbot
+      // wakes it again when a restart took the pane away. Live already -> brought to the front.
       const sm = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/summon$/);
       if (sm && req.method === "POST") {
         const id = sm[1];
-        // herdr learns a pane's session id only once claude has started (a trust prompt can hold it for a while), so
-        // a second Summon in that gap opened a duplicate: remember the pane we summoned into while it still exists
-        const mine = summoned.get(id);
-        const agents = herdrAgents(true);
-        const stillThere = (m: { hsession: string; pane: string }) => {
-          const r = Bun.spawnSync(["herdr", ...herdrArgs(m.hsession), "pane", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
-          try {
-            return (JSON.parse(r.stdout.toString())?.result?.panes ?? []).some((p: { pane_id: string }) => p.pane_id === m.pane);
-          } catch {
-            return false;
-          }
-        };
-        const live = agents.find((a) => a.sessionId === id) ?? (mine && stillThere(mine) ? { ...mine } : undefined);
-        if (mine && !live) summoned.delete(id);
-        if (live) {
-          try {
-            showInWezterm(live.hsession, live.pane.split(":")[0], live.pane);
-          } catch {}
-          return json({ summoned: "already", hsession: live.hsession, pane: live.pane });
-        }
-        const w = sessionWriter(id);
-        if (w) return json({ error: w.by === "chat" ? "a chat turn is running: Summon when it ends" : `the ${w.by} view is writing this session: close it first` }, 409);
-        if (ompSessionFile(id)) return json({ error: "an omp session: Summon runs Claude Code sessions only" }, 409);
-        const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id);
-        if (!info?.cwd) return json({ error: "no such session" }, 404);
-        const b = (await req.json().catch(() => ({}))) as { hsession?: string; show?: boolean };
-        const running = herdrSessions();
-        const repo = info.cwd.split("/").find((x) => x.endsWith("-oracle"));
-        const near = herdrAgents(true).find((a) => a.cwd && repo && a.cwd.includes(repo));
-        const hs = b.hsession ?? near?.hsession ?? running[0];
-        if (!hs) return json({ error: "no herdr session is running" }, 409);
-        releaseWarm(id, "summoned into herdr");
-        try {
-          const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "summon").slice(0, 40), `${paneAuthPrefix(info.cwd)}${CLAUDE ?? "claude"} --resume ${id}${paneModel(info.cwd, id)}${skip}`);
-          if (b.show !== false) showInWezterm(hs, ran.workspace);
-          summoned.set(id, { hsession: ran.hsession, pane: ran.pane });
-          dlog("session.summon", id, ran);
-          return json({ summoned: "new", sessionId: id, ...ran });
-        } catch (e) {
-          return json({ error: (e as Error).message }, 500);
-        }
+        const b = (await req.json().catch(() => ({}))) as { hsession?: string; show?: boolean; quietMin?: number };
+        const r = await wakeSession(id, b);
+        if (!r.ok) return json({ error: r.error }, r.status);
+        const cwd = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
+        setKeep(id, { sleep: "longrun", cwd, hsession: r.hsession, pane: r.pane, state: r.summoned === "already" ? "awake" : "waking", note: `awake in herdr ${r.hsession} ${r.pane}`, at: new Date().toISOString(), tries: [], ...(typeof b.quietMin === "number" ? { quietMin: b.quietMin || undefined } : {}) });
+        const { ok: _ok, ...rest } = r;
+        return json({ ...rest, sessionId: id, sleep: "longrun" });
       }
       // Fork → run in herdr: a copy with a new id, started with `claude --resume <new>` in a new herdr workspace
       // of the bot's herdr session (where its other agents live), then shown in WezTerm. The original stays here.
@@ -1180,19 +1245,41 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const text = mpane[1].includes("__") ? await peerPaneText(mpane[1], mpane[2], n) : paneText(mpane[1], mpane[2], n);
         return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } });
       }
-      // give a session back to the web (Nat 2026-11-29: "i need it close and adhoc claude -p for each session"): close the
-      // herdr pane that holds it (the transcript stays), so the next chat turn is claude -p resuming the same session.
-      // A pane that is working is not closed.
+      // Sleep = give a session back to the web (Nat 2026-11-29: "i need it close and adhoc claude -p for each session"):
+      // close the herdr pane that holds it (the transcript stays), so the next message wakes it for one turn again. A
+      // pane that is working is not closed. A long-run choice ends with it (keep.ts), so it is not woken again.
       const rel = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/release$/);
       if (rel && req.method === "POST") {
-        const live = herdrAgents(true).find((a) => a.sessionId === rel[1]);
-        if (!live) return json({ released: "free", note: "no herdr pane holds this session" });
-        if (live.status === "working") return json({ error: `herdr pane ${live.pane} is working: wait for it to finish, or stop it there` }, 409);
-        const r = Bun.spawnSync(["herdr", ...herdrArgs(live.hsession), "pane", "close", live.pane], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
-        summoned.delete(rel[1]);
-        invalidateHerdrCache();
-        dlog("session.release", rel[1], { hsession: live.hsession, pane: live.pane, rc: r.exitCode });
-        return r.exitCode === 0 ? json({ released: "closed", hsession: live.hsession, pane: live.pane }) : json({ error: r.stderr.toString().trim().slice(0, 200) || "herdr pane close failed" }, 500);
+        const r = sleepSession(rel[1]);
+        if (!r.ok) return json({ error: r.error }, r.status);
+        if (keepOf(rel[1])?.sleep === "longrun") setKeep(rel[1], null);
+        const { ok: _ok, ...rest } = r;
+        return json(r.released === "free" ? { ...rest, note: "no herdr pane holds this session" } : rest);
+      }
+      // How a session lives between messages (keep.ts): GET = its Sleep choice now (saved, or its folder's / Settings'),
+      // with the long-run state; POST {sleep: "adhoc" | "short" | "longrun" | null, quietMin?, cwd?} sets it. longrun
+      // wakes it in herdr now; adhoc / short put a pane that holds it to sleep first; null = back to the folder's choice.
+      if (url.pathname === "/api/keep" && req.method === "GET") return json(readKeep());
+      const kp = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/keep$/);
+      if (kp && req.method === "GET") return json(keepView(kp[1], url.searchParams.get("cwd") ?? keepOf(kp[1])?.cwd));
+      if (kp && req.method === "POST") {
+        const id = kp[1];
+        const b = (await req.json().catch(() => ({}))) as { sleep?: Sleep | null; quietMin?: number; cwd?: string; hsession?: string };
+        if (b.sleep != null && !SLEEPS.includes(b.sleep)) return json({ error: `sleep must be one of ${SLEEPS.join(", ")}, or null` }, 400);
+        const cwd = b.cwd || keepOf(id)?.cwd || (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
+        if (b.sleep === "longrun") {
+          const r = await wakeSession(id, { hsession: b.hsession, show: false });
+          if (!r.ok) return json({ error: r.error }, r.status);
+          setKeep(id, { sleep: "longrun", cwd, hsession: r.hsession, pane: r.pane, state: r.summoned === "already" ? "awake" : "waking", note: `awake in herdr ${r.hsession} ${r.pane}`, at: new Date().toISOString(), tries: [], quietMin: b.quietMin || undefined });
+          return json(keepView(id, cwd));
+        }
+        // ad hoc / short / back to the folder's choice: nothing stays awake in herdr for it
+        if (herdrAgents(true).some((a) => a.sessionId === id) || wakingIn(id)) {
+          const r = sleepSession(id);
+          if (!r.ok) return json({ error: r.error }, r.status);
+        }
+        setKeep(id, b.sleep ? { sleep: b.sleep, cwd } : null);
+        return json(keepView(id, cwd));
       }
       // what really runs a session now (Nat 2026-11-29: "can you show current like this", Claude Code's statusline):
       // a herdr pane that holds it → that pane's own bottom lines (its statusline, model, ctx); else the last turn's proof
@@ -1935,6 +2022,32 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
   }
 }
 console.log(`purrbot on http://${server.hostname}:${server.port}`);
+// long-run sessions stay awake across restarts of herdr, the machine or the container (keep.ts): a pass every 30 s.
+// It only acts on sessions someone set to long run here; PURRBOT_KEEPER=0 turns it off.
+if (process.env.PURRBOT_KEEPER !== "0")
+  startKeeper({
+    agents: () => herdrAgents(true),
+    waiting: () => herdrWaiting(),
+    starting: (id) => Boolean(summoned.has(id) && wakingIn(id)),
+    wake: async (id, hs, pane) => {
+      const r = await wakeSession(id, { hsession: hs, show: false, pane });
+      return r.ok ? { ok: true, hsession: r.hsession, pane: r.pane } : { ok: false, error: r.error };
+    },
+    sleep: async (id) => {
+      const r = sleepSession(id);
+      return r.ok ? { ok: true } : { ok: false, error: r.error };
+    },
+    ensureHerdr: (hs) => ensureHerdrSession(hs),
+    generation: (hs) => herdrGeneration(hs),
+    quietMs: (id, cwd) => {
+      if (!cwd) return null;
+      try {
+        return Date.now() - statSync(join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`)).mtimeMs;
+      } catch {
+        return null;
+      }
+    },
+  });
 // where a phone or another machine opens it (Nat: "can show not 127 but show like ip / or tailscale"): every
 // `tailscale serve` entry that proxies to this port, and this machine's tailnet IP. Nothing printed when there is none.
 try {

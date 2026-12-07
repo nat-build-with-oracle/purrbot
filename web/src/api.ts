@@ -256,6 +256,20 @@ export const summonToHerdr = (id: string) =>
   fetch(`/api/sessions/${id}/summon`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) =>
     asJson<{ summoned: "new" | "already"; hsession: string; workspace?: string; pane: string }>(r),
   );
+// How a session lives between messages (keep.ts): ad hoc (wakes per message), short (warm a few minutes after each
+// answer), long run (awake in herdr, woken again after a restart)
+export type Sleep = "adhoc" | "short" | "longrun";
+export type KeepView = {
+  sleep: Sleep;
+  chosen: Sleep | null;
+  fallback: Sleep;
+  keep: { sleep: Sleep; quietMin?: number; state?: "awake" | "waking" | "stopped" | "failed" | "slept"; note?: string; hsession?: string; pane?: string; at?: string } | null;
+  live: { hsession: string; pane: string; status: string } | null;
+};
+export const getKeep = (id: string, cwd?: string | null) =>
+  fetch(`/api/sessions/${id}/keep${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ""}`).then((r) => asJson<KeepView>(r));
+export const setKeepApi = (id: string, b: { sleep: Sleep | null; quietMin?: number; cwd?: string | null }) =>
+  fetch(`/api/sessions/${id}/keep`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => asJson<KeepView>(r));
 export const forkToHerdr = (id: string) =>
   fetch(`/api/sessions/${id}/fork-herdr`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) =>
     asJson<{ sessionId: string; hsession: string; workspace: string; pane: string }>(r),

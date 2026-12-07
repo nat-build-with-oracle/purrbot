@@ -63,9 +63,9 @@ export function sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPi
         ...(!inHerdr
           ? [
               {
-                label: "Summon into herdr",
+                label: "Wake · long run",
                 icon: <Sparkles size={14} />,
-                hint: "same session · stays open · WezTerm",
+                hint: "same session in herdr · woken again after a restart",
                 onSelect: () => summonToHerdr(s.sessionId).catch((e) => alert((e as Error).message)),
               } as MenuItem,
             ]
