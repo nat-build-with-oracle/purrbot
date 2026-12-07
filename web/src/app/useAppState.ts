@@ -32,7 +32,8 @@ export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
     narrowQ.addEventListener("change", on);
     return () => narrowQ.removeEventListener("change", on);
   }, []);
-  const [sideOpen, setSideOpen] = useState(() => !narrowQ?.matches);
+  // closed on a narrow screen, and inside an iOS app tab (?inapp=1, the iPad Office tab): the app's tabs are the menu there
+  const [sideOpen, setSideOpen] = useState(() => !narrowQ?.matches && !/[?&]inapp=1\b/.test(location.hash));
   useEffect(() => {
     if (!narrow) return;
     const close = () => setSideOpen(false);
