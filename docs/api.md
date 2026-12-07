@@ -5,30 +5,40 @@ linked as `~/.local/bin/purrbot`) wraps the same API; `PURRBOT_URL` points it el
 
 ## CLI
 
+`purrbot help` prints every command, grouped, one line each, with examples; `purrbot help <command>` (or
+`purrbot <command> --help`, `-h`) prints its usage, notes, flags and examples; `purrbot help --json` prints all of it
+for scripts and agents. The list lives in `bin/cli/commands.ts`, and the argument parser reads the same list.
+
 ```
-purrbot status
-purrbot ws [ls] | ws new <name> | ws use <id> | ws show [id]
-purrbot bots [--ws <id>]
-purrbot add <folder> [--ws <id>] [--title "..."]
-purrbot sessions [--ws <id>] [--limit 20]
-purrbot ask <bot-id|folder|oracle> "<message>" [--ws <id>] [--session <id>] [--model <m>] [--edits] [--json|--ndjson]
-purrbot talk <bot|folder|oracle> "<message>" [--wait] [--new] [--dry] [--json]
-purrbot chat <bot|folder|oracle> [--new] [--engine pool|cli]
-purrbot stop <session-id>
-purrbot summon <session-id> [--hsession <s>] [--show] | release <session-id>
-purrbot herdr
-purrbot active [--minutes 15] [--cols 3] [--watch] [--all] [--json]
-purrbot active --tab [--cols 3] [--max 6] [--minutes 15]
-purrbot peek <session|bot|folder> [--last 25] [--since "<prompt text>"|HH:MM] [--follow] [--json]
-purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
-purrbot file <session-id> [--ws <id>]
-purrbot brain <bot> | brain build <bot>
-purrbot recall <bot> "<question>"
-purrbot open [session-id]
+Chat & sessions   ask · talk · chat · sessions · peek · active · stop · open
+Bots & teams      ws · bots · add · send · hey · reply · tree · sync · report · move · file · brain · recall
+Rooms & tasks     rooms · room · tasks · task
+Wake & sleep      wake · sleep · keep · summon · release
+Machines & peers  herdr · discord · channel · pair
+Data              data
+Server            status (serve) · doctor · help · version
 ```
 
-`--ws` defaults to `purrbot ws use <id>` (stored in `~/.config/purrbot/cli.json`), else `local`.
-`--json` prints raw JSON, for scripts and other agents.
+- `--ws` defaults to `purrbot ws use <id>` (stored in `~/.config/purrbot/cli.json`; `PURRBOT_CLI_CONFIG` moves that
+  file), else `local`. `ws use` refuses a workspace the server does not have.
+- `--json` prints raw JSON, for scripts and other agents: the list commands, `status`, `doctor`, `help`, `version`,
+  `open`, and the one object of `ask` / `talk` described below.
+- Flags are checked against the command: an unknown flag, a missing value or a number that is not one is a usage
+  error (`purrbot: unknown flag --dyr for ask (did you mean --dry?)`), never ignored. A yes/no flag never takes the next
+  word (`ask neo --json "hi"` keeps its message); `--` ends the flags.
+- Exit codes: `0` ok, `1` runtime error (no server, refused, not found), `2` usage error. Errors go to stderr, with
+  the next step on the line below; an empty list says so on stderr, so stdout stays clean.
+- Colour and symbols only on a terminal: `NO_COLOR=1` or `--no-color` turns them off, `FORCE_COLOR=1` on for a pipe.
+  Tables are aligned by display width (Thai and wide characters included) and cut to the terminal's width.
+- `sessions` prints local time (it printed UTC).
+
+`doctor` checks, and only reads: the server answers (and how fast), its version against the CLI's (`/api/info`
+`version`), the routes this CLI calls (an older server has no `keep`: restart it), the data folder, the CLI's config,
+the workspace, Claude Code (the server's and the one on PATH), herdr, maw, the tailnet serve entry for phone pairing,
+and the purrbots on the tailnet (`/api/peers`). It exits 1 when a check fails; warnings do not.
+
+`discord --dry` prints the access rules and where the bot key would come from (whether that `pass` entry exists),
+then stops: it never decrypts the key and never connects.
 
 `active` lists every transcript written in the last N minutes (default 15), newest first: when, who writes it (a
 herdr pane and its state, a running purrbot turn, or no pane) and its newest line. It reads only the last 64 KB of each
@@ -71,7 +81,7 @@ The `--json` object of an ad-hoc turn:
 `where` is `null` unless the WHERE line was asked for (`--where`, or any oracle found through maw). `checked` is
 measured by the CLI; `reported` is parsed from the AI's own WHERE line. A `talk` that went into an open herdr pane
 prints `{ "ok": true, "mode": "live", "sent": true, "herdr": "...", "pane": "...", "session": "...", "replyTo": "..." }`.
-Any failure prints `{ "ok": false, "error": "..." }` and exits 1.
+Any failure prints `{ "ok": false, "error": "..." }` and exits 1; a usage error adds `"usage": true` and exits 2.
 
 `steps` lists what happened under the hood, in order: `thinking` (its text, when the model shows it), `recall`, and
 each `tool` with `name`, `input`, `ok`, `result` (first 2000 characters) and `ms`. `costUsd` is the turn's cost.
@@ -90,7 +100,7 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | /api/info | | machine, sites (PURRBOT_SITES), gateway, running terminals |
+| GET | /api/info | | machine, version (package.json), sites (PURRBOT_SITES), claude and its version, config file, gateway, running terminals |
 | GET | /api/peers | | `tailnet`: machines online, and the purrbots this server found on them over https, each `ok`, `pair` or `site` for the asking page (null without tailscale) |
 | GET | /api/sessions | `limit`, `dir` | sessions (id, title, cwd, tag, times) |
 | GET | /api/sessions/:id | | messages |
