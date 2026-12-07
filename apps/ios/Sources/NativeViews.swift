@@ -45,7 +45,9 @@ struct SplitBots: View {
     @Binding var showAdd: Bool
     @State private var bot: String?
     @State private var pick: String?     // a session id, or "new" for a new session in this bot's folder
-    @State private var columns: NavigationSplitViewVisibility = .all   // the bot list shows on open, also in portrait
+    // all three columns where they fit (landscape). In portrait iPadOS still opens with the bot list folded away
+    // (checked 2026-12-07 on iPad mini and iPad Pro 13, also with .balanced): the sidebar button shows it.
+    @State private var columns: NavigationSplitViewVisibility = .all
     var group: BotGroup? { model.bots.first { $0.name == bot } }
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
