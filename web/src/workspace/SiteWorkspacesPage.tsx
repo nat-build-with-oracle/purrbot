@@ -1,6 +1,6 @@
 // The Workspaces page in the newer looks: the list of workspaces, Import a team and Reset, per look.
 import { Check, ChevronDown, Trash2 } from "lucide-react";
-import { deleteWorkspace, upload, type Workspace, type WorkspaceItem } from "../api";
+import { deleteWorkspace, type Workspace, type WorkspaceItem } from "../api";
 import { shortPath } from "../util";
 import { BRAND } from "../look";
 import { PURPLE } from "./siteParts";
@@ -10,7 +10,7 @@ import { NewWorkspaceButton, IMPORT_KINDS, Tick, ResetPanel } from "./WorkspaceC
 export type TeamChoice = { name: string; members: { machine: string | null }[]; machine?: string; session?: string };
 
 // The Workspaces page in the newer looks (Paper designs). WorkspacesPage owns the state and the calls and hands them in.
-export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, filePick, path, setPath, name, setName, preview, setPreview, error, busy, teams, team, setTeam, run }: {
+export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, filePick, path, setPath, name, setName, preview, setPreview, error, busy, teams, team, setTeam, run, took, report, startable }: {
   id: string;
   list: WorkspaceItem[];
   switchTo: (id: string, opts?: { stay?: boolean }) => void;
@@ -25,11 +25,14 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
   preview: Workspace | null;
   setPreview: (w: Workspace | null) => void;
   error: string | null;
+  took: (f: File) => Promise<void>;
+  report: React.ReactNode;
+  startable: boolean;
   busy: boolean;
   teams: TeamChoice[];
   team: string;
   setTeam: (t: string) => void;
-  run: (save: boolean) => Promise<void>;
+  run: (save: boolean, as?: { type: "fleet" | "openbot"; path: string }, start?: boolean) => Promise<void>;
 }) {
   const onReset = () => {
     reload();
@@ -141,7 +144,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
     const f = e.dataTransfer.files[0];
     if (!f) return;
     e.preventDefault();
-    setPath((await upload(f)).path);
+    await took(f);
   };
   const field = PURPLE
     ? "min-w-0 rounded-xl border border-[#dcddeb] bg-[#fbfbfe] px-3 py-[9px] text-[13px] leading-4 outline-none placeholder:text-faint focus:border-ginger/50 dark:border-line dark:bg-field"
@@ -181,10 +184,10 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
             ref={filePick}
             type="file"
             hidden
-            accept={type === "openbot" ? ".zip,.json" : ".yaml,.yml"}
+            accept=".yaml,.yml,.zip,.json"
             onChange={async (e) => {
               const f = e.target.files?.[0];
-              if (f) setPath((await upload(f)).path);
+              if (f) await took(f);
               e.target.value = "";
             }}
           />
@@ -260,6 +263,22 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       Import and switch
     </button>
   );
+  // the checked file gives a member sleep: longrun: import, then wake those (Start team)
+  const startBtn = startable && (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => run(true, undefined, true)}
+      title="Import, then wake its long-run members"
+      className={
+        PURPLE
+          ? "shrink-0 rounded-[28px] border border-[#dcddeb] px-[17px] py-3 text-[14px] leading-[18px] font-semibold hover:bg-select disabled:opacity-50 dark:border-line"
+          : "flex h-[34px] shrink-0 items-center rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise disabled:opacity-35"
+      }
+    >
+      Import and start team
+    </button>
+  );
   const summary = preview && `${preview.name}: ${preview.bots.length} bots in ${new Set(preview.bots.map((b) => b.team)).size} teams`;
   const previewList = preview && (
     <ul className={`max-h-64 overflow-y-auto border ${PURPLE ? "rounded-xl border-line" : "rounded-[10px] border-line"}`}>
@@ -316,8 +335,10 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
               <div className="flex items-center gap-2">
                 {previewBtn}
                 {importBtn}
+                {startBtn}
               </div>
               {errorLine}
+              {report}
               {preview && (
                 <div className="flex flex-col gap-1.5">
                   <p className="text-[13px] leading-4 font-semibold">{summary}</p>
@@ -354,8 +375,10 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
               <p className="min-w-0 flex-1 text-[12.5px] leading-4 text-faint">{summary ?? "Preview lists its bots before anything is saved."}</p>
               {previewBtn}
               {importBtn}
+              {startBtn}
             </div>
             {errorLine}
+            {report}
             {previewList}
           </section>
           <ResetPanel onDone={onReset} />

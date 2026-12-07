@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { quietOf, sleepOf, type Sleep } from "./keep";
 
 const GHQ = (() => {
   try {
@@ -29,6 +30,11 @@ export type Member = {
   tokenRef: string | null; // where its Discord bot key lives: a pass entry (token_ref: "pass discord/<x>-token")
   stateDir: string | null; // its Discord state dir (access.json, inbox), else ~/.claude/channels/<name>
   discord: boolean; // a Discord bot body (its config names a guild and a token_ref)
+  // how it lives between messages (keep.ts): its config's sleep:, the member line's, `asleep: true` (= adhoc, the
+  // fleet's own word: up / online / restore never start it), then the team's sleep:. null = the charter says nothing,
+  // so purrbot keeps nothing running for it (laris-team's just up / wake.py decide, as before)
+  sleep: Sleep | null;
+  quietMin: number | null; // long run: falls asleep after this many quiet minutes (quiet: 4h)
 };
 export type Team = { name: string; file: string; purpose?: string; repo?: string; lead?: string; machine?: string; session?: string; members: Member[] };
 
@@ -82,6 +88,8 @@ export function readTeams(charter = CHARTER): { charter: string; host: string; t
         tokenRef: typeof cfg?.token_ref === "string" ? String(cfg.token_ref).replace(/^pass\s+/, "").trim() : null,
         stateDir: g(cfg?.state_dir) ?? null,
         discord: Boolean(cfg?.guild && cfg?.token_ref),
+        sleep: sleepOf(cfg?.sleep) ?? sleepOf(m.sleep) ?? (cfg?.asleep === true ? "adhoc" : undefined) ?? sleepOf(t.sleep) ?? null,
+        quietMin: quietOf(cfg?.quiet) ?? quietOf(m.quiet) ?? quietOf(t.quiet) ?? null,
       };
     });
     teams.push({ name: String(t.name ?? f.replace(/\.yaml$/, "")), file: f, purpose: t.purpose as string, repo: t.repo as string, lead: t.lead as string, machine: t.machine as string | undefined, session: t.session as string | undefined, members });

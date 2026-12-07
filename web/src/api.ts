@@ -201,6 +201,8 @@ export type WsBot = {
   aliases?: string[];
   mainSession?: string;
   session?: string; // herdr session the charter puts it in
+  sleep?: Sleep; // how it lives between messages, from its team file (keep.ts)
+  quietMin?: number;
 };
 export type Workspace = {
   id: string;
@@ -218,6 +220,10 @@ export const importWorkspace = (b: { type: "fleet" | "charter" | "openbot"; path
   fetch("/api/workspaces/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) =>
     asJson<Workspace>(r),
   );
+// the team check of a file before it is imported (team-check.ts)
+export type TeamCheck = { type: "fleet" | "openbot" | null; path: string; from?: string; bots: number; teams: number; lines: { level: "error" | "warning"; where: string; text: string }[]; ok: boolean };
+export const checkTeam = (path: string) =>
+  fetch("/api/workspaces/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }).then((r) => asJson<TeamCheck>(r));
 export const deleteWorkspace = (id: string) => fetch(`/api/workspaces/${id}`, { method: "DELETE" }).then((r) => asJson<{ ok: boolean }>(r));
 
 export type Config = {
@@ -265,6 +271,8 @@ export type KeepView = {
   fallback: Sleep;
   keep: { sleep: Sleep; quietMin?: number; state?: "awake" | "waking" | "stopped" | "failed" | "slept"; note?: string; hsession?: string; pane?: string; at?: string } | null;
   live: { hsession: string; pane: string; status: string } | null;
+  // the folder is a team member: its team file's sleep is the fallback, and a long-run member's keeper entry
+  team?: { workspace: string; name: string; member: string; sleep: Sleep | null; keep: KeepView["keep"] } | null;
 };
 export const getKeep = (id: string, cwd?: string | null) =>
   fetch(`/api/sessions/${id}/keep${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ""}`).then((r) => asJson<KeepView>(r));

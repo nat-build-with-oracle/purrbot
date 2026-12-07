@@ -8,6 +8,7 @@ import { groupByBot } from "../bots";
 import { BotAvatar } from "../identity";
 import blue from "../assets/cats/blue.jpg";
 import seal from "../assets/cats/seal.jpg";
+import { LookButton } from "../app/ThemeMenu";
 import { SessionRow } from "./SessionRow";
 import { TONE, type Tone } from "./tone";
 
@@ -51,6 +52,7 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
               <span className="brand-bot text-ginger">bot</span>
             </span>
           </div>
+          <div className="flex items-center gap-2">
           <div className="flex items-center gap-1 rounded-full border border-line bg-card p-1">
             <button type="button" aria-label="Search" onClick={onSearch} className="grid size-9 place-items-center rounded-full text-ink active:bg-raise">
               <Search size={19} />
@@ -64,6 +66,8 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
                 {machine}
               </span>
             )}
+          </div>
+          <LookButton compact />
           </div>
         </header>
 

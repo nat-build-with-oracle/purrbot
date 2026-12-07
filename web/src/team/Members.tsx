@@ -7,7 +7,7 @@ import { WhereLine } from "../ui";
 import { GithubLink } from "../github";
 import { type WsBot } from "../api";
 import { LOOK } from "../look";
-import { type Live, type Prefill } from "./shared";
+import { type Live, type Prefill, SleepChip } from "./shared";
 
 // Charter build (Nat 2026-11-29: "ตอนสร้าง bot ใหม่มันก็ต้องไปอัปเดตใน Charter File ด้วย ... จะได้ migrate ไปมาหรือ commit ได้").
 // The new member is committed to the charter on a branch of its own (nothing pushed); push / PR it to make it everyone's.
@@ -182,6 +182,9 @@ export function MemberCard({ b, l, busy, act, chat }: {
           {awake && l?.pane ? ` · ${`${l.herdr ?? ""} ${l.pane}`.trim()}` : b.session ? ` · session ${b.session}` : ""}
           {b.token ? ` · ${b.token}` : ""}
         </p>
+        {(b.sleep || l?.sleep) && (
+          <p className="mt-0.5"><SleepChip sleep={l?.sleep ?? b.sleep} keep={l?.keep} /></p>
+        )}
         {l?.local && <WhereLine w={l} />}
         {awake && !l?.session && l?.pane && (
           <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#b86e0a]" title="claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)">

@@ -35,7 +35,7 @@ import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
 import { audit, bodyOf, isAction, readAudit, whoIs } from "./audit";
 import { charterAddMember, type NewMember } from "./charter-write";
-import { engineFor, herdrGeneration, keepOf, readKeep, setKeep, SLEEPS, startKeeper, type Keep, type Sleep } from "./keep";
+import { engineFor, engineOfSleep, herdrGeneration, keepOf, memberKey, readKeep, setKeep, SLEEPS, startKeeper, type Keep, type Sleep } from "./keep";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
 
 // where a folder stands in git: its branch (null = not a git repo, "detached" = no branch) and its worktree (null = the
@@ -52,9 +52,10 @@ function gitWhere(cwd: string) {
   whereCache.set(cwd, { at: Date.now(), v });
   return v;
 }
-import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, resetPurrbot, sessionTag, updateBot, type WsBot } from "./workspaces";
+import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, longRunMembers, memberIn, resetPurrbot, sessionTag, updateBot, type WsBot } from "./workspaces";
 import { readPrefs, writePrefs } from "./prefs";
 import { contentFor, saveUpload } from "./uploads";
+import { checkTeamFile } from "./team-check";
 import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
 
 const HOST = "127.0.0.1";
@@ -327,6 +328,7 @@ async function turn(
     (body as { engine?: string }).engine ??
     (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
     engineFor(body.sessionId) ?? // the session's Sleep choice (keep.ts): ad hoc = claude -p, short = the warm pool
+    engineOfSleep((wsBot ?? memberIn(cwd)?.bot)?.sleep) ?? // else its team file's sleep: for the member in this folder
     readPrefs().engine?.[cwd] ??
     readConfig().engine ??
     "cli"; // plain `claude -p` per turn by default (Nat 2026-11-29: "default to claude -p"); the SDK pool is a choice
@@ -842,9 +844,12 @@ function sleepSession(id: string): { ok: true; released: "closed" | "free"; hses
 function keepView(id: string, cwd?: string) {
   const k = keepOf(id);
   const eng = (cwd ? readPrefs().engine?.[cwd] : undefined) ?? readConfig().engine ?? "cli";
-  const fallback: Sleep = eng === "pool" ? "short" : "adhoc";
+  // no choice for this session: the team file's for the member in its folder, then the folder's / Settings' engine
+  const m = cwd ? memberIn(cwd) : null;
+  const team = m?.bot.sleep ? { workspace: m.workspace, name: m.name, member: m.bot.name, sleep: m.bot.sleep, keep: keepOf(memberKey(m.workspace, m.bot.id)) } : null;
+  const fallback: Sleep = team?.sleep ?? (eng === "pool" ? "short" : "adhoc");
   const live = herdrAgents().find((a) => a.sessionId === id);
-  return { sleep: k?.sleep ?? fallback, chosen: k?.sleep ?? null, fallback, keep: k, live: live ? { hsession: live.hsession, pane: live.pane, status: live.status } : null };
+  return { sleep: k?.sleep ?? fallback, chosen: k?.sleep ?? null, fallback, keep: k ?? (team?.sleep === "longrun" ? team.keep : null), team, live: live ? { hsession: live.hsession, pane: live.pane, status: live.status } : null };
 }
 
 // Orchestra deps: one-shot SDK turns for sessions nobody has open (no process kept, no RAM), herdr / Terminal
@@ -1425,7 +1430,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         Bun.spawnSync(["herdr", ...herdrArgs(w.hsession), "pane", "send-keys", w.pane, "Down", "Enter"], { env: herdrEnv(), timeout: 4000 });
         return json({ did: `trusted ${b.cwd} in ${w.hsession} ${w.pane}` });
       }
-      const tm = lm ? ["", "__local__", `bots/m/${lm[1]}`, "m", lm[1]] : url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/(live|wake-all|sleep-all|room-in|room-out|bots\/([\w.-]+)\/(wake|sleep))$/);
+      const tm = lm ? ["", "__local__", `bots/m/${lm[1]}`, "m", lm[1]] : url.pathname.match(/^\/api\/workspaces\/([\w.-]+)\/(live|wake-all|sleep-all|start|room-in|room-out|bots\/([\w.-]+)\/(wake|sleep))$/);
       if (tm && (!lm || localWs)) {
         const ws = localWs ?? getWorkspace(tm[1]);
         if (!ws) return json({ error: "no such workspace" }, 404);
@@ -1449,8 +1454,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const peer = (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === String(b.machine).toLowerCase()) ?? null;
           return { bot: b.id, name: b.name, machine: String(b.machine), local: false, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.session ?? null, herdr: mc?.label ?? null, liveSession: a ? (mc?.session ?? null) : null, peer };
         };
+        // a long-run member's state as the keeper sees it (keep.ts): awake / waking / stopped / failed
+        const keepRow = (b: WsBot) => (b.sleep === "longrun" ? keepOf(memberKey(ws.id, b.id)) : null);
         if (tm[2] === "live" && req.method === "GET") {
-          const rows = ws.bots.map(liveOf);
+          const rows = ws.bots.map((b) => ({ ...liveOf(b), sleep: b.sleep ?? null, keep: keepRow(b) }));
           // a remote member that looks asleep may be running outside herdr's view (started by its full binary path):
           // ask the purrbot on its machine, which also checks processes in the member's folder
           const ask = new Map<string, { name: string; cwd: string; i: number }[]>();
@@ -1471,7 +1478,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         }
         if (req.method !== "POST") return json({ error: "POST" }, 405);
         const label = (b: WsBot) => b.name.replace(/[^\w.-]/g, "-");
-        const wake = async (b: WsBot) => {
+        // hint.pane: where the keeper last saw this member (keep.ts). herdr brings a pane back after a restart; when it
+        // came back as a plain shell (herdr did not resume its claude), the member is started in it again
+        const wake = async (b: WsBot, hint?: { pane?: string }) => {
           const l = liveOf(b);
           if (l.awake) return { ...l, did: "already awake" };
           if (!l.local) return { ...l, did: await viaPeer(b, "wake") };
@@ -1503,7 +1512,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           if (pids.length) return { ...l, awake: true, did: `already running here outside herdr's view (pid ${pids.join(", ")}): not started again` };
           // a pane already in this folder (restored by herdr when its session came back up, or opened by hand): use it
           const there = paneIn(hs, b.cwd);
-          if (there) return { ...l, awake: true, pane: there, did: `already open in ${hs} ${there}: not started again` };
+          const shell = Boolean(there && hint?.pane === there && !herdrAgents(true).some((a) => a.pane === there && a.hsession === hs) && !herdrWaiting().some((a) => a.pane === there && a.hsession === hs));
+          if (there && !shell) return { ...l, awake: true, pane: there, did: `already open in ${hs} ${there}: not started again` };
+          const reuse = shell ? there : null;
           // a Discord bot body: its own launch script brings the bot key (from pass) and its exact flags. herdr-sleep's
           // card does not carry the key, and a bot woken from it came up with the Discord plugin failed (pigment on white,
           // 2026-11-29, found by white's agent). Same rule as laris-team tools/space-sleep.sh: RESUME=1 <launch.sh>.
@@ -1531,7 +1542,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
             dlog("team.wake", null, { bot: b.id, via: "charter", token: b.token ?? null, tokenRef: b.tokenRef, resume: rid ?? null, ...ran });
             return { ...l, did: `started from its charter (account ${b.token ?? "default"}, Discord on${rid ? `, resuming ${rid.slice(0, 8)}` : ""}) in ${hs}`, pane: ran.pane };
           }
-          const card = Bun.spawnSync([fleetTool("herdr-sleep"), "list"], { stdout: "pipe", stderr: "pipe", timeout: 8000 }).stdout.toString();
+          const hsTool = fleetTool("herdr-sleep");
+          const card = existsSync(hsTool) ? Bun.spawnSync([hsTool, "list"], { stdout: "pipe", stderr: "pipe", timeout: 8000 }).stdout.toString() : "";
           const row = card.split("\n").find((x) => x.startsWith(`${label(b)} `) && /\basleep\b/.test(x));
           const cardSid = row?.trim().split(/\s+/)[2] ?? "";
           // a card is usable only if its session has a transcript here: a session that never had a turn was never
@@ -1554,8 +1566,9 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           }
           const newest = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
           const skip = folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, b.cwd, b.name, `${paneAuthPrefix(b.cwd, b.token)}${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}` : ""}${paneModel(b.cwd, newest ?? null, b.token)}${skip}`);
-          dlog("team.wake", null, { bot: b.id, via: "claude", resume: newest ?? null, ...ran });
+          const cmd = `${paneAuthPrefix(b.cwd, b.token)}${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}` : ""}${paneModel(b.cwd, newest ?? null, b.token)}${skip}`;
+          const ran = reuse ? runInPane(hs, reuse, cmd) : runInHerdr(hs, b.cwd, b.name, cmd);
+          dlog("team.wake", null, { bot: b.id, via: "claude", resume: newest ?? null, reused: Boolean(reuse), ...ran });
           return { ...l, did: newest ? `started, resuming ${newest.slice(0, 8)} in ${hs}` : `started fresh in ${hs}`, pane: ran.pane };
         };
         const viaPeer = async (b: WsBot, what: "wake" | "sleep") => {
@@ -1575,16 +1588,58 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           // closing it stops them too without a wake card (happened on white 2026-11-29)
           const space = String(l.pane).split(":")[0];
           const shared = herdrAgents(true).filter((a) => a.hsession === hs && a.pane.split(":")[0] === space && a.pane !== l.pane).length > 0;
-          const r = Bun.spawnSync([fleetTool("herdr-sleep"), "sleep", `${l.pane}=${label(b)}`, "--no-bookmark", ...(shared ? ["--keep-space"] : []), ...(hs ? ["--session", hs] : [])], { stdout: "pipe", stderr: "pipe", timeout: 90000 });
+          const hsTool = fleetTool("herdr-sleep");
+          if (!existsSync(hsTool)) {
+            // no herdr-sleep here (agentbox): close the pane, the transcript stays; Wake resumes its newest conversation
+            const c = Bun.spawnSync(["herdr", ...herdrArgs(hs), "pane", "close", String(l.pane)], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
+            dlog("team.sleep", null, { bot: b.id, pane: l.pane, via: "pane close", rc: c.exitCode });
+            if (c.exitCode === 0 && hs) saveSleptIn(label(b), hs);
+            return { ...l, did: c.exitCode === 0 ? "asleep (pane closed, transcript kept)" : `could not close ${l.pane}: ${c.stderr.toString().trim().slice(0, 160)}` };
+          }
+          const r = Bun.spawnSync([hsTool, "sleep", `${l.pane}=${label(b)}`, "--no-bookmark", ...(shared ? ["--keep-space"] : []), ...(hs ? ["--session", hs] : [])], { stdout: "pipe", stderr: "pipe", timeout: 90000 });
           dlog("team.sleep", null, { bot: b.id, pane: l.pane, rc: r.exitCode });
           if (r.exitCode === 0 && hs) saveSleptIn(label(b), hs);
           return { ...l, did: r.exitCode === 0 ? "asleep (transcript kept, wake card written)" : `herdr-sleep refused: ${(r.stderr.toString() || r.stdout.toString()).trim().split("\n").pop()?.slice(0, 160)}` };
         };
+        // a long-run member woken or put to sleep from this page: the keeper (keep.ts) follows. A wake the keeper itself
+        // asked for (?by=keeper) leaves its entry alone: the keeper counts its own tries.
+        const byKeeper = url.searchParams.get("by") === "keeper";
+        const kept = (b: WsBot, state: "waking" | "stopped", note: string) => {
+          if (b.sleep !== "longrun" || byKeeper || (b.machine && b.machine.toLowerCase() !== HOST_NAME)) return;
+          setKeep(memberKey(ws.id, b.id), { sleep: "longrun", cwd: b.cwd, hsession: b.session ?? undefined, member: { ws: ws.id, bot: b.id, name: b.name }, state, note, at: new Date().toISOString(), tries: [], wakingSince: state === "waking" ? Date.now() : undefined });
+        };
+        const wakeKept = async (b: WsBot) => {
+          const r = await wake(b, { pane: url.searchParams.get("pane") ?? undefined });
+          kept(b, "waking", `woken from the team page: ${r.did}`);
+          return r;
+        };
+        const sleepKept = async (b: WsBot) => {
+          const r = await sleep(b);
+          kept(b, "stopped", "put to sleep from the team page: Wake or Start team brings it back");
+          return r;
+        };
         try {
-          if (tm[2] === "wake-all") return json(await Promise.all(ws.bots.map(wake)));
-          if (tm[2] === "sleep-all") return json(await Promise.all(ws.bots.map(sleep)));
+          if (tm[2] === "wake-all") return json(await Promise.all(ws.bots.map(wakeKept)));
+          if (tm[2] === "sleep-all") return json(await Promise.all(ws.bots.map(sleepKept)));
+          // Start team (Nat 2026-12-07: "what if we start with team charter?"): as the team file says. Long-run members
+          // wake in their herdr session and are kept awake, also after a restart; ad hoc and short ones stay asleep and
+          // wake for each message. Nothing awake is put to sleep here.
+          if (tm[2] === "start") {
+            const words: Record<Sleep, string> = { adhoc: "ad hoc: wakes for each message", short: "short: wakes for each message, warm 5 min after", longrun: "long run" };
+            return json(
+              await Promise.all(
+                ws.bots.map(async (b) => {
+                  if (b.sleep === "longrun") return { ...(await wakeKept(b)), sleep: b.sleep };
+                  const l = liveOf(b);
+                  const did = b.sleep ? (l.awake ? `${words[b.sleep]} (awake now, left as it is)` : words[b.sleep]) : "no sleep: in its team file, left as it is";
+                  return { ...l, did, sleep: b.sleep ?? null };
+                }),
+              ),
+            );
+          }
           // the awake members on this machine side by side in one herdr space (herdr-room: real panes move, nothing
           // restarts), and back to spaces of their own. One room per herdr session (panes cannot cross sessions).
+          if ((tm[2] === "room-in" || tm[2] === "room-out") && !existsSync(fleetTool("herdr-room"))) return json([{ did: "herdr-room is not installed on this machine" }]);
           if (tm[2] === "room-in" || tm[2] === "room-out") {
             const bySession = new Map<string, string[]>();
             for (const b of ws.bots) {
@@ -1603,7 +1658,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           }
           const b = ws.bots.find((x) => x.id === tm[3]);
           if (!b) return json({ error: "no such bot" }, 404);
-          return json(tm[4] === "wake" ? await wake(b) : await sleep(b));
+          return json(tm[4] === "wake" ? await wakeKept(b) : await sleepKept(b));
         } catch (e) {
           return json({ error: (e as Error).message }, 500);
         }
@@ -1670,6 +1725,12 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         } catch (e) {
           return json({ error: (e as Error).message }, 400);
         }
+      }
+      // the "compile check" of a dropped team file (team-check.ts): its kind, errors (no import) and warnings
+      if (url.pathname === "/api/workspaces/check" && req.method === "POST") {
+        const { path } = (await req.json().catch(() => ({}))) as { path?: string };
+        if (!path) return json({ error: "path?" }, 400);
+        return json(checkTeamFile(path));
       }
       if (url.pathname === "/api/workspaces/import" && req.method === "POST") {
         try {
@@ -2088,6 +2149,17 @@ if (process.env.PURRBOT_KEEPER !== "0")
     },
     ensureHerdr: (hs) => ensureHerdrSession(hs),
     generation: (hs) => herdrGeneration(hs),
+    // team members whose team file says sleep: longrun (workspaces.ts), woken through the team page's own route, so
+    // the keeper starts a member exactly as Wake does: its herdr session, its keys, its newest conversation
+    members: () => longRunMembers(HOST_NAME),
+    wakeMember: async (ws, bot, pane) => {
+      const q = `by=keeper${pane ? `&pane=${encodeURIComponent(pane)}` : ""}`;
+      const r = await fetch(`http://127.0.0.1:${PORT}/api/workspaces/${encodeURIComponent(ws)}/bots/${encodeURIComponent(bot)}/wake?${q}`, { method: "POST", signal: AbortSignal.timeout(120_000) }).catch((e) => e as Error);
+      if (r instanceof Error) return { ok: false, error: r.message };
+      const d = (await r.json().catch(() => ({}))) as { did?: string; error?: string; pane?: string | null; awake?: boolean; herdr?: string | null };
+      // started (a pane came back) or already running in its folder: both hold; anything else is a failed wake
+      return r.ok && (d.pane || d.awake) ? { ok: true, pane: d.pane ?? undefined } : { ok: false, error: d.error ?? d.did ?? `HTTP ${r.status}` };
+    },
     quietMs: (id, cwd) => {
       if (!cwd) return null;
       try {

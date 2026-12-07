@@ -3,7 +3,7 @@
 // Classic (ginger, and the page purrbot serves itself) keeps Sidebar.tsx unchanged.
 // Media, Artifacts and Scheduled are in the designs as planned features; their rows come with the features.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Bot, Bug, Check, ChevronsUpDown, Download, Layers, ListChecks, type LucideIcon, MessagesSquare, Palette, PanelLeft, Search, Settings, Smartphone, Settings2, SquareCheck, SquarePen, Users } from "lucide-react";
+import { Activity, Bot, Bug, Check, ChevronsUpDown, Download, Layers, ListChecks, type LucideIcon, MessagesSquare, PanelLeft, Search, Settings, Smartphone, Settings2, SquareCheck, SquarePen, Users } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { useActions, useMenu } from "./ContextMenu";
 import { botKeyOf } from "./bots";
@@ -11,7 +11,6 @@ import { go, titleOf } from "./lib";
 import { useWorkspace } from "./workspace";
 import { BotAvatar } from "./identity";
 import { type Note, NotificationBell } from "./Notifications";
-import { ThemeMenu } from "./app/ThemeMenu";
 import { backend, backendLabel, changeMachine, hosted } from "./host";
 import { BRAND, LOOK } from "./look";
 
@@ -38,7 +37,6 @@ export function SiteSidebar({
   onSearch,
   onDebug,
   onHide,
-  theme,
 }: {
   sessions: SessionInfo[] | null;
   error: string | null;
@@ -54,7 +52,6 @@ export function SiteSidebar({
   onSearch: () => void;
   onDebug: () => void;
   onHide: () => void;
-  theme?: { dark: boolean; setDark: React.Dispatch<React.SetStateAction<boolean>> }; // the Claude look has no top bar: its Theme menu sits here
 }) {
   const menu = useMenu();
   const actions = useActions();
@@ -243,11 +240,6 @@ export function SiteSidebar({
           {hosted && <ChevronsUpDown size={14} className="shrink-0 text-mute" />}
         </button>
         <span className="h-[18px] w-px shrink-0 bg-line" />
-        {theme && (
-          <ThemeMenu dark={theme.dark} setDark={theme.setDark} up align="left" label="Theme: light or dark, and the look" className="grid size-7 shrink-0 place-items-center rounded-lg text-soft hover:bg-raise hover:text-ink">
-            <Palette size={17} strokeWidth={1.9} />
-          </ThemeMenu>
-        )}
         <a href="#/pair" aria-label="Pair a phone" title="Pair a phone: scan a QR code" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${page === "pair" ? "bg-select text-ink" : "text-soft"}`}>
           <Smartphone size={16} strokeWidth={1.9} />
         </a>

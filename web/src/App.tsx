@@ -5,6 +5,7 @@ import { LOOK, NEW_FRAME } from "./look";
 import { botKeyOf } from "./bots";
 import { type Route, type View, setHashParam } from "./lib";
 import { IconButton } from "./ui";
+import { LookButton, ThemeProvider } from "./app/ThemeMenu";
 import { PurpleViewTabs } from "./Header";
 import { Sidebar } from "./Sidebar";
 import { SiteSidebar } from "./SiteSidebar";
@@ -107,6 +108,7 @@ export function App() {
   const ownHead = phone && (route.page === "home" || route.page === "chats");
 
   return (
+    <ThemeProvider value={{ dark, setDark }}>
     <ActionsProvider value={actions}>
     <IdentityProvider sessions={sessions} extra={(ws?.bots ?? []).map((b) => ({ key: botKeyOf(b.cwd).key, folder: b.cwd }))}>
     {/* the whole app has a max width, centred: on a wide screen it does not stretch edge to edge (Nat 2026-11-29) */}
@@ -130,7 +132,6 @@ export function App() {
             onSearch={() => setPalette(true)}
             onDebug={() => setDebugOpen(!debugOpen)}
             onHide={() => setSideOpen(false)}
-            theme={LOOK !== "purple" ? { dark, setDark } : undefined}
           />
         ) : (
           <Sidebar
@@ -158,6 +159,12 @@ export function App() {
             </IconButton>
           </div>
         )}
+        {/* ...and the Theme pill floats in the top-right corner, where the top bar has it in the other looks */}
+        {bare && !ownHead && (
+          <div className="absolute top-2.5 right-3 z-30 max-sm:top-[calc(env(safe-area-inset-top)+10px)]">
+            <LookButton />
+          </div>
+        )}
         {!bare && !ownHead && (
           <TopBar
             route={route}
@@ -169,8 +176,6 @@ export function App() {
             waiting={waiting}
             notes={notes}
             setNotes={setNotes}
-            dark={dark}
-            setDark={setDark}
             debugOpen={debugOpen}
             setDebugOpen={setDebugOpen}
             ws={ws}
@@ -272,5 +277,6 @@ export function App() {
       {sendBar && ws && ws.bots.length > 0 && <SendBar ws={ws.id} bots={ws.bots} start={wsBot?.id} onClose={() => setSendBar(false)} />}
     </IdentityProvider>
     </ActionsProvider>
+    </ThemeProvider>
   );
 }

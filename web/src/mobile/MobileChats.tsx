@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Search } from "lucide-react";
 import type { SessionInfo } from "../api";
+import { LookButton } from "../app/ThemeMenu";
 import { SessionRow } from "./SessionRow";
 import { Segmented } from "./Segmented";
 import { byUrgency, TONE, toneOf } from "./tone";
@@ -20,9 +21,12 @@ export function MobileChats({ sessions, working, waiting, onSearch }: { sessions
       <div className="mx-auto flex max-w-[640px] flex-col gap-3.5 px-4 pt-[calc(env(safe-area-inset-top)+14px)] pb-6">
         <header className="flex items-center justify-between">
           <h1 className="text-[30px] leading-9 font-black tracking-[-0.025em] text-ink">Chats</h1>
-          <button type="button" aria-label="Search" onClick={onSearch} className="grid size-10 place-items-center rounded-full border border-line bg-card text-ink">
-            <Search size={19} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button type="button" aria-label="Search" onClick={onSearch} className="grid size-10 place-items-center rounded-full border border-line bg-card text-ink">
+              <Search size={19} />
+            </button>
+            <LookButton compact />
+          </div>
         </header>
         <Segmented
           label="Show"
