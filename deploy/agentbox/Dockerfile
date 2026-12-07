@@ -56,5 +56,10 @@ RUN curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /us
 COPY god.Caddyfile /etc/agentbox/god.Caddyfile
 # ssh sessions start with a fresh environment (pam_env reads this), so `ssh box herdr …` finds the tools too
 RUN echo 'PATH="/home/nat/.local/bin:/home/nat/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"' > /etc/environment
+# the other agent CLIs: gh + GitHub's MCP server (gh-mcp), codex, omx, omp (tools.sh), and thclaws built outside by
+# deploy.sh (bin/: the binaries, or empty when skipped)
+COPY tools.sh /etc/agentbox/tools.sh
+RUN bash /etc/agentbox/tools.sh
+COPY bin/ /usr/local/bin/
 COPY entrypoint.sh /usr/local/bin/agentbox-entrypoint
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/agentbox-entrypoint"]

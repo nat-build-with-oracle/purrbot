@@ -119,6 +119,22 @@ herdr in the box
   volume at the first start (`maw plugin install Soul-Brews-Studio/maw-herdr-plugin`); update it in the box with
   `maw plugin update herdr`.
 
+## Other agent CLIs: gh, GitHub MCP, codex, omx, omp, thclaws (Nat, 2026-12-07)
+
+`tools.sh` installs them, at image build and on a running box (`docker exec agentbox bash /etc/agentbox/tools.sh`):
+
+| Tool | From | Notes |
+|---|---|---|
+| node 22 | NodeSource apt | codex and omx are Node CLIs |
+| `gh` | GitHub's apt repo | log in once: `gh auth login --web` (device code) |
+| `github-mcp-server` + `gh-mcp` | GitHub release | Claude: `claude mcp add --scope user github -- gh-mcp`. `gh-mcp` hands the server `gh auth token`, so no GitHub token is written to any config |
+| `codex` | npm `@openai/codex` | log in once: `codex login --device-auth` |
+| `omx` | npm `oh-my-codex` | |
+| `omp` | `bun add -g @oh-my-pi/pi-coding-agent` | user nat, in the home volume |
+| `thclaws`, `thclaws-cli` | built outside | `deploy.sh` builds them on the host in a `rust:1-bookworm` container from a `git archive` of the thClaws checkout (CLI features, no GUI libraries; needs `libdbus-1-3` at run time), puts them in `bin/`, and the image copies `bin/` to `/usr/local/bin`. `AGENTBOX_THCLAWS_REF` picks the tag, `AGENTBOX_THCLAWS=0` skips it |
+
+The logins (gh, codex) live in the home volume, so they outlive a rebuild.
+
 ## What lives where
 
 - Everything an agent keeps is in `/home/nat` (the `home` volume): `~/.claude` (sessions, settings), `~/.claude.json`,
