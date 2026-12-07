@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, Star } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type HerdrAgent } from "./api";
 
@@ -16,17 +16,34 @@ export function IconButton({ label, onClick, children }: { label: string; onClic
   );
 }
 
-export function NavItem({ icon, label, onClick, active = false }: { icon: React.ReactNode; label: string; onClick: () => void; active?: boolean }) {
-  return (
+export function NavItem({ icon, label, onClick, active = false, add }: { icon: React.ReactNode; label: string; onClick: () => void; active?: boolean; add?: { label: string; onClick: () => void; active?: boolean } }) {
+  const main = (
     <button
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-[14.5px] font-medium ${active ? "bg-raise text-ink" : "hover:bg-raise"}`}
+      className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-[14.5px] font-medium ${add ? "pr-10" : ""} ${active ? "bg-raise text-ink" : "hover:bg-raise"}`}
     >
       <span className={active ? "text-ginger" : "text-soft"}>{icon}</span>
       {label}
     </button>
+  );
+  if (!add) return main;
+  // the row's own "+" (Bots: New bot), a button beside the row's button, not inside it
+  return (
+    <div className="relative">
+      {main}
+      <button
+        type="button"
+        onClick={add.onClick}
+        aria-label={add.label}
+        title={add.label}
+        aria-current={add.active ? "page" : undefined}
+        className={`absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md ${add.active ? "bg-ginger-wash text-ginger" : "text-faint hover:bg-bg hover:text-ink"}`}
+      >
+        <Plus size={15} />
+      </button>
+    </div>
   );
 }
 

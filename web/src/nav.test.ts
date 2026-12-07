@@ -33,9 +33,18 @@ describe("one menu for every surface", () => {
 
   test("the sidebars list the same rows in every look, Pair and Settings in the footer", () => {
     expect([...SIDEBAR_MAIN, ...SIDEBAR_REST].map((id) => NAV[id].label)).toEqual([
-      "New chat", "Live board", "Office", "Bots", "New bot", "Team", "Rooms", "Tasks", "Workspaces", "Your data",
+      "New chat", "Live board", "Office", "Bots", "Team", "Rooms", "Tasks", "Workspaces", "Your data",
     ]);
     expect(SIDEBAR_FOOTER).toEqual(["pair", "settings"]);
+  });
+
+  test("New bot is the Bots row's +, still a page of its own (palette, Bots page)", () => {
+    expect(NAV.bots.add).toBe("newbot");
+    expect(SIDEBAR_REST).not.toContain("newbot");
+    expect(PALETTE).toContain("newbot");
+    // every page is reachable from the sidebar: a row or a row's +
+    const reach = new Set([...SIDEBAR_MAIN, ...SIDEBAR_REST, ...SIDEBAR_FOOTER].flatMap((id) => [id, ...(NAV[id].add ? [NAV[id].add!] : [])]));
+    for (const id of ids.filter((x) => x !== "today" && x !== "chats" && x !== "proof")) expect({ id, reachable: reach.has(id) }).toEqual({ id, reachable: true });
   });
 
   test("the phone's tab bar: Today, Chats, Live, Office (More opens the sidebar)", () => {

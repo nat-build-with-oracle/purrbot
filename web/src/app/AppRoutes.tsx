@@ -98,6 +98,9 @@ export function AppRoutes(p: Props) {
           .sort((a, b) => Number(prefs.pinnedFolders.includes(b.key)) - Number(prefs.pinnedFolders.includes(a.key)) || Number(b.kind === "oracle") - Number(a.kind === "oracle") || b.last - a.last)
           .slice(0, 40)
           .map((b) => ({ name: b.name, cwd: b.folder, live: b.live.length > 0 }));
+  // the lock pill over the composer (a pane or another turn holds the session) carries Focus and Fork itself: the line
+  // under the composer then leaves them out, so neither shows twice (2026-12-07)
+  const locked = Boolean(sessionId && (remoteTurn || liveWriter));
   const pickBot = (b: PickBot) => (location.hash = `#/new?cwd=${encodeURIComponent(b.cwd)}${b.id ? `&bot=${encodeURIComponent(b.id)}` : ""}${view === "terminal" ? "&view=terminal" : ""}`);
   const picked = pickBots.find((b) => b.cwd === cwd);
   // Classic New chat picks its folder above the composer (chat/NewChatPick.tsx); Change reopens the picker
@@ -282,6 +285,7 @@ export function AppRoutes(p: Props) {
             footer={
               sessionId ? (
                 <>
+                {!locked && (
                 <ConfirmButton
                   onConfirm={() => forkHere(sessionId)}
                   confirm="Fork → new session? click again"
@@ -291,9 +295,11 @@ export function AppRoutes(p: Props) {
                 >
                   <GitFork size={12} /> Fork
                 </ConfirmButton>
+                )}
                 {/* Sleep (Nat 2026-12-07): ad hoc / short / long run, in place of Summon (long run = the old Summon,
                     now kept awake across restarts) */}
                 {current?.engine !== "omp" && <SleepPicker sessionId={sessionId} cwd={cwd} buttonClass={footBtn} />}
+                {!(locked && liveWriter?.by === "herdr") && (
                 <button
                   type="button"
                   onClick={() =>
@@ -306,6 +312,7 @@ export function AppRoutes(p: Props) {
                 >
                   <SquareTerminal size={12} /> {live ? "Focus in herdr" : "Run in herdr"}
                 </button>
+                )}
                 </>
               ) : LOOK === "purple" && route.page === "new" && cwd ? (
                 <button type="button" onClick={() => onView("terminal")} disabled={!canTerminal} title="Start the new session in a terminal instead (claude in this folder)" className={`${footBtn} disabled:opacity-50`}>

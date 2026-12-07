@@ -3,19 +3,19 @@
 // Classic (ginger, and the page purrbot serves itself) keeps Sidebar.tsx unchanged.
 // Media, Artifacts and Scheduled are in the designs as planned features; their rows come with the features.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bug, Check, ChevronsUpDown, Download, type LucideIcon, PanelLeft, Search, Settings, Smartphone, Settings2 } from "lucide-react";
+import { Bug, Check, ChevronsUpDown, Download, type LucideIcon, PanelLeft, Plus, Search, Settings, Smartphone, Settings2 } from "lucide-react";
 import { NAV, type NavId, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "./nav";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
 import { useActions, useMenu } from "./ContextMenu";
 import { botKeyOf } from "./bots";
-import { go, titleOf } from "./lib";
+import { DOT, go, titleOf } from "./lib";
 import { useWorkspace } from "./workspace";
 import { BotAvatar } from "./identity";
 import { type Note, NotificationBell } from "./Notifications";
 import { backend, backendLabel, changeMachine, hosted } from "./host";
 import { BRAND, LOOK } from "./look";
 
-type Row = { Icon: LucideIcon; label: string; hint?: string; active?: boolean; onClick: () => void };
+type Row = { Icon: LucideIcon; label: string; hint?: string; active?: boolean; onClick: () => void; add?: { label: string; active: boolean; onClick: () => void } };
 
 // Sizes and colours from the Paper designs (Nat 2026-12-06, "perfect pixel"): the Purple sidebar (272 px, a top group of
 // big rows, then Bots / Team / Rooms / Tasks / Workspaces smaller, History with avatars, the server line) and the Claude
@@ -64,7 +64,18 @@ export function SiteSidebar({
   }, []);
 
   // rows from the one menu (nav.ts); Search opens the palette, so it is this sidebar's own row
-  const navRow = (id: NavId): Row => ({ Icon: NAV[id].Icon, label: NAV[id].label, hint: NAV[id].hint, active: isOn(id, page), onClick: () => go(NAV[id].route) });
+  const navRow = (id: NavId): Row => {
+    const plus = NAV[id].add;
+    return {
+      Icon: NAV[id].Icon,
+      label: NAV[id].label,
+      hint: NAV[id].hint,
+      active: isOn(id, page) || Boolean(plus && isOn(plus, page)),
+      onClick: () => go(NAV[id].route),
+      // Bots: New bot as the row's "+" (nav.ts)
+      add: plus ? { label: NAV[plus].label, active: isOn(plus, page), onClick: () => go(NAV[plus].route) } : undefined,
+    };
+  };
   const [newChat, ...watch] = SIDEBAR_MAIN.map(navRow);
   const top: Row[] = [newChat, { Icon: Search, label: "Search", hint: "⌘K", onClick: onSearch }];
   // Team, Rooms and Tasks are always listed, as in the designs; outside a workspace their page says how to get one
@@ -85,23 +96,41 @@ export function SiteSidebar({
   const where = local ? "this computer" : "on the tailnet";
   const machineTitle = hosted ? `Connected to ${backendLabel()}. Click to change machine.` : "purrbot on this computer";
 
-  const row = (r: Row, small = false) => (
-    <button
-      key={r.label}
-      type="button"
-      onClick={r.onClick}
-      aria-current={r.active ? "page" : undefined}
-      className={
-        P
-          ? `flex w-full shrink-0 items-center gap-3 rounded-[10px] text-left ${small ? "h-[34px] px-4 text-[14px]" : "px-3.5 py-[9px] text-[15px]"} leading-[18px] ${r.active ? "site-active bg-select font-semibold text-ginger" : "font-medium text-soft hover:bg-select/60"}`
-          : `flex w-full items-center gap-3 rounded-[9px] px-2.5 py-[7px] text-left text-[15px] leading-[18px] ${r.active ? "site-active bg-select text-ink" : "text-ink hover:bg-raise"}`
-      }
-    >
-      <r.Icon size={P && small ? 16 : 18} strokeWidth={P && !small ? 1.9 : 2} className={`shrink-0 ${P ? "" : "text-ink/95"}`} />
-      <span className="min-w-0 flex-1 truncate">{r.label}</span>
-      {r.hint && <span className={`shrink-0 ${P ? "text-[12px] leading-4 tracking-[0.04em]" : "text-[12.5px] leading-4"} font-normal text-hint`}>{r.hint}</span>}
-    </button>
-  );
+  const row = (r: Row, small = false) => {
+    const main = (
+      <button
+        key={r.label}
+        type="button"
+        onClick={r.onClick}
+        aria-current={r.active ? "page" : undefined}
+        className={
+          (P
+            ? `flex w-full shrink-0 items-center gap-3 rounded-[10px] text-left ${small ? "h-[34px] px-4 text-[14px]" : "px-3.5 py-[9px] text-[15px]"} leading-[18px] ${r.active ? "site-active bg-select font-semibold text-ginger" : "font-medium text-soft hover:bg-select/60"}`
+            : `flex w-full items-center gap-3 rounded-[9px] px-2.5 py-[7px] text-left text-[15px] leading-[18px] ${r.active ? "site-active bg-select text-ink" : "text-ink hover:bg-raise"}`) + (r.add ? " pr-10" : "")
+        }
+      >
+        <r.Icon size={P && small ? 16 : 18} strokeWidth={P && !small ? 1.9 : 2} className={`shrink-0 ${P ? "" : "text-ink/95"}`} />
+        <span className="min-w-0 flex-1 truncate">{r.label}</span>
+        {r.hint && <span className={`shrink-0 ${P ? "text-[12px] leading-4 tracking-[0.04em]" : "text-[12.5px] leading-4"} font-normal text-hint`}>{r.hint}</span>}
+      </button>
+    );
+    if (!r.add) return main;
+    return (
+      <div key={r.label} className="relative shrink-0">
+        {main}
+        <button
+          type="button"
+          onClick={r.add.onClick}
+          aria-label={r.add.label}
+          title={r.add.label}
+          aria-current={r.add.active ? "page" : undefined}
+          className={`absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md ${r.add.active ? "bg-select text-ginger" : "text-faint hover:bg-bg hover:text-ink"}`}
+        >
+          <Plus size={15} />
+        </button>
+      </div>
+    );
+  };
 
   const historyRows = (
     <>
@@ -122,7 +151,7 @@ export function SiteSidebar({
             <a key={id} {...common} className={`flex h-8 shrink-0 items-center gap-2.5 rounded-[9px] px-2 ${id === activeId ? "site-active bg-select" : "hover:bg-select/60"}`}>
               <BotAvatar of={s.cwd ?? ""} size={18} />
               <span className="min-w-0 flex-1 truncate text-[14px] leading-[18px]">{titleOf(s)}</span>
-              {state === "live" && <span title="live in herdr" className="size-[7px] shrink-0 rounded-full bg-[#198154]" />}
+              {state === "live" && <span title="live in herdr" className={`size-[7px] shrink-0 rounded-full ${DOT.idle}`} />}
               {state === "working" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-ginger">working</span>}
               {state === "waiting" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-[#965010] dark:text-[#f0b35a]">needs you</span>}
             </a>
@@ -136,7 +165,7 @@ export function SiteSidebar({
             {state && (
               <span
                 title={state === "waiting" ? "needs you" : state === "working" ? "working" : "live in herdr"}
-                className={`size-1.5 shrink-0 rounded-full ${state === "waiting" ? "bg-[#f0b35a]" : state === "working" ? "bg-[#d9a400]" : "bg-[#5fc48a]"}`}
+                className={`size-1.5 shrink-0 rounded-full ${state === "waiting" ? DOT.need : state === "working" ? DOT.work : DOT.idle}`}
               />
             )}
           </a>

@@ -103,12 +103,18 @@ function ClassicHome({
               </a>
             </div>
           ) : (
-          <a
-            href="#/new"
-            className="flex items-center gap-2 rounded-full bg-ginger-fill px-5 py-2.5 text-[14.5px] font-semibold text-ginger-ink hover:bg-ginger-hover"
-          >
-            <Plus size={17} strokeWidth={2.4} /> New chat
-          </a>
+          // the Bots page makes bots too: New bot left the sidebar for the Bots row's "+" (nav.ts), so it is here as well
+          <div className="flex shrink-0 items-center gap-2">
+            <a href="#/newbot" className="flex items-center gap-2 rounded-full border border-line px-4 py-2.5 text-[14.5px] font-semibold text-ink hover:bg-raise">
+              <Plus size={17} strokeWidth={2.4} /> New bot
+            </a>
+            <a
+              href="#/new"
+              className="flex items-center gap-2 rounded-full bg-ginger-fill px-5 py-2.5 text-[14.5px] font-semibold text-ginger-ink hover:bg-ginger-hover"
+            >
+              <Plus size={17} strokeWidth={2.4} /> New chat
+            </a>
+          </div>
           )}
         </div>
 

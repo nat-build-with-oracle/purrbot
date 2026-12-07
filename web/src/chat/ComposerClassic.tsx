@@ -4,6 +4,7 @@ import { type ModelOption, type Permission } from "../api";
 import { shortPath } from "../util";
 import { Picker } from "../ui";
 import { AuthPicker } from "./AuthPicker";
+import { modelName } from "./statusFacts";
 import { type ComposerView } from "./composerTypes";
 
 const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
@@ -209,7 +210,9 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
               ]}
             />
           ) : (
-            <span className="ml-auto truncate tabular">{model ?? "Claude Code default model"}</span>
+            // no model picker: a pane holds the session (the status line under the box names its model), or nothing
+            // is known yet; "Claude Code default model" here read as a fact while the pane ran Opus 5.5 (2026-12-07)
+            <span className="ml-auto truncate tabular">{modelName(model) ?? ""}</span>
           )}
           {onArgs && (
             <button
@@ -256,8 +259,9 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
         </div>
       </div>
       {status}
-      <div className="mx-auto mt-2 flex max-w-[760px] items-center justify-center gap-3 text-[12px] text-faint">
-        <span className="@max-2xl:hidden">Claude Code · runs on this computer · Shift + Enter for a new line</span>
+      <div className="mx-auto mt-1.5 flex max-w-[760px] items-center justify-center gap-3 text-[12px] text-faint">
+        {/* a session has its status line above instead: the hint is for a new one */}
+        {!status && <span className="@max-2xl:hidden">Claude Code · runs on this computer · Shift + Enter for a new line</span>}
         {footer}
       </div>
     </div>
