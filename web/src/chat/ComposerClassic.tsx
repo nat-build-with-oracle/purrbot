@@ -136,6 +136,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
           {onPermission ? (
             <Picker
               ariaLabel="Permissions"
+              labelClass="@max-md:hidden"
               title="What Claude Code may do without asking"
               icon={permission === "bypassPermissions" ? <ShieldOff size={13} className="text-danger" /> : <Lock size={13} />}
               width={300}
@@ -158,6 +159,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
             (onEngine ? (
               <Picker
                 ariaLabel="Engine"
+              labelClass="@max-md:hidden"
                 title="How this folder's turns run"
                 icon={<Workflow size={13} />}
                 width={330}
@@ -181,6 +183,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, model, busy,
             <Picker
               className="ml-auto"
               ariaLabel="Model"
+              labelClass="@max-md:hidden"
               title={model ? `Last answer: ${model}` : "Model"}
               icon={<Cpu size={13} />}
               width={320}

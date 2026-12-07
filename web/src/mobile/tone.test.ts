@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionInfo } from "../api";
-import { liveRows, toneOfState } from "./tone";
+import { liveRows, toneOfState, withPanes } from "./tone";
 
 const now = Date.now();
 const s = (id: string, minAgo: number) => ({ sessionId: id, cwd: "/tmp/bot", lastModified: now - minAgo * 60_000 }) as SessionInfo;
@@ -29,5 +29,20 @@ describe("the phone's Live sheet uses the Office's words", () => {
 
   test("a colour per state: amber asks you, the accent works, green for the rest", () => {
     expect((["need", "work", "idle", "off", "sleep"] as const).map(toneOfState)).toEqual(["waiting", "working", "idle", "idle", "idle"]);
+  });
+});
+
+describe("Today and Chats count herdr panes like the Office", () => {
+  test("a pane that works or asks adds to purrbot's own lists; an idle pane and no pane add nothing", () => {
+    const sessions = [s("own", 1), s("paneWork", 2), s("paneAsk", 3), s("paneIdle", 4), s("none", 5)];
+    const out = withPanes(sessions, ["own"], [], [pane("paneWork", "working"), pane("paneAsk", "blocked"), pane("paneIdle", "idle")]);
+    expect(out.working).toEqual(["own", "paneWork"]);
+    expect(out.waiting).toEqual(["paneAsk"]);
+  });
+
+  test("asking wins over working, from either source", () => {
+    const out = withPanes([s("a", 1), s("b", 2)], ["a"], ["b"], [pane("a", "blocked"), pane("b", "working")]);
+    expect(out.working).toEqual([]);
+    expect(out.waiting).toEqual(["a", "b"]);
   });
 });

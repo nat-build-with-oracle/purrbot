@@ -85,9 +85,11 @@ export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, 
       ) : (
         <>
         {LOOK !== "claude" && (
+        // on a phone the top bar has its own back arrow to Chats: two chevrons side by side read as a glitch
         <Crumb
           href={current?.cwd ? `#/bot/${encodeURIComponent(botKeyOf(current.cwd).key)}` : "#/"}
           label={current?.cwd ? botKeyOf(current.cwd).name : "Bots"}
+          className="max-sm:hidden"
         />
         )}
         <SessionHeading

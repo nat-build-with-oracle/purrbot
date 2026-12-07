@@ -61,6 +61,10 @@ export function groupByBot(list: SessionInfo[]): Group[] {
 // The worktree a session ran in, for labels: "quiet-valley-49ed-…", or null at the repo root.
 export const worktreeOf = (cwd = "") => placeOf(cwd).worktree;
 
+// A folder made for a test or a demo: a temp dir, or purrbot's own demo bots. The Bots page folds these away; they
+// were a third of the Oracles grid on m5 (Demo Pane, Demo Quiet, hang probe ... beside the real oracles, 2026-12-07).
+export const isScratchFolder = (p = "") => /^(?:\/private)?\/tmp\/|^\/opt\/tmp\/|^\/var\/folders\/|\/\.purrbot-bots\/demo\//.test(p);
+
 // Sessions of one bot, grouped by worktree (repo root first), each group newest first.
 export function byWorktree(sessions: SessionInfo[]): { worktree: string | null; sessions: SessionInfo[] }[] {
   const map = new Map<string | null, SessionInfo[]>();

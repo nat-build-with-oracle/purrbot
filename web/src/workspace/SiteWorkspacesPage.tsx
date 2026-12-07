@@ -1,6 +1,7 @@
 // The Workspaces page in the newer looks: the list of workspaces, Import a team and Reset, per look.
 import { Check, ChevronDown, Trash2 } from "lucide-react";
 import { deleteWorkspace, type Workspace, type WorkspaceItem } from "../api";
+import { ConfirmButton } from "../ui";
 import { shortPath } from "../util";
 import { BRAND } from "../look";
 import { PURPLE } from "./siteParts";
@@ -60,16 +61,18 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
     const del = local ? (
       <span className="size-4 shrink-0" />
     ) : (
-      <button
-        type="button"
-        aria-label={`Delete ${w.name}`}
+      // one click arms it, the second deletes (see WorkspacesPage)
+      <ConfirmButton
+        stop
+        ariaLabel={`Delete ${w.name}`}
         title="Delete this workspace (its sessions stay on disk)"
-        onClick={async (e) => {
-          e.stopPropagation();
+        confirm="Delete?"
+        onConfirm={async () => {
           await deleteWorkspace(w.id);
           if (current) switchTo("local");
           reload();
         }}
+        armedClassName="-my-1 shrink-0 rounded-md bg-danger px-2.5 py-1 text-[12.5px] font-semibold text-white"
         className={`-m-2 grid size-8 shrink-0 place-items-center rounded-md ${
           !PURPLE
             ? "text-faint hover:bg-raise hover:text-danger"
@@ -79,7 +82,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
         }`}
       >
         <Trash2 size={16} strokeWidth={PURPLE ? 1.8 : 1.3} />
-      </button>
+      </ConfirmButton>
     );
     if (PURPLE)
       return (

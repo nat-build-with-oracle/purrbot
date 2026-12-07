@@ -36,6 +36,7 @@ import { MobileTabs } from "./mobile/MobileTabs";
 import { MobileToday } from "./mobile/MobileToday";
 import { MobileChats } from "./mobile/MobileChats";
 import { LiveSheet } from "./mobile/LiveSheet";
+import { withPanes } from "./mobile/tone";
 import { PairPage } from "./pair/PairPage";
 
 // The app: state and effects live in the hooks under app/, the frame here, the top bar and the pages in app/ too.
@@ -62,6 +63,8 @@ export function App() {
   const hidden = new Set(prefs.hiddenSessions ?? []);
   const visible = sessions ? sessions.filter((s) => !hidden.has(s.sessionId)) : null;
   const wsSessions = sessionsOf(visible, wsId);
+  // Today and Chats count a session working or asking in its herdr pane, as the Office and the Live sheet do
+  const phoneLive = withPanes(wsSessions ?? [], working, waiting, herdr);
   const wsBot = ws
     ? route.page === "new" && route.bot
       ? ws.bots.find((b) => b.id === route.bot)
@@ -201,9 +204,9 @@ export function App() {
         {route.page === "pair" ? (
           <PairPage />
         ) : route.page === "chats" ? (
-          <MobileChats sessions={wsSessions} working={working} waiting={waiting} onSearch={() => setPalette(true)} />
+          <MobileChats sessions={wsSessions} working={phoneLive.working} waiting={phoneLive.waiting} onSearch={() => setPalette(true)} />
         ) : phone && route.page === "home" ? (
-          <MobileToday sessions={wsSessions} working={working} waiting={waiting} machine={info?.machine ?? null} onSearch={() => setPalette(true)} onLive={() => setLiveSheet(true)} />
+          <MobileToday sessions={wsSessions} working={phoneLive.working} waiting={phoneLive.waiting} machine={info?.machine ?? null} onSearch={() => setPalette(true)} onLive={() => setLiveSheet(true)} />
         ) : (
         <AppRoutes
           route={route}

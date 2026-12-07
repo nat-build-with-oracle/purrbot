@@ -10,7 +10,7 @@ import { ChevronRight, Copy, ExternalLink, Monitor, RefreshCw } from "lucide-rea
 import { showHerdr, type WsBot } from "./api";
 import { BotAvatar } from "./identity";
 import { useWorkspace } from "./workspace";
-import { copyText, shortPath } from "./util";
+import { copyText, shortPath, plural } from "./util";
 import { go } from "./lib";
 import { NEW_FRAME } from "./look";
 import { type Agent, type Space, type Sess, type MapData, dot, agentsOf, cmdOf } from "./herdr/model";
@@ -95,8 +95,9 @@ export function HerdrPage() {
             <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
             <span className="truncate text-[14.5px] font-semibold">{s.name}</span>
             <span className="min-w-0 truncate text-[12.5px] text-soft">
-              {s.workspaces.length} workspaces · {agentsOf(s)} agents
-              {s.workspaces.some((w) => w.agents.some((a) => a.status === "working")) && <span className="text-amber-600"> · working</span>}
+              {plural(s.workspaces.length, "workspace")} · {plural(agentsOf(s), "agent")}
+              {/* the accent means working everywhere (Office, phone); amber is kept for "needs you" */}
+              {s.workspaces.some((w) => w.agents.some((a) => a.status === "working")) && <span className="text-ginger"> · working</span>}
             </span>
           </button>
           <button type="button" title="Copy command" className="rounded p-1 text-faint hover:bg-raise hover:text-ink" onClick={() => (void copyText(cmdOf(s)), say(key, "copied"))}>
@@ -176,9 +177,10 @@ export function HerdrPage() {
       <div className="mx-auto w-full max-w-[1100px] flex-1 overflow-y-auto px-6 py-6">
         <div className="mb-5 flex items-center gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="text-[18px] font-semibold">herdr sessions</h2>
+            {/* the page's own name, as the menu calls it; herdr is what it reads */}
+            <h2 className="text-[18px] font-semibold">Live board</h2>
             <p className="text-[13px] text-soft">
-              {data ? `${live.length} running · ${stopped.length} stopped · ${[...new Set(sessions.map((s) => s.machine))].length} machines · read ${Math.max(0, Math.round((Date.now() - data.cachedAt) / 1000))} s ago` : "reading herdr…"}
+              {data ? `herdr sessions on your machines · ${live.length} running · ${stopped.length} stopped · ${plural([...new Set(sessions.map((s) => s.machine))].length, "machine")} · read ${Math.max(0, Math.round((Date.now() - data.cachedAt) / 1000))} s ago` : "reading herdr…"}
             </p>
           </div>
           <button type="button" onClick={() => void load(true)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-raise" disabled={loading}>
