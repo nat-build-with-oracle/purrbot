@@ -267,7 +267,7 @@ export function App() {
     </div>
       <Lightbox />
       {tabs && <MobileTabs route={route} waiting={waiting.length} onMore={() => setSideOpen(true)} />}
-      {liveSheet && <LiveSheet sessions={wsSessions} working={working} waiting={waiting} machine={info?.machine ?? null} onClose={closeLive} />}
+      {liveSheet && <LiveSheet sessions={wsSessions} working={working} waiting={waiting} herdr={herdr} machine={info?.machine ?? null} onClose={closeLive} />}
       {herdrPick && (
         <HerdrPicker
           sessionId={herdrPick.id}
