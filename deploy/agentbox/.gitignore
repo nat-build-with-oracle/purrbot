@@ -1,3 +1,4 @@
 purrbot.bundle
 authorized_keys
 .env
+bin/

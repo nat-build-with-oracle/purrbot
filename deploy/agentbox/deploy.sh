@@ -15,6 +15,19 @@ KEY=${AGENTBOX_KEY:-$HOME/.ssh/id_ed25519_beta_oracle.pub}
 git -C ../.. bundle create "$PWD/purrbot.bundle" main
 ssh "$H" 'mkdir -p ~/agentbox'
 rsync -a --exclude .env --exclude authorized_keys --exclude .gitignore ./ "${H}:agentbox/"
+# thclaws (Nat 2026-12-07: "build outside bring binary"): built on the host in a throwaway Rust container from a git
+# archive of the thClaws checkout here, CLI features only (no GUI libraries), and copied into the image from bin/.
+# Skipped when bin/thclaws is already there for that tag (AGENTBOX_THCLAWS=0 skips it always).
+TC_REF=${AGENTBOX_THCLAWS_REF:-v0.159.0}
+TC_SRC=$(ghq root)/github.com/thClaws/thClaws
+if [[ ${AGENTBOX_THCLAWS:-1} == 1 ]] && ! ssh "$H" "test -x ~/agentbox/bin/thclaws && grep -qx $TC_REF ~/agentbox/bin/thclaws.ref"; then
+  git -C "$TC_SRC" fetch -q origin tag "$TC_REF" || true
+  git -C "$TC_SRC" archive "$TC_REF" | ssh "$H" 'rm -rf ~/build/thclaws-src && mkdir -p ~/build/thclaws-src && tar -x -C ~/build/thclaws-src'
+  ssh "$H" "docker run --rm -v \$HOME/build/thclaws-src:/src -v thclaws-cargo:/usr/local/cargo/registry -v thclaws-target:/src/target -w /src rust:1-bookworm \
+    sh -c 'apt-get update -qq && apt-get install -y -qq libdbus-1-dev pkg-config >/dev/null && cargo build --release --locked -p thclaws-core --bin thclaws --bin thclaws-cli 2>&1 | tail -3 && mkdir -p out && cp target/release/thclaws target/release/thclaws-cli out/' \
+    && mkdir -p ~/agentbox/bin && cp ~/build/thclaws-src/out/thclaws ~/build/thclaws-src/out/thclaws-cli ~/agentbox/bin/ && echo $TC_REF > ~/agentbox/bin/thclaws.ref"
+fi
+ssh "$H" 'mkdir -p ~/agentbox/bin'
 # who may ssh in: this machine's key and the host's own (public keys only)
 { cat "$KEY"; ssh "$H" 'cat ~/.ssh/id_ed25519.pub'; } | ssh "$H" 'cat > ~/agentbox/authorized_keys'
 # .env: the host's tailnet address for the fallback port, and empty secrets so a plain `docker compose up` works there
