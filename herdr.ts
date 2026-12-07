@@ -212,6 +212,15 @@ export function runInHerdr(hs: string, cwd: string, label: string, command: stri
   return { hsession: hs, workspace, pane };
 }
 
+// <command> in a pane that is already there (a long-run session's own pane, restored by herdr after a restart with
+// only its shell in it), so every restart does not leave one more workspace behind
+export function runInPane(hs: string, pane: string, command: string) {
+  herdrJson(hs, ["pane", "run", pane, command]);
+  dlog("herdr.run", null, { hsession: hs, pane, command, reused: true });
+  autoTrust(hs, pane);
+  return { hsession: hs, workspace: pane.split(":")[0], pane };
+}
+
 // bring a herdr workspace forward and open a WezTerm window attached to that herdr session
 // WezTerm's own binary: /opt/homebrew/bin/wezterm is a symlink, and wezterm looks for wezterm-gui next to the path
 // it was called by, so the symlink path fails ("failed to exec /opt/homebrew/bin/wezterm-gui"). Resolve it.

@@ -51,10 +51,16 @@
 //                                       tag, one session per thread), "!here [30m|2h]" / "!lock" (answer untagged in a
 //                                       room until idle), access.local.json (this machine only; deny: true = silent).
 //                                       In Discord: "!new" starts a fresh session for that chat, "!where" says where it runs
-//                                       "!stay" (trusted only) opens the chat's session in a herdr pane (long run, live);
+//                                       "!stay" (trusted only) opens the chat's session in a herdr pane (long run, live,
+//                                       woken again after a restart);
 //                                       "!sleep" closes it again: back to one-time wakes, same session
 //   purrbot summon <session-id> [--hsession <s>] [--show]   the same session into a persistent herdr pane
 //   purrbot release <session-id>       close the herdr pane holding it (refused while it works)
+//   purrbot wake <session-id> [--quiet <min>]   long run: awake in herdr, woken again after a restart (--quiet: it
+//                                       falls asleep after that many quiet minutes). wake <bot> = one turn, as before
+//   purrbot sleep <session-id> [--short] ad hoc again: its herdr pane closes, each message wakes it for one turn
+//                                       (--short: stays warm 5 min after each answer)
+//   purrbot keep [<session-id> <adhoc|short|longrun|default>]   every session's Sleep choice, or set one
 //   purrbot stop <session-id|bot>      a session, or every running turn of a bot
 //   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
 //   purrbot herdr                       live Claude Code panes in every herdr session
@@ -730,7 +736,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
 const MAW_WAKE = "Wake up: read your soul (ψ/memory/resonance) and say in one line what you are ready to do.";
 if (pos[0] === "hey") (pos[0] = "send"), (flags["no-reply"] ??= true);
 else if (pos[0] === "talk") (pos[0] = "ask"), (flags.live ??= true);
-else if (pos[0] === "wake" && pos[1]) (pos[0] = "ask"), pos.splice(2, pos.length - 2, typeof flags.prompt === "string" ? flags.prompt : pos.slice(2).join(" ") || MAW_WAKE);
+else if (pos[0] === "wake" && pos[1] && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(pos[1])) (pos[0] = "ask"), pos.splice(2, pos.length - 2, typeof flags.prompt === "string" ? flags.prompt : pos.slice(2).join(" ") || MAW_WAKE);
 else if (pos[0] === "serve") (pos[0] = "status"), process.stderr.write("purrbot is the server (bun server.ts); this is its status. maw's own: maw herdr serve\n");
 const cmd = pos[0] ?? "help";
 
@@ -1227,7 +1233,7 @@ if (cmd === "help" || flags.help) {
       if (r.error) return void (await say(`-# ${text} failed: ${r.error.slice(0, 200)}`));
       if (text === "!stay") {
         void m.react("📌").catch(() => {});
-        return void (await say(`-# staying: ${sid.slice(0, 8)} ${r.summoned === "already" ? "was already" : "is now"} open in herdr ${r.hsession} ${r.pane} · messages go live · !sleep to close it`));
+        return void (await say(`-# staying (long run): ${sid.slice(0, 8)} ${r.summoned === "already" ? "was already" : "is now"} open in herdr ${r.hsession} ${r.pane} · messages go live · woken again after a restart · !sleep to close it`));
       }
       void m.react("💤").catch(() => {});
       return void (await say(r.released === "closed" ? `-# sleeping: closed herdr ${r.hsession} ${r.pane} · ${sid.slice(0, 8)} wakes per message again` : `-# nothing to close: ${sid.slice(0, 8)} is not open in herdr`));
@@ -1390,6 +1396,33 @@ if (cmd === "help" || flags.help) {
   token = "";
   keepAlive = true;
   await new Promise(() => {}); // the gateway keeps the process alive
+} else if (cmd === "wake" || cmd === "sleep" || cmd === "keep") {
+  // how a session lives between messages (keep.ts, Nat 2026-12-07: "should wake and set sleep short adhoc or longrun"):
+  // wake = long run in herdr, woken again after restarts; sleep = ad hoc (or --short); keep = list, or set any of them
+  type KeepView = { sleep: string; chosen: string | null; fallback: string; keep: { quietMin?: number; state?: string; note?: string } | null; live: { hsession: string; pane: string } | null };
+  const id = pos[1];
+  if (cmd === "keep" && !id) {
+    const all = await api<Record<string, { sleep: string; cwd?: string; state?: string; note?: string; quietMin?: number }>>("/api/keep");
+    out(all, () => {
+      const rows = Object.entries(all);
+      if (!rows.length) console.log("no session has a Sleep choice here: each one follows its folder's engine (ad hoc unless changed)");
+      for (const [sid, k] of rows)
+        console.log(`${sid.slice(0, 8)}  ${k.sleep}${k.quietMin ? ` (sleeps after ${k.quietMin} quiet min)` : ""}${k.state ? `  ${k.state}` : ""}  ${k.cwd ?? ""}${k.note ? `\n          ${k.note}` : ""}`);
+    });
+  } else {
+    if (!id || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id))
+      die(cmd === "wake" ? "wake <session-id> [--quiet <min>]" : cmd === "sleep" ? "sleep <session-id> [--short]" : "keep [<session-id> <adhoc|short|longrun|default>] [--quiet <min>]");
+    const sleep = cmd === "wake" ? "longrun" : cmd === "sleep" ? (flags.short ? "short" : "adhoc") : pos[2] === "default" ? null : pos[2];
+    if (cmd === "keep" && sleep !== null && !["adhoc", "short", "longrun"].includes(String(sleep))) die("keep <session-id> <adhoc|short|longrun|default>");
+    const r = await api<KeepView>(`/api/sessions/${id}/keep`, { sleep, ...(flags.quiet ? { quietMin: Number(flags.quiet) } : {}) });
+    out(r, () =>
+      console.log(
+        r.sleep === "longrun"
+          ? `long run: ${r.live ? `awake in herdr ${r.live.hsession} ${r.live.pane}` : (r.keep?.note ?? "waking in herdr")}${r.keep?.quietMin ? `, sleeps after ${r.keep.quietMin} quiet min` : ""}`
+          : `${r.sleep === "short" ? "short: wakes for each message, warm 5 min after it" : "ad hoc: wakes for each message, asleep once it answers"}${r.chosen ? "" : " (its folder's default)"}`,
+      ),
+    );
+  }
 } else if (cmd === "summon" || cmd === "release") {
   // summon: the same session moves into a persistent herdr pane (claude --resume); release: that pane closes again
   // (refused while it is working). The session never changes, so the chat continues either way.

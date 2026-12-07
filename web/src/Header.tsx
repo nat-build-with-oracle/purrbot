@@ -88,9 +88,9 @@ export function sessionCommands(cwd: string, id: string) {
   return {
     askShown: `purrbot ask ${name} --session ${id.slice(0, 8)}`,
     ask: `purrbot ask ${sh(cwd)} --session ${id} "<message>"`,
-    summon: `purrbot summon ${id}`,
+    summon: `purrbot wake ${id}`,
     peek: `purrbot peek ${id}`,
-    release: `purrbot release ${id}`,
+    release: `purrbot sleep ${id}`,
     resume: resumeCommand(cwd, id),
   };
 }
@@ -205,7 +205,7 @@ export function PurpleSessionHeading({ id, session, cwd, live, pinned, onPin }: 
           {c.askShown}
         </span>
         {copyIcon("ask", c.ask, "Copy the ask command")}
-        {chip("summon", c.summon, "Copy summon")}
+        {chip("wake", c.summon, "Copy wake")}
         {chip("peek", c.peek, "Copy peek")}
       </div>
       <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className="self-start text-[12px] leading-4 font-medium text-[#5132bb] hover:underline max-sm:hidden dark:text-ginger">
@@ -217,8 +217,8 @@ export function PurpleSessionHeading({ id, session, cwd, live, pinned, onPin }: 
             [
               ["resume", "Resume in a terminal", c.resume],
               ["ask2", "Ask it one message", c.ask],
-              ["summon2", "Open it in a herdr pane", c.summon],
-              ["release", "Close its herdr pane", c.release],
+              ["summon2", "Wake it: long run in herdr", c.summon],
+              ["release", "Put it to sleep (ad hoc)", c.release],
               ["peek2", "Peek at what it does", c.peek],
             ] as const
           ).map(([k, label, cmd]) => (
@@ -267,7 +267,7 @@ export function ClaudeSessionTitle({ id, session, cwd, live, pinned, onPin }: { 
           {item("id", "Copy the session id", () => copy("id", id), id)}
           {item("resume", "Copy: resume in a terminal", () => copy("resume", c.resume), c.resume)}
           {item("ask", "Copy: ask it one message", () => copy("ask", c.ask), c.ask)}
-          {item("summon", "Copy summon", () => copy("summon", c.summon), c.summon)}
+          {item("summon", "Copy wake", () => copy("summon", c.summon), c.summon)}
           {item("peek", "Copy peek", () => copy("peek", c.peek), c.peek)}
         </div>
       )}

@@ -1,7 +1,8 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
 import { type Dispatch, type SetStateAction, Suspense, lazy } from "react";
-import { GitFork, Info as InfoIcon, Lock, Sparkles, SquareTerminal } from "lucide-react";
-import { type SessionInfo, type WsBot, openInHerdr, stopTurn, summonToHerdr } from "../api";
+import { GitFork, Info as InfoIcon, Lock, SquareTerminal } from "lucide-react";
+import { type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../api";
+import { SleepPicker } from "../chat/SleepPicker";
 import { LOOK, NEW_FRAME } from "../look";
 import { botKeyOf } from "../bots";
 import { type Route, type View, botsFrom, titleOf } from "../lib";
@@ -191,12 +192,12 @@ export function AppRoutes(p: Props) {
                         .then((r) => r.json())
                         .then((d: { error?: string }) => (d.error ? alert(d.error) : setTimeout(() => location.reload(), 800)))
                     }
-                    confirm="Close the pane? click again"
-                    title="Close the herdr pane (the transcript stays); from then on each message here is one claude -p turn that resumes this session"
+                    confirm="Put it to sleep? click again"
+                    title="Sleep: close the herdr pane (the transcript stays); from then on each message here wakes it for one turn"
                     className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] text-soft hover:text-ink"
                     armedClassName="flex shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-[12.5px] font-semibold text-bg"
                   >
-                    Close pane · chat here
+                    Sleep · chat here
                   </ConfirmButton>
                 )}
                 <ConfirmButton
@@ -254,17 +255,9 @@ export function AppRoutes(p: Props) {
                 >
                   <GitFork size={12} /> Fork
                 </ConfirmButton>
-                {!live && (
-                  <ConfirmButton
-                    onConfirm={() => void summonToHerdr(sessionId).catch((e) => alert((e as Error).message))}
-                    title="Summon: this same session moves into a herdr pane and stays open (long runs, Discord, a main). Chat here keeps working: it types into that pane."
-                    confirm="Summon?"
-                    className={footBtn}
-                    armedClassName={footArmed}
-                  >
-                    <Sparkles size={12} /> Summon
-                  </ConfirmButton>
-                )}
+                {/* Sleep (Nat 2026-12-07): ad hoc / short / long run, in place of Summon (long run = the old Summon,
+                    now kept awake across restarts) */}
+                {current?.engine !== "omp" && <SleepPicker sessionId={sessionId} cwd={cwd} buttonClass={footBtn} />}
                 <button
                   type="button"
                   onClick={() =>
