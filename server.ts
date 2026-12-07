@@ -61,6 +61,8 @@ import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, ter
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 4747;
 const PORT = Number(process.env.PURRBOT_PORT ?? DEFAULT_PORT);
+// package.json's version, in /api/info: `purrbot status` and `purrbot doctor` compare it with the CLI's own
+const VERSION = (JSON.parse(readFileSync(join(import.meta.dir, "package.json"), "utf8")) as { version?: string }).version ?? null;
 // herdr-sleep / herdr-room: on PATH, else the user's own ~/.local/bin. Not purrbot's HOME: a purrbot with its own
 // HOME (a demo) has no ~/.local/bin, and Open failed with ENOENT (found 2026-11-29 on the demo instance).
 function fleetTool(name: string): string {
@@ -1917,7 +1919,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(readPrefs());
       }
       if (url.pathname === "/api/info") {
-        return json({ host: HOST, port: PORT, machine: HOST_NAME, sites: [...SITES], claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: CONFIG_FILE, charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
+        return json({ host: HOST, port: PORT, machine: HOST_NAME, version: VERSION, sites: [...SITES], claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: CONFIG_FILE, charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
       }
       // the other purrbots on the tailnet, tried from here over https (tailnet.ts); the hosted Connect page lists them
       if (url.pathname === "/api/peers" && req.method === "GET") return json({ tailnet: await tailnetPeers(req.headers.get("origin"), PORT, DEFAULT_PORT) });
