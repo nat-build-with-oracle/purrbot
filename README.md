@@ -76,6 +76,11 @@ The bot page's **Icon** button sets or removes either one.
 - `env` passed to `query()` replaces the child environment; build it on purpose, never pass secrets to the browser.
 - Model access: your own Claude Code login on your own machine, an API key, or a gateway such as Z.ai GLM
   (`ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`).
+- purrbot's own files live in `~/.config/purrbot`, and every path to them comes from `datadir.ts`
+  (`PURRBOT_DATA_DIR` moves them). `bun test` points that at a fresh temp folder before any test loads
+  (`bunfig.toml` → `test-preload.ts`), so tests never touch this machine's settings. A second server for testing
+  still gets its own `HOME` (`HOME=/tmp/purr-test-home bun server.ts`), so it also has its own `~/.claude`: the
+  session locks are in the data folder, and two servers that share transcripts must share them.
 
 ## Study notes
 

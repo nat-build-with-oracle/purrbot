@@ -13,6 +13,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { dataDir } from "../datadir";
 import { pairQrText, servedBase } from "../pair";
 import { parseArgs } from "./cli/args";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
@@ -21,7 +22,7 @@ import { ago, closest, colorEnabled, fit, humanBytes, paint, table } from "./cli
 import { commandJson, helpJson, renderCommand, renderOverview, usageLines } from "./cli/help";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
-const CFG = process.env.PURRBOT_CLI_CONFIG || join(homedir(), ".config", "purrbot", "cli.json");
+const CFG = process.env.PURRBOT_CLI_CONFIG || dataDir("cli.json");
 const cfg = (): { workspace?: string; talk?: Record<string, string> } => {
   try {
     return JSON.parse(readFileSync(CFG, "utf8"));
@@ -1063,7 +1064,7 @@ if (cmd === "doctor") {
   if (flags.config) console.log(cfg);
   else {
     const dir = pos[1] ? (await resolveBot(pos[1])).cwd : process.cwd();
-    const file = join(homedir(), ".config", "purrbot", "channel.mcp.json");
+    const file = dataDir("channel.mcp.json");
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, cfg + "\n");
     console.log(`cd ${dir} && claude --mcp-config ${file} --dangerously-load-development-channels server:purrbot`);
@@ -1148,7 +1149,7 @@ if (cmd === "doctor") {
     note(`· bot key from ${process.env.DISCORD_BOT_TOKEN ? "DISCORD_BOT_TOKEN" : `pass ${passPath}`}\n`);
   }
   // one session per chat, kept across restarts: ~/.config/purrbot/discord/<repo>.json { chatId: sessionId }
-  const memFile = join(homedir(), ".config", "purrbot", "discord", `${repo}.json`);
+  const memFile = dataDir("discord", `${repo}.json`);
   const mem: Record<string, string> = (() => {
     try {
       return JSON.parse(readFileSync(memFile, "utf8"));
@@ -1157,12 +1158,12 @@ if (cmd === "doctor") {
     }
   })();
   // threads this bot opened or was tagged in: follow-ups there need no tag (kept across restarts, like joined.json)
-  const joinedFile = join(homedir(), ".config", "purrbot", "discord", `${repo}.joined.json`);
+  const joinedFile = dataDir("discord", `${repo}.joined.json`);
   const joined = new Set<string>(readJson<string[]>(joinedFile) ?? []);
   const join_ = (id: string) => {
     if (joined.has(id)) return;
     joined.add(id);
-    mkdirSync(join(homedir(), ".config", "purrbot", "discord"), { recursive: true });
+    mkdirSync(dataDir("discord"), { recursive: true });
     writeFileSync(joinedFile, JSON.stringify([...joined], null, 2));
   };
   // rooms unlocked with !here: answered without a tag, inline, until idle for the set time (in memory: a restart locks)
@@ -1176,7 +1177,7 @@ if (cmd === "doctor") {
   const remember = (chat: string, sid: string | undefined) => {
     if (sid) mem[chat] = sid;
     else delete mem[chat];
-    mkdirSync(join(homedir(), ".config", "purrbot", "discord"), { recursive: true });
+    mkdirSync(dataDir("discord"), { recursive: true });
     writeFileSync(memFile, JSON.stringify(mem, null, 2));
   };
   const { Client, GatewayIntentBits, Partials, ChannelType } = await import("discord.js");

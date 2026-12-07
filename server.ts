@@ -24,7 +24,8 @@ import { ghqRepos, warmRepos } from "./repos";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
-import { CONFIG_FILE, readConfig, writeConfig } from "./config";
+import { configFile, readConfig, writeConfig } from "./config";
+import { dataDir } from "./datadir";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, machineName, paneAuthPrefix, parseAuth } from "./env";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
@@ -669,8 +670,8 @@ async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
 // session would both append to its JSONL from their own memory and fork the conversation.
 // chatBusy is also mirrored to a lock file per session (~/.config/purrbot/locks/<id> = "<pid> <port>"), so two
 // purrbot servers on one machine (e.g. a test instance on another port) never write the same session at once.
-const LOCKS = join(homedir(), ".config", "purrbot", "locks");
-mkdirSync(LOCKS, { recursive: true });
+const locks = () => dataDir("locks");
+mkdirSync(locks(), { recursive: true });
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -684,7 +685,7 @@ const chatBusy = {
   has(id: string) {
     if (this.local.has(id)) return true;
     try {
-      const [pid] = readFileSync(join(LOCKS, id), "utf8").split(" ").map(Number);
+      const [pid] = readFileSync(join(locks(), id), "utf8").split(" ").map(Number);
       return pid !== process.pid && alive(pid);
     } catch {
       return false;
@@ -693,13 +694,13 @@ const chatBusy = {
   add(id: string) {
     this.local.add(id);
     try {
-      writeFileSync(join(LOCKS, id), `${process.pid} ${PORT}`);
+      writeFileSync(join(locks(), id), `${process.pid} ${PORT}`);
     } catch {}
   },
   delete(id: string) {
     this.local.delete(id);
     try {
-      if (readFileSync(join(LOCKS, id), "utf8").startsWith(`${process.pid} `)) renameSync(join(LOCKS, id), join(LOCKS, `.done-${id}`));
+      if (readFileSync(join(locks(), id), "utf8").startsWith(`${process.pid} `)) renameSync(join(locks(), id), join(locks(), `.done-${id}`));
     } catch {}
   },
   [Symbol.iterator]() {
@@ -727,10 +728,10 @@ function claudeIn(cwd: string): number[] {
 }
 
 // where a team member went to sleep (herdr session), so Open wakes it in the same session (~/.config/purrbot/slept.json)
-const SLEPT = join(homedir(), ".config", "purrbot", "slept.json");
+const sleptFile = () => dataDir("slept.json");
 function sleptIn(): Record<string, string> {
   try {
-    return JSON.parse(readFileSync(SLEPT, "utf8")) as Record<string, string>;
+    return JSON.parse(readFileSync(sleptFile(), "utf8")) as Record<string, string>;
   } catch {
     return {};
   }
@@ -738,7 +739,7 @@ function sleptIn(): Record<string, string> {
 function saveSleptIn(label: string, hs: string) {
   const m = sleptIn();
   m[label] = hs;
-  writeFileSync(SLEPT, JSON.stringify(m, null, 2));
+  writeFileSync(sleptFile(), JSON.stringify(m, null, 2));
 }
 // sessions this server summoned into herdr: session id -> its pane and when (see wakeSession)
 const summoned = new Map<string, { hsession: string; pane: string; at: number }>();
@@ -1122,7 +1123,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       if (url.pathname === "/api/pool") return json({ engine: readConfig().engine ?? "cli", warm: poolStatus() });
       if (url.pathname === "/api/working")
         // this server's turns, and any other purrbot server's (from the lock files)
-        return json([...new Set([...chatBusy, ...readdirSync(LOCKS).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
+        return json([...new Set([...chatBusy, ...readdirSync(locks()).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);
       if (url.pathname === "/api/peer") {
         // which purrbot runs a machine's bots: this one (local) or a peer from PURRBOT_PEERS (the CLI asks there)
         const m = (url.searchParams.get("machine") ?? "").toLowerCase();
@@ -1934,7 +1935,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(readPrefs());
       }
       if (url.pathname === "/api/info") {
-        return json({ host: HOST, port: PORT, machine: HOST_NAME, version: VERSION, sites: [...SITES], claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: CONFIG_FILE, charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
+        return json({ host: HOST, port: PORT, machine: HOST_NAME, version: VERSION, sites: [...SITES], claude: CLAUDE ?? "bundled", claudeVersion: CLAUDE_VERSION, configFile: configFile(), charter: process.env.PURRBOT_CHARTER ?? null, uploads: process.env.PURRBOT_UPLOADS ?? null, gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null, terminals: termStatus() });
       }
       // the other purrbots on the tailnet, tried from here over https (tailnet.ts); the hosted Connect page lists them
       if (url.pathname === "/api/peers" && req.method === "GET") return json({ tailnet: await tailnetPeers(req.headers.get("origin"), PORT, DEFAULT_PORT) });

@@ -11,11 +11,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
+import { dataDir } from "./datadir";
 import { getWorkspace, type WsBot } from "./workspaces";
 
-export const DATA_DIR = join(homedir(), ".config", "purrbot");
-const ROOMS = join(DATA_DIR, "rooms");
-const TASKS = join(DATA_DIR, "tasks.json");
+const roomsDir = () => dataDir("rooms");
+const tasksFile = () => dataDir("tasks.json");
 const HANDOFFS = 6; // bot-to-bot hand-offs after one message of yours
 const CONTEXT_MAX = 12000; // characters of room history sent in one turn
 
@@ -56,17 +56,17 @@ const save = (file: string, data: unknown) => {
   writeFileSync(file + ".tmp", JSON.stringify(data, null, 2));
   renameSync(file + ".tmp", file);
 };
-const roomFile = (rid: string) => join(ROOMS, `${rid.replace(/[^\w-]/g, "")}.json`);
+const roomFile = (rid: string) => join(roomsDir(), `${rid.replace(/[^\w-]/g, "")}.json`);
 const botsOf = (ws: string) => getWorkspace(ws)?.bots ?? [];
 
 // ── rooms ──
 export function listRooms(ws?: string) {
-  if (!existsSync(ROOMS)) return [];
-  return readdirSync(ROOMS)
+  if (!existsSync(roomsDir())) return [];
+  return readdirSync(roomsDir())
     .filter((f) => f.endsWith(".json"))
     .map((f) => {
       try {
-        return JSON.parse(readFileSync(join(ROOMS, f), "utf8")) as Room;
+        return JSON.parse(readFileSync(join(roomsDir(), f), "utf8")) as Room;
       } catch {
         return null;
       }
@@ -200,12 +200,12 @@ async function runChain(rid: string, queue: string[], turn: BotTurn) {
 // ── tasks ──
 const readTasks = (): Task[] => {
   try {
-    return JSON.parse(readFileSync(TASKS, "utf8")) as Task[];
+    return JSON.parse(readFileSync(tasksFile(), "utf8")) as Task[];
   } catch {
     return [];
   }
 };
-const writeTasks = (t: Task[]) => save(TASKS, t);
+const writeTasks = (t: Task[]) => save(tasksFile(), t);
 const patchTask = (tid: string, p: Partial<Task>) => {
   const all = readTasks();
   const t = all.find((x) => x.id === tid);
@@ -287,16 +287,16 @@ export function dataMap() {
   };
   const projects = join(homedir(), ".claude", "projects");
   return [
-    { what: "Workspaces and bots", path: join(DATA_DIR, "workspaces"), ...dirSize(join(DATA_DIR, "workspaces")) },
-    { what: "Rooms (group and one-to-one chats)", path: ROOMS, ...dirSize(ROOMS) },
-    { what: "Tasks", path: TASKS, files: existsSync(TASKS) ? 1 : 0, bytes: existsSync(TASKS) ? size(TASKS) : 0 },
-    { what: "Settings (providers, defaults; keys stay in pass)", path: join(DATA_DIR, "config.json"), files: 1, bytes: size(join(DATA_DIR, "config.json")) },
+    { what: "Workspaces and bots", path: dataDir("workspaces"), ...dirSize(dataDir("workspaces")) },
+    { what: "Rooms (group and one-to-one chats)", path: roomsDir(), ...dirSize(roomsDir()) },
+    { what: "Tasks", path: tasksFile(), files: existsSync(tasksFile()) ? 1 : 0, bytes: existsSync(tasksFile()) ? size(tasksFile()) : 0 },
+    { what: "Settings (providers, defaults; keys stay in pass)", path: dataDir("config.json"), files: 1, bytes: size(dataDir("config.json")) },
     { what: "Every conversation (Claude Code transcripts, JSONL)", path: projects, ...dirSize(projects) },
   ];
 }
 export function exportData() {
-  const ws = existsSync(join(DATA_DIR, "workspaces"))
-    ? readdirSync(join(DATA_DIR, "workspaces"))
+  const ws = existsSync(dataDir("workspaces"))
+    ? readdirSync(dataDir("workspaces"))
         .filter((f) => f.endsWith(".json"))
         .map((f) => getWorkspace(f.replace(/\.json$/, "")))
         .filter(Boolean)
@@ -310,7 +310,7 @@ export function exportData() {
 export function importData(data: unknown) {
   const d = (data ?? {}) as { workspaces?: { id?: string }[]; rooms?: (Room | null)[]; tasks?: Task[] };
   const out = { workspaces: 0, rooms: 0, messages: 0, tasks: 0, kept: 0 };
-  const wsDir = join(DATA_DIR, "workspaces");
+  const wsDir = dataDir("workspaces");
   for (const w of d.workspaces ?? []) {
     if (!w?.id || !/^[\w-]+$/.test(w.id) || !Array.isArray((w as { bots?: unknown }).bots)) continue;
     if (existsSync(join(wsDir, `${w.id}.json`))) (out.kept++);

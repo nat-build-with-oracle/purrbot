@@ -1,0 +1,3 @@
+[test]
+# every test run gets its own temp data folder before anything loads (see test-preload.ts and datadir.ts)
+preload = ["./test-preload.ts"]

@@ -6,18 +6,18 @@
 // The token lives in ~/.config/purrbot/pair-token (0600). `purrbot pair` prints the link and a QR code;
 // `purrbot pair --new` replaces the token, which unpairs every device.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { homedir } from "os";
-import { join } from "path";
+import { dirname } from "path";
 import { timingSafeEqual, randomBytes } from "crypto";
 import { renderSVG, renderUnicodeCompact } from "uqr";
+import { dataDir } from "./datadir";
 
-const FILE = join(homedir(), ".config", "purrbot", "pair-token");
 export function pairToken(renew = false): string {
-  if (!renew && existsSync(FILE)) return readFileSync(FILE, "utf8").trim();
-  mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
+  const file = dataDir("pair-token");
+  if (!renew && existsSync(file)) return readFileSync(file, "utf8").trim();
+  mkdirSync(dirname(file), { recursive: true });
   const t = randomBytes(24).toString("base64url");
-  writeFileSync(FILE, t + "\n", { mode: 0o600 });
-  chmodSync(FILE, 0o600);
+  writeFileSync(file, t + "\n", { mode: 0o600 });
+  chmodSync(file, 0o600);
   return t;
 }
 
