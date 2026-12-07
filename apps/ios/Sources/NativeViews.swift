@@ -10,26 +10,29 @@ struct MainTabs: View {
     @Binding var showAdd: Bool
     @StateObject private var model = PurrModel()
     @Environment(\.horizontalSizeClass) var hsc
+    // the tab to open on: home, bots, chats, office or machines. A launch argument picks it for tests and screenshots
+    // (`xcrun simctl launch <device> co.laris.purrbot -PurrbotTab office`).
+    @State private var tab = UserDefaults.standard.string(forKey: "PurrbotTab") ?? "home"
     var body: some View {
         // Nat 2026-11-29: "the web is best ... we should back to the web". The web app is the first tab and the
         // home; the native tabs are what the web cannot do on a tablet (Ghostty terminal, other machines).
         // Tab names follow the web's menu (web/src/nav.ts, 2026-12-07): Bots, Chats, Office, as the sidebar and the
         // phone tab bar call them.
-        TabView {
+        TabView(selection: $tab) {
             WebScreen(server: server, showAdd: $showAdd)
-                .tabItem { Label("purrbot", systemImage: "cat.fill") }
+                .tabItem { Label("purrbot", systemImage: "cat.fill") }.tag("home")
             Group {
                 if hsc == .regular { SplitBots(model: model, client: client, showAdd: $showAdd) }
                 else { NavigationStack { BotsView(model: model, client: client, showAdd: $showAdd) } }
             }
-            .tabItem { Label("Bots", systemImage: "cat") }
+            .tabItem { Label("Bots", systemImage: "cat") }.tag("bots")
             NavigationStack { RecentView(model: model, client: client) }
-                .tabItem { Label("Chats", systemImage: "bubble.left.and.text.bubble.right") }
+                .tabItem { Label("Chats", systemImage: "bubble.left.and.text.bubble.right") }.tag("chats")
             // the 3D office, full screen: every bot at its desk, live
             WebScreen(server: server, showAdd: $showAdd, route: "/office", menu: false)
-                .tabItem { Label("Office", systemImage: "building.2") }
+                .tabItem { Label("Office", systemImage: "building.2") }.tag("office")
             NavigationStack { MachinesView(client: client) }
-                .tabItem { Label("Machines", systemImage: "server.rack") }
+                .tabItem { Label("Machines", systemImage: "server.rack") }.tag("machines")
         }
         .tint(ginger)
         .task { await model.load(client); await model.poll(client) }
