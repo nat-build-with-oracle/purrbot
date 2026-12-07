@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { memberKey, quietOf, sleepOf, type Sleep, type TeamMember } from "./keep";
 import { readTeams } from "./teams";
 
 export type WsBot = {
@@ -26,6 +27,10 @@ export type WsBot = {
   tokenRef?: string; // pass entry of its Discord bot key (charter token_ref)
   stateDir?: string; // its Discord state dir (charter state_dir)
   discord?: boolean; // a Discord bot body: Open starts it with --channels and its keys
+  // how it lives between messages, from its team file (sleep: per bot, else defaults.sleep) or charter (keep.ts): long
+  // run = purrbot keeps it awake in its herdr session, also after a restart; ad hoc / short = it wakes for each message
+  sleep?: Sleep;
+  quietMin?: number; // long run: falls asleep after this many quiet minutes
 };
 export type Workspace = {
   id: string;
@@ -86,9 +91,9 @@ export function deleteWorkspace(id: string) {
 
 function fromFleet(path: string): Omit<Workspace, "id" | "name" | "importedAt"> {
   const d = Bun.YAML.parse(readFileSync(path, "utf8")) as {
-    defaults?: { team?: string; session?: string };
+    defaults?: { team?: string; session?: string; sleep?: string; quiet?: string | number };
     teams?: { name: string; brief?: string }[];
-    bots?: { name: string; title?: string; team?: string; chief?: boolean; soul?: string; model?: string; cwd?: string; session?: string }[];
+    bots?: { name: string; title?: string; team?: string; chief?: boolean; soul?: string; model?: string; cwd?: string; session?: string; sleep?: string; quiet?: string | number }[];
   };
   const seen = new Set<string>();
   const bots: WsBot[] = (d.bots ?? []).map((b) => {
@@ -107,6 +112,8 @@ function fromFleet(path: string): Omit<Workspace, "id" | "name" | "importedAt"> 
       cwd: (b.cwd ?? join(homedir(), ".purrbot-bots", id)).replace(/^~/, homedir()),
       // the herdr session Open puts it in: its own, else the file's defaults.session
       session: b.session ?? d.defaults?.session ?? undefined,
+      sleep: sleepOf(b.sleep) ?? sleepOf(d.defaults?.sleep),
+      quietMin: quietOf(b.quiet) ?? quietOf(d.defaults?.quiet),
     };
   });
   return { kind: "team", source: { type: "fleet", path }, teams: d.teams ?? [], bots };
@@ -172,7 +179,7 @@ function fromCharter(path: string, team?: string): Omit<Workspace, "id" | "name"
       // the soul is the identity repo's CLAUDE.md "Identity" part, kept short
       const soulFile = join(m.body, "CLAUDE.md");
       const soul = existsSync(soulFile) ? readFileSync(soulFile, "utf8").slice(0, SOUL_MAX) : undefined;
-      bots.push({ id: slug(`${t.name}-${m.name}`), name: m.name, title: m.role, team: t.name, chief: m.lead, soul, cwd: m.body, token: m.token ?? undefined, machine: m.machine, session: m.session ?? undefined, tokenRef: m.tokenRef ?? undefined, stateDir: m.stateDir ?? undefined, discord: m.discord || undefined });
+      bots.push({ id: slug(`${t.name}-${m.name}`), name: m.name, title: m.role, team: t.name, chief: m.lead, soul, cwd: m.body, token: m.token ?? undefined, machine: m.machine, session: m.session ?? undefined, tokenRef: m.tokenRef ?? undefined, stateDir: m.stateDir ?? undefined, discord: m.discord || undefined, sleep: m.sleep ?? undefined, quietMin: m.quietMin ?? undefined });
     }
   return { kind: "team", source: { type: "charter", path }, teams: pick.map((t) => ({ name: t.name, brief: t.purpose })), bots };
 }
@@ -187,7 +194,14 @@ export function importWorkspace(req: { type: "fleet" | "charter" | "openbot"; pa
   const fileId = slug((path.split("/").pop() ?? "").replace(/\.(ya?ml|json|zip)$/, ""), "workspace");
   const ws: Workspace = { id: slug(name, fileId), name, importedAt: new Date().toISOString(), ...base };
   if (req.save) {
-    if (req.type !== "charter") for (const b of ws.bots) mkdirSync(b.cwd, { recursive: true }); // sandbox folders
+    if (req.type !== "charter")
+      for (const b of ws.bots) {
+        mkdirSync(b.cwd, { recursive: true }); // sandbox folders
+        // the soul as the folder's CLAUDE.md, so a member woken in a herdr pane (a long run) is itself too, not only
+        // the turns purrbot runs with the soul appended. A CLAUDE.md that is already there is never replaced.
+        const md = join(b.cwd, "CLAUDE.md");
+        if (b.soul && !existsSync(md)) writeFileSync(md, `<!-- written by purrbot from ${path.replace(homedir(), "~")} (${ws.name}); edit freely, purrbot never overwrites it -->\n\n${b.soul}\n`);
+      }
     mkdirSync(DIR, { recursive: true });
     writeFileSync(join(DIR, `${ws.id}.json.tmp`), JSON.stringify(ws, null, 2));
     renameSync(join(DIR, `${ws.id}.json.tmp`), join(DIR, `${ws.id}.json`));
@@ -306,6 +320,32 @@ export function botForPath(cwd: string, prefer?: string): { workspace: string; b
     if (ws && bot) return { workspace: ws.id, bot };
   }
   return null;
+}
+
+// the team member that lives in this folder and has a Sleep in its team file (the first one, by workspace), or null
+export function memberIn(cwd: string): { workspace: string; name: string; bot: WsBot } | null {
+  for (const w of listWorkspaces()) {
+    const ws = getWorkspace(w.id);
+    const bot = ws?.bots.find((b) => b.sleep && b.cwd.replace(/\/+$/, "") === cwd.replace(/\/+$/, ""));
+    if (ws && bot) return { workspace: ws.id, name: ws.name, bot };
+  }
+  return null;
+}
+
+// the long-run members on this machine (no machine pinned, or this one), for the keeper (keep.ts)
+export function longRunMembers(host: string): TeamMember[] {
+  const out: TeamMember[] = [];
+  const seen = new Set<string>();
+  for (const w of listWorkspaces()) {
+    const ws = getWorkspace(w.id);
+    for (const b of ws?.bots ?? []) {
+      if (b.sleep !== "longrun" || (b.machine && b.machine.toLowerCase() !== host.toLowerCase())) continue;
+      if (seen.has(b.cwd)) continue; // one body, one keeper entry, even when two workspaces list it
+      seen.add(b.cwd);
+      out.push({ key: memberKey(ws!.id, b.id), ws: ws!.id, bot: b.id, name: b.name, cwd: b.cwd, hsession: b.session ?? "default", quietMin: b.quietMin });
+    }
+  }
+  return out;
 }
 
 // A workspace made by hand in purrbot (no import): starts empty, bots are added from this computer.

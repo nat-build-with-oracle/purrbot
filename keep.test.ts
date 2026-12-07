@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 process.env.HOME = mkdtempSync(join(tmpdir(), "purr-keep-"));
-const { keeperTick, readKeep, setKeep, engineFor } = await import("./keep");
+const { keeperTick, readKeep, setKeep, engineFor, memberKey, sleepOf, quietOf } = await import("./keep");
 type Deps = Parameters<typeof keeperTick>[0];
 
 const ID = "11111111-2222-3333-4444-555555555555";
@@ -23,6 +23,8 @@ function deps(over: Partial<Deps> = {}) {
     ensureHerdr: (hs) => (calls.push(`herdr ${hs}`), true),
     generation: () => ({ gen: "g1", ageMs: 10 * 60_000 }),
     quietMs: () => 0,
+    members: () => [],
+    wakeMember: async (ws, bot, pane) => (calls.push(`member ${ws}/${bot} ${pane ?? "-"}`), { ok: true, pane: pane ?? "w9:p1" }),
     ...over,
   };
   return { d, calls };
@@ -109,4 +111,69 @@ test("a choice changed while a pass ran wins over the pass", async () => {
   const { d } = deps({ wake: async () => (setKeep(ID, { sleep: "short" }), { ok: true, hsession: "default", pane: "w2:p1" }) });
   await keeperTick(d);
   expect(readKeep()[ID].sleep).toBe("short");
+});
+
+// a team member whose team file says sleep: longrun (workspaces.ts longRunMembers)
+const MK = memberKey("governor-sim", "prat-wiang-oracle");
+const member = { key: MK, ws: "governor-sim", bot: "prat-wiang-oracle", name: "ปราชญ์เวียง", cwd: "/home/nat/.purrbot-bots/governor-sim/prat-wiang-oracle", hsession: "governor-sim" };
+const inFolder = (over = {}) => ({ sessionId: "99999999-0000-0000-0000-000000000000", pane: "w5:p1", hsession: "governor-sim", status: "idle", title: "", cwd: member.cwd, ...over });
+
+test("team files: sleep and quiet words", () => {
+  expect([sleepOf("longrun"), sleepOf("Long run"), sleepOf("ad-hoc"), sleepOf("short"), sleepOf("nap"), sleepOf(3)]).toEqual(["longrun", "longrun", "adhoc", "short", undefined, undefined]);
+  expect([quietOf("4h"), quietOf("90m"), quietOf(240), quietOf("1.5h"), quietOf("soon"), quietOf(0)]).toEqual([240, 90, 240, 90, undefined, undefined]);
+});
+
+test("a member its team file calls long run gets an entry and is woken through its team", async () => {
+  const { d, calls } = deps({ members: () => [member] });
+  await keeperTick(d);
+  expect(calls).toEqual(["member governor-sim/prat-wiang-oracle -"]);
+  expect(readKeep()[MK]).toMatchObject({ sleep: "longrun", state: "waking", cwd: member.cwd, member: { ws: "governor-sim", name: "ปราชญ์เวียง" } });
+});
+
+test("a member is awake when a claude runs in its folder, whatever its session", async () => {
+  const { d, calls } = deps({ members: () => [member], agents: () => [inFolder()] });
+  await keeperTick(d);
+  expect(calls).toEqual([]);
+  expect(readKeep()[MK]).toMatchObject({ state: "awake", pane: "w5:p1", hsession: "governor-sim", gen: "g1" });
+});
+
+test("a member a person put to sleep stays asleep, also after a restart, until someone wakes it", async () => {
+  setKeep(MK, { sleep: "longrun", cwd: member.cwd, member: { ws: member.ws, bot: member.bot, name: member.name }, state: "awake", pane: "w5:p1", hsession: "governor-sim", gen: "g1" });
+  const closed = deps({ members: () => [member] });
+  await keeperTick(closed.d);
+  expect(closed.calls).toEqual([]);
+  expect(readKeep()[MK]).toMatchObject({ sleep: "longrun", state: "stopped" });
+  const restarted = deps({ members: () => [member], generation: () => ({ gen: "g2", ageMs: 10 * 60_000 }) });
+  await keeperTick(restarted.d);
+  expect(restarted.calls).toEqual([]);
+  expect(readKeep()[MK].state).toBe("stopped");
+});
+
+test("after a restart a member is woken again, in the pane herdr brought back", async () => {
+  setKeep(MK, { sleep: "longrun", cwd: member.cwd, member: { ws: member.ws, bot: member.bot, name: member.name }, state: "awake", pane: "w5:p1", hsession: "governor-sim", gen: "old" });
+  const { d, calls } = deps({ members: () => [member] });
+  await keeperTick(d);
+  expect(calls).toEqual(["member governor-sim/prat-wiang-oracle w5:p1"]);
+  expect(readKeep()[MK].state).toBe("waking");
+});
+
+test("a member its file no longer calls long run loses its entry; a session's own choice is untouched", async () => {
+  setKeep(MK, { sleep: "longrun", cwd: member.cwd, member: { ws: member.ws, bot: member.bot, name: member.name }, state: "awake", gen: "g1" });
+  setKeep(ID, { sleep: "short" });
+  const { d, calls } = deps({ members: () => [] });
+  await keeperTick(d);
+  expect(calls).toEqual([]);
+  expect(readKeep()[MK]).toBeUndefined();
+  expect(readKeep()[ID].sleep).toBe("short");
+});
+
+test("a long-run member falls asleep after its quiet time and stays long run in its file", async () => {
+  const quiet = { ...member, quietMin: 60 };
+  const { d, calls } = deps({ members: () => [quiet], agents: () => [inFolder()], quietMs: () => 2 * 3600_000 });
+  await keeperTick(d);
+  expect(calls).toEqual(["sleep 9999"]);
+  expect(readKeep()[MK]).toMatchObject({ sleep: "longrun", state: "slept" });
+  const later = deps({ members: () => [quiet] });
+  await keeperTick(later.d);
+  expect(later.calls).toEqual([]);
 });

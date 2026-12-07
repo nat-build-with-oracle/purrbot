@@ -52,7 +52,7 @@ export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string
     busy ??
     (k.sleep === "longrun"
       ? `Long run${quiet ? ` · ${quiet >= 60 ? `${quiet / 60} h` : `${quiet} min`}` : ""}${state === "awake" ? " · awake" : state === "failed" ? " · could not wake" : " · waking"}`
-      : `${NAME[k.sleep]}${k.chosen ? "" : " (default)"}`);
+      : `${NAME[k.sleep]}${k.chosen ? "" : k.team?.sleep ? " (team)" : " (default)"}`);
   const title = [
     k.sleep === "longrun"
       ? k.live
@@ -61,7 +61,11 @@ export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string
       : k.sleep === "short"
         ? "Wakes for each message and stays warm a few minutes after it, then sleeps."
         : "Wakes for each message and sleeps once it has answered: nothing runs between messages.",
-    k.chosen ? "" : `Nothing chosen for this session: its folder's / Settings' engine gives ${NAME[k.fallback]}.`,
+    k.chosen
+      ? ""
+      : k.team?.sleep
+        ? `Nothing chosen for this session: ${k.team.member} in team ${k.team.name} has sleep: ${k.team.sleep} in its team file.`
+        : `Nothing chosen for this session: its folder's / Settings' engine gives ${NAME[k.fallback]}.`,
   ]
     .filter(Boolean)
     .join(" ");

@@ -1,7 +1,8 @@
 // The Workspaces page: switch, import a team (team file or team charter), delete, reset. Its state lives here.
 import { Check, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { deleteWorkspace, upload, importWorkspace, type Workspace } from "../api";
+import { checkTeam, deleteWorkspace, upload, importWorkspace, type TeamCheck, type Workspace } from "../api";
+import { CheckReport } from "./CheckReport";
 import { shortPath } from "../util";
 import { BRAND, NEW_FRAME } from "../look";
 import { useWorkspace } from "./context";
@@ -17,6 +18,7 @@ export function WorkspacesPage() {
   const [preview, setPreview] = useState<Workspace | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [check, setCheck] = useState<TeamCheck | null>(null);
   // charter: pick one team (Nat 2026-11-29: "Team Charter บอกชื่อบริษัท ... ได้ Session ... Session บอก Team Member")
   const [teams, setTeams] = useState<TeamChoice[]>([]);
   const [team, setTeam] = useState("");
@@ -27,7 +29,13 @@ export function WorkspacesPage() {
       .then((d) => setTeams(d.teams ?? []))
       .catch(() => setTeams([]));
   }, [type, path]);
+  // a checked file sets the kind itself: its path and preview stay (the default path is for a kind picked by hand)
+  const checked = useRef(false);
   useEffect(() => {
+    if (checked.current) {
+      checked.current = false;
+      return;
+    }
     fetch("/api/config")
       .then((r) => r.json())
       .then((c) =>
@@ -42,13 +50,16 @@ export function WorkspacesPage() {
       .catch(() => {});
     setPreview(null);
   }, [type]);
-  const run = async (save: boolean) => {
+  // `as`: the kind and file a check just found (state is not set yet in the same tick); `start`: Start team after it
+  const run = async (save: boolean, as?: { type: "fleet" | "openbot"; path: string }, start = false) => {
     setBusy(true);
     setError(null);
+    const t = as?.type ?? type;
     try {
-      const w = await importWorkspace({ type, path, name, save, team: type === "charter" && team ? team : undefined });
+      const w = await importWorkspace({ type: t, path: as?.path ?? path, name, save, team: t === "charter" && team ? team : undefined });
       setPreview(w);
       if (save) {
+        if (start) await fetch(`/api/workspaces/${w.id}/start`, { method: "POST" }).catch(() => {});
         reload();
         switchTo(w.id);
       }
@@ -58,6 +69,28 @@ export function WorkspacesPage() {
       setBusy(false);
     }
   };
+  // a file dropped or picked (Nat 2026-12-07: drag a team file or zip in, check it, import it): uploaded, checked on the
+  // server, its kind picked for you, and previewed when the check found no errors
+  const took = async (f: File) => {
+    setError(null);
+    setPreview(null);
+    setCheck(null);
+    try {
+      const c = await checkTeam((await upload(f)).path);
+      setCheck(c);
+      setPath(c.path);
+      if (c.type && c.type !== type) {
+        checked.current = true;
+        setType(c.type);
+      }
+      if (c.ok && c.type) await run(false, { type: c.type, path: c.path });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  // Import and start team: shown when the checked file gives a member sleep: longrun
+  const startable = Boolean(check?.ok && preview?.bots.some((b) => b.sleep === "longrun"));
+  const report = <CheckReport check={check} />;
   if (NEW_FRAME)
     return (
       <SiteWorkspacesPage
@@ -80,6 +113,9 @@ export function WorkspacesPage() {
         team={team}
         setTeam={setTeam}
         run={run}
+        took={took}
+        report={report}
+        startable={startable}
       />
     );
   return (
@@ -173,12 +209,11 @@ export function WorkspacesPage() {
               <input
                 value={path}
                 onChange={(e) => setPath(e.target.value)}
-                onDrop={async (e) => {
+                onDrop={(e) => {
                   const f = e.dataTransfer.files[0];
                   if (!f) return;
                   e.preventDefault();
-                  const a = await upload(f);
-                  setPath(a.path);
+                  void took(f);
                 }}
                 className="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-[13px] outline-none"
               />
@@ -188,10 +223,10 @@ export function WorkspacesPage() {
                     ref={filePick}
                     type="file"
                     hidden
-                    accept={type === "openbot" ? ".zip,.json" : ".yaml,.yml"}
+                    accept=".yaml,.yml,.zip,.json"
                     onChange={async (e) => {
                       const f = e.target.files?.[0];
-                      if (f) setPath((await upload(f)).path);
+                      if (f) await took(f);
                       e.target.value = "";
                     }}
                   />
@@ -226,8 +261,14 @@ export function WorkspacesPage() {
             <button type="button" disabled={busy || !preview} onClick={() => run(true)} className="rounded-full bg-ginger-fill px-4 py-1.5 font-semibold text-ginger-ink hover:bg-ginger-hover disabled:opacity-50">
               Import and switch
             </button>
+            {startable && (
+              <button type="button" disabled={busy} onClick={() => run(true, undefined, true)} className="rounded-full border border-line px-4 py-1.5 font-semibold hover:bg-side disabled:opacity-50" title="Import, then wake its long-run members">
+                Import and start team
+              </button>
+            )}
           </div>
           {error && <p className="text-danger">{error}</p>}
+          {report}
           {preview && (
             <div className="text-[13px]">
               <p className="font-medium">

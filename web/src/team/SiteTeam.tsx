@@ -5,7 +5,7 @@ import { useGithub } from "../github";
 import { type Workspace } from "../api";
 import { shortPath } from "../util";
 import { LOOK } from "../look";
-import { type Act, type ChatTo, GithubOutline, HOW, type Live, MANUAL, NO_SESSION, type Prefill, repoLabel } from "./shared";
+import { type Act, type ChatTo, hasSleep, GithubOutline, HOW, type Live, MANUAL, NO_SESSION, type Prefill, repoLabel } from "./shared";
 import { SiteMemberCard } from "./SiteMemberCard";
 import { AuditView } from "./Audit";
 import { AlsoHere, MemberForm } from "./Members";
@@ -83,6 +83,11 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
                 <button type="button" disabled={!!busy} onClick={() => void act("room-in", "room-in")} title="Show the awake members side by side in one herdr space (herdr-room); nothing restarts" className="flex items-center gap-[7px] rounded-[28px] border border-[#dcddeb] bg-card px-4 py-[13px] text-[14px] leading-[18px] font-semibold hover:bg-select disabled:opacity-50 dark:border-line">
                   <Columns3 size={15} /> {busy === "room-in" ? "Opening…" : "Open as room"}
                 </button>
+                {hasSleep(ws.bots) && (
+                  <button type="button" disabled={!!busy} onClick={() => void act("start", "start")} title="Wake the long-run members (the team file's sleep: longrun); ad hoc and short ones wake per message" className="flex items-center gap-[7px] rounded-[28px] border border-[#dcddeb] bg-card px-4 py-[13px] text-[14px] leading-[18px] font-semibold hover:bg-select disabled:opacity-50 dark:border-line">
+                    <Power size={15} /> {busy === "start" ? "Starting…" : "Start team"}
+                  </button>
+                )}
                 <button type="button" disabled={!!busy} onClick={() => void act("wake-all", "wake-all")} className="flex items-center gap-2 rounded-[28px] bg-[#d7f36a] px-[21px] py-[15px] text-[15px] leading-[18px] font-bold text-[#263409] hover:bg-[#cbe955] disabled:opacity-50">
                   <Power size={16} strokeWidth={2.4} /> {busy === "wake-all" ? "Waking…" : "Wake all"}
                 </button>
@@ -169,6 +174,11 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
           <button type="button" disabled={!!busy} onClick={() => void act("room-in", "room-in")} title="Show the awake members side by side in one herdr space (herdr-room); nothing restarts" className="flex h-9 shrink-0 items-center rounded-[9px] border border-select px-[13px] text-[14px] leading-[18px] hover:bg-raise disabled:opacity-50">
             {busy === "room-in" ? "Opening…" : "Open as room"}
           </button>
+          {hasSleep(ws.bots) && (
+            <button type="button" disabled={!!busy} onClick={() => void act("start", "start")} title="Wake the long-run members (the team file's sleep: longrun); ad hoc and short ones wake per message" className="flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] border border-select px-[13px] text-[14px] leading-[18px] hover:bg-raise disabled:opacity-50">
+              <Power size={14} className="text-ink/90" /> {busy === "start" ? "Starting…" : "Start team"}
+            </button>
+          )}
           <button type="button" disabled={!!busy} onClick={() => void act("wake-all", "wake-all")} className="flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-50">
             <Sun size={14} /> {busy === "wake-all" ? "Waking…" : "Wake all"}
           </button>

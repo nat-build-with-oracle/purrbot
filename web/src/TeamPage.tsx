@@ -13,7 +13,7 @@ import { GithubLink } from "./github";
 import { useWorkspace } from "./workspace";
 import { shortPath } from "./util";
 import { NEW_FRAME } from "./look";
-import { type Live, type Prefill } from "./team/shared";
+import { hasSleep, type Live, type Prefill } from "./team/shared";
 import { SiteTeam } from "./team/SiteTeam";
 import { AuditList } from "./team/Audit";
 import { AddMember, AlsoHere, MemberCard } from "./team/Members";
@@ -92,6 +92,11 @@ export function TeamPage() {
           <button type="button" onClick={() => void load()} className="rounded-lg border border-line p-2 text-soft hover:text-ink" title="Refresh">
             <RefreshCw size={16} />
           </button>
+          {hasSleep(ws.bots) && (
+            <button type="button" disabled={!!busy} onClick={() => void act("start", "start")} title="Wake the long-run members (the team file's sleep: longrun); ad hoc and short ones wake per message" className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink disabled:opacity-50">
+              <Power size={15} /> {busy === "start" ? "Starting…" : "Start team"}
+            </button>
+          )}
           <button type="button" disabled={!!busy} onClick={() => void act("wake-all", "wake-all")} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink disabled:opacity-50">
             <Power size={15} /> {busy === "wake-all" ? "Waking…" : "Wake all"}
           </button>

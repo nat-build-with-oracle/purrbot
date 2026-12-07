@@ -1,7 +1,32 @@
 // Types, texts and small marks the Team page's parts share.
 
 
-export type Live = { git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null; bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string };
+export type Live = { git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null; bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string;
+  // its team file's sleep, and for a long-run member what the keeper did last (keep.ts)
+  sleep?: "adhoc" | "short" | "longrun" | null;
+  keep?: { state?: "awake" | "waking" | "stopped" | "failed" | "slept"; note?: string; pane?: string; hsession?: string; at?: string } | null;
+};
+// Team sleep (Nat 2026-12-07, "what if we start with team charter?"): each member's line in the team file says how it
+// lives between messages. Long run = kept running in herdr and woken again after restarts; short = a warm pool;
+// ad hoc = started for each message.
+export const SLEEP_WORD = { adhoc: "ad hoc", short: "short", longrun: "long run" } as const;
+export function SleepChip({ sleep, keep }: { sleep?: Live["sleep"]; keep?: Live["keep"] }) {
+  if (!sleep) return null;
+  const st = sleep === "longrun" ? keep?.state : undefined;
+  const tone = st === "failed" ? "text-[#c4600e]" : st === "stopped" || st === "slept" ? "text-faint" : "text-soft";
+  const tip = sleep === "longrun"
+    ? `Long run: kept running in herdr and woken again after a restart.${keep?.note ? ` Last: ${keep.note}` : ""}${st === "stopped" || st === "slept" ? " Put to sleep: stays asleep until Wake or Start team." : ""}`
+    : sleep === "short" ? "Short: runs in the warm pool, stops after a quiet while" : "Ad hoc: starts for each message, nothing kept running";
+  return (
+    <span title={tip} className={`inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-medium ${tone}`}>
+      {SLEEP_WORD[sleep]}{st ? ` · ${st}` : ""}
+    </span>
+  );
+}
+// Start team: wake every long-run member, leave ad hoc / short ones to wake per message. Shown only when the team file
+// gives a sleep to someone.
+export const hasSleep = (bots: { sleep?: string }[]) => bots.some((b) => Boolean(b.sleep));
+
 export type Act = (what: string, path: string) => Promise<void>;
 export type ChatTo = (cwd: string, session: string | null, peer?: string | null) => Promise<void>;
 
