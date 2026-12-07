@@ -117,11 +117,53 @@ function expandDir(dir: string | undefined): string {
   return d.startsWith("~") ? join(homedir(), d.slice(1)) : d;
 }
 
-// for a pane that resumes a session: " --model default" when its last answer came from a non-Claude model, so a pane
-// on Claude does not ask Claude for glm-5.4 ("default" is the provider's own model under a gateway, so it is safe there too)
-export const paneModel = (cwd: string, id: string | null | undefined) => {
+// The model of anything purrbot starts on Claude (Nat 2026-12-07: "never start with fable"). Left to Claude Code, it
+// comes from the resumed session's last model (measured: a session made on haiku resumed on haiku, settings saying
+// sonnet), else the machine's settings, else Claude Code's own default, which Anthropic moves (v2.1.337 already
+// advertises Fable 5.2 when it starts). So purrbot names it: Fable only when someone chose it in purrbot (this turn,
+// the folder's pick in the composer, the bot's model, Settings > Default model); else the machine's own
+// ~/.claude/settings.json model unless that is Fable (a /model left there by anyone), else sonnet (what Claude Code's
+// default gave on agentbox, 2026-12-07). "default" is never a choice here: it is Claude Code deciding.
+export const isFable = (m: string | null | undefined) => Boolean(m && /fable/i.test(m));
+const claudeName = (m: string | null | undefined) => Boolean(m && m !== "default" && /^(claude-|fable|opus|sonnet|haiku|best|opusplan)/i.test(m));
+// the composer's per-bot model key (web/src/bots.ts botKeyOf): an oracle by its folder name, else the repo of a worktree
+const prefKeyOf = (cwd: string) => {
+  const seg = cwd.split("/").find((x) => /^[A-Za-z0-9._-]+-oracle$/.test(x));
+  if (seg) return `oracle:${seg}`;
+  return cwd.match(/^(.*\/\.herdr\/worktrees\/[^/]+)\//)?.[1] ?? cwd.match(/^(.*?)\/(?:wt|\.claude\/worktrees)\//)?.[1] ?? cwd;
+};
+let settingsModel = { at: 0, v: null as string | null };
+function machineModel(): string | null {
+  if (Date.now() - settingsModel.at < 30_000) return settingsModel.v;
+  let v: string | null = null;
+  try {
+    v = (JSON.parse(readFileSync(join(homedir(), ".claude", "settings.json"), "utf8")) as { model?: string }).model ?? null;
+  } catch {}
+  settingsModel = { at: Date.now(), v };
+  return v;
+}
+// `chosen`: this turn's own model, when it has one
+export function startModel(cwd: string, chosen?: string | null): string {
+  const picked = [chosen, readPrefs().model?.[prefKeyOf(cwd)], botForPath(cwd)?.bot.model, readConfig().defaultModel].find(claudeName);
+  if (picked) return picked;
+  const m = machineModel();
+  if (claudeName(m) && !isFable(m)) return m!;
+  if (isFable(m)) dlog("model.fable-skipped", null, { cwd, from: "~/.claude/settings.json", model: m });
+  return "sonnet";
+}
+// what to add to `claude [--resume <id>]` in a herdr pane, so the model is purrbot's choice:
+// - under a provider (the folder's or the member's credentials): as before, " --model default" (the provider's own) when
+//   the session last answered on another model
+// - on Claude: a session keeps the Claude model it last used, unless that is Fable nobody chose in purrbot; a new
+//   session, or one coming from another provider, gets startModel(). A Claude token in the prefix means Claude for
+//   sure; with no prefix the pane's own env (its .envrc) decides, so the flag is added only when it has no gateway.
+export const paneModel = (cwd: string, id: string | null | undefined, memberToken?: string | null) => {
+  const auth = (memberToken ? `token:${memberToken}` : undefined) ?? readPrefs().auth?.[cwd] ?? readConfig().defaultAuth ?? "";
   const last = id ? lastModel(cwd, id) : null;
-  return last && !/^claude-/.test(last) ? " --model default" : "";
+  if (auth.startsWith("provider:")) return last && !/^claude-/.test(last) ? " --model default" : "";
+  if (last && /^claude-/.test(last) && (!isFable(last) || isFable(startModel(cwd)))) return "";
+  const m = startModel(cwd).replace(/[^\w.:\[\]-]/g, "");
+  return auth.startsWith("token:") ? ` --model ${m}` : ` $([ -z "$ANTHROPIC_BASE_URL" ] && echo --model ${m})`;
 };
 
 // how much context a session's last answer carried (input + cache read + cache written), from its transcript
@@ -278,13 +320,17 @@ async function turn(
   // with no model chosen, Claude Code resumes a session on the model its last answer used. A session that answered on
   // Z.ai (glm-5.4) and now runs on Claude failed with "There's an issue with the selected model (glm-5.4)" (fah-fun,
   // 2026-11-29), and the other way round would too. Pick the credentials' own default instead.
+  const onClaude = !env.ANTHROPIC_BASE_URL;
   if (!model && body.sessionId) {
     const last = lastModel(cwd, body.sessionId);
-    const onClaude = !env.ANTHROPIC_BASE_URL;
-    if (last && onClaude && !/^claude-/.test(last)) model = "default";
+    // on Claude: a session from another provider, or last answered by Fable nobody chose in purrbot, continues on the
+    // model purrbot names (startModel), never on Claude Code's own default ("default" could be Fable)
+    if (last && onClaude && (!/^claude-/.test(last) || (isFable(last) && !isFable(startModel(cwd))))) model = startModel(cwd);
     else if (last && !onClaude && /^claude-/.test(last)) model = env.ANTHROPIC_MODEL ?? "default";
     if (model) dlog("turn.model.reset", body.sessionId, { last, to: model, onClaude });
   }
+  // a new session on Claude with nothing chosen, or "default" picked: purrbot names the model (Nat: "never start with fable")
+  if (onClaude && ((!model && !body.sessionId) || model === "default")) model = startModel(cwd);
   if (body.sessionId) {
     const w = traced("sessionWriter()", { id: body.sessionId }, () => sessionWriter(body.sessionId!));
     if (w) dlog("lock.refused", body.sessionId, { want: "chat turn", writer: w });
@@ -1478,7 +1524,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
               `DISCORD_BOT_TOKEN="$(pass show ${q(b.tokenRef)} | head -1)"`,
               `DISCORD_STATE_DIR=${q(b.stateDir ?? join(homedir(), ".claude", "channels", b.name))}`,
             ].join(" ");
-            const ran = runInHerdr(hs, b.cwd, b.name, `${env} ${CLAUDE ?? "claude"} --dangerously-skip-permissions --channels=plugin:discord@claude-plugins-official${rid ? ` --resume ${rid}${paneModel(b.cwd, rid)}` : ""}`);
+            const ran = runInHerdr(hs, b.cwd, b.name, `${env} ${CLAUDE ?? "claude"} --dangerously-skip-permissions --channels=plugin:discord@claude-plugins-official${rid ? ` --resume ${rid}` : ""}${paneModel(b.cwd, rid ?? null, b.token)}`);
             dlog("team.wake", null, { bot: b.id, via: "charter", token: b.token ?? null, tokenRef: b.tokenRef, resume: rid ?? null, ...ran });
             return { ...l, did: `started from its charter (account ${b.token ?? "default"}, Discord on${rid ? `, resuming ${rid.slice(0, 8)}` : ""}) in ${hs}`, pane: ran.pane };
           }
@@ -1494,7 +1540,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           if (row && cardSid && known && prefix) {
             const sid = (await listSessions({ dir: b.cwd, limit: 50 }).catch(() => [])).find((x) => x.sessionId.startsWith(cardSid))?.sessionId ?? cardSid;
             const skip = folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
-            const ran = runInHerdr(hs, b.cwd, b.name, `${prefix}${CLAUDE ?? "claude"} --resume ${sid}${paneModel(b.cwd, sid)}${skip}`);
+            const ran = runInHerdr(hs, b.cwd, b.name, `${prefix}${CLAUDE ?? "claude"} --resume ${sid}${paneModel(b.cwd, sid, b.token)}${skip}`);
             dlog("team.wake", null, { bot: b.id, via: "card+credentials", resume: sid, ...ran });
             return { ...l, did: `woke from its sleep card with its own credentials in ${hs}`, pane: ran.pane };
           }
@@ -1505,7 +1551,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           }
           const newest = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
           const skip = folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, b.cwd, b.name, `${paneAuthPrefix(b.cwd, b.token)}${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}${paneModel(b.cwd, newest)}` : ""}${skip}`);
+          const ran = runInHerdr(hs, b.cwd, b.name, `${paneAuthPrefix(b.cwd, b.token)}${CLAUDE ?? "claude"}${newest ? ` --resume ${newest}` : ""}${paneModel(b.cwd, newest ?? null, b.token)}${skip}`);
           dlog("team.wake", null, { bot: b.id, via: "claude", resume: newest ?? null, ...ran });
           return { ...l, did: newest ? `started, resuming ${newest.slice(0, 8)} in ${hs}` : `started fresh in ${hs}`, pane: ran.pane };
         };
