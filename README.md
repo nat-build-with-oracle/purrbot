@@ -22,6 +22,19 @@ v0.1 is plain on purpose: one `query()` per turn, no background sessions.
   the answer streams back as NDJSON (`init`, `delta`, `assistant`, `user`, `result`, `error`)
 - Tools that need a permission prompt are denied for now (no `canUseTool` yet); the result line names them.
 
+## CLI
+
+The `purrbot` command (`bin/purrbot.ts`, the package's bin) drives a running server from a terminal or from another
+agent (`PURRBOT_URL`, default `http://127.0.0.1:4747`):
+
+```bash
+purrbot help              # every command, grouped; purrbot help <cmd> for one
+purrbot doctor            # read-only check: server, version, data, claude, herdr, peers
+purrbot ask ./repo "what changed today?" --dry
+```
+
+`--json` gives machine output; exits are 0 ok, 1 error, 2 usage. The CLI section of `docs/api.md` has the rest.
+
 ## Bot icons
 
 A bot's face comes from, in order:

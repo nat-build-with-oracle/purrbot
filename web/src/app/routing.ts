@@ -24,6 +24,11 @@ export function readRoute(): Route {
   if (h.startsWith("/settings")) return { page: "settings" };
   if (h.startsWith("/proof")) return { page: "proof" };
   if (h.startsWith("/newbot")) return { page: "newbot" };
+  // Office 3D; ?demo=N fills it with N made-up cats (the office module caps N)
+  if (h.startsWith("/office")) {
+    const d = new URLSearchParams(h.split("?")[1] ?? "").get("demo");
+    return { page: "office", demo: d === null ? undefined : Math.max(1, Math.round(Number(d) || 48)) };
+  }
   if (h.startsWith("/awaken")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
     return { page: "awaken", name: q.get("name") ?? "Purrbot", folder: q.get("f") ?? undefined, all: q.get("all") === "1", at: q.get("t") ? Number(q.get("t")) : undefined };

@@ -2,106 +2,26 @@
 // purrbot CLI: drive the local purrbot server from a terminal (or from another agent).
 // It only calls the server's HTTP API (http://127.0.0.1:4747 by default, PURRBOT_URL to change).
 //
-//   purrbot status
-//   purrbot pair [--new]                the phone link + QR (tailnet HTTPS via tailscale serve); --new unpairs every device
-//   purrbot ws [ls] | ws new <name> | ws use <id> | ws show [id]
-//   purrbot bots [--ws <id>]
-//   purrbot add <folder> [--ws <id>] [--title "..."]
-//   purrbot sessions [--ws <id>] [--limit 20]
-//   purrbot ask <bot-id|folder|oracle> "<message>" [--ws <id>] [--session <id>|--resume] [--model <m>] [--edits|--skip|--ask] [--json]
-//                                      oracle = any name `maw locate` knows (mycelium, laris-co/drdo-oracle)
-//                                      --where: the reply ends with WHERE machine/folder/worktree/branch/session
-//                                      (on by default for an oracle found through maw; --no-where turns it off)
-//   purrbot talk <bot|folder|oracle> "<message>" [--wait] [--minutes 10] [--new]
-//                                      = ask --live: an agent already open in herdr in that folder gets the message
-//                                      typed into its pane (maw hey), with your pane as the reply address; none open
-//                                      -> an ad-hoc ask as above. Busy -> ad-hoc too, unless --wait (until idle).
-//                                      --wait also waits for the answer (read from its transcript) and prints it.
-//                                      --new: always ad-hoc. Prints where it went: herdr session, pane, session id
-//                                      ad hoc, talk CONTINUES its last session in that folder (remembered in cli.json)
-//                                      on the warm pool engine: ~2 s a turn after the first; --new starts a fresh one
-//                                      --dry: print the plan (target, herdr check, session, engine, model) and stop
-//                                      one claude -p turn, nothing opened; prints session id, file path, what ran
-//                                      --zai (Z.ai GLM) | --auth server|token:<n>|provider:<id> · --engine cli|pool|oneshot
-//                                       permission: the folder's own choice unless a flag says otherwise
-//   purrbot chat <bot|folder|oracle> [--new]   a terminal chat: continues the talk session on the warm pool engine,
-//                                       replies stream; /new /where /hey <text> /session /json /quit, Ctrl-C stops a reply
-//   --trace  under the hood as it happens: thinking, each tool (-> input, <- result + time), recall, cost
-//   --debug  --trace plus the server's own log of the turn: hooks, tools + MCP at init, the claude command that ran,
-//            rate limit, tokens in/cache/out and cost (--debug raw: every server line whole)
-//   output: normal = the reply on stdout, the plan and facts on stderr
-//           --json   = ONE object at the end: ok, mode (adhoc|live), target, how, session, engine, model, reply,
-//                      where {checked, reported}, ms, turns, ran, file, steps (thinking + every tool call with input,
-//                      result, time), costUsd (errors: {ok:false, error}); --verbose keeps stderr
-//           --ndjson = every server event as it streams (the old --json of ask)
-//   purrbot discord <oracle|folder> [--token-pass discord/<repo>-token] [--state ~/.claude/channels/<repo>] [--dry] [--allow-all]
-//                                       --allow-all (or --skip): Skip all (bypassPermissions) for a one-time wake, but
-//                                       only when the writer is a trusted human (access.json top-level allowFrom);
-//                                       anyone else a room lets in gets the folder's own permission mode
-//                                       the oracle's Discord bot, answered by the purrbot engine (no claude --channels
-//                                       session): the gateway runs here, each allowed message is one turn in the oracle's
-//                                       folder on the pool engine, one continuing session per chat (thread/channel/DM).
-//                                       Who may talk: the channel plugin's access.json (dmPolicy, allowFrom, groups,
-//                                       guilds, requireMention). Bot key from pass, never printed. Run it in a herdr pane.
-//                                       Like talk: the oracle open + idle in herdr gets the message typed into its pane
-//                                       (maw hey) and its answer, read from that session's transcript, goes back to
-//                                       Discord; nothing open or busy -> a one-time wake (ad hoc). --adhoc: always wake.
-//                                       --stateless: always wake AND forget: a new session per message, no pane
-//                                       Like the sbs channel: threadOnMention (a tag opens a thread, follow-ups need no
-//                                       tag, one session per thread), "!here [30m|2h]" / "!lock" (answer untagged in a
-//                                       room until idle), access.local.json (this machine only; deny: true = silent).
-//                                       In Discord: "!new" starts a fresh session for that chat, "!where" says where it runs
-//                                       "!stay" (trusted only) opens the chat's session in a herdr pane (long run, live,
-//                                       woken again after a restart);
-//                                       "!sleep" closes it again: back to one-time wakes, same session
-//   purrbot summon <session-id> [--hsession <s>] [--show]   the same session into a persistent herdr pane
-//   purrbot release <session-id>       close the herdr pane holding it (refused while it works)
-//   purrbot wake <session-id> [--quiet <min>]   long run: awake in herdr, woken again after a restart (--quiet: it
-//                                       falls asleep after that many quiet minutes). wake <bot> = one turn, as before
-//   purrbot sleep <session-id> [--short] ad hoc again: its herdr pane closes, each message wakes it for one turn
-//                                       (--short: stays warm 5 min after each answer)
-//   purrbot keep [<session-id> <adhoc|short|longrun|default>]   every session's Sleep choice, or set one
-//   purrbot stop <session-id|bot>      a session, or every running turn of a bot
-//   purrbot hey <bot> "<msg>" | wake <bot> [--prompt "..."] | serve      maw's verbs (send --no-reply / ask / status)
-//   purrbot herdr                       live Claude Code panes in every herdr session
-//   purrbot active [--minutes 15] [--cols 3] [--watch] [--all] [--json]
-//   purrbot active --tab [--cols 3] [--max 6] [--minutes 15]   a new herdr tab: one peek --follow pane per active session   every transcript being written now: who writes it, newest line
-//   purrbot peek <session|bot|folder> [--last 25] [--since "<prompt text>"|HH:MM] [--follow] [--json]
-//                                       what a session is doing, from its transcript, in local time (read only)
-//   purrbot move <session-id...> [--ws <id>] | move --bot <folder-or-oracle> [--ws <id>]
-//   purrbot file <session-id> [--ws <id>]
-//   purrbot brain <bot-id|folder> [--ws <id>]          status
-//   purrbot brain build <bot-id|folder> [--ws <id>]    streams the build log
-//   purrbot recall <bot-id|folder> "<question>" [--ws <id>]
-//   purrbot open [session-id]          prints the page URL
-//   purrbot tree <bot> [--ws <id>]                     main + worktree sessions: branch, git, who is writing
-//   purrbot sync <bot> [--ask "..."] [--minutes 6] [--no-wait]
-//                                       ask every worktree session, collect the reports, hand them to main
-//   purrbot report <sync-id> <session> "<text>"        a live worktree agent answers a sync (it is told to)
-//   purrbot send <bot> "<text>" [--to main|all|<session>] [--ws <id>]
-//                                       ask another bot through the hub; the answer comes back to whoever ran this:
-//                                       inside a purrbot turn ($PURRBOT_TURN) as a new turn in that session,
-//                                       inside a herdr pane ($HERDR_PANE_ID) typed into the pane
-//                                       --no-reply: a report, the receiver's answer is not sent back
-//   purrbot reply <session> "<text>"   a live bot answers a session that asked it
-//   purrbot task <bot> "<title>" [--detail "..."] [--later] [--by <name>]
-//                                       give a bot a task: it runs now (one turn, fresh session) unless --later
-//   purrbot tasks [--ws <id>]          the task board: status, bot, result
-//   purrbot rooms [--ws <id>]          group and one-to-one rooms
-//   purrbot room new <bot>[,<bot>...] [--name "..."]   make a room
-//   purrbot room <room-id> "<text>" [--from <bot>]     say something in a room (a bot posts --from itself)
-//   purrbot data                       what purrbot keeps: what, where, how many files, how big
-//   purrbot data export [file]         all of it (not the transcripts) as one JSON file; default ./purrbot-data-<date>.json
+// Every command, with its flags, notes and examples, is listed in bin/cli/commands.ts: `purrbot help` prints the
+// grouped overview, `purrbot help <command>` (or `<command> --help`) one command, `purrbot help --json` all of it.
+// The argument parser (bin/cli/args.ts) checks each flag against that list: a typo is an error, never a silent no-op
+// (`--dyr` used to run the real turn). Exit codes: 0 ok, 1 runtime error (no server, refused, not found), 2 usage
+// error (a missing argument, an unknown flag or command). Colour only on a terminal, never with NO_COLOR or --no-color.
 //
-// The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json),
-// else "local" (This computer).
+// The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json, moved by
+// PURRBOT_CLI_CONFIG), else "local" (This computer).
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pairQrText, servedBase } from "../pair";
+import { parseArgs } from "./cli/args";
+import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
+import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
+import { closest, colorEnabled, fit, humanBytes, paint, table } from "./cli/format";
+import { commandJson, helpJson, renderCommand, renderOverview, usageLines } from "./cli/help";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
-const CFG = join(homedir(), ".config", "purrbot", "cli.json");
+const CFG = process.env.PURRBOT_CLI_CONFIG || join(homedir(), ".config", "purrbot", "cli.json");
 const cfg = (): { workspace?: string; talk?: Record<string, string> } => {
   try {
     return JSON.parse(readFileSync(CFG, "utf8"));
@@ -109,42 +29,67 @@ const cfg = (): { workspace?: string; talk?: Record<string, string> } => {
     return {};
   }
 };
+const saveCfg = (c: ReturnType<typeof cfg>) => {
+  mkdirSync(dirname(CFG), { recursive: true });
+  writeFileSync(CFG, JSON.stringify(c, null, 2));
+};
+const VERSION = (() => {
+  try {
+    return (JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as { version?: string }).version ?? "?";
+  } catch {
+    return "?";
+  }
+})();
 
-// args: positionals + --flags (a flag followed by a non-flag takes it as its value)
-const argv = process.argv.slice(2);
-const pos: string[] = [];
-const flags: Record<string, string | true> = {};
-for (let i = 0; i < argv.length; i++) {
-  const a = argv[i];
-  if (a.startsWith("--")) {
-    const [k, v] = a.slice(2).split("=", 2);
-    flags[k] = v ?? (argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : true);
-  } else pos.push(a);
-}
+// args: positionals + --flags, each flag checked against the command's own list (bin/cli/args.ts)
+const parsed = parseArgs(process.argv.slice(2), GLOBAL, specFor, anyValueFlag, closest);
+const pos = parsed.pos;
+const flags = parsed.flags;
+const typed = parsed.cmd; // the command as typed (talk, hey, wake...), before the maw verbs below map it onto others
 const wsId = () => String(flags.ws ?? cfg().workspace ?? "local");
 const asJson = Boolean(flags.json);
+// colour and symbols on a terminal only, never with NO_COLOR or --no-color: P for stdout, PE for stderr
+const P = paint(colorEnabled(process.stdout.isTTY, process.env, Boolean(flags["no-color"])));
+const PE = paint(colorEnabled(process.stderr.isTTY, process.env, Boolean(flags["no-color"])));
+
+// what to do when a server does not answer: this CLI's own server, or a peer's
+const serverHint = (base: string) =>
+  base !== BASE
+    ? "that is another machine's purrbot: purrbot doctor lists the peers this server can reach"
+    : process.env.PURRBOT_URL
+      ? "check PURRBOT_URL, or start the server it names · purrbot doctor checks the whole setup"
+      : "start it: bun server.ts in the purrbot folder · another server: PURRBOT_URL=http://host:port";
+// a call the server refused: its own words, plus the next step where there is one
+function failed(status: number, error: string | undefined, method: string, path: string, base: string): never {
+  const err = error ?? `HTTP ${status}`;
+  // the server's catch-all answer: no such route there, so that server is older than this CLI (it was "not found")
+  if (status === 404 && err === "not found")
+    die(`the server at ${base} has no ${method} ${path.split("?")[0]}: it is older than this CLI (${VERSION})`, "restart it (bun server.ts) to load the new routes · purrbot doctor checks the rest");
+  die(err, err === "no such workspace" ? "purrbot ws lists the workspaces" : undefined);
+}
 
 async function api<T = unknown>(path: string, body?: unknown, method?: string, base = BASE): Promise<T> {
+  const m = method ?? (body === undefined ? "GET" : "POST");
   const r = await fetch(base + path, {
-    method: method ?? (body === undefined ? "GET" : "POST"),
+    method: m,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => null);
-  if (!r) die(`purrbot server is not answering at ${BASE} (start it: bun server.ts)`);
+  if (!r) die(`no purrbot server answers at ${base}`, serverHint(base));
   const text = await r.text();
   let data: unknown = text;
   try {
     data = JSON.parse(text);
   } catch {}
-  if (!r.ok) die((data as { error?: string })?.error ?? `HTTP ${r.status}`);
+  if (!r.ok) failed(r.status, (data as { error?: string })?.error, m, path, base);
   return data as T;
 }
 
 async function* ndjson(path: string, body: unknown, base = BASE, signal?: AbortSignal) {
   const r = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }).catch(() => null);
   if (!r && signal?.aborted) return;
-  if (!r) die(`purrbot server is not answering at ${base}`);
-  if (!r.ok || !r.body) die(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`);
+  if (!r) die(`no purrbot server answers at ${base}`, serverHint(base));
+  if (!r.ok || !r.body) failed(r.status, ((await r.json().catch(() => ({}))) as { error?: string }).error, "POST", path, base);
   const dec = new TextDecoder();
   let buf = "";
   for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
@@ -174,18 +119,39 @@ async function soft<T extends { error?: string }>(path: string, body?: unknown):
     return { error: `purrbot server not answering at ${BASE}: ${(e as Error).message}` } as T;
   }
 }
-function die(msg: string): never {
+// a runtime error (exit 1): what went wrong, then the next step when there is one
+function die(msg: string, hint?: string): never {
   if (keepAlive) throw new Error(msg);
   // --json: a script reads stdout, so the failure is a JSON object there too
   if (asJson) console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
   console.error(`purrbot: ${msg}`);
+  if (hint) console.error(PE.dim(`  ${hint}`));
   process.exit(1);
+}
+// a usage error (exit 2): what is wrong, the command's usage lines, and where its help is
+function usage(msg: string, name: string | null | undefined = typed): never {
+  if (keepAlive) throw new Error(msg);
+  if (asJson) console.log(JSON.stringify({ ok: false, error: msg, usage: true }, null, 2));
+  console.error(`purrbot: ${msg}`);
+  const c = name && name !== "help" ? findCommand(name) : undefined;
+  if (c) console.error(usageLines(c).map((u, i) => `${i ? "       " : "usage: "}${u}`).join("\n"));
+  console.error(PE.dim(c ? `more: purrbot help ${c.name}` : "every command: purrbot help"));
+  process.exit(2);
 }
 // progress and plan lines (stderr). --json is quiet unless --verbose: the final object carries the same facts
 const note = (s: string) => {
   if (!asJson || flags.verbose) process.stderr.write(s);
 };
 const out = (v: unknown, pretty: () => void) => (asJson ? console.log(JSON.stringify(v, null, 2)) : pretty());
+// an aligned table on stdout: a dim header on a terminal only (a pipe gets just the rows), the flex column cut to the
+// terminal's width (a pipe gets whole values)
+function printTable(rows: string[][], o: { head?: string[]; align?: ("left" | "right")[]; flex?: number; indent?: string } = {}) {
+  const tty = Boolean(process.stdout.isTTY);
+  const width = tty ? (process.stdout.columns ?? 120) - (o.indent?.length ?? 0) : undefined;
+  for (const l of table(rows, { head: tty && o.head ? o.head.map((h) => P.dim(h)) : undefined, align: o.align, flex: o.flex, maxWidth: width })) console.log((o.indent ?? "") + l);
+}
+// an empty list: said on stderr (stdout stays clean for a script), with the next step
+const none = (what: string, next?: string) => process.stderr.write(PE.dim(`${what}${next ? ` · ${next}` : ""}\n`));
 
 type WsBot = { id: string; name: string; title?: string; cwd: string; model?: string; token?: string; soul?: string; aliases?: string[] };
 type Workspace = { id: string; name: string; bots: WsBot[] };
@@ -258,7 +224,10 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   if (existsSync(p)) return { cwd: p };
   const found = await findByName(ref);
   if (found) return { cwd: found.local_path, oracle: found };
-  die(`no bot "${ref}" in workspace ${id}, no such folder, maw does not know it, and no herdr pane or ghq repo matches`);
+  die(
+    `no bot "${ref}" in workspace ${id}, no such folder, maw does not know it, and no herdr pane or ghq repo matches`,
+    id === "local" ? "name a folder (./repo, ~/x), an oracle maw knows, or a team bot with --ws <id>" : `purrbot bots --ws ${id} lists that team's bots`,
+  );
 }
 
 // maw's registry of oracles. null when maw is missing or the name is unknown; dies on an ambiguous name
@@ -531,8 +500,8 @@ type Step = { t: number; kind: "recall" | "thinking" | "tool"; name?: string; in
 
 // --trace: under the hood, printed as it happens (time since send, thinking, tool -> input, <- result)
 // --debug: --trace plus the server's own log for this turn (/api/debug: SDK messages, the proof, claude --debug lines)
-const C = (code: string) => (x: string) => (process.stdout.isTTY ? `\x1b[${code}m${x}\x1b[0m` : x);
-const dimC = C("2"), italC = C("2;3"), redC = C("31"), cyanC = C("36");
+// colour only on a terminal without NO_COLOR / --no-color (P, bin/cli/format.ts)
+const dimC = P.dim, italC = P.italic, redC = P.red, cyanC = P.cyan;
 const oneLine = (v: unknown, n = 160) => {
   const x = (typeof v === "string" ? v : JSON.stringify(v)) ?? "";
   return x.replace(/\s+/g, " ").slice(0, n) + (x.length > n ? "…" : "");
@@ -680,7 +649,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     } else if (e.type === "assistant") {
       for (const b of e.blocks) {
         if (b.type === "tool_use" && print === "text" && !trace) note(`\n· ${b.name}\n`);
-        if (b.type === "tool_use" && print === "chat" && !trace) process.stdout.write(`${streamed && !streamed.endsWith("\n") ? "\n" : ""}${process.stdout.isTTY ? `\x1b[2m· ${b.name}\x1b[0m` : `· ${b.name}`}\n`), (streamed += "\n");
+        if (b.type === "tool_use" && print === "chat" && !trace) process.stdout.write(`${streamed && !streamed.endsWith("\n") ? "\n" : ""}${P.dim(`· ${b.name}`)}\n`), (streamed += "\n");
         // a message that never streamed (an API error such as a usage limit arrives whole): keep and print it
         if (b.type === "text" && b.text) {
           whole += (whole ? "\n\n" : "") + b.text;
@@ -696,8 +665,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       if (flags.live && id && cmd !== "discord") {
         const c = cfg();
         c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
-        mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
-        writeFileSync(CFG, JSON.stringify(c, null, 2));
+        saveCfg(c);
       }
       // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
       const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[] }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
@@ -728,6 +696,36 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   return r;
 }
 
+// version, help, and what the parser found wrong: answered before anything talks to the server
+const helpCtx = () => ({
+  version: VERSION,
+  url: BASE,
+  urlFromEnv: Boolean(process.env.PURRBOT_URL),
+  workspace: wsId(),
+  width: process.stdout.isTTY ? Math.max(60, process.stdout.columns ?? 100) : 100,
+});
+if (flags.version || typed === "version") {
+  out({ version: VERSION, bun: Bun.version }, () => console.log(`purrbot ${VERSION} ${P.dim(`(bun ${Bun.version})`)}`));
+  process.exit(0);
+}
+if (flags.help || typed === "help" || typed === undefined) {
+  // purrbot · purrbot help · --help · -h: the overview; help <cmd> · <cmd> --help: that command
+  const topic = typed === "help" ? pos[1] : typed;
+  const c = findCommand(topic);
+  if (topic && !c) {
+    const near = closest(topic, commandNames());
+    usage(`no command "${topic}"${near ? ` (did you mean ${near}?)` : ""}`, null);
+  }
+  if (asJson) console.log(JSON.stringify(c ? commandJson(c) : helpJson(helpCtx()), null, 2));
+  else console.log(c ? renderCommand(c, P, helpCtx()) : renderOverview(P, helpCtx()));
+  process.exit(0);
+}
+if (!findCommand(typed)) {
+  const near = closest(typed, commandNames());
+  usage(`unknown command "${typed}"${near ? ` (did you mean ${near}?)` : ""}`, null);
+}
+if (parsed.errors.length) usage(parsed.errors[0]);
+
 // maw's verbs, so muscle memory works here too (Nat 2026-11-29): hey / wake / stop / serve map onto purrbot's own.
 //   hey <bot> "<msg>"       = send <bot> "<msg>" --to main --no-reply   (fire and forget, like maw hey)
 //   wake <bot> [--prompt t] = ask <bot> "<t>"   (a turn on the bot's main; default: read your soul and say you are up)
@@ -740,12 +738,13 @@ else if (pos[0] === "wake" && pos[1] && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(pos
 else if (pos[0] === "serve") (pos[0] = "status"), process.stderr.write("purrbot is the server (bun server.ts); this is its status. maw's own: maw herdr serve\n");
 const cmd = pos[0] ?? "help";
 
-if (cmd === "help" || flags.help) {
-  // the whole header comment, up to the first line that is not a comment (a fixed slice cut off commands added
-  // later: send, report, reply)
-  const head = readFileSync(import.meta.path, "utf8").split("\n").slice(1);
-  const end = head.findIndex((l) => !l.startsWith("//"));
-  console.log(head.slice(0, end < 0 ? head.length : end).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+if (cmd === "doctor") {
+  // read-only checks of everything the CLI leans on (bin/cli/doctor.ts); exit 1 when one fails, warnings do not
+  const facts = await gatherFacts({ url: BASE, urlFromEnv: Boolean(process.env.PURRBOT_URL), cliVersion: VERSION, cliPath: import.meta.path, cliConfigPath: CFG, workspace: wsId(), servedBase });
+  const checks = evaluate(facts);
+  const bad = checks.some((c) => c.status === "fail");
+  out({ ok: !bad, server: BASE, version: VERSION, checks }, () => console.log(renderDoctor(checks, P, BASE)));
+  process.exit(bad ? 1 : 0);
 } else if (cmd === "pair") {
   // the phone link: this server's tailnet HTTPS address (tailscale serve) + the pairing token, as text and a QR code
   const r = await api<{ token: string; port: number }>("/api/pair", { renew: Boolean(flags.new) });
@@ -763,41 +762,69 @@ if (cmd === "help" || flags.help) {
     console.log("Keep this link private: it is the key to purrbot. purrbot pair --new makes a new one.");
   }
 } else if (cmd === "status") {
-  const info = await api<Record<string, unknown>>("/api/info");
+  type Info = { machine?: string; version?: string | null; claude?: string; claudeVersion?: string | null; configFile?: string; gateway?: string | null; terminals?: unknown[] };
+  const info = await api<Info>("/api/info");
   const herdr = await api<unknown[]>("/api/herdr");
-  out({ server: BASE, workspace: wsId(), info, herdrPanes: herdr.length }, () => {
-    console.log(`server     ${BASE}`);
-    console.log(`workspace  ${wsId()}`);
-    console.log(`gateway    ${info.gateway ?? "-"}`);
-    console.log(`terminals  ${(info.terminals as unknown[] | undefined)?.length ?? 0}`);
-    console.log(`herdr      ${herdr.length} live Claude Code panes`);
+  out({ server: BASE, workspace: wsId(), cliVersion: VERSION, info, herdrPanes: herdr.length }, () => {
+    const version = !info.version
+      ? P.yellow(`not reported: the server is older than this CLI (${VERSION}); restart it`)
+      : info.version === VERSION
+        ? info.version
+        : P.yellow(`${info.version} (this CLI is ${VERSION}: purrbot doctor)`);
+    const claude = !info.claude || info.claude === "bundled" ? "the SDK's bundled claude" : `${info.claudeVersion ?? "?"}  ${P.dim(info.claude.replace(homedir(), "~"))}`;
+    const rows = [
+      ["server", `${BASE}${info.machine ? `  ${P.dim(info.machine)}` : ""}`],
+      ["version", version],
+      ["claude", claude],
+      ["data", info.configFile ? dirname(info.configFile).replace(homedir(), "~") : "-"],
+      ["workspace", wsId()],
+      ["gateway", info.gateway ?? "-"],
+      ["terminals", String(info.terminals?.length ?? 0)],
+      ["herdr", `${herdr.length} live Claude Code pane${herdr.length === 1 ? "" : "s"}`],
+    ];
+    printTable(rows.map(([k, v]) => [P.dim(k), v]));
   });
 } else if (cmd === "ws") {
   const sub = pos[1] ?? "ls";
   if (sub === "ls") {
     const list = await api<{ id: string; name: string; kind: string; bots?: number }[]>("/api/workspaces");
-    out(list, () => list.forEach((w) => console.log(`${w.id === wsId() ? "*" : " "} ${w.id.padEnd(28)} ${String(w.bots ?? "").padStart(4)}  ${w.name}`)));
+    const me = wsId();
+    out(list, () => printTable(list.map((w) => [w.id === me ? P.green("*") : " ", w.id, w.bots === undefined ? "" : String(w.bots), w.name]), { head: ["", "id", "bots", "name"], align: ["left", "left", "right"] }));
   } else if (sub === "new") {
-    if (!pos[2]) die("ws new <name>");
+    if (!pos[2]) usage("ws new needs a name");
     const w = await api<Workspace>("/api/workspaces/new", { name: pos.slice(2).join(" ") });
-    out(w, () => console.log(`made workspace ${w.id} (${w.name})`));
+    out(w, () => console.log(`made workspace ${w.id} (${w.name}) · use it: purrbot ws use ${w.id}`));
   } else if (sub === "use") {
-    if (!pos[2]) die("ws use <id>");
-    mkdirSync(join(homedir(), ".config", "purrbot"), { recursive: true });
-    writeFileSync(CFG, JSON.stringify({ ...cfg(), workspace: pos[2] }, null, 2));
-    console.log(`the CLI now uses workspace ${pos[2]} (the page keeps its own choice)`);
+    if (!pos[2]) usage("ws use needs a workspace id (purrbot ws lists them)");
+    const id = pos[2];
+    // a workspace the server does not have would make every later command fail: say so now (a server that does not
+    // answer is no reason to refuse: the choice is only the CLI's)
+    const check = id === "local" ? null : await soft<{ id?: string; error?: string }>(`/api/workspaces/${encodeURIComponent(id)}`);
+    if (check?.error === "no such workspace") die(`no workspace "${id}" on ${BASE}`, "purrbot ws lists the workspaces");
+    saveCfg({ ...cfg(), workspace: id });
+    out({ workspace: id, file: CFG, checked: Boolean(check && !check.error) }, () =>
+      console.log(`the CLI now uses workspace ${id} (the page keeps its own choice)${check?.error ? P.dim(` · not checked: ${check.error}`) : ""}`),
+    );
   } else if (sub === "show") {
-    const w = await api<Workspace>(`/api/workspaces/${pos[2] ?? wsId()}`);
+    const id = pos[2] ?? wsId();
+    // local is no stored workspace (the server has no GET /api/workspaces/local): say what it is instead of failing
+    if (id === "local") {
+      out({ id: "local", name: "This computer", kind: "local", bots: [] }, () =>
+        console.log(`${P.bold("This computer")} (local) · not a team: ask a folder or an oracle by name\n${P.dim("teams: purrbot ws · switch: purrbot ws use <id>")}`),
+      );
+      process.exit(0);
+    }
+    const w = await api<Workspace>(`/api/workspaces/${encodeURIComponent(id)}`);
     out(w, () => {
-      console.log(`${w.name} (${w.id}) · ${w.bots.length} bots`);
-      w.bots.forEach((b) => console.log(`  ${b.id.padEnd(28)} ${b.name}${b.title ? ` · ${b.title}` : ""}`));
+      console.log(`${P.bold(w.name)} (${w.id}) · ${w.bots.length} bot${w.bots.length === 1 ? "" : "s"}`);
+      printTable(w.bots.map((b) => [b.id, b.name, b.title ?? ""]), { indent: "  " });
     });
-  } else die(`unknown: ws ${sub}`);
+  } else usage(`unknown ws subcommand "${sub}" (ls, new, use, show)`);
 } else if (cmd === "task") {
-  if (!pos[1] || !pos[2]) die('task <bot> "<title>" [--detail "..."] [--later]');
-  if (wsId() === "local") die("tasks belong to a team workspace: --ws <id> or purrbot ws use <id>");
+  if (!pos[1] || !pos[2]) usage("task needs a bot and a title");
+  if (wsId() === "local") usage("tasks belong to a team workspace: add --ws <id>, or pick one with purrbot ws use <id>");
   const { bot } = await resolveBot(pos[1]);
-  if (!bot) die(`no bot "${pos[1]}" in workspace ${wsId()}`);
+  if (!bot) die(`no bot "${pos[1]}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
   const t = await api<{ id: string; status: string }>("/api/tasks", {
     workspace: wsId(),
     bot: bot.id,
@@ -808,43 +835,70 @@ if (cmd === "help" || flags.help) {
   });
   out(t, () => console.log(`task ${t.id} for ${bot.name}: ${t.status}${t.status === "doing" ? " (purrbot tasks to see the report)" : ""}`));
 } else if (cmd === "tasks") {
-  if (wsId() === "local") die("tasks belong to a team workspace: --ws <id>");
+  if (wsId() === "local") usage("tasks belong to a team workspace: add --ws <id>, or pick one with purrbot ws use <id>");
   const ts = await api<{ id: string; title: string; bot: string; by: string; status: string; result?: string }[]>(`/api/tasks?workspace=${wsId()}`);
-  out(ts, () => ts.forEach((t) => console.log(`${t.id}  ${t.status.padEnd(6)} ${t.bot.padEnd(24)} ${t.title}${t.result ? `\n          ${t.result.replace(/\s+/g, " ").slice(0, 160)}` : ""}`)));
+  const shade = (s: string) => (s === "done" ? P.green(s) : s === "failed" ? P.red(s) : s === "doing" ? P.cyan(s) : s);
+  out(ts, () => {
+    if (!ts.length) return none(`no tasks in ${wsId()}`, `give one: purrbot task <bot> "<title>" --ws ${wsId()}`);
+    const lines = table(ts.map((t) => [t.id, shade(t.status), t.bot, t.title]), { maxWidth: process.stdout.isTTY ? process.stdout.columns : undefined });
+    ts.forEach((t, i) => {
+      console.log(lines[i]);
+      if (t.result) console.log(P.dim(`        ${t.result.replace(/\s+/g, " ").slice(0, 160)}`));
+    });
+  });
 } else if (cmd === "data") {
   if (pos[1] === "export") {
     const file = resolve(pos[2] ?? `purrbot-data-${new Date().toISOString().slice(0, 10)}.json`);
     const data = await api("/api/data/export");
     writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
     out({ file }, () => console.log(file));
-  } else {
+  } else if (pos[1]) usage(`unknown data subcommand "${pos[1]}" (export)`);
+  else {
     const ds = await api<{ what: string; path: string; files: number; bytes: number }[]>("/api/data");
-    const human = (b: number) => (b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : b >= 2 ** 20 ? `${(b / 2 ** 20).toFixed(1)} MB` : `${(b / 1024).toFixed(1)} KB`);
-    out(ds, () => ds.forEach((d) => console.log(`${human(d.bytes).padStart(9)}  ${String(d.files).padStart(7)} files  ${d.what}  ${d.path}`)));
+    out(ds, () =>
+      printTable(
+        ds.map((d) => [humanBytes(d.bytes), `${d.files} file${d.files === 1 ? "" : "s"}`, d.what, P.dim(d.path.replace(homedir(), "~"))]),
+        { head: ["size", "files", "what", "where"], align: ["right", "right"] },
+      ),
+    );
   }
 } else if (cmd === "rooms") {
-  if (wsId() === "local") die("rooms belong to a team workspace: --ws <id>");
+  if (wsId() === "local") usage("rooms belong to a team workspace: add --ws <id>, or pick one with purrbot ws use <id>");
   const rs = await api<{ id: string; name: string; members: string[]; count: number; busy: string | null }[]>(`/api/rooms?workspace=${wsId()}`);
-  out(rs, () => rs.forEach((r) => console.log(`${r.id}  ${r.name.padEnd(30)} ${r.members.join(",")} · ${r.count} messages${r.busy ? ` · ${r.busy} answering` : ""}`)));
+  out(rs, () => {
+    if (!rs.length) return none(`no rooms in ${wsId()}`, `make one: purrbot room new <bot>[,<bot>] --ws ${wsId()}`);
+    printTable(
+      rs.map((r) => [r.id, r.name, `${r.count} msg${r.count === 1 ? "" : "s"}`, r.members.join(", ") + (r.busy ? P.cyan(` · ${r.busy} answering`) : "")]),
+      { head: ["id", "name", "messages", "members"], align: ["left", "left", "right"] },
+    );
+  });
 } else if (cmd === "room") {
   if (pos[1] === "new") {
-    if (!pos[2]) die('room new <bot>[,<bot>...] [--name "..."]');
-    const ids = await Promise.all(pos[2].split(",").map(async (x) => (await resolveBot(x.trim())).bot?.id ?? die(`no bot "${x}"`)));
+    if (!pos[2]) usage("room new needs its bots: room new <bot>[,<bot>...]");
+    const ids = await Promise.all(pos[2].split(",").map(async (x) => (await resolveBot(x.trim())).bot?.id ?? die(`no bot "${x}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`)));
     const r = await api<{ id: string; name: string }>("/api/rooms", { workspace: wsId(), members: ids, name: typeof flags.name === "string" ? flags.name : "" });
     out(r, () => console.log(`room ${r.id}: ${r.name}  (${BASE}/#/rooms/${r.id})`));
   } else {
-    if (!pos[1] || !pos[2]) die('room <room-id> "<text>" [--from <bot>]');
+    if (!pos[1] || !pos[2]) usage("room needs a room id and a text (or: room new <bot>[,<bot>...])");
     const from = typeof flags.from === "string" ? flags.from : process.env.PURRBOT_BOT_NAME;
     const m = await api<{ id: string }>(`/api/rooms/${pos[1]}/messages`, { text: pos.slice(2).join(" "), ...(from ? { from } : {}) });
     out(m, () => console.log(`said in room ${pos[1]} (${m.id})`));
   }
 } else if (cmd === "bots") {
-  if (wsId() === "local") die("bots lists a team workspace: --ws <id> or purrbot ws use <id>");
+  if (wsId() === "local") usage("bots lists a team workspace: add --ws <id>, or pick one with purrbot ws use <id>");
   const w = await api<Workspace>(`/api/workspaces/${wsId()}`);
-  out(w.bots, () => w.bots.forEach((b) => console.log(`${b.id.padEnd(28)} ${b.name.padEnd(22)} ${b.model ?? "default"}${b.token ? ` · ${b.token}` : ""}  ${b.cwd}`)));
+  const bots = w.bots as (WsBot & { machine?: string })[];
+  const machines = bots.some((b) => b.machine);
+  out(w.bots, () => {
+    if (!bots.length) return none(`no bots in ${wsId()}`, `add one: purrbot add <folder> --ws ${wsId()}`);
+    printTable(
+      bots.map((b) => [b.id, b.name, `${b.model ?? "default"}${b.token ? ` · ${b.token}` : ""}`, ...(machines ? [b.machine ?? "here"] : []), P.dim(b.cwd.replace(homedir(), "~"))]),
+      { head: ["id", "name", "model", ...(machines ? ["machine"] : []), "folder"] },
+    );
+  });
 } else if (cmd === "add") {
-  if (!pos[1]) die("add <folder> [--ws <id>] [--title ...]");
-  if (wsId() === "local") die("add needs a team workspace: --ws <id>");
+  if (!pos[1]) usage("add needs a folder");
+  if (wsId() === "local") usage("add needs a team workspace: add --ws <id>, or pick one with purrbot ws use <id>");
   const b = await api<WsBot>(`/api/workspaces/${wsId()}/add`, { cwd: resolve(pos[1].replace(/^~(?=\/|$)/, homedir())), title: flags.title === true ? undefined : flags.title });
   out(b, () => console.log(`added ${b.name} (${b.id}) to ${wsId()}`));
 } else if (cmd === "sessions") {
@@ -852,11 +906,21 @@ if (cmd === "help" || flags.help) {
   const all = await api<{ sessionId: string; summary?: string; customTitle?: string; firstPrompt?: string; cwd?: string; lastModified: number; tag?: string }[]>(`/api/sessions?limit=${Math.max(limit, 200)}`);
   const id = wsId();
   const list = (id === "local" ? all : all.filter((s) => s.tag?.startsWith(`purrbot:${id}:`))).sort((a, b) => b.lastModified - a.lastModified).slice(0, limit);
-  out(list, () =>
-    list.forEach((s) => console.log(`${s.sessionId}  ${new Date(s.lastModified).toISOString().slice(5, 16).replace("T", " ")}  ${(s.customTitle || s.summary || s.firstPrompt || "").replace(/\s+/g, " ").slice(0, 60)}${s.tag ? `  [${s.tag.split(":").pop()}]` : ""}`)),
-  );
+  // local time, like peek and active (it was UTC)
+  const two = (n: number) => String(n).padStart(2, "0");
+  const when = (ms: number) => {
+    const d = new Date(ms);
+    return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  };
+  out(list, () => {
+    if (!list.length) return none(id === "local" ? "no sessions on this server yet" : `no sessions filed under ${id}'s bots yet`, "start one: purrbot ask <bot|folder> \"...\"");
+    printTable(
+      list.map((s) => [s.sessionId, P.dim(when(s.lastModified)), s.tag ? s.tag.split(":").pop()! : "", (s.customTitle || s.summary || s.firstPrompt || "").replace(/\s+/g, " ").slice(0, 80)]),
+      { head: ["session", "when", "bot", "title"] },
+    );
+  });
 } else if (cmd === "ask") {
-  if (!pos[1] || !pos[2]) die('ask <bot-id|folder> "<message>"');
+  if (!pos[1] || !pos[2]) usage(`${typed} needs a target and a message`);
   const text = pos.slice(2).join(" ");
   const t = await target(pos[1]);
   // --live (purrbot talk): a session already open in herdr in this folder hears it in its own pane (maw hey), not a
@@ -883,13 +947,13 @@ if (cmd === "help" || flags.help) {
 } else if (cmd === "chat") {
   // a terminal chat with one bot, folder or oracle: the talk session continues (the same conversation talk uses),
   // the pool engine keeps it warm, every reply streams. /hey types a line into the agent open in herdr instead.
-  if (!pos[1]) die("chat <bot|folder|oracle> [--new] [--engine pool|cli] [--model m]");
+  if (!pos[1]) usage("chat needs a target: a bot, a folder or an oracle");
   flags.live ??= true;
   const t = await target(pos[1]);
   t.askWhere = false; // /where asks for it on demand
   let pick = await pickSession(t);
-  const dim = (x: string) => (process.stdout.isTTY ? `\x1b[2m${x}\x1b[0m` : x);
-  const bold = (x: string) => (process.stdout.isTTY ? `\x1b[1m${x}\x1b[0m` : x);
+  const dim = P.dim;
+  const bold = P.bold;
   const engine = typeof flags.engine === "string" ? flags.engine : "pool";
   console.log(dim(`purrbot chat · ${t.kind} ${t.name} · ${t.cwd}`));
   console.log(dim(`${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${engine} · /help for commands`));
@@ -974,8 +1038,10 @@ if (cmd === "help" || flags.help) {
     else if (c === "/new") (pick = { how: "new session" }), console.log(dim("· the next line starts a new session"));
     else if (c === "/session") console.log(dim(pick.sessionId ? `${pick.sessionId} · ${join(homedir(), ".claude", "projects", t.cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${pick.sessionId}.jsonl`).replace(homedir(), "~")} · engine ${engine}` : "no session yet"));
     else if (c === "/trace" || c === "/debug") {
-      const on = !flags[c.slice(1)];
-      flags[c.slice(1)] = on;
+      const k = c.slice(1);
+      const on = !flags[k];
+      if (on) flags[k] = true;
+      else delete flags[k];
       if (!on && c === "/trace") delete flags.debug;
       console.log(dim(`· ${c.slice(1)} ${on ? "on" : "off"}`));
     } else if (c === "/json") console.log(last ? JSON.stringify(last, null, 2) : dim("no turn yet"));
@@ -1012,7 +1078,7 @@ if (cmd === "help" || flags.help) {
   // channel plugin (claude-plugins-official/discord + the laris-co patches): same access.json, same gate (DM allowlist,
   // a room by channel id or its thread's parent, else its guild; room allowFrom; requireMention = a real tag of this
   // bot or a reply to it, never @here), ack reaction, 2000-character chunks, the first chunk replies to the message.
-  if (!pos[1]) die("discord <oracle|folder> [--token-pass <pass path>] [--state <channel state dir>]");
+  if (!pos[1]) usage("discord needs the oracle (or folder) whose bot it runs");
   flags.live ??= true; // the pool engine, and talk's session memory key
   const t = await target(pos[1]);
   t.askWhere = false;
@@ -1067,12 +1133,20 @@ if (cmd === "help" || flags.help) {
   const larisSay = join(dirname(dirname(t.cwd)), "laris-co", "laris-team", "tools", "discord-say.sh");
   const answerCmd = `BOT=${sayBot} ${existsSync(larisSay) ? larisSay : "/purrbot/discord-say.sh"}`;
   let token = process.env.DISCORD_BOT_TOKEN ?? "";
-  if (!token) {
-    const r = Bun.spawnSync(["pass", "show", passPath], { stdout: "pipe", stderr: "pipe" });
-    token = r.stdout.toString().split("\n")[0].trim();
-    if (!token) die(`no bot key: set DISCORD_BOT_TOKEN or put it in pass ${passPath} (--token-pass <path>)`);
+  if (flags.dry) {
+    // a dry run never decrypts the key (it used to run `pass show` before stopping): it says where the key would come
+    // from, and whether that pass entry is there
+    const store = process.env.PASSWORD_STORE_DIR || join(homedir(), ".password-store");
+    const found = existsSync(join(store, `${passPath}.gpg`));
+    note(`· bot key: ${token ? "DISCORD_BOT_TOKEN (set)" : `pass ${passPath} (${found ? "entry found, not read" : "no such entry: --token-pass <path>, or set DISCORD_BOT_TOKEN"})`}\n`);
+  } else {
+    if (!token) {
+      const r = Bun.spawnSync(["pass", "show", passPath], { stdout: "pipe", stderr: "pipe" });
+      token = r.stdout.toString().split("\n")[0].trim();
+      if (!token) die(`no bot key: set DISCORD_BOT_TOKEN or put it in pass ${passPath}`, "or name another entry: --token-pass <path>");
+    }
+    note(`· bot key from ${process.env.DISCORD_BOT_TOKEN ? "DISCORD_BOT_TOKEN" : `pass ${passPath}`}\n`);
   }
-  note(`· bot key from ${process.env.DISCORD_BOT_TOKEN ? "DISCORD_BOT_TOKEN" : `pass ${passPath}`}\n`);
   // one session per chat, kept across restarts: ~/.config/purrbot/discord/<repo>.json { chatId: sessionId }
   const memFile = join(homedir(), ".config", "purrbot", "discord", `${repo}.json`);
   const mem: Record<string, string> = (() => {
@@ -1333,7 +1407,8 @@ if (cmd === "help" || flags.help) {
           r = { error: held } as TurnResult;
         }
         if (pick.sessionId && held) {
-          const fk = await api<{ sessionId?: string; error?: string }>(`/api/sessions/${pick.sessionId}/fork`, { title: `discord ${place}` }).catch((e) => ({ error: String(e) }));
+          type Fork = { sessionId?: string; error?: string };
+          const fk = await api<Fork>(`/api/sessions/${pick.sessionId}/fork`, { title: `discord ${place}` }).catch((e): Fork => ({ error: String(e) }));
           if (fk.sessionId) {
             note(`  !! ${pick.sessionId.slice(0, 8)} is held by another writer: forked to ${fk.sessionId.slice(0, 8)}\n`);
             steps.push("fork"), void show();
@@ -1405,15 +1480,23 @@ if (cmd === "help" || flags.help) {
     const all = await api<Record<string, { sleep: string; cwd?: string; state?: string; note?: string; quietMin?: number }>>("/api/keep");
     out(all, () => {
       const rows = Object.entries(all);
-      if (!rows.length) console.log("no session has a Sleep choice here: each one follows its folder's engine (ad hoc unless changed)");
-      for (const [sid, k] of rows)
-        console.log(`${sid.slice(0, 8)}  ${k.sleep}${k.quietMin ? ` (sleeps after ${k.quietMin} quiet min)` : ""}${k.state ? `  ${k.state}` : ""}  ${k.cwd ?? ""}${k.note ? `\n          ${k.note}` : ""}`);
+      if (!rows.length) return none("no session has a Sleep choice here: each follows its folder's engine (ad hoc unless changed)", "set one: purrbot keep <session-id> longrun");
+      const lines = table(
+        rows.map(([sid, k]) => [sid.slice(0, 8), k.sleep === "longrun" ? P.cyan(k.sleep) : k.sleep, k.quietMin ? `sleeps after ${k.quietMin} quiet min` : "", k.state ?? "", P.dim((k.cwd ?? "").replace(homedir(), "~"))]),
+        { maxWidth: process.stdout.isTTY ? process.stdout.columns : undefined },
+      );
+      rows.forEach(([, k], i) => {
+        console.log(lines[i]);
+        if (k.note) console.log(P.dim(`          ${k.note}`));
+      });
     });
   } else {
-    if (!id || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id))
-      die(cmd === "wake" ? "wake <session-id> [--quiet <min>]" : cmd === "sleep" ? "sleep <session-id> [--short]" : "keep [<session-id> <adhoc|short|longrun|default>] [--quiet <min>]");
+    // a session id, checked here: anything else is a usage error (wake <bot> was mapped onto ask above)
+    if (!id) usage(cmd === "wake" ? "wake needs a session id (or a bot, for one turn)" : cmd === "sleep" ? "sleep needs a session id" : "keep needs a session id and a choice");
+    if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) usage(`"${id}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
     const sleep = cmd === "wake" ? "longrun" : cmd === "sleep" ? (flags.short ? "short" : "adhoc") : pos[2] === "default" ? null : pos[2];
-    if (cmd === "keep" && sleep !== null && !["adhoc", "short", "longrun"].includes(String(sleep))) die("keep <session-id> <adhoc|short|longrun|default>");
+    if (cmd === "keep" && sleep !== null && !["adhoc", "short", "longrun"].includes(String(sleep)))
+      usage(sleep === undefined ? "keep <session-id> needs a choice: adhoc, short, longrun or default" : `"${sleep}" is not a Sleep choice: adhoc, short, longrun or default`);
     const r = await api<KeepView>(`/api/sessions/${id}/keep`, { sleep, ...(flags.quiet ? { quietMin: Number(flags.quiet) } : {}) });
     out(r, () =>
       console.log(
@@ -1427,11 +1510,12 @@ if (cmd === "help" || flags.help) {
   // summon: the same session moves into a persistent herdr pane (claude --resume); release: that pane closes again
   // (refused while it is working). The session never changes, so the chat continues either way.
   const id = pos[1];
-  if (!id || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) die(`${cmd} <session-id>${cmd === "summon" ? " [--hsession <herdr session>] [--show]" : ""}`);
+  if (!id) usage(`${cmd} needs a session id`);
+  if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) usage(`"${id}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
   const r = await api<Record<string, string>>(`/api/sessions/${id}/${cmd}`, cmd === "summon" ? { show: !!flags.show, ...(typeof flags.hsession === "string" ? { hsession: flags.hsession } : {}) } : {});
   out(r, () => console.log(cmd === "summon" ? `${r.summoned === "already" ? "already open" : "opened"} in herdr ${r.hsession} ${r.pane}` : r.released === "closed" ? `closed herdr ${r.hsession} ${r.pane}` : (r.note ?? r.released)));
 } else if (cmd === "stop") {
-  if (!pos[1]) die("stop <session-id|bot>");
+  if (!pos[1]) usage("stop needs a session id or a bot");
   // a session id, or a bot: every turn running in that bot's folder (maw stop <oracle>)
   const ids = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(pos[1])
     ? [pos[1]]
@@ -1442,7 +1526,7 @@ if (cmd === "help" || flags.help) {
         return all.filter((s) => working.has(s.sessionId) && s.cwd === cwd).map((s) => s.sessionId);
       })();
   const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await api<{ stopped: boolean }>("/api/turn/stop", { sessionId })) })));
-  out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? "stopped" : "nothing running"}`)) : console.log("nothing running for that bot")));
+  out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? P.green("stopped") : P.dim("nothing running")}`)) : none(`nothing running for ${pos[1]}`)));
 } else if (cmd === "active") {
   // active (Nat 2026-12-06: "1 herdr with current active running jsonl"): every Claude Code transcript written in the
   // last few minutes, newest first: how long ago, who writes it (a herdr pane, a headless purrbot turn, or neither),
@@ -1483,16 +1567,17 @@ if (cmd === "help" || flags.help) {
     const j = Bun.spawnSync([process.execPath, me, "active", "--json", "--minutes", String(mins)], { stdout: "pipe", stderr: "pipe" });
     const ses = (JSON.parse(j.stdout.toString()).sessions as { session: string; cwd: string }[]).filter((x) => x.session !== process.env.PURRBOT_SELF_SKIP);
     const list = ses.slice(0, Number(flags.max ?? 6));
-    if (!list.length) die(`no transcript written in the last ${mins} min`);
+    if (!list.length) die(`no transcript written in the last ${mins} min`, "look further back: --minutes 60");
     const ws = typeof flags.workspace === "string" ? flags.workspace : String(process.env.HERDR_PANE_ID ?? "").split(":")[0];
-    if (!ws) die("not inside herdr: pass --workspace <id>");
+    if (!ws) usage("active --tab needs a herdr workspace: run it inside herdr, or pass --workspace <id>");
     const h = (args: string[]) => {
       const r = Bun.spawnSync(["herdr", ...args], { stdout: "pipe", stderr: "pipe" });
       if (r.exitCode !== 0) die(`herdr ${args.slice(0, 2).join(" ")}: ${r.stderr.toString().slice(0, 200)}`);
       try { return JSON.parse(r.stdout.toString()).result; } catch { return {}; } // pane run / rename print nothing
     };
-    const cols = Math.min(Number(flags.cols ?? 3), list.length), rows = Math.ceil(list.length / cols);
-    const t = h(["tab", "create", "--workspace", ws, "--cwd", homedir(), "--label", "active", typeof flags.focus === "boolean" && !flags.focus ? "--no-focus" : "--focus"]);
+    const cols = Math.max(1, Math.min(Number(flags.cols ?? 3), list.length)), rows = Math.ceil(list.length / cols);
+    // --no-focus: the parser never gives `focus` the value false, so the old `!flags.focus` test could not fire
+    const t = h(["tab", "create", "--workspace", ws, "--cwd", homedir(), "--label", "active", flags["no-focus"] ? "--no-focus" : "--focus"]);
     // columns first (each split takes an equal share of what is left), then rows inside each column
     const colTop: string[] = [t.root_pane.pane_id];
     for (let c = 1; c < cols; c++) colTop.push(h(["pane", "split", colTop[c - 1], "--direction", "right", "--ratio", String(1 / (cols - c + 1)), "--no-focus"]).pane.pane_id);
@@ -1571,12 +1656,8 @@ if (cmd === "help" || flags.help) {
     const want = Number(flags.cols ?? 0);
     if (want > 0) {
       const cols = Math.max(1, Math.min(want, Math.floor((W - 1) / 25))); // a narrow pane gets fewer columns, never a wrapped grid
-      const zero = /[\u0300-\u036f\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\u200b-\u200f\ufe0f]/;
-      const wide = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|[\ud800-\udbff][\udc00-\udfff]/;
-      const cw = (ch: string) => (zero.test(ch) ? 0 : wide.test(ch) ? 2 : 1);
-      const fit = (t: string, n: number) => { let o = "", w = 0; for (const ch of t) { const c = cw(ch); if (w + c > n) break; o += ch; w += c; } return o + " ".repeat(n - w); };
-      const wrap2 = (t: string, n: number) => { const a = fit(t, n); const rest = [...t].slice([...a.trimEnd()].length).join("").trimStart(); return [a, fit(rest, n)]; };
-      const A = "\x1b[38;5;214m", G = "\x1b[38;5;78m", D = "\x1b[38;5;245m", B = "\x1b[1m", R = "\x1b[0m";
+      // fit: n columns exactly, Thai marks and wide characters measured (bin/cli/format.ts). Colours only when P is on
+      const [A, G, D, B, R] = P.on ? ["\x1b[38;5;214m", "\x1b[38;5;78m", "\x1b[38;5;245m", "\x1b[1m", "\x1b[0m"] : ["", "", "", "", ""];
       const cell = Math.max(24, Math.floor((W - 1) / cols) - 1);
       lines[0] = fit(lines[0], W - 1).trimEnd();
       // fluid (Nat 2026-12-06: "can we fluid full?"): cards share the pane's height; the extra lines list the
@@ -1636,7 +1717,7 @@ if (cmd === "help" || flags.help) {
   // age on top so a stale session is obvious. Read only. A bot / folder / oracle peeks its live pane's session, else
   // its newest session.
   const ref = pos[1];
-  if (!ref) die("peek <session-id|bot|folder|oracle> [--last 25] [--since <text or HH:MM>] [--follow] [--json]");
+  if (!ref) usage("peek needs a session id, a bot, a folder or an oracle");
   const proj = join(homedir(), ".claude", "projects");
   let id = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(ref) ? ref : "";
   let file = "";
@@ -1655,7 +1736,7 @@ if (cmd === "help" || flags.help) {
     }
     file = join(dir, `${id}.jsonl`);
   }
-  if (!file || !existsSync(file)) die(`no transcript for session ${id}`);
+  if (!file || !existsSync(file)) die(`no transcript for session ${id} in ${proj.replace(homedir(), "~")}`, "peek reads this machine's transcripts: is the session on another machine? purrbot sessions lists the ones here");
   const loc = (iso: string) => {
     const d = new Date(iso);
     return isNaN(+d) ? "--:--:--" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
@@ -1714,16 +1795,22 @@ if (cmd === "help" || flags.help) {
   }
 } else if (cmd === "herdr") {
   const live = await api<{ sessionId: string; pane: string; hsession?: string; status: string; title: string; cwd?: string }[]>("/api/herdr");
-  out(live, () => live.forEach((a) => console.log(`${(a.hsession ?? "").padEnd(10)} ${a.pane.padEnd(8)} ${a.status.padEnd(8)} ${a.sessionId}  ${(a.cwd ?? "").replace(homedir(), "~")}`)));
+  out(live, () => {
+    if (!live.length) return none("no live Claude Code panes in herdr", "open a session in one: purrbot summon <session-id>");
+    printTable(
+      live.map((a) => [a.hsession ?? "", a.pane, a.status === "working" ? P.cyan(a.status) : a.status, a.sessionId, P.dim((a.cwd ?? "").replace(homedir(), "~"))]),
+      { head: ["herdr", "pane", "status", "session", "folder"] },
+    );
+  });
 } else if (cmd === "move") {
   let ids = pos.slice(1);
   if (flags.bot && flags.bot !== true) {
     const want = String(flags.bot);
     const live = await api<{ sessionId: string; status: string; cwd?: string }[]>("/api/herdr");
     ids = live.filter((a) => (a.cwd ?? "").includes(want) && a.status !== "working").map((a) => a.sessionId);
-    if (!ids.length) die(`no idle herdr panes under "${want}"`);
+    if (!ids.length) die(`no idle herdr panes under "${want}"`, "purrbot herdr lists the live panes");
   }
-  if (!ids.length) die("move <session-id...> | move --bot <folder-or-oracle>");
+  if (!ids.length) usage("move needs session ids, or --bot <folder-or-oracle>");
   const r = await api<{ moved: { sessionId: string; pane: string; hsession: string }[]; skipped: { sessionId: string; reason: string }[]; filed: { sessionId: string; name: string; workspace: string }[] }>("/api/herdr/move", { sessionIds: ids, workspace: wsId() });
   out(r, () => {
     r.moved.forEach((m) => console.log(`moved   ${m.sessionId}  (closed ${m.hsession} ${m.pane})`));
@@ -1731,17 +1818,17 @@ if (cmd === "help" || flags.help) {
     r.skipped.forEach((s) => console.log(`skipped ${s.sessionId}  ${s.reason}`));
   });
 } else if (cmd === "file") {
-  if (!pos[1]) die("file <session-id> [--ws <id>]");
+  if (!pos[1]) usage("file needs a session id");
   const r = await api<{ workspace: string; name: string }>(`/api/sessions/${pos[1]}/file`, { workspace: wsId() });
   out(r, () => console.log(`filed under ${r.name} in ${r.workspace}`));
 } else if (cmd === "brain") {
   const build = pos[1] === "build";
   const ref = build ? pos[2] : pos[1];
-  if (!ref) die("brain [build] <bot-id|folder>");
+  if (!ref) usage(build ? "brain build needs a bot or a folder" : "brain needs a bot or a folder");
   const { cwd, bot, ws } = await resolveBot(ref);
   if (!build) {
     const st = await api<Record<string, unknown>>(`/api/brain?cwd=${encodeURIComponent(cwd)}`);
-    out(st, () => console.log(st.here === false ? "folder is on another machine" : st.built ? `${st.points} memories · built ${st.builtAt} · recall ${st.on ? "on" : "off"}` : "not built"));
+    out(st, () => console.log(st.here === false ? "folder is on another machine" : st.built ? `${st.points} memories · built ${st.builtAt} · recall ${st.on ? "on" : "off"}` : `not built ${P.dim(`· build it: purrbot brain build ${ref}`)}`));
   } else {
     for await (const e of ndjson("/api/brain/build?stream=1", { cwd, name: bot?.name ?? ref, title: bot?.title, model: bot?.model, workspace: ws?.id })) {
       if (asJson) console.log(JSON.stringify(e));
@@ -1751,23 +1838,28 @@ if (cmd === "help" || flags.help) {
     }
   }
 } else if (cmd === "recall") {
-  if (!pos[1] || !pos[2]) die('recall <bot-id|folder> "<question>"');
+  if (!pos[1] || !pos[2]) usage("recall needs a bot (or folder) and a question");
   const { cwd } = await resolveBot(pos[1]);
+  // no brain yet: say so, instead of the search's own error (it was "maw: unknown command brain" on a fresh box)
+  const st = await api<{ here?: boolean; built?: boolean }>(`/api/brain?cwd=${encodeURIComponent(cwd)}`);
+  if (st.here !== false && !st.built) die(`${pos[1]} has no brain yet: nothing to recall`, `build it first: purrbot brain build ${pos[1]}`);
   const r = await api<{ hits: { where: string; score: number; text: string }[]; ms: number }>("/api/brain/search", { cwd, q: pos.slice(2).join(" ") });
   out(r, () => {
     console.log(`· ${r.hits.length} notes in ${r.ms} ms`);
     r.hits.forEach((h) => console.log(`\n## ${h.where} (${h.score.toFixed(2)})\n${h.text}`));
   });
 } else if (cmd === "tree") {
-  if (!pos[1]) die("tree <bot> [--ws <id>]");
+  if (!pos[1]) usage("tree needs a bot");
+  if (wsId() === "local") usage("tree works on a team bot: add --ws <id>, or pick a team with purrbot ws use <id>");
   const { bot, ws } = await resolveBot(pos[1]);
-  if (!bot || !ws) die("tree needs a workspace bot (purrbot ws use <id>)");
+  if (!bot || !ws) die(`no bot "${pos[1]}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
   const t = await api<{ main: string | null; report: string }>(`/api/orchestra/tree?ws=${ws.id}&bot=${bot.id}`);
   out(t, () => console.log(`main: ${t.main ?? "(none yet)"}\n\n${t.report}`));
 } else if (cmd === "sync") {
-  if (!pos[1]) die('sync <bot> [--ask "..."] [--minutes 6] [--no-wait]');
+  if (!pos[1]) usage("sync needs a bot");
+  if (wsId() === "local") usage("sync works on a team bot: add --ws <id>, or pick a team with purrbot ws use <id>");
   const { bot, ws } = await resolveBot(pos[1]);
-  if (!bot || !ws) die("sync needs a workspace bot (purrbot ws use <id>)");
+  if (!bot || !ws) die(`no bot "${pos[1]}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
   type S = { id: string; main: string | null; reports: { session: string; branch: string | null; via: string; where: { machine: string; herdr?: string; pane?: string }; text: string | null; at: number | null }[]; delivered: null | { to?: string; error?: string } };
   let s = await api<S>("/api/orchestra/sync", { ws: ws.id, bot: bot.id, ask: typeof flags.ask === "string" ? flags.ask : undefined, minutes: flags.minutes ? Number(flags.minutes) : undefined });
   if (!asJson) console.log(`· sync ${s.id} → ${s.reports.length} worktree sessions of ${bot.name}, main ${s.main?.slice(0, 8) ?? "(none)"}`);
@@ -1787,7 +1879,7 @@ if (cmd === "help" || flags.help) {
   }
   out(s, () => console.log(s.delivered ? `\n→ ${"to" in s.delivered && s.delivered.to ? `delivered to ${s.delivered.to}` : `not delivered: ${s.delivered.error}`}` : `\n(not waiting) purrbot sync status: ${BASE}/api/orchestra/sync/${s.id}`));
 } else if (cmd === "send") {
-  if (!pos[1] || !pos[2]) die('send <bot> "<text>" [--to main|all|<session>] [--ws <id>]');
+  if (!pos[1] || !pos[2]) usage(`${typed} needs a bot and a text`);
   const ws = wsId();
   // who am I: a purrbot turn (reply comes back to my session) or a herdr pane (typed into it)
   const replyTo = flags["no-reply"]
@@ -1810,13 +1902,14 @@ if (cmd === "help" || flags.help) {
     for (const x of r.sent) console.log(`  ${x.how === "busy" || x.how === "error" ? "✕" : "✓"} ${x.branch ?? (x.session ? x.session.slice(0, 8) : "new session")} · ${x.how}${x.note ? ` · ${x.note}` : ""}`);
   });
 } else if (cmd === "reply") {
-  if (!pos[1] || !pos[2]) die('reply <session> "<text>"');
+  if (!pos[1] || !pos[2]) usage("reply needs a session and a text");
   await api("/api/orchestra/reply", { session: pos[1], text: pos.slice(2).join(" ") });
   out({ ok: true }, () => console.log("reply queued: it lands in that session as soon as it is free"));
 } else if (cmd === "report") {
-  if (!pos[1] || !pos[2] || !pos[3]) die('report <sync-id> <session> "<text>"');
+  if (!pos[1] || !pos[2] || !pos[3]) usage("report needs a sync id, a session and a text");
   const r = await api<{ waiting: number; delivered: unknown }>(`/api/orchestra/sync/${pos[1]}/report`, { session: pos[2], text: pos.slice(3).join(" ") });
   out(r, () => console.log(`reported · ${r.waiting} still waiting${r.delivered ? " · sent to main" : ""}`));
 } else if (cmd === "open") {
-  console.log(pos[1] ? `${BASE}/#/s/${pos[1]}` : `${BASE}/`);
-} else die(`unknown command "${cmd}" (purrbot help)`);
+  const url = pos[1] ? `${BASE}/#/s/${pos[1]}` : `${BASE}/`;
+  out({ url }, () => console.log(url));
+} else usage(`unknown command "${cmd}"`, null);
