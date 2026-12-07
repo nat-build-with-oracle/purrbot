@@ -135,6 +135,14 @@ herdr in the box
 
 The logins (gh, codex) live in the home volume, so they outlive a rebuild.
 
+### GLM for thclaws and Claude Code (Nat, 2026-12-07: "thclaws set for glm nat-wrw ... both thclaws and claude code?")
+
+- The Z.ai key (m5 `pass glm/nat-wrw`) goes into the box's `~/.config/thclaws/.env` as `ZAI_API_KEY` (0600), piped over ssh and never printed:
+  `pass show glm/nat-wrw | head -1 | ssh agentbox 'umask 077; IFS= read -r k; printf "ZAI_API_KEY=%s\n" "$k" > ~/.config/thclaws/.env'`
+- thclaws: `~/.config/thclaws/secrets.json` = `{"backend":"dotenv"}` (the box has no keychain), `~/.config/thclaws/settings.json` = `{"model":"zai/glm-5.4"}`.
+- Claude Code: `claude-glm` (in `~/.local/bin`) runs `claude` against Z.ai's Anthropic endpoint with that key (glm-5.4, haiku slot glm-5.3-flash). Plain `claude` stays on the Claude token.
+- A test bot folder: `~/thclaws-test` (AGENTS.md / CLAUDE.md soul, `.thclaws/settings.json`). Try `thclaws-cli -p "who are you"` and `claude-glm -p "who are you"` there.
+
 ## What lives where
 
 - Everything an agent keeps is in `/home/nat` (the `home` volume): `~/.claude` (sessions, settings), `~/.claude.json`,
