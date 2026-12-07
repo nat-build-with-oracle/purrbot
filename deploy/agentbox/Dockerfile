@@ -50,8 +50,10 @@ USER root
 # so the layers above stay cached.
 RUN curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
  && curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list \
- && apt-get update && apt-get install -y --no-install-recommends tailscale \
+ && apt-get update && apt-get install -y --no-install-recommends tailscale caddy \
  && rm -rf /var/lib/apt/lists/*
+# caddy: only the Host hop in front of the dashboards' API (god.Caddyfile, see entrypoint.sh), run by the entrypoint
+COPY god.Caddyfile /etc/agentbox/god.Caddyfile
 # ssh sessions start with a fresh environment (pam_env reads this), so `ssh box herdr …` finds the tools too
 RUN echo 'PATH="/home/nat/.local/bin:/home/nat/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"' > /etc/environment
 COPY entrypoint.sh /usr/local/bin/agentbox-entrypoint

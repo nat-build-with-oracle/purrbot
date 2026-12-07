@@ -49,6 +49,7 @@ ip rule add from "$(ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1
   rm -f /run/secrets/ts_authkey 2>/dev/null
   until [ "$(ts_state)" = Running ]; do sleep 2; done
   tailscale serve --bg --https=4748 http://127.0.0.1:4747
+  tailscale serve --bg --https=3457 http://127.0.0.1:3458   # the dashboards' API, through the Host hop below
 ) 2>&1 | sed -u 's/^/tailscale: /' &
 
 # purrbot's server on the box's own loopback (127.0.0.1:4747, as everywhere). Only `tailscale serve` reaches it from
@@ -57,6 +58,29 @@ ip rule add from "$(ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1
   while :; do
     su - nat -c 'set -a; [ -f ~/.envrc ] && . ~/.envrc; set +a; cd ~/Code/purrbot && exec bun server.ts >> ~/purrbot.log 2>&1'
     sleep 3
+  done ) &
+
+# The fleet dashboards' backend (Nat 2026-12-07: "make support to our https://god.buildwithoracle.com/ to agent box ts
+# https"): maw-herdr-plugin's `maw herdr serve`, the API that god.buildwithoracle.com, village and bridge read, over this
+# box's herdr. A page opens it as https://god.buildwithoracle.com/?host=https://agentbox.<tailnet>:3457. The serve
+# listens on 127.0.0.1:3457 and answers only a loopback Host header (its guard against DNS rebinding), so the Caddy hop
+# on 127.0.0.1:3458 sets Host back to 127.0.0.1:3457 and `tailscale serve --https=3457` above points at the hop, as on
+# agent-os (2026-11-15). Every request needs the operator token in ~/.maw-herdr-token (0600, made here once, never
+# printed); god is allowed built in, village and bridge by name. A wake from a dashboard starts Claude (the model in
+# ~/.claude/settings.json), not the plugin's default codex. The plugin goes into the home volume at the first start.
+( set +e
+  while :; do
+    su - nat -c 'exec >> ~/maw-herdr-serve.log 2>&1
+      test -s ~/.maw-herdr-token || (umask 077 && openssl rand -hex 32 > ~/.maw-herdr-token)
+      maw plugin info herdr >/dev/null 2>&1 || maw plugin install Soul-Brews-Studio/maw-herdr-plugin || exit 1
+      exec maw herdr serve --token-file ~/.maw-herdr-token --listen 127.0.0.1:3457 --wake-engine claude \
+        --allow-origin https://village.buildwithoracle.com --allow-origin https://bridge.buildwithoracle.com' || sleep 55
+    sleep 5
+  done ) &
+( set +e
+  while :; do
+    su - nat -c 'exec caddy run --adapter caddyfile --config /etc/agentbox/god.Caddyfile >> ~/caddy-god.log 2>&1'
+    sleep 5
   done ) &
 
 exec /usr/sbin/sshd -D -e
