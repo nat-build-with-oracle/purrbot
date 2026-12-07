@@ -182,14 +182,16 @@ export function lastContext(cwd: string, sessionId: string): number | null {
   return null;
 }
 
-// the model a session's last answer came from (its transcript in ~/.claude/projects), or null
+// the model a session's last answer came from (its transcript in ~/.claude/projects), or null when it never answered.
+// The last 200 KB usually holds it; a session that ends in one big tool result may not, so then the whole file is read
+// (null from the tail alone would make purrbot pick a model for a session that already has one).
 export function lastModel(cwd: string, sessionId: string): string | null {
   if (!/^[0-9a-f-]{36}$/.test(sessionId)) return null;
   const f = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`);
   if (!existsSync(f)) return null;
-  const tail = readFileSync(f, "utf8").slice(-200_000);
-  const all = [...tail.matchAll(/"model":"([^"]+)"/g)].map((m) => m[1]).filter((m) => m !== "<synthetic>");
-  return all.at(-1) ?? null;
+  const text = readFileSync(f, "utf8");
+  const lastIn = (s: string) => [...s.matchAll(/"model":"([^"]+)"/g)].map((m) => m[1]).filter((m) => m !== "<synthetic>").at(-1) ?? null;
+  return lastIn(text.slice(-200_000)) ?? (text.length > 200_000 ? lastIn(text) : null);
 }
 
 async function sessions(url: URL) {
@@ -316,16 +318,31 @@ async function turn(
   }
   // a workspace bot brings its soul (appended to the system prompt) and its default model
   const wsBot = body.workspace && body.bot ? getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot) : undefined;
+  // engine: "cli" (default, Nat 2026-11-29) runs plain `claude -p` (cli-claude.ts), one process per turn, approvals by
+  // permission mode only; "pool" keeps this session's process warm for 5 min after the turn; "oneshot" = one SDK process
+  // per turn. A debug turn always runs one-shot (its debug file belongs to one process).
+  // which engine: the turn's own (tests, hub) > an omp session stays omp > the session's Sleep choice > the folder's
+  // (prefs.engine) > Settings. Picked before the model: omp chooses its own model.
+  const cfgEngine =
+    (body as { engine?: string }).engine ??
+    (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
+    engineFor(body.sessionId) ?? // the session's Sleep choice (keep.ts): ad hoc = claude -p, short = the warm pool
+    readPrefs().engine?.[cwd] ??
+    readConfig().engine ??
+    "cli"; // plain `claude -p` per turn by default (Nat 2026-11-29: "default to claude -p"); the SDK pool is a choice
+  const engine = cfgEngine === "omp" ? "omp" : cfgEngine === "cli" ? "cli" : cfgEngine === "oneshot" || body.debug ? "oneshot" : "pool";
+  dlog("turn.engine", body.sessionId ?? null, { engine });
   let model = body.model || args.model || wsBot?.model;
   // with no model chosen, Claude Code resumes a session on the model its last answer used. A session that answered on
   // Z.ai (glm-5.4) and now runs on Claude failed with "There's an issue with the selected model (glm-5.4)" (fah-fun,
   // 2026-11-29), and the other way round would too. Pick the credentials' own default instead.
-  const onClaude = !env.ANTHROPIC_BASE_URL;
-  if (!model && body.sessionId) {
+  // omp picks its own model, as before: it gets only a model chosen for this turn.
+  const onClaude = engine !== "omp" && !env.ANTHROPIC_BASE_URL;
+  if (!model && body.sessionId && engine !== "omp") {
     const last = lastModel(cwd, body.sessionId);
-    // on Claude: a session from another provider, or last answered by Fable nobody chose in purrbot, continues on the
-    // model purrbot names (startModel), never on Claude Code's own default ("default" could be Fable)
-    if (last && onClaude && (!/^claude-/.test(last) || (isFable(last) && !isFable(startModel(cwd))))) model = startModel(cwd);
+    // on Claude: a session that never answered, one from another provider, or one last answered by Fable nobody chose in
+    // purrbot continues on the model purrbot names (startModel), never on Claude Code's own default (it could be Fable)
+    if (onClaude && (!last || !/^claude-/.test(last) || (isFable(last) && !isFable(startModel(cwd))))) model = startModel(cwd);
     else if (last && !onClaude && /^claude-/.test(last)) model = env.ANTHROPIC_MODEL ?? "default";
     if (model) dlog("turn.model.reset", body.sessionId, { last, to: model, onClaude });
   }
@@ -464,21 +481,7 @@ async function turn(
     // claude --debug writes its own log to a file; we tail that file into the Debug panel
     ...(debugFile ? { debugFile } : {}),
   };
-  // engine: "cli" (default, Nat 2026-11-29) runs plain `claude -p`; "pool" keeps this session's process warm for 5 min
-  // after the turn; "oneshot" = one SDK process per turn.
-  // A debug turn always runs one-shot (its debug file belongs to one process).
-  // "cli": the plain `claude -p` command (cli-claude.ts), one process per turn, approvals by permission mode only
-  // which engine: the turn's own (tests, hub) > an omp session stays omp > the session's Sleep choice > the folder's
-  // (prefs.engine) > Settings
-  const cfgEngine =
-    (body as { engine?: string }).engine ??
-    (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
-    engineFor(body.sessionId) ?? // the session's Sleep choice (keep.ts): ad hoc = claude -p, short = the warm pool
-    readPrefs().engine?.[cwd] ??
-    readConfig().engine ??
-    "cli"; // plain `claude -p` per turn by default (Nat 2026-11-29: "default to claude -p"); the SDK pool is a choice
-  const engine = cfgEngine === "omp" ? "omp" : cfgEngine === "cli" ? "cli" : cfgEngine === "oneshot" || debugOn ? "oneshot" : "pool";
-  dlog("turn.engine", body.sessionId ?? null, { engine });
+  // (the engine was picked above, before the model)
   const warmKey = JSON.stringify({ cwd, model: model ?? "", permissionMode, auth: body.auth ?? "", append, extra: args.extraArgs, bot: wsBot?.id ?? "" });
   let warm: Warm | null = null;
   let q: AsyncIterable<SDKMessage>;
