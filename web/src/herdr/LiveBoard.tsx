@@ -1,6 +1,6 @@
 // The Live board (the newer looks' herdr page, their Paper designs): a card for every live agent, grouped or in one grid,
 // the ones that are not live under it, and the full herdr tree folded at the end.
-import { ChevronRight, Monitor, RefreshCw, RotateCw } from "lucide-react";
+import { ChevronRight, Monitor, RotateCw } from "lucide-react";
 import { type WsBot } from "../api";
 import { copyText } from "../util";
 import { go } from "../lib";
@@ -61,7 +61,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
       ]
     : [];
   const off = offAll.filter((o) => mine(o.machine));
-  const OFF_CAP = P ? 2 : 5;
+  const OFF_CAP = 5;
   const offShown = showStopped ? off : off.slice(0, OFF_CAP);
   const CAP = 6;
   const local = !hosted || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(backend() || location.origin).hostname);
@@ -163,80 +163,6 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
     </section>
   );
 
-  // Purple (lilac), its Paper design: "HERDR SESSIONS", a heavy "N live, N working.", Refresh and the machine pills on the
-  // right, one grid of cards, then the stopped list.
-  if (P)
-    return (
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-[18px] px-14 pt-3 pb-14 max-[700px]:px-5">
-          <div className="flex flex-wrap items-end justify-between gap-6">
-            <div className="flex min-w-0 flex-col gap-2.5">
-              <p className="text-[11.5px] leading-[14px] font-bold tracking-[0.08em] text-faint uppercase">herdr sessions</p>
-              <h2 className="page-title text-[56px] leading-[58px] max-[700px]:text-[40px] max-[700px]:leading-[44px]">
-                {data ? (
-                  <>
-                    {cards.length} live, <span className="text-ginger">{working} working.</span>
-                  </>
-                ) : (
-                  "Live board"
-                )}
-              </h2>
-              <p className="text-[14px] leading-5 text-soft tabular">
-                {needs}
-                {facts}
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-col items-end gap-3">
-              <button
-                type="button"
-                onClick={() => void load(true)}
-                disabled={loading}
-                className="flex items-center gap-[7px] rounded-[22px] border border-[#dcddeb] bg-card px-3.5 py-2 text-[13px] leading-4 font-bold hover:border-ginger/40 dark:border-line"
-              >
-                <RefreshCw size={14} strokeWidth={2} className={loading ? "animate-spin" : ""} /> Refresh
-              </button>
-              {allMachines.length > 1 && (
-                <div role="tablist" aria-label="Machine" className="flex flex-wrap justify-end gap-1.5">
-                  {[null, ...allMachines].map((m) => (
-                    <button
-                      key={m ?? "all"}
-                      type="button"
-                      role="tab"
-                      aria-selected={pick === m}
-                      onClick={() => setOnly(m)}
-                      className={`rounded-[22px] text-[13px] leading-4 font-bold ${pick === m ? "bg-ink px-3.5 py-[7px] text-bg" : "border border-[#dcddeb] bg-card px-[13px] py-1.5 hover:border-ginger/40 dark:border-line"}`}
-                    >
-                      {m ?? "All"}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-          {errorBox}
-          {empty}
-          {shown.length > 0 && (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3.5">
-              {(allCards ? shown : shown.slice(0, CAP)).map(card)}
-              {moreBar(shown.length - CAP)}
-            </div>
-          )}
-          {off.length > 0 && (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                <div className="flex items-center gap-2.5">
-                  <h3 className="text-[15px] leading-5 font-bold">Stopped · {off.length}</h3>
-                  {showAllOff}
-                </div>
-                <p className="text-[12.5px] leading-4 text-soft">{stoppedNote}</p>
-              </div>
-              <div className="flex flex-col rounded-2xl border border-line bg-card">{offShown.map(offRow)}</div>
-            </div>
-          )}
-          {treeBlock}
-        </div>
-      </div>
-    );
 
   // The Claude look (flame) and Build with Oracle, its Paper design (c · 10): "N live, N working" in the serif, the machine
   // switch and a round refresh, the cards under each machine, then the stopped list.

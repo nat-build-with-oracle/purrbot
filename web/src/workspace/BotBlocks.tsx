@@ -17,25 +17,6 @@ export function SoulBlock({ soul, onEdit }: { soul: string; onEdit: () => void }
     const el = text.current;
     if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1);
   }, [soul, open]);
-  if (PURPLE)
-    return (
-      <BotBlock
-        title="Soul"
-        note="added to Claude Code's system prompt"
-        className="gap-2.5"
-        action={
-          long && (
-            <button type="button" onClick={() => setOpen(!open)} className="shrink-0 text-[13px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger">
-              {open ? "Show less" : "Show all"}
-            </button>
-          )
-        }
-      >
-        <p ref={text} className={`text-[14px] leading-[22px] whitespace-pre-wrap text-soft ${open ? "" : "line-clamp-4"}`}>
-          {soul}
-        </p>
-      </BotBlock>
-    );
   const flip = () => long && setOpen(!open);
   return (
     <BotBlock
@@ -168,20 +149,12 @@ export function TeamFileBlock({ ws, mark }: { ws: Workspace; mark: string }) {
         {f && !f.download && text && <pre className="max-h-[320px] overflow-auto rounded-xl border border-line bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.55] text-soft">{f.text}</pre>}
         <p className={`text-[12.5px] leading-[18px] ${PURPLE ? "text-soft" : "text-faint"}`}>
           {f?.download
-            ? PURPLE
-              ? "A zip is never printed as text. A YAML team file opens here, read-only."
-              : "A zip is not text, so it is never printed here. YAML and JSON files open as text."
+            ? "A zip is not text, so it is never printed here. YAML and JSON files open as text."
             : charter
               ? `Read-only, as it is in the charter repo ${shortPath(d.repo)}${d.head ? ` · ${d.head}` : ""}.`
               : "Read-only, as it is in the team file."}
         </p>
       </>
-    );
-  if (PURPLE)
-    return (
-      <BotBlock title="Team file" note={`this bot came from ${charter ? "the team charter" : ws.source.type === "openbot" ? "an OpenBot import" : "a team file"}`}>
-        {body}
-      </BotBlock>
     );
   return (
     <BotBlock

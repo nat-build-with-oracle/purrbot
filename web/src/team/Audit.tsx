@@ -69,19 +69,6 @@ export function AuditView({ bots }: { bots: WsBot[] }) {
   ) : (
     <p className="px-4 py-2 text-[12.5px] leading-4 text-faint">Nothing done here yet.</p>
   );
-  if (P)
-    return (
-      <div className="flex w-[330px] shrink-0 flex-col overflow-hidden rounded-2xl border border-line bg-card">
-        <div className="flex items-center border-b border-raise px-4 py-3">
-          <p className="flex-1 text-[15px] leading-5 font-semibold">Recent actions</p>
-          <p className="text-[12px] leading-4 text-faint">audit log</p>
-        </div>
-        {/* the list scrolls inside the panel and never makes the row taller */}
-        <div className="relative min-h-[120px] flex-1">
-          <div className="absolute inset-0 overflow-y-auto py-1.5">{list}</div>
-        </div>
-      </div>
-    );
   return (
     <div className="overflow-hidden rounded-[14px] border border-line bg-card">
       <div className="flex items-center border-b border-line px-4 py-2.5">

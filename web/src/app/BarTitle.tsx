@@ -7,7 +7,7 @@ import { shortPath } from "../util";
 import { botKeyOf } from "../bots";
 import { type Route, botName } from "../lib";
 import { Crumb } from "../ui";
-import { ClaudeSessionTitle, PurpleSessionHeading, SessionHeading } from "../Header";
+import { SessionHeading } from "../Header";
 import { BotAvatar } from "../identity";
 import { type useWorkspace } from "../workspace";
 import { PurpleCrumb } from "./AppBits";
@@ -16,7 +16,6 @@ type Props = {
   route: Route;
   ws: ReturnType<typeof useWorkspace>["ws"];
   wsBot: WsBot | undefined;
-  purpleSession: boolean;
   sessionId: string | null;
   current: SessionInfo | undefined;
   cwd: string;
@@ -25,7 +24,7 @@ type Props = {
   togglePin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 };
 
-export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, cwd, live, prefs, togglePin }: Props) {
+export function BarTitle({ route, ws, wsBot, sessionId, current, cwd, live, prefs, togglePin }: Props) {
   const barTitle = LOOK === "purple" ? "text-[19px] leading-6 font-semibold" : "text-[15px] font-semibold";
   return (
     <>
@@ -79,22 +78,14 @@ export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, 
             <p className="truncate text-[12px] text-faint">{route.key.startsWith("oracle:") ? "Oracle" : shortPath(route.key)}</p>
           </div>
         </div>
-      ) : LOOK === "purple" && route.page === "new" ? (
-        <h1 className={barTitle}>{NAV.new.label}</h1>
-      ) : purpleSession && sessionId ? (
-        <PurpleSessionHeading id={sessionId} session={current} cwd={cwd} live={live} pinned={prefs.pinnedSessions.includes(sessionId)} onPin={() => togglePin("pinnedSessions", sessionId)} />
-      ) : LOOK === "claude" && sessionId ? (
-        <ClaudeSessionTitle id={sessionId} session={current} cwd={cwd} live={live} pinned={prefs.pinnedSessions.includes(sessionId)} onPin={() => togglePin("pinnedSessions", sessionId)} />
       ) : (
         <>
-        {LOOK !== "claude" && (
-        // on a phone the top bar has its own back arrow to Chats: two chevrons side by side read as a glitch
+        {/* on a phone the top bar has its own back arrow to Chats: two chevrons side by side read as a glitch */}
         <Crumb
           href={current?.cwd ? `#/bot/${encodeURIComponent(botKeyOf(current.cwd).key)}` : "#/"}
           label={current?.cwd ? botKeyOf(current.cwd).name : "Bots"}
           className="max-sm:hidden"
         />
-        )}
         <SessionHeading
           route={route}
           session={current}

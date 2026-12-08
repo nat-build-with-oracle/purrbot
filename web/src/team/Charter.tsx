@@ -1,8 +1,8 @@
 // The charter's files, read-only: Classic's CharterFiles (also on the bot page) and the newer looks' CharterView.
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, FileArchive, FileCode } from "lucide-react";
+import { FileArchive, FileCode } from "lucide-react";
 import { type Workspace } from "../api";
-import { baseName, shortPath } from "../util";
+import { shortPath } from "../util";
 import { apiUrl } from "../host";
 import { LOOK } from "../look";
 import { MANUAL } from "./shared";
@@ -112,7 +112,6 @@ export function Yaml({ text }: { text: string }) {
 // "Charter" panel (the team file as a pill, the member files in a picker; the add-member form takes its body while it
 // is open); the Claude look: a box under the "Team file" link with every file as a tab.
 export function CharterView({ ws, wsId, form, footer }: { ws: Workspace; wsId: string; form?: React.ReactNode; footer?: React.ReactNode }) {
-  const P = LOOK === "purple";
   const manual = ws.source.type === "manual";
   const [d, setD] = useState<{ repo: string; head: string; files: CharterFile[] } | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -130,9 +129,6 @@ export function CharterView({ ws, wsId, form, footer }: { ws: Workspace; wsId: s
     };
   }, [wsId, manual]);
   const f = d?.files[sel];
-  const members = d?.files.slice(1) ?? [];
-  const hash = d?.head.split(" ")[0] ?? "";
-  const head = /^[0-9a-f]{7,40}$/.test(hash) ? hash : (d?.head ?? "");
   const content = manual ? (
     <p className="text-[12.5px] leading-[18px] text-soft">{MANUAL}</p>
   ) : !loaded ? (
@@ -156,49 +152,6 @@ export function CharterView({ ws, wsId, form, footer }: { ws: Workspace; wsId: s
     </pre>
   );
 
-  if (P)
-    return (
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-card">
-        <div className="flex items-center gap-2 border-b border-raise px-4 py-3">
-          <p className="shrink-0 text-[15px] leading-5 font-semibold">Charter</p>
-          <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-[15px] text-faint" title={d ? `${d.repo} · ${d.head}` : undefined}>
-            {head}
-          </p>
-          {d && d.files.length > 0 && !form && (
-            <div className="flex shrink-0 items-center gap-1">
-              <button type="button" onClick={() => setSel(0)} className={`rounded-[22px] px-3 py-[5px] text-[12px] leading-[15px] ${sel === 0 ? "bg-ink font-bold text-bg" : "font-medium text-soft hover:bg-select"}`}>
-                {baseName(d.files[0].path)}
-              </button>
-              {members.length > 0 && (
-                <label className={`relative flex items-center gap-1 rounded-[22px] px-2.5 py-[5px] text-[12px] leading-[15px] ${sel > 0 ? "bg-ink font-bold text-bg" : "font-medium text-soft hover:bg-select"}`}>
-                  {sel > 0 ? d.files[sel].path.replace(/^oracles\//, "") : `${members.length} member file${members.length === 1 ? "" : "s"}`}
-                  <ChevronDown size={11} strokeWidth={2.4} className="shrink-0" />
-                  <select value={sel > 0 ? String(sel) : ""} onChange={(e) => setSel(Number(e.target.value))} aria-label="Show a member's file" className="absolute inset-0 cursor-pointer opacity-0">
-                    <option value="" disabled>
-                      Member files
-                    </option>
-                    {members.map((x, i) => (
-                      <option key={x.path} value={i + 1}>
-                        {x.path}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-          )}
-        </div>
-        {form ? (
-          <div className="p-4">{form}</div>
-        ) : (
-          // the file scrolls inside the panel and never makes the row taller
-          <div className="relative min-h-[120px] flex-1 bg-bg/50">
-            <div className="absolute inset-0 overflow-auto px-4 py-3">{content}</div>
-          </div>
-        )}
-        {!form && footer}
-      </div>
-    );
   return (
     <div className="overflow-hidden rounded-[14px] border border-line bg-card">
       <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">

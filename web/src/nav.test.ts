@@ -70,11 +70,13 @@ describe("one menu for every surface", () => {
 // two sidebars and the top bar as text, so a look that grows its own row, its own bell or its own Debug fails here.
 describe("every look has the same menu and controls", () => {
   const src = (f: string) => require("node:fs").readFileSync(require("node:path").join(import.meta.dir, f), "utf8") as string;
-  const classic = src("Sidebar.tsx");
   const site = src("SiteSidebar.tsx");
+  const app = src("App.tsx");
   const bar = src("app/TopBar.tsx");
-  test("both sidebars take their rows, Search and the Settings rule from nav.ts", () => {
-    for (const s of [classic, site]) {
+  test("one sidebar for every look, its rows, Search and the Settings rule from nav.ts", () => {
+    expect(app).toContain("<SiteSidebar");
+    expect(app).not.toMatch(/<Sidebar\b/);
+    for (const s of [site]) {
       for (const name of ["SIDEBAR_MAIN", "SIDEBAR_REST", "SEARCH", "SETTINGS_ON"]) expect(s).toContain(name);
       // the footer: Pair a phone and Settings, and they mark the current page
       expect(s).toContain('href="#/pair"');
@@ -83,7 +85,7 @@ describe("every look has the same menu and controls", () => {
     }
   });
   test("the bell, Debug and the sidebar button live in the top bar only, one each", () => {
-    for (const s of [classic, site]) {
+    for (const s of [site]) {
       expect(s).not.toContain("NotificationBell");
       expect(s).not.toContain("Debug: what happens");
       expect(s).not.toContain("Hide sidebar");

@@ -1,9 +1,8 @@
-// The message box under a conversation: its state, uploads and send; the look decides which markup draws it.
+// The message box under a conversation: its state, uploads and send. One markup in every look (Nat 2026-12-08: one UX
+// in every look); the newer looks had their own (ComposerNewLook) until then.
 import { upload } from "../api";
 import { useEffect, useRef, useState } from "react";
-import { CLAUDE, PURPLE } from "./look";
 import { type ComposerFile, type ComposerProps } from "./composerTypes";
-import { ComposerNewLook } from "./ComposerNewLook";
 import { ComposerClassic } from "./ComposerClassic";
 
 export function Composer(props: ComposerProps) {
@@ -47,7 +46,5 @@ export function Composer(props: ComposerProps) {
   };
 
   const view = { ...props, attach, queued, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send };
-  // ---- the newer looks (Paper designs b · 02/03 and c · 03/05); Classic keeps the markup in ComposerClassic ----
-  if (PURPLE || CLAUDE) return <ComposerNewLook {...view} />;
   return <ComposerClassic {...view} />;
 }

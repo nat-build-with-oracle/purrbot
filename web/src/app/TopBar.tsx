@@ -5,9 +5,9 @@ import { t } from "../i18n";
 import { NAV } from "../nav";
 import { type Dispatch, type SetStateAction } from "react";
 import { Bug, ChevronLeft, PanelLeft } from "lucide-react";
-import { LOOK, NEW_FRAME } from "../look";
+import { LOOK } from "../look";
 import { type Route, type View } from "../lib";
-import { ClaudeViewSwitch, PurpleViewTabs, ViewSwitch } from "../Header";
+import { ViewSwitch } from "../Header";
 import { NotificationBell, type Note } from "../Notifications";
 import { BarTitle } from "./BarTitle";
 import { LookButton } from "./ThemeMenu";
@@ -27,16 +27,12 @@ type Props = Omit<Parameters<typeof BarTitle>[0], "route"> & {
 };
 
 export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen, waiting, notes, setNotes, debugOpen, setDebugOpen, ...title }: Props) {
-  const { purpleSession } = title;
   // a chat on a phone: a back arrow to Chats instead of the sidebar button (the tab bar's More opens the sidebar)
   const chatPage = route.page === "session" || route.page === "new";
-  const ViewControl = LOOK === "purple" ? PurpleViewTabs : NEW_FRAME ? ClaudeViewSwitch : ViewSwitch;
   return (
     <header
       className={`@container flex shrink-0 ${
-        purpleSession
-          ? "items-start border-b border-line pt-4 pr-[22px] pb-3.5 pl-[26px] max-sm:pt-3 max-sm:pr-3 max-sm:pb-3 max-sm:pl-3.5"
-          : LOOK === "purple"
+        LOOK === "purple"
             ? "h-[72px] items-center pr-[22px] pl-[26px] max-sm:h-[60px] max-sm:pr-3 max-sm:pl-3.5"
             : LOOK === "claude"
               ? "h-14 items-center pr-[18px] pl-[22px]"
@@ -56,14 +52,14 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
         aria-label={sideOpen ? t("Hide sidebar") : t("Show sidebar")}
         aria-pressed={sideOpen}
         title={sideOpen ? t("Hide sidebar") : t("Show sidebar")}
-        className={`-m-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-soft hover:bg-select hover:text-ink ${purpleSession ? "mt-[-2px]" : ""} ${chatPage ? "max-sm:hidden" : ""}`}
+        className={`-m-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-soft hover:bg-select hover:text-ink ${chatPage ? "max-sm:hidden" : ""}`}
       >
         <PanelLeft size={LOOK === "purple" ? 20 : 18} strokeWidth={1.8} />
       </button>
-      <div className={`flex w-full min-w-0 gap-3 ${purpleSession ? "items-start pl-[22px] max-sm:pl-2.5" : LOOK === "purple" ? "items-center pl-[22px] max-sm:pl-2.5" : LOOK === "claude" ? "items-center pl-3" : "mx-auto max-w-[1100px] items-center pl-3"}`}>
+      <div className={`flex w-full min-w-0 gap-3 ${LOOK === "purple" ? "items-center pl-[22px] max-sm:pl-2.5" : LOOK === "claude" ? "items-center pl-3" : "mx-auto max-w-[1100px] items-center pl-3"}`}>
           <BarTitle route={route} {...title} />
       <div className="ml-auto flex items-center gap-2">
-        {chatPage && <ViewControl view={view} onChange={onView} canTerminal={canTerminal} />}
+        {chatPage && <ViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}
         <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />
         <button
           type="button"

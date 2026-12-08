@@ -1,17 +1,16 @@
-// The sidebar of the newer looks (Purple, Claude look, Build with Oracle), drawn from their Paper designs (Nat 2026-12-06):
-// the brand row, the main rows, History (recent sessions) and a footer with the machine and Settings.
-// Classic (ginger, and the page purrbot serves itself) keeps Sidebar.tsx unchanged.
+// The sidebar of every look (Nat 2026-12-08: "make ux menu consistency of each theme"; the designs are the Paper ones of
+// 2026-12-06): the brand row, the main rows, History (recent sessions) and a footer with the machine and Settings.
+// Purple draws it in its own sizes; Classic, the Claude look and Build with Oracle share the other sizes, each in its own
+// colours. Classic had a sidebar of its own (Sidebar.tsx, with a Bots / Folders / Sessions tree) until then.
 // Media, Artifacts and Scheduled are in the designs as planned features; their rows come with the features.
 import { t } from "./i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronsUpDown, Download, type LucideIcon, Plus, Search, Settings, Smartphone, Settings2 } from "lucide-react";
 import { NAV, type NavId, SEARCH, SETTINGS_ON, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "./nav";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
-import { useActions, useMenu } from "./ContextMenu";
-import { botKeyOf } from "./bots";
-import { DOT, go, titleOf } from "./lib";
+import { go } from "./lib";
 import { useWorkspace } from "./workspace";
-import { BotAvatar } from "./identity";
+import { History } from "./sidebar/History";
 import { backendLabel, changeMachine, hosted, machineWhere } from "./host";
 import { BRAND, LOOK } from "./look";
 
@@ -44,8 +43,6 @@ export function SiteSidebar({
   machine: string | null; // the server's machine name (/api/info), when it sends one
   onSearch: () => void;
 }) {
-  const menu = useMenu();
-  const actions = useActions();
   const [page, setPage] = useState(() => segmentOfHash(location.hash));
   useEffect(() => {
     const f = () => setPage(segmentOfHash(location.hash));
@@ -70,16 +67,6 @@ export function SiteSidebar({
   const top: Row[] = [newChat, { Icon: Search, label: SEARCH.label, hint: SEARCH.hint, onClick: onSearch }];
   // Team, Rooms and Tasks are always listed, as in the designs; outside a workspace their page says how to get one
   const rest: Row[] = SIDEBAR_REST.map(navRow);
-
-  // History: pinned first, then the newest; archived ones stay out (the Bots page still lists them)
-  const history = useMemo(() => {
-    const archived = new Set(prefs.archivedSessions ?? []);
-    const list = (sessions ?? []).filter((s) => !archived.has(s.sessionId));
-    const pinned = prefs.pinnedSessions.map((id) => list.find((s) => s.sessionId === id)).filter((s): s is SessionInfo => Boolean(s));
-    const rest = list.filter((s) => !prefs.pinnedSessions.includes(s.sessionId)).sort((a, b) => b.lastModified - a.lastModified);
-    return [...pinned, ...rest].slice(0, 80);
-  }, [sessions, prefs.pinnedSessions, prefs.archivedSessions]);
-  const inHerdr = new Set(herdr.map((a) => a.sessionId));
 
   const name = machine ?? backendLabel();
   const where = machineWhere();
@@ -121,70 +108,28 @@ export function SiteSidebar({
     );
   };
 
-  const historyRows = (
-    <>
-      {error && <p className="px-2 py-1 text-[12.5px] text-danger">{t("Could not list sessions: @error", { "@error": error })}</p>}
-      {!sessions && !error && <p className="px-2 py-1 text-[12.5px] text-faint">{t("Loading…")}</p>}
-      {sessions && !history.length && <p className="px-2 py-1 text-[12.5px] text-faint">{t("No sessions yet.")}</p>}
-      {history.map((s) => {
-        const id = s.sessionId;
-        const state = waiting.includes(id) ? "waiting" : working.includes(id) ? "working" : inHerdr.has(id) ? "live" : null;
-        const folder = s.cwd ? botKeyOf(s.cwd).name : "";
-        const common = {
-          href: `#/s/${id}`,
-          onContextMenu: (e: React.MouseEvent) => menu.open(e, actions.forSession(s)),
-          title: s.cwd ? `${titleOf(s)}\n${s.cwd}` : titleOf(s),
-        };
-        if (P)
-          return (
-            <a key={id} {...common} className={`flex h-8 shrink-0 items-center gap-2.5 rounded-[9px] px-2 ${id === activeId ? "site-active bg-select" : "hover:bg-select/60"}`}>
-              <BotAvatar of={s.cwd ?? ""} size={18} />
-              <span className="min-w-0 flex-1 truncate text-[14px] leading-[18px]">{titleOf(s)}</span>
-              {state === "live" && <span title={t("live in herdr")} className={`size-[7px] shrink-0 rounded-full ${DOT.idle}`} />}
-              {state === "working" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-ginger">{t("working")}</span>}
-              {state === "waiting" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-[#965010] dark:text-[#f0b35a]">{t("needs you")}</span>}
-            </a>
-          );
-        return (
-          <a key={id} {...common} className={`flex shrink-0 items-center gap-2 rounded-[9px] px-2.5 py-2 text-[14.5px] leading-[18px] ${id === activeId ? "site-active bg-select text-ink" : "text-ink/95 hover:bg-raise"}`}>
-            <span className="min-w-0 flex-1 truncate">
-              {titleOf(s)}
-              {folder && ` · ${folder}`}
-            </span>
-            {state && (
-              <span
-                title={state === "waiting" ? t("needs you") : state === "working" ? t("working") : t("live in herdr")}
-                className={`size-1.5 shrink-0 rounded-full ${state === "waiting" ? DOT.need : state === "working" ? DOT.work : DOT.idle}`}
-              />
-            )}
-          </a>
-        );
-      })}
-    </>
-  );
+  const historyRows = <History sessions={sessions} error={error} activeId={activeId} prefs={prefs} herdr={herdr} working={working} waiting={waiting} />;
 
-  if (P)
-    return (
-      <aside className="site-sidebar flex w-[272px] shrink-0 flex-col border-r border-line bg-side">
-        <div className="flex h-16 shrink-0 items-center px-5">
-          <WorkspaceBrand />
+
+
+  return (
+    <aside className="site-sidebar flex w-[260px] shrink-0 flex-col border-r border-line bg-side px-2.5 pt-3.5 pb-3">
+      {/* the sidebar button, the bell and Debug are in the top bar, as in every look */}
+      <div className="flex h-9 shrink-0 items-center pr-1.5 pb-4 pl-2">
+        <WorkspaceBrand />
+      </div>
+
+      <nav className="flex shrink-0 flex-col gap-0.5">
+        {/* the same groups as every look (nav.ts): New chat, Search, Live board, Office, a rule, the rest */}
+        {[...top, ...watch].map((r) => row(r))}
+        <div className="px-2.5 py-[5px]">
+          <div className="h-px bg-line" />
         </div>
-        <nav className="flex shrink-0 flex-col gap-0.5 px-3.5">
-          {[...top, ...watch].map((r) => row(r))}
-        </nav>
-        <nav className="flex shrink-0 flex-col gap-0.5 px-3.5 pt-2">
-          <div className="h-px shrink-0 bg-line" />
-          <div className="h-1.5 shrink-0" />
-          {rest.map((r) => row(r, true))}
-        </nav>
-        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3.5 pt-4 pb-2">
-          <div className="flex shrink-0 items-center justify-between px-1.5 pb-1.5">
-            <p className="text-[14px] leading-[18px] font-semibold">{t("History")}</p>
-            <a href="#/chats" className="text-[12.5px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger">
-              {t("All chats")}
-            </a>
-          </div>
-          {historyRows}
+        {rest.map((r) => row(r))}
+      </nav>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto pt-[18px]">
+        {historyRows}
         </div>
         <footer className="flex shrink-0 flex-col gap-1.5 border-t border-select px-5 pt-3.5 pb-[18px]">
           <div className="flex items-center justify-between gap-2">

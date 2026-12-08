@@ -1,6 +1,6 @@
-// New bot in the newer looks (Paper "New bot"): the Claude look's one column, Purple's cards. NewBotPage owns the
-// form, its state and the calls, and hands them in.
-import { Cpu, KeyRound, Sparkle } from "lucide-react";
+// New bot, the same form in every look (Nat 2026-12-08): one column of fields. NewBotPage owns the form, its state and
+// the calls, and hands them in.
+import { Cpu, KeyRound } from "lucide-react";
 import { FolderInput } from "../chat/FolderInput";
 import type { Workspace } from "../api";
 import { Cat } from "../cat";
@@ -82,123 +82,6 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
     />
   );
   const sub = form.title.trim() || "Name it, say who it is, pick how it runs.";
-  if (P) {
-    const tail = fullName.match(/^(.*?)(oracle)$/i);
-    return (
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {scene}
-        <div className="flex flex-col gap-[18px] px-14 pt-3 pb-14 max-md:px-6">
-          <div className="flex items-center gap-[22px]">
-            <Cat folder={folderName} size={84} />
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <h2 className="page-title truncate text-[44px] leading-12">
-                {tail ? (
-                  <>
-                    {tail[1]}
-                    <span className="text-ginger">{tail[2]}</span>
-                  </>
-                ) : (
-                  "New bot"
-                )}
-              </h2>
-              <p className="truncate text-[16px] leading-[22px] font-medium text-soft">
-                {sub} <span className="text-faint">· adds to {where}</span>
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-stretch gap-4">
-            <section className="flex min-w-[320px] flex-1 basis-0 flex-col gap-3.5 rounded-[20px] border border-line bg-card px-[22px] py-5">
-              <h3 className={group}>Who</h3>
-              <div className="flex flex-wrap gap-3.5">
-                <label className="flex min-w-[160px] flex-1 basis-0 flex-col gap-1.5">
-                  <span className={label}>Name</span>
-                  <input autoFocus className={`${box} h-[42px] px-3.5 text-[14px] leading-[18px]`} value={form.name} placeholder="ฟ้าฝุ่น" onChange={(e) => setForm({ ...form, name: e.target.value })} />
-                </label>
-                <label className="flex min-w-[160px] flex-1 basis-0 flex-col gap-1.5">
-                  <span className={label}>
-                    ID <span className="font-normal text-soft">· English, names the folder</span>
-                  </span>
-                  <input className={`${box} h-[42px] px-3.5 font-mono text-[13px] leading-[17px]`} value={idShown} placeholder="fah-fun" onChange={(e) => setId(e.target.value)} />
-                </label>
-              </div>
-              {idNotes}
-              <label className="flex flex-col gap-1.5">
-                <span className={label}>Title</span>
-                <input className={`${box} h-[42px] px-3.5 text-[14px] leading-[18px]`} value={form.title} placeholder="Fact checker · rain, PM2.5, water levels" onChange={(e) => setForm({ ...form, title: e.target.value })} />
-              </label>
-              <div className="flex flex-1 flex-col gap-1.5">
-                <div className="flex items-center gap-2.5">
-                  <span className={label}>Soul</span>
-                  <button type="button" onClick={starter} className="flex items-center gap-[5px] rounded-full bg-select px-[9px] py-0.5 text-[12px] leading-4 font-semibold text-ginger hover:bg-ginger/15">
-                    <Sparkle size={11} fill="currentColor" strokeWidth={0} /> Starter soul
-                  </button>
-                  <span className="flex-1" />
-                  {count}
-                </div>
-                <textarea
-                  aria-label="Soul"
-                  className={`${box} min-h-[120px] flex-1 resize-y px-3.5 py-3 text-[14px] leading-[22px]`}
-                  value={form.soul}
-                  placeholder="Who it is, what it does, how it answers, what it must never do."
-                  onChange={(e) => setForm({ ...form, soul: e.target.value })}
-                />
-                <p className="text-[12px] leading-4 text-soft">{soulNote}</p>
-              </div>
-            </section>
-            <div className="flex w-[330px] max-w-full shrink-0 flex-col gap-4 max-lg:w-full">
-              <section className="flex flex-col gap-3 rounded-[20px] border border-line bg-card px-[22px] py-5">
-                <h3 className={group}>How it runs</h3>
-                {modelPicker}
-                {tokenPicker}
-                <label className="flex flex-col gap-1.5 pt-0.5" title="Where its sessions start">
-                  <span className={label}>
-                    Folder <span className="font-normal text-soft">· empty makes a new one, or type to find a repo</span>
-                  </span>
-                  <FolderInput className={`${box} h-10 px-3 font-mono text-[11.5px] leading-[15px]`} value={form.cwd} placeholder={defaultFolder} onChange={(v) => setForm({ ...form, cwd: v })} />
-                </label>
-              </section>
-              {/* a still of the awakening Awaken plays, with this bot's own cat and name (decoration only) */}
-              <div
-                aria-hidden
-                className="relative flex min-h-[170px] flex-1 flex-col items-center gap-1.5 overflow-hidden rounded-[20px] bg-[#05040a] bg-[radial-gradient(ellipse_70%_60%_at_50%_38%,#f6b25a52_0%,#05040a00_70%)] px-[18px] pt-[22px] pb-3.5"
-              >
-                <span className="absolute top-[58px] left-1/2 h-7 w-[140px] -translate-x-1/2 rounded-[50%] border-[1.5px] border-[#ffcf4a8c]" />
-                <span className="absolute top-0 left-1/2 h-[30px] w-5 -translate-x-1/2 bg-[linear-gradient(180deg,#fff6dc00,#fff6dc59)]" />
-                <span className="relative">
-                  <Cat folder={folderName} size={50} />
-                </span>
-                <span className="relative pt-4 text-[10.5px] leading-[14px] font-bold tracking-[0.4em] text-[#ffcf4a]">AWAKENING…</span>
-                <span className="relative max-w-full truncate text-[21px] leading-[26px] font-bold text-[#fff6dc]">{fullName || "New bot"}</span>
-                <span className="relative mt-auto flex w-full items-center justify-between gap-2 pt-2">
-                  <span className="truncate font-mono text-[10.5px] leading-[14px] text-white/60">› purrbot: making the bot's folder…</span>
-                  <span className="shrink-0 rounded-full border border-white/20 px-2.5 py-[3px] text-[11px] leading-[14px] text-white/70">Esc to skip</span>
-                </span>
-              </div>
-              <p className="px-1 text-[12px] leading-[17px] text-soft">Awaken plays this full screen while Claude Code sets the bot up in its folder.</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => create(true)}
-              disabled={!ready}
-              className="flex items-center gap-2 rounded-[28px] bg-[#d7f36a] px-6 py-[15px] text-[15px] leading-[18px] font-bold text-[#263409] hover:bg-[#cbe955] disabled:opacity-50 disabled:hover:bg-[#d7f36a]"
-            >
-              <Sparkle size={16} fill="currentColor" strokeWidth={0} /> {saving ? "Awakening…" : "Awaken"}
-            </button>
-            <button type="button" onClick={() => create(false)} disabled={!ready} className="rounded-[28px] px-[18px] py-3.5 text-[15px] leading-[18px] font-semibold hover:bg-select disabled:opacity-50 disabled:hover:bg-transparent">
-              Create quietly
-            </button>
-            <span className="flex-1" />
-            <button type="button" onClick={() => history.back()} className="rounded-[28px] px-[18px] py-3.5 text-[15px] leading-[18px] font-medium text-soft hover:bg-select">
-              Cancel
-            </button>
-          </div>
-          {error && <p className="text-[13px] leading-[18px] text-danger">{error}</p>}
-        </div>
-      </div>
-    );
-  }
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       {scene}

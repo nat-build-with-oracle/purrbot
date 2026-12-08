@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
 import { getConfig, type Config } from "./api";
-import { LOOK, NEW_FRAME } from "./look";
 import { botKeyOf } from "./bots";
 import { type Route, type View, setHashParam } from "./lib";
 import { ThemeProvider } from "./app/ThemeMenu";
-import { Sidebar } from "./Sidebar";
 import { SiteSidebar } from "./SiteSidebar";
 import { DebugPanel } from "./DebugPanel";
 import { IdentityProvider } from "./identity";
@@ -80,11 +78,8 @@ export function App() {
 
   const actions = sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPick, ws, reloadWs, togglePin, sessions, savePrefs, menu });
 
-  // the newer looks share SiteSidebar; every look keeps the top bar on every page (one place for the sidebar button, the
-  // bell, Debug and Theme: Nat 2026-12-08, "make ux menu consistency of each theme")
-  const siteLook = NEW_FRAME;
-  // Purple's session page has a taller header: the title over the session id and its CLI lines (b · 03)
-  const purpleSession = LOOK === "purple" && route.page === "session" && Boolean(sessionId);
+  // every look keeps the top bar on every page (one place for the sidebar button, the bell, Debug and Theme: Nat
+  // 2026-12-08, "make ux menu consistency of each theme")
   const onView = (v: View) => setHashParam("view", v === "chat" ? null : v);
   const canTerminal = Boolean(sessionId || cwd) && !busy && writer?.by !== "chat";
   // phone (Paper page "m · Mobile", Nat 2026-12-07): Today and Chats carry their own header; the top-level pages get
@@ -118,7 +113,7 @@ export function App() {
       {sideOpen && narrow && <button type="button" aria-label="Close menu" onClick={() => setSideOpen(false)} className="fixed inset-0 z-40 bg-black/40" />}
       {sideOpen && (
         <div className={narrow ? "fixed inset-y-0 left-0 z-50 flex w-[86vw] max-w-[320px] shadow-2xl [&>aside]:w-full" : "contents"}>
-        {siteLook ? (
+        {/* one sidebar in every look (Nat 2026-12-08); each look draws it in its own sizes and colours */}
           <SiteSidebar
             sessions={wsSessions}
             error={listError}
@@ -130,23 +125,6 @@ export function App() {
             machine={info?.machine ?? null}
             onSearch={() => setPalette(true)}
           />
-        ) : (
-          <Sidebar
-            sessions={wsSessions}
-            wsActiveBot={wsBot?.id ?? null}
-            error={listError}
-            activeId={sessionId}
-            onRefresh={refreshList}
-            gateway={info?.gateway ?? null}
-            prefs={prefs}
-            herdr={herdr}
-            working={working}
-            waiting={waiting}
-            onPin={togglePin}
-            onSearch={() => setPalette(true)}
-            machine={info?.machine ?? null}
-          />
-        )}
         </div>
       )}
       <main className={`flex min-w-0 flex-1 flex-col ${tabs ? "pb-[calc(env(safe-area-inset-bottom)+68px)]" : ""}`}>
@@ -165,7 +143,6 @@ export function App() {
             setDebugOpen={setDebugOpen}
             ws={ws}
             wsBot={wsBot}
-            purpleSession={purpleSession}
             sessionId={sessionId}
             current={current}
             cwd={cwd}

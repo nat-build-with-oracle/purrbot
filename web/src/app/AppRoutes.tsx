@@ -1,17 +1,15 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
 import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useState } from "react";
-import { GitFork, Info as InfoIcon, Lock, SquareTerminal } from "lucide-react";
+import { GitFork, Lock, SquareTerminal } from "lucide-react";
 import { type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../api";
 import { SleepPicker } from "../chat/SleepPicker";
 import { NewChatPick, SEARCH_ID } from "../chat/NewChatPick";
 import { LOOK, NEW_FRAME } from "../look";
-import { botKeyOf } from "../bots";
-import { type Route, type View, botsFrom, titleOf } from "../lib";
+import { type Route, type View, titleOf } from "../lib";
 import { ConfirmButton } from "../ui";
 import { Home } from "../Home";
 import { BotPage } from "../BotPage";
-import { BotPick, Composer, type PickBot, Transcript, SessionStatus } from "../Chat";
-import { BotAvatar } from "../identity";
+import { Composer, Transcript, SessionStatus } from "../Chat";
 import { SettingsPage } from "../SettingsPage";
 import { ProofPage } from "../ProofPage";
 import { NewBotPage } from "../NewBot";
@@ -88,24 +86,12 @@ export function AppRoutes(p: Props) {
   const footArmed = siteLook
     ? "flex shrink-0 items-center gap-1 rounded-md bg-ginger-fill px-1.5 py-0.5 text-[11.5px] font-semibold text-ginger-ink"
     : "flex shrink-0 items-center gap-1 rounded-md bg-ginger-fill px-1.5 py-0.5 text-[11.5px] font-semibold text-ginger-ink";
-  // New chat in the newer looks picks a bot (its folder) instead of typing a path: the workspace's bots, else every
-  // folder with sessions here, oracles and pinned ones first
-  const pickBots: PickBot[] = !siteLook
-    ? []
-    : ws
-      ? ws.bots.map((b) => ({ id: b.id, name: b.name, cwd: b.cwd, live: herdr.some((a) => a.cwd === b.cwd) }))
-      : [...botsFrom(visible ?? [], herdr).values()]
-          .filter((b) => b.folder)
-          .sort((a, b) => Number(prefs.pinnedFolders.includes(b.key)) - Number(prefs.pinnedFolders.includes(a.key)) || Number(b.kind === "oracle") - Number(a.kind === "oracle") || b.last - a.last)
-          .slice(0, 40)
-          .map((b) => ({ name: b.name, cwd: b.folder, live: b.live.length > 0 }));
   // the lock pill over the composer (a pane or another turn holds the session) carries Focus and Fork itself: the line
   // under the composer then leaves them out, so neither shows twice (2026-12-07)
   const locked = Boolean(sessionId && (remoteTurn || liveWriter));
-  const pickBot = (b: PickBot) => (location.hash = `#/new?cwd=${encodeURIComponent(b.cwd)}${b.id ? `&bot=${encodeURIComponent(b.id)}` : ""}${view === "terminal" ? "&view=terminal" : ""}`);
-  const picked = pickBots.find((b) => b.cwd === cwd);
-  // Classic New chat picks its folder above the composer (chat/NewChatPick.tsx); Change reopens the picker
-  const classicNew = route.page === "new" && LOOK === "classic";
+  // New chat picks its folder above the composer in every look (chat/NewChatPick.tsx: your bots and every ghq repo);
+  // Change reopens the picker. The looks used to have three New chat pages (Nat 2026-12-08: one UX in every look).
+  const newChat = route.page === "new";
   const [picking, setPicking] = useState(false);
   useEffect(() => setPicking(false), [cwd, route.page]);
   const pickFolder = (f: string) => {
@@ -202,10 +188,10 @@ export function AppRoutes(p: Props) {
             <Skeleton />
           ) : items.length ? (
             <Transcript items={items} busy={busy || remoteTurn} phase={remoteTurn ? { label: "Still answering (it kept going while you were away)", since: remoteSince.current } : phase} />
-          ) : classicNew ? (
+          ) : newChat ? (
             <NewChatPick sessions={visible} herdr={herdr} folder={cwd} picking={picking} onPick={pickFolder} onChange={changeFolder} onCancel={() => setPicking(false)} />
           ) : (
-            <Empty route={route} />
+            <Empty />
           )}
           {sessionId && (remoteTurn || liveWriter) && (
             // a small floating pill, centred over the composer: why it is locked, and the way out
@@ -253,36 +239,13 @@ export function AppRoutes(p: Props) {
               </div>
             </div>
           )}
-          {LOOK === "purple" && route.page === "new" && (
-            <p className="flex shrink-0 items-center justify-center gap-2 px-6 pb-3.5 text-[12px] leading-4 text-soft">
-              <InfoIcon size={14} strokeWidth={2} className="shrink-0" /> New chat starts a new Claude session in the bot's folder.
-            </p>
-          )}
           <Composer
             status={sessionId ? <SessionStatus id={sessionId} /> : undefined}
-            head={
-              route.page === "new" && siteLook ? (
-                <BotPick key={pickBots.length ? "bots" : "none"} bots={pickBots} folder={cwd} onPick={pickBot} onFolder={setNewCwd} />
-              ) : LOOK === "claude" && cwd ? (
-                <span className="flex h-8 min-w-0 items-center gap-2 rounded-[9px] border border-select pr-2.5 pl-2 text-[13.5px] leading-4 font-medium text-ink" title={cwd}>
-                  <BotAvatar of={cwd} size={18} />
-                  <span className="truncate">{wsBot?.name ?? botKeyOf(cwd).name}</span>
-                </span>
-              ) : undefined
-            }
-            aside={
-              LOOK === "claude" && route.page === "new" && cwd ? (
-                <button type="button" onClick={() => onView("terminal")} disabled={!canTerminal} title="Start the new session in a terminal instead (claude in this folder)" className="-my-0.5 flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] leading-4 text-faint hover:bg-select hover:text-ink disabled:opacity-50">
-                  <SquareTerminal size={12} /> Open in a terminal
-                </button>
-              ) : undefined
-            }
-            headNote={route.page === "new" && LOOK === "purple" ? (picked?.live ? "live in herdr" : picked ? "new session" : "New session folder") : undefined}
             machine={info?.machine ?? null}
             folder={cwd}
             folderEditable={route.page === "new"}
             onFolder={setNewCwd}
-            onChangeFolder={classicNew ? changeFolder : undefined}
+            onChangeFolder={newChat ? changeFolder : undefined}
             model={model}
             busy={busy}
             footer={
@@ -317,7 +280,7 @@ export function AppRoutes(p: Props) {
                 </button>
                 )}
                 </>
-              ) : LOOK === "purple" && route.page === "new" && cwd ? (
+              ) : route.page === "new" && cwd ? (
                 <button type="button" onClick={() => onView("terminal")} disabled={!canTerminal} title="Start the new session in a terminal instead (claude in this folder)" className={`${footBtn} disabled:opacity-50`}>
                   <SquareTerminal size={12} /> Open in a terminal
                 </button>
@@ -354,13 +317,6 @@ export function AppRoutes(p: Props) {
               abort.current?.abort();
             }}
           />
-          {/* c: New chat keeps the greeting and the box in the middle of the page, as on claude.ai */}
-          {LOOK === "claude" && route.page === "new" && !loading && !items.length && (
-            <>
-              <div className="min-h-6 flex-1" />
-              <div className="h-[42px] shrink-1" />
-            </>
-          )}
         </>
       )}
     </>
