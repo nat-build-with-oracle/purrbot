@@ -238,9 +238,15 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
                 {counts}
               </p>
             </div>
-            <a href="#/newbot" className="flex shrink-0 items-center gap-2 rounded-[28px] bg-[#d7f36a] px-[21px] py-[15px] text-[15px] leading-[18px] font-bold text-[#263409] hover:bg-[#cbe955]">
-              <Plus size={16} strokeWidth={2.6} /> New bot
-            </a>
+            {/* New bot and New chat, as on the Bots page of every look */}
+            <div className="flex shrink-0 items-center gap-2.5">
+              <a href="#/newbot" className="flex shrink-0 items-center gap-2 rounded-[28px] bg-[#d7f36a] px-[21px] py-[15px] text-[15px] leading-[18px] font-bold text-[#263409] hover:bg-[#cbe955]">
+                <Plus size={16} strokeWidth={2.6} /> New bot
+              </a>
+              <a href="#/new" className="flex shrink-0 items-center gap-2 rounded-[28px] bg-ink px-[21px] py-[15px] text-[15px] leading-[18px] font-bold text-bg hover:opacity-90">
+                <Plus size={16} strokeWidth={2.6} /> New chat
+              </a>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
             {tabs.map((x) => (
@@ -288,7 +294,8 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[904px] flex-col gap-[26px] px-8 pt-[52px] pb-16">
         <div className="flex flex-wrap items-end gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          {/* on a phone the buttons go under the heading, as in the other looks */}
+          <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:basis-full">
             <h2 className="page-title text-[34px] leading-10">Pick up a thread.</h2>
             <p className="text-[14px] leading-[18px] text-mute tabular">
               {need > 0 && sessions && <span className="text-[#b7791f] dark:text-[#f0b35a]">{need} need{need === 1 ? "s" : ""} you · </span>}

@@ -1,6 +1,6 @@
 import { Segmented, useDismiss } from "./ui";
 import { useRef, useState } from "react";
-import { Check, ChevronDown, Copy, MessageSquare, MessagesSquare, PanelRight, Star, TerminalSquare } from "lucide-react";
+import { Check, ChevronDown, Copy, MessageSquare, MessagesSquare, Star, TerminalSquare } from "lucide-react";
 import { type HerdrAgent, type SessionInfo } from "./api";
 import { Cat } from "./cat";
 import { copyText, resumeCommand, shortPath } from "./util";
@@ -123,7 +123,7 @@ export function PurpleViewTabs({ view, onChange, canTerminal }: { view: View; on
     </button>
   );
   return (
-    <div role="tablist" aria-label="View" className="flex shrink-0 items-center gap-1.5 px-[26px] pt-3.5">
+    <div role="tablist" aria-label="View" className="flex shrink-0 items-center gap-1.5">
       {tab("chat", "Chat", <MessageSquare size={15} strokeWidth={1.6} />)}
       {tab("terminal", "Terminal", <TerminalSquare size={15} strokeWidth={1.6} />, !canTerminal)}
     </div>
@@ -150,22 +150,6 @@ export function ClaudeViewSwitch({ view, onChange, canTerminal }: { view: View; 
       {seg("chat", "Chat", <MessageSquare size={15} strokeWidth={1.4} />)}
       {seg("terminal", "Terminal", <TerminalSquare size={15} strokeWidth={1.4} />, !canTerminal)}
     </div>
-  );
-}
-
-// the Claude look: the right-hand panel button of the top bar opens the debug panel (what happens behind the page)
-export function PanelButton({ open, onClick }: { open: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={open}
-      aria-label="Debug: what happens behind the page"
-      title="Debug: what happens behind the page"
-      onClick={onClick}
-      className={`-mr-[7px] grid size-8 shrink-0 place-items-center rounded-lg hover:bg-select ${open ? "bg-select text-ink" : "text-soft hover:text-ink"}`}
-    >
-      <PanelRight size={18} strokeWidth={1.5} />
-    </button>
   );
 }
 

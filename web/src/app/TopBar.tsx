@@ -1,11 +1,13 @@
-// App's top bar: the sidebar button, the bar title, and the view switch, bell and debug buttons, per look; the Theme pill
-// is the last item in every look.
+// App's top bar, on every page of every look (Nat 2026-12-08: "make ux menu consistency of each theme"): the sidebar
+// button, the title, then Chat / Terminal on a chat, the bell, Debug and the Theme pill, in that order. Each look draws
+// them in its own sizes and colours; which controls there are, and where, is the same everywhere.
+import { t } from "../i18n";
+import { NAV } from "../nav";
 import { type Dispatch, type SetStateAction } from "react";
 import { Bug, ChevronLeft, PanelLeft } from "lucide-react";
 import { LOOK, NEW_FRAME } from "../look";
 import { type Route, type View } from "../lib";
-import { IconButton } from "../ui";
-import { ClaudeViewSwitch, PanelButton, ViewSwitch } from "../Header";
+import { ClaudeViewSwitch, PurpleViewTabs, ViewSwitch } from "../Header";
 import { NotificationBell, type Note } from "../Notifications";
 import { BarTitle } from "./BarTitle";
 import { LookButton } from "./ThemeMenu";
@@ -25,12 +27,10 @@ type Props = Omit<Parameters<typeof BarTitle>[0], "route"> & {
 };
 
 export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen, waiting, notes, setNotes, debugOpen, setDebugOpen, ...title }: Props) {
-  const siteLook = NEW_FRAME;
   const { purpleSession } = title;
   // a chat on a phone: a back arrow to Chats instead of the sidebar button (the tab bar's More opens the sidebar)
   const chatPage = route.page === "session" || route.page === "new";
-  // Claude and Build with Oracle keep the bell and Debug in the sidebar's pill: with the sidebar hidden they move up here
-  const pillHere = siteLook && LOOK !== "purple" && !sideOpen;
+  const ViewControl = LOOK === "purple" ? PurpleViewTabs : NEW_FRAME ? ClaudeViewSwitch : ViewSwitch;
   return (
     <header
       className={`@container flex shrink-0 ${
@@ -46,58 +46,35 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
       {/* the content is capped and centred: on a wide screen the title and the tabs stay near the chat column.
           Purple (its Paper design): no rule under the bar, the sidebar button always here, then the title */}
       {chatPage && (
-        <a href="#/chats" aria-label="Back to chats" title="Chats" className="-my-1.5 -ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-ink sm:hidden">
+        <a href="#/chats" aria-label={t("Back to chats")} title={NAV.chats.label} className="-my-1.5 -ml-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-ink sm:hidden">
           <ChevronLeft size={24} strokeWidth={2} />
         </a>
       )}
-      {LOOK === "purple" ? (
-        <button type="button" onClick={() => setSideOpen(!sideOpen)} aria-label={sideOpen ? "Hide sidebar" : "Show sidebar"} title={sideOpen ? "Hide sidebar" : "Show sidebar"} className={`-m-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-soft hover:bg-select hover:text-ink ${purpleSession ? "mt-[-2px]" : ""} ${chatPage ? "max-sm:hidden" : ""}`}>
-          <PanelLeft size={20} strokeWidth={1.8} />
-        </button>
-      ) : !(siteLook && sideOpen) && (
-        <span className={chatPage ? "max-sm:hidden" : "contents"}>
-          <IconButton label={sideOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSideOpen(!sideOpen)}>
-            <PanelLeft size={18} />
-          </IconButton>
-        </span>
-      )}
-      <div className={`flex w-full min-w-0 gap-3 ${purpleSession ? "items-start pl-[22px] max-sm:pl-2.5" : LOOK === "purple" ? "items-center pl-[22px] max-sm:pl-2.5" : LOOK === "claude" ? "items-center" : "mx-auto max-w-[1100px] items-center pl-3"}`}>
+      <button
+        type="button"
+        onClick={() => setSideOpen(!sideOpen)}
+        aria-label={sideOpen ? t("Hide sidebar") : t("Show sidebar")}
+        aria-pressed={sideOpen}
+        title={sideOpen ? t("Hide sidebar") : t("Show sidebar")}
+        className={`-m-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-soft hover:bg-select hover:text-ink ${purpleSession ? "mt-[-2px]" : ""} ${chatPage ? "max-sm:hidden" : ""}`}
+      >
+        <PanelLeft size={LOOK === "purple" ? 20 : 18} strokeWidth={1.8} />
+      </button>
+      <div className={`flex w-full min-w-0 gap-3 ${purpleSession ? "items-start pl-[22px] max-sm:pl-2.5" : LOOK === "purple" ? "items-center pl-[22px] max-sm:pl-2.5" : LOOK === "claude" ? "items-center pl-3" : "mx-auto max-w-[1100px] items-center pl-3"}`}>
           <BarTitle route={route} {...title} />
       <div className="ml-auto flex items-center gap-2">
-        {(route.page === "session" || (route.page === "new" && view === "terminal")) && (LOOK === "claude" || LOOK === "oracle") && <ClaudeViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}
-        {(route.page === "session" || route.page === "new") && !siteLook && <ViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}
-        {(!siteLook || pillHere || (LOOK === "purple" && (waiting.length > 0 || notes.some((n) => !n.read)))) && <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />}
-        {LOOK === "purple" && (
-          <button
-            type="button"
-            aria-pressed={debugOpen}
-            aria-label="Debug: what happens behind the page"
-            title="Debug: what happens behind the page"
-            onClick={() => setDebugOpen(!debugOpen)}
-            className={`grid size-8 shrink-0 place-items-center rounded-lg hover:bg-select ${debugOpen ? "bg-select text-ginger" : "text-soft hover:text-ink"}`}
-          >
-            {/* the same Bug as every other look's debug button: an "i" read as help, not as the page's inner workings */}
-            <Bug size={19} strokeWidth={1.8} />
-          </button>
-        )}
-        {(!siteLook || pillHere) && (
+        {chatPage && <ViewControl view={view} onChange={onView} canTerminal={canTerminal} />}
+        <NotificationBell notes={notes} waiting={waiting} onChange={setNotes} />
         <button
           type="button"
           aria-pressed={debugOpen}
-          aria-label="Debug: what happens behind the page"
-          title="Debug: what happens behind the page"
+          aria-label={t("Debug: what happens behind the page")}
+          title={t("Debug: what happens behind the page")}
           onClick={() => setDebugOpen(!debugOpen)}
-          className={`grid size-9 place-items-center rounded-lg hover:bg-side max-sm:hidden ${debugOpen ? "bg-ginger-wash text-ginger" : "text-soft hover:text-ink"}`}
+          className={`grid size-8 shrink-0 place-items-center rounded-lg hover:bg-select max-sm:hidden ${debugOpen ? "bg-select text-ginger" : "text-soft hover:text-ink"}`}
         >
-          <Bug size={17} />
+          <Bug size={18} strokeWidth={1.8} />
         </button>
-        )}
-        {LOOK === "claude" && (route.page === "session" || route.page === "new") && (
-          <>
-            <span className="w-1 shrink-0" />
-            <PanelButton open={debugOpen} onClick={() => setDebugOpen(!debugOpen)} />
-          </>
-        )}
         {/* the Theme pill: last, in the corner, the same in every look (app/ThemeMenu.tsx) */}
         <LookButton />
       </div>

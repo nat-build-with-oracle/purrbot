@@ -1,12 +1,9 @@
 import { useEffect, useState } from "react";
-import { PanelLeft } from "lucide-react";
 import { getConfig, type Config } from "./api";
 import { LOOK, NEW_FRAME } from "./look";
 import { botKeyOf } from "./bots";
 import { type Route, type View, setHashParam } from "./lib";
-import { IconButton } from "./ui";
-import { LookButton, ThemeProvider } from "./app/ThemeMenu";
-import { PurpleViewTabs } from "./Header";
+import { ThemeProvider } from "./app/ThemeMenu";
 import { Sidebar } from "./Sidebar";
 import { SiteSidebar } from "./SiteSidebar";
 import { DebugPanel } from "./DebugPanel";
@@ -83,9 +80,9 @@ export function App() {
 
   const actions = sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPick, ws, reloadWs, togglePin, sessions, savePrefs, menu });
 
-  // the newer looks share SiteSidebar; the Claude look also drops the top bar on content pages (Paper designs, Nat 2026-12-06)
+  // the newer looks share SiteSidebar; every look keeps the top bar on every page (one place for the sidebar button, the
+  // bell, Debug and Theme: Nat 2026-12-08, "make ux menu consistency of each theme")
   const siteLook = NEW_FRAME;
-  const bare = NEW_FRAME && LOOK !== "purple" && route.page !== "session" && route.page !== "new" && route.page !== "awaken";
   // Purple's session page has a taller header: the title over the session id and its CLI lines (b · 03)
   const purpleSession = LOOK === "purple" && route.page === "session" && Boolean(sessionId);
   const onView = (v: View) => setHashParam("view", v === "chat" ? null : v);
@@ -131,12 +128,7 @@ export function App() {
             working={working}
             waiting={waiting}
             machine={info?.machine ?? null}
-            notes={notes}
-            onNotes={setNotes}
-            debugOpen={debugOpen}
             onSearch={() => setPalette(true)}
-            onDebug={() => setDebugOpen(!debugOpen)}
-            onHide={() => setSideOpen(false)}
           />
         ) : (
           <Sidebar
@@ -151,26 +143,14 @@ export function App() {
             working={working}
             waiting={waiting}
             onPin={togglePin}
+            onSearch={() => setPalette(true)}
+            machine={info?.machine ?? null}
           />
         )}
         </div>
       )}
-      <main className={`flex min-w-0 flex-1 flex-col ${bare ? "relative" : ""} ${tabs ? "pb-[calc(env(safe-area-inset-bottom)+68px)]" : ""}`}>
-        {/* c, Claude look: content pages have no top bar (their heading is in the page), so the sidebar button floats */}
-        {bare && !sideOpen && !tabs && (
-          <div className="absolute top-2.5 left-3 z-20">
-            <IconButton label="Show sidebar" onClick={() => setSideOpen(true)}>
-              <PanelLeft size={18} />
-            </IconButton>
-          </div>
-        )}
-        {/* ...and the Theme pill floats in the top-right corner, where the top bar has it in the other looks */}
-        {bare && !ownHead && (
-          <div className="absolute top-2.5 right-3 z-30 max-sm:top-[calc(env(safe-area-inset-top)+10px)]">
-            <LookButton />
-          </div>
-        )}
-        {!bare && !ownHead && (
+      <main className={`flex min-w-0 flex-1 flex-col ${tabs ? "pb-[calc(env(safe-area-inset-bottom)+68px)]" : ""}`}>
+        {!ownHead && (
           <TopBar
             route={route}
             view={view}
@@ -194,7 +174,6 @@ export function App() {
             togglePin={togglePin}
           />
         )}
-        {LOOK === "purple" && (route.page === "session" || (route.page === "new" && view === "terminal")) && <PurpleViewTabs view={view} onChange={onView} canTerminal={canTerminal} />}
         <Toasts
           toasts={toasts}
           onClose={(id) => setToasts((t) => t.filter((x) => x.id !== id))}

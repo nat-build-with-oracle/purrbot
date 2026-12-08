@@ -1,8 +1,9 @@
 import { useActions, useMenu } from "./ContextMenu";
+import { t } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Folder, GitBranch, Plus, RefreshCw, Search, Settings, Server, Smartphone } from "lucide-react";
+import { ChevronRight, Folder, GitBranch, Plus, RefreshCw, Search, Settings, Smartphone } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
-import { NAV, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "./nav";
+import { NAV, SEARCH, SETTINGS_ON, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "./nav";
 import { Cat } from "./cat";
 import { ago } from "./util";
 import { type Group, botKeyOf, byWorktree, checkoutLabel, groupByBot, worktreeOf } from "./bots";
@@ -11,7 +12,7 @@ import { NavItem, PinButton, Segmented, ArchiveButton } from "./ui";
 import { useWorkspace, WorkspaceSwitcher, WorkspaceTree } from "./workspace";
 import { BotAvatar } from "./identity";
 import { moveFromHerdr } from "./api";
-import { backendLabel, changeMachine, hosted } from "./host";
+import { backendLabel, changeMachine, hosted, machineWhere } from "./host";
 import { BotTree } from "./sidebar/BotTree";
 import { SessionFlat } from "./sidebar/SessionFlat";
 
@@ -30,6 +31,8 @@ export function Sidebar({
   working = [],
   waiting = [],
   onPin,
+  onSearch,
+  machine = null,
 }: {
   wsActiveBot?: string | null;
   sessions: SessionInfo[] | null;
@@ -42,6 +45,8 @@ export function Sidebar({
   working?: string[];
   waiting?: string[];
   onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
+  onSearch: () => void;
+  machine?: string | null; // the server's machine name (/api/info), when it sends one
 }) {
   const menu = useMenu();
   const actions = useActions();
@@ -86,38 +91,46 @@ export function Sidebar({
   const activeCwd = sessions?.find((s) => s.sessionId === activeId)?.cwd;
   const activeBot = mode === "folders" ? (activeCwd ?? "") : botKeyOf(activeCwd).key;
 
+  const navRow = (id: (typeof SIDEBAR_REST)[number]) => {
+    const n = NAV[id];
+    const a = n.add ? NAV[n.add] : null;
+    return (
+      <NavItem
+        key={id}
+        icon={<n.Icon size={17} />}
+        label={n.label}
+        hint={n.hint}
+        active={isOn(id, page) || Boolean(n.add && isOn(n.add, page))}
+        onClick={() => go(n.route)}
+        add={a && n.add ? { label: a.label, onClick: () => go(a.route), active: isOn(n.add, page) } : undefined}
+      />
+    );
+  };
+
   return (
     <aside className="flex w-[280px] shrink-0 flex-col border-r border-line bg-side">
       <WorkspaceSwitcher />
       <nav className="space-y-0.5 px-3">
-        {[...SIDEBAR_MAIN, ...SIDEBAR_REST].map((id) => {
-          const n = NAV[id];
-          const a = n.add ? NAV[n.add] : null;
-          return (
-            <NavItem
-              key={id}
-              icon={<n.Icon size={17} />}
-              label={n.label}
-              active={isOn(id, page) || Boolean(n.add && isOn(n.add, page))}
-              onClick={() => go(n.route)}
-              add={a && n.add ? { label: a.label, onClick: () => go(a.route), active: isOn(n.add, page) } : undefined}
-            />
-          );
-        })}
+        {/* the same rows, groups and order as every other look (nav.ts): New chat, Search, Live board, Office, a rule, the rest */}
+        {SIDEBAR_MAIN.flatMap((id, i) => (i === 1 ? ["search" as const, id] : [id])).map((id) => (id === "search" ? (
+          <NavItem key="search" icon={<Search size={17} />} label={SEARCH.label} hint={SEARCH.hint} onClick={onSearch} />
+        ) : navRow(id)))}
+        <div className="mx-2 my-1.5 h-px bg-line" />
+        {SIDEBAR_REST.map(navRow)}
       </nav>
       <div className={`mt-2 flex items-center justify-between px-3 text-[12.5px] font-medium text-faint ${ws ? "hidden" : ""}`}>
         <Segmented
           size="sm"
-          label="Group sessions by"
+          label={t("Group sessions by")}
           value={mode}
           onChange={setMode}
           options={[
-            { value: "bots", label: "Bots" },
-            { value: "folders", label: "Folders" },
-            { value: "sessions", label: "Sessions" },
+            { value: "bots", label: t("Bots") },
+            { value: "folders", label: t("Folders") },
+            { value: "sessions", label: t("Sessions") },
           ]}
         />
-        <button type="button" onClick={onRefresh} aria-label="Refresh sessions" className="rounded p-1 hover:bg-raise hover:text-ink">
+        <button type="button" onClick={onRefresh} aria-label={t("Refresh sessions")} className="rounded p-1 hover:bg-raise hover:text-ink">
           <RefreshCw size={13} />
         </button>
       </div>
@@ -127,7 +140,7 @@ export function Sidebar({
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter sessions and folders"
+            placeholder={t("Filter sessions and folders")}
             className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint"
           />
         </label>
@@ -135,7 +148,7 @@ export function Sidebar({
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {pinnedSessions.length > 0 && !filter && (
           <div className="mb-2 border-b border-line pb-2">
-            <p className="px-2 pt-1 pb-1 text-[12px] font-medium text-faint">Pinned</p>
+            <p className="px-2 pt-1 pb-1 text-[12px] font-medium text-faint">{t("Pinned")}</p>
             {pinnedSessions.map((s) => (
               <a
                 key={s.sessionId}
@@ -153,9 +166,9 @@ export function Sidebar({
             ))}
           </div>
         )}
-        {error && <p className="px-3 py-2 text-[13px] text-danger">Could not list sessions: {error}</p>}
-        {!sessions && !error && <p className="px-3 py-2 text-[13px] text-faint">Loading sessions…</p>}
-        {!ws && sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">No session matches “{filter}”.</p>}
+        {error && <p className="px-3 py-2 text-[13px] text-danger">{t("Could not list sessions: @error", { "@error": error })}</p>}
+        {!sessions && !error && <p className="px-3 py-2 text-[13px] text-faint">{t("Loading sessions…")}</p>}
+        {!ws && sessions && !groups.length && <p className="px-3 py-2 text-[13px] text-faint">{filter.trim() ? t("No session matches “@q”.", { "@q": filter }) : t("No sessions yet.")}</p>}
         {ws ? (
           <WorkspaceTree sessions={sessions ?? []} herdr={herdr} filter={filter} activeBot={wsActiveBot} activeSession={activeId} archived={prefs.archivedSessions ?? []} working={working} waiting={waiting} />
         ) : mode === "sessions" ? (
@@ -228,7 +241,7 @@ export function Sidebar({
                       }`}
                     >
                       {liveIds.has(s.sessionId) && (
-                        <span className="size-1.5 shrink-0 rounded-full bg-[#4cae6a]" title="Live in a herdr pane" />
+                        <span className="size-1.5 shrink-0 rounded-full bg-[#4cae6a]" title={t("Live in a herdr pane")} />
                       )}
                       <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>
                 {s.engine === "omp" && <span className="shrink-0 rounded bg-side px-1 font-mono text-[10px] text-soft">omp</span>}
@@ -243,19 +256,19 @@ export function Sidebar({
                     </div>
                   ))}
                   {g.sessions.length > 16 && (
-                    <p className="px-2 py-1 text-[12px] text-faint">+ {g.sessions.length - 16} more on the bot page</p>
+                    <p className="px-2 py-1 text-[12px] text-faint">{t("+ @n more on the bot page", { "@n": g.sessions.length - 16 })}</p>
                   )}
                   <a
                     href={`#/bot/${encodeURIComponent(mode === "folders" ? botKeyOf(g.folder).key : g.key)}`}
                     className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12.5px] text-faint hover:bg-raise hover:text-ink"
                   >
-                    <ChevronRight size={13} /> Open bot page
+                    <ChevronRight size={13} /> {t("Open bot page")}
                   </a>
                   <a
                     href={`#/new?cwd=${encodeURIComponent(g.folder)}`}
                     className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12.5px] text-faint hover:bg-raise hover:text-ink"
                   >
-                    <Plus size={13} /> New chat here
+                    <Plus size={13} /> {t("New chat here")}
                   </a>
                 </div>
               )}
@@ -266,12 +279,16 @@ export function Sidebar({
       </div>
       <footer className="flex shrink-0 items-center gap-2 border-t border-line py-2.5 pr-3 pl-5 text-[12px] text-faint">
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-2 font-medium text-soft">
-            <span className="size-2 rounded-full bg-[#4cae6a]" /> {hosted ? "Connected" : "Local on this computer"}
+          {/* the machine line reads the same in every look: its name, then where it is */}
+          <p className="flex items-center gap-2 text-soft">
+            <span className="size-2 shrink-0 rounded-full bg-[#4cae6a]" />
+            <span className="truncate">
+              <span className="font-semibold text-ink">{machine ?? backendLabel()}</span> · {machineWhere()}
+            </span>
             {/* a hosted copy (ginger/lilac/flame.buildwithoracle.com) talks to the machine picked with ?host= */}
             {hosted && (
-              <button type="button" onClick={changeMachine} className="font-normal text-faint underline-offset-2 hover:text-ink hover:underline">
-                Change machine
+              <button type="button" onClick={changeMachine} className="shrink-0 text-faint underline-offset-2 hover:text-ink hover:underline">
+                {t("Change")}
               </button>
             )}
           </p>
@@ -280,14 +297,15 @@ export function Sidebar({
             {gateway ? ` · default ${gateway.includes("z.ai") ? "Z.ai" : gateway}` : " · Claude"}
           </p>
         </div>
-        <a href="#/pair" aria-label="Pair a phone" title="Pair a phone: scan a QR code" className="grid size-9 shrink-0 place-items-center rounded-lg text-soft hover:bg-raise hover:text-ink">
+        <a href="#/pair" aria-label={NAV.pair.label} title={t("Pair a phone: scan a QR code")} aria-current={page === "pair" ? "page" : undefined} className={`grid size-9 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${page === "pair" ? "bg-raise text-ginger" : "text-soft"}`}>
           <Smartphone size={17} />
         </a>
         <a
           href="#/settings"
-          aria-label="Settings"
-          title="Settings"
-          className="grid size-9 shrink-0 place-items-center rounded-lg text-soft hover:bg-raise hover:text-ink"
+          aria-label={NAV.settings.label}
+          title={NAV.settings.label}
+          aria-current={SETTINGS_ON.includes(page) ? "page" : undefined}
+          className={`grid size-9 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${SETTINGS_ON.includes(page) ? "bg-raise text-ginger" : "text-soft"}`}
         >
           <Settings size={18} />
         </a>

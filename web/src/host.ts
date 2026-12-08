@@ -4,6 +4,7 @@
 // A hosted copy (ginger/lilac/flame.buildwithoracle.com, built with VITE_SITE; Nat 2026-12-06): the page lives on its own
 // subdomain and talks to the machine named by ?host= (localhost:<port> on this computer, or the machine's
 // https address on the tailnet). The choice is kept in localStorage, like maw-ui's god.buildwithoracle.com.
+import { t } from "./i18n";
 
 const KEY = "purrbot-host";
 const RECENT = "purrbot-host-recent";
@@ -101,6 +102,9 @@ let origin = initial();
 
 export const backend = () => origin;
 export const backendLabel = () => (origin ? new URL(origin).host : location.host);
+// Where the machine is, in the sidebar footer of every look: "this computer" for a local server, else "on the tailnet"
+export const machineWhere = () =>
+  !hosted || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(backend() || location.origin).hostname) ? t("this computer") : t("on the tailnet");
 
 export function setBackend(next: string | null) {
   if (next) {

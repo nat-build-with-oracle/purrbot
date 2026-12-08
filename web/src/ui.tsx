@@ -16,7 +16,7 @@ export function IconButton({ label, onClick, children }: { label: string; onClic
   );
 }
 
-export function NavItem({ icon, label, onClick, active = false, add }: { icon: React.ReactNode; label: string; onClick: () => void; active?: boolean; add?: { label: string; onClick: () => void; active?: boolean } }) {
+export function NavItem({ icon, label, hint, onClick, active = false, add }: { icon: React.ReactNode; label: string; hint?: string; onClick: () => void; active?: boolean; add?: { label: string; onClick: () => void; active?: boolean } }) {
   const main = (
     <button
       type="button"
@@ -25,7 +25,9 @@ export function NavItem({ icon, label, onClick, active = false, add }: { icon: R
       className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-[14.5px] font-medium ${add ? "pr-10" : ""} ${active ? "bg-raise text-ink" : "hover:bg-raise"}`}
     >
       <span className={active ? "text-ginger" : "text-soft"}>{icon}</span>
-      {label}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {/* the keyboard shortcut, as every look's sidebar shows it */}
+      {hint && <span className="shrink-0 text-[12px] font-normal text-faint">{hint}</span>}
     </button>
   );
   if (!add) return main;
