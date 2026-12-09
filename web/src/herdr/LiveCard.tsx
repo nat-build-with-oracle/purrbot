@@ -5,6 +5,7 @@ import { go } from "../lib";
 import { LOOK } from "../look";
 import { botKeyOf } from "../bots";
 import { cmdOf, toneOf, stateWord, WORD, WORD_DOT, SERIF, topicOf, type Live } from "./model";
+import { t } from "../i18n";
 
 export function LiveCard({ c, note, onPane, onCopy }: { c: Live; note: string; onPane: () => void; onCopy: () => void }) {
   const { s, w, a, bot } = c;
@@ -18,7 +19,7 @@ export function LiveCard({ c, note, onPane, onCopy }: { c: Live; note: string; o
   const said = topic && ![name, folder].some((x) => x.toLowerCase() === topic.toLowerCase()) ? topic : "";
   const local = !s.via;
   const nameEl = bot ? (
-    <button type="button" title="Open this bot" onClick={() => go(`/wbot/${bot.id}`)} className="min-w-0 truncate text-left hover:underline">
+    <button type="button" title={t("Open this bot")} onClick={() => go(`/wbot/${bot.id}`)} className="min-w-0 truncate text-left hover:underline">
       {name}
     </button>
   ) : (
@@ -26,11 +27,11 @@ export function LiveCard({ c, note, onPane, onCopy }: { c: Live; note: string; o
   );
   // the pane: one click raises it in WezTerm on this machine; a remote one gives its herdr command instead
   const pane = local ? (
-    <button type="button" title="Open this pane in WezTerm" onClick={onPane} className="min-w-0 truncate text-left hover:text-ink hover:underline">
-      {note || `pane ${a.pane}`}
+    <button type="button" title={t("Open this pane in WezTerm")} onClick={onPane} className="min-w-0 truncate text-left hover:text-ink hover:underline">
+      {note || t("pane @pane", { "@pane": a.pane })}
     </button>
   ) : (
-    <span className="min-w-0 truncate">pane {a.pane}</span>
+    <span className="min-w-0 truncate">{t("pane @pane", { "@pane": a.pane })}</span>
   );
   const action =
     local && a.sessionId ? (
@@ -40,11 +41,11 @@ export function LiveCard({ c, note, onPane, onCopy }: { c: Live; note: string; o
           P ? (tone === "need" ? "font-bold text-[#965010] dark:text-[#f0b35a]" : "font-bold text-ginger") : tone === "need" ? "font-medium text-[#b7791f] dark:text-[#f0b35a]" : "text-soft dark:text-[#d6d6d6]"
         }`}
       >
-        {tone === "need" ? "Answer →" : "Open chat →"}
+        {tone === "need" ? t("Answer →") : t("Open chat →")}
       </a>
     ) : !local ? (
       <button type="button" title={cmdOf(s)} onClick={onCopy} className={`shrink-0 text-[13px] leading-4 hover:underline ${P ? "font-bold text-ginger" : "text-soft hover:text-ink"}`}>
-        {note || "Copy command"}
+        {note || t("Copy command")}
       </button>
     ) : null;
 

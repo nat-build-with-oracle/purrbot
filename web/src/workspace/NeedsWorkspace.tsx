@@ -3,6 +3,7 @@
 // Before, all three pages ended in the same "Open Workspaces" button, a detour for something one click could do
 // (2026-12-07).
 import { useWorkspace } from "./context";
+import { t } from "../i18n";
 
 export function NeedsWorkspace({ title, what }: { title: string; what: string }) {
   const { list, switchTo } = useWorkspace();
@@ -12,7 +13,7 @@ export function NeedsWorkspace({ title, what }: { title: string; what: string })
       <div className="flex w-full max-w-[440px] flex-col items-center gap-3 text-center">
         <h2 className="text-[20px] leading-7 font-semibold text-ink">{title}</h2>
         <p className="text-[14px] leading-5 text-soft">
-          {what} {teams.length ? "Open one of your workspaces:" : "This computer has none yet: make one, or import a team file or charter."}
+          {what} {teams.length ? t("Open one of your workspaces:") : t("This computer has none yet: make one, or import a team file or charter.")}
         </p>
         {teams.length > 0 && (
           <ul className="mt-1 flex w-full flex-col gap-1.5 text-left">
@@ -25,7 +26,7 @@ export function NeedsWorkspace({ title, what }: { title: string; what: string })
                 >
                   <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-raise text-[13px] font-bold tabular">{w.bots ?? 0}</span>
                   <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{w.name}</span>
-                  <span className="shrink-0 text-[12.5px] text-soft group-hover:text-ink">Open →</span>
+                  <span className="shrink-0 text-[12.5px] text-soft group-hover:text-ink">{t("Open →")}</span>
                 </button>
               </li>
             ))}
@@ -39,7 +40,7 @@ export function NeedsWorkspace({ title, what }: { title: string; what: string })
               : "mt-1 rounded-full bg-ink px-4 py-2 text-[14px] leading-5 font-semibold text-bg hover:opacity-90"
           }
         >
-          {teams.length > 8 ? `All ${teams.length} workspaces` : teams.length ? "Manage workspaces" : "Open Workspaces"}
+          {teams.length > 8 ? t("All @n workspaces", { "@n": teams.length }) : teams.length ? t("Manage workspaces") : t("Open Workspaces")}
         </a>
       </div>
     </div>

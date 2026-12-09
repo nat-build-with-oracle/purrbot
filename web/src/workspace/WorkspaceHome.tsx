@@ -10,6 +10,7 @@ import { GithubLink, useGithub } from "../github";
 import { SiteSessionRow } from "../Home";
 import { useWorkspace, tagPrefix } from "./context";
 import { siteBtn, SITE_MAIN } from "./siteParts";
+import { t } from "../i18n";
 
 // Home of a team workspace: every bot as a card, by team.
 export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) {
@@ -27,21 +28,23 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
   const actions = useActions();
   const [q, setQ] = useState("");
   const teams = [...new Set(ws.bots.map((b) => b.team ?? ws.name))];
-  const t = q.trim().toLowerCase();
+  const needle = q.trim().toLowerCase();
   const prefix = tagPrefix(ws.id);
   const mineOf = (b: WsBot) => (sessions ?? []).filter((x) => x.tag === `${prefix}${b.id}`);
-  const match = (b: WsBot) => !t || [b.name, b.title ?? "", ...(b.aliases ?? [])].some((n) => n.toLowerCase().includes(t));
-  const list = (sessions ?? []).filter((s) => !t || titleOf(s).toLowerCase().includes(t) || (s.cwd ?? "").toLowerCase().includes(t)).sort((a, b) => b.lastModified - a.lastModified);
+  const match = (b: WsBot) => !needle || [b.name, b.title ?? "", ...(b.aliases ?? [])].some((n) => n.toLowerCase().includes(needle));
+  const list = (sessions ?? []).filter((s) => !needle || titleOf(s).toLowerCase().includes(needle) || (s.cwd ?? "").toLowerCase().includes(needle)).sort((a, b) => b.lastModified - a.lastModified);
   const rows = list.slice(0, 120).map((s, i) => <SiteSessionRow key={s.sessionId} s={s} last={i === Math.min(list.length, 120) - 1} />);
   const card = (b: WsBot) => <WsSiteBotCard key={b.id} bot={b} team={b.team ?? ws.name} sessions={mineOf(b)} onMenu={(e) => menu.open(e, actions.forBot(b))} />;
   const counts = (
     <>
-      {ws.bots.length} bots · {teams.length} {teams.length === 1 ? "team" : "teams"} · {(sessions ?? []).length} sessions started here ·{" "}
+      {t("@n bots", { "@n": ws.bots.length })} · {teams.length === 1 ? t("@n team", { "@n": teams.length }) : t("@n teams", { "@n": teams.length })} ·{" "}
+      {t("@n sessions started here", { "@n": (sessions ?? []).length })} ·{" "}
       {ws.source.type === "manual" ? (
-        "made in purrbot"
+        t("made in purrbot")
       ) : (
         <>
-          imported from {ws.source.type === "charter" ? "the team charter" : ws.source.type === "openbot" ? "an OpenBot import" : "a team file"}{" "}
+          {t("imported from")}{" "}
+          {ws.source.type === "charter" ? t("the team charter") : ws.source.type === "openbot" ? t("an OpenBot import") : t("a team file")}{" "}
           <span className="font-mono text-[0.92em]">{shortPath(ws.source.path)}</span>
           <GithubLink path={ws.source.path} className="ml-2 align-middle font-mono text-[0.92em]" />
         </>
@@ -52,20 +55,20 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
     <>
       {ws.source.type === "charter" && (
         <a href="#/team" className={siteBtn()}>
-          Team control
+          {t("Team control")}
         </a>
       )}
       {/* the orb is Classic's; here Awaken all is a quiet button beside New bot, as the Bots page has no orb */}
-      <a href="#/awaken?all=1" title={`Awaken all ${ws.bots.length} bots together`} className={siteBtn()}>
-        <span className="text-ginger">✦</span> Awaken all
+      <a href="#/awaken?all=1" title={t("Awaken all @n bots together", { "@n": ws.bots.length })} className={siteBtn()}>
+        <span className="text-ginger">✦</span> {t("Awaken all")}
       </a>
       <a href="#/newbot" className={SITE_MAIN}>
-        <Plus size={14} strokeWidth={2.1} /> New bot
+        <Plus size={14} strokeWidth={2.1} /> {t("New bot")}
       </a>
     </>
   );
   const empty = sessions && !list.length && (
-    <p className="mt-6 text-center text-[14px] text-soft">{sessions.length ? `No session matches “${q}”.` : "No session yet. Open a bot and start one with New chat."}</p>
+    <p className="mt-6 text-center text-[14px] text-soft">{sessions.length ? t("No session matches “@q”.", { "@q": q }) : t("No session yet. Open a bot and start one with New chat.")}</p>
   );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -79,7 +82,7 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
         </div>
         <label className="flex h-11 shrink-0 items-center gap-2.5 rounded-xl border border-line bg-field px-3.5">
           <Search size={16} className="shrink-0 text-mute" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a bot or a session" className="min-w-0 flex-1 bg-transparent text-[14.5px] leading-[18px] outline-none placeholder:text-faint" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Find a bot or a session")} className="min-w-0 flex-1 bg-transparent text-[14.5px] leading-[18px] outline-none placeholder:text-faint" />
         </label>
         {teams.map((x) => {
           const bots = ws.bots.filter((b) => (b.team ?? ws.name) === x && match(b));
@@ -87,7 +90,7 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
           return (
             <section key={x} className="flex flex-col gap-3">
               <div className="flex items-baseline gap-2.5">
-                <h3 className="text-[14px] leading-[18px] font-medium">{teams.length === 1 ? "Bots" : x}</h3>
+                <h3 className="text-[14px] leading-[18px] font-medium">{teams.length === 1 ? t("Bots") : x}</h3>
                 <span className="text-[13px] leading-4 text-faint tabular">{bots.length}</span>
               </div>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-3">{bots.map(card)}</div>
@@ -96,8 +99,8 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
         })}
         <section className="flex flex-col gap-1.5">
           <div className="flex items-baseline gap-2.5 pb-1">
-            <h3 className="text-[14px] leading-[18px] font-medium">All sessions</h3>
-            <span className="text-[13px] leading-4 text-faint">newest first</span>
+            <h3 className="text-[14px] leading-[18px] font-medium">{t("All sessions")}</h3>
+            <span className="text-[13px] leading-4 text-faint">{t("newest first")}</span>
           </div>
           <div>{rows}</div>
           {empty}
@@ -112,13 +115,13 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
 function WsSiteBotCard({ bot, team, sessions, onMenu }: { bot: WsBot; team: string; sessions: SessionInfo[]; onMenu: (e: React.MouseEvent) => void }) {
   const gh = useGithub(bot.cwd);
   const last = sessions.reduce((m, s) => Math.max(m, s.lastModified), 0);
-  const state = bot.chief ? `Lead · ${team}` : last ? `last ${ago(last)}` : "no sessions yet";
+  const state = bot.chief ? `${t("Lead")} · ${team}` : last ? t("last @ago", { "@ago": ago(last) }) : t("no sessions yet");
   const where = gh ? <GithubLink path={bot.cwd} inCard className="max-w-full align-top" /> : shortPath(bot.cwd);
-  const stats = [`${sessions.length} session${sessions.length === 1 ? "" : "s"}`, bot.model, bot.machine].filter(Boolean).join(" · ");
+  const stats = [sessions.length === 1 ? t("@n session", { "@n": 1 }) : t("@n sessions", { "@n": sessions.length }), bot.model, bot.machine].filter(Boolean).join(" · ");
   const common = {
     href: `#/wbot/${bot.id}`,
     onContextMenu: onMenu,
-    title: [bot.title, bot.cwd, bot.model, bot.token ? `token ${bot.token}` : null].filter(Boolean).join("\n"),
+    title: [bot.title, bot.cwd, bot.model, bot.token ? t("token @token", { "@token": bot.token }) : null].filter(Boolean).join("\n"),
   };
   return (
     <a {...common} className="group flex min-w-0 flex-col gap-3.5 rounded-[14px] border border-line bg-card p-4 hover:bg-raise/50">

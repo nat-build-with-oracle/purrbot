@@ -6,8 +6,9 @@ import { copyText } from "../util";
 import { go } from "../lib";
 import { LOOK } from "../look";
 import { backend, hosted } from "../host";
-import { type Agent, type Space, type Sess, type MapData, cmdOf, toneOf, RANK, type Live } from "./model";
+import { type Agent, type Space, type Sess, type MapData, cmdOf, toneOf, RANK, count, type Live } from "./model";
 import { LiveCard } from "./LiveCard";
+import { t } from "../i18n";
 
 // the Live board's view of the page: herdr's answer, the page's state and handlers, the Classic tree to fold in
 export type BoardProps = {
@@ -65,9 +66,10 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
   const offShown = showStopped ? off : off.slice(0, OFF_CAP);
   const CAP = 6;
   const local = !hosted || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(backend() || location.origin).hostname);
-  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  const facts = data ? `${plural(allMachines.length, "machine")} · ${offAll.length} stopped · read ${ageS} s ago` : "reading herdr…";
-  const needs = need > 0 && <span className="text-[#b7791f] dark:text-[#f0b35a]">{need === 1 ? "1 needs you" : `${need} need you`} · </span>;
+  const facts = data
+    ? `${count(allMachines.length, "@n machine", "@n machines")} · ${t("@n stopped", { "@n": offAll.length })} · ${t("read @age s ago", { "@age": ageS })}`
+    : t("reading herdr…");
+  const needs = need > 0 && <span className="text-[#b7791f] dark:text-[#f0b35a]">{count(need, "@n needs you", "@n need you")} · </span>;
   const card = (c: Live) => {
     const key = `${c.s.via ?? c.s.name}:${c.a.pane}`;
     return (
@@ -76,7 +78,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
         c={c}
         note={note[key] ?? ""}
         onPane={() => void openIn(key, c.s.name, c.w.id, c.a.pane)}
-        onCopy={() => (void copyText(cmdOf(c.s)), say(key, "copied"))}
+        onCopy={() => (void copyText(cmdOf(c.s)), say(key, t("copied")))}
       />
     );
   };
@@ -89,32 +91,36 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
         className={`col-span-full flex h-[34px] items-center justify-center gap-2 rounded-xl border border-dashed text-[13px] leading-4 ${P ? "border-[#dcddeb] text-soft hover:border-ginger/40 dark:border-line" : "border-select text-mute hover:text-ink"}`}
       >
         {allCards ? (
-          <span className={P ? "font-bold text-[#5132bb] dark:text-ginger" : "font-medium text-ink"}>Show fewer</span>
+          <span className={P ? "font-bold text-[#5132bb] dark:text-ginger" : "font-medium text-ink"}>{t("Show fewer")}</span>
         ) : (
           <>
-            {plural(hidden, "more live card")}
-            <span className={P ? "font-bold text-[#5132bb] dark:text-ginger" : "font-medium text-ink"}>Show all</span>
+            {count(hidden, "@n more live card", "@n more live cards")}
+            <span className={P ? "font-bold text-[#5132bb] dark:text-ginger" : "font-medium text-ink"}>{t("Show all")}</span>
           </>
         )}
       </button>
     );
   const empty = data && !shown.length && (
-    <p className={`text-[14px] leading-5 ${P ? "text-soft" : "text-mute"}`}>{cards.length ? `No agent is live on ${pick} right now.` : "No agent is running in herdr right now."}</p>
+    <p className={`text-[14px] leading-5 ${P ? "text-soft" : "text-mute"}`}>{cards.length ? t("No agent is live on @machine right now.", { "@machine": pick ?? "" }) : t("No agent is running in herdr right now.")}</p>
   );
-  const errorBox = error && <p className="rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] leading-[18px] text-danger">Could not read herdr: {error}</p>;
-  const stoppedNote = "Asleep bots, stopped herdr sessions and machines that do not answer.";
+  const errorBox = error && <p className="rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] leading-[18px] text-danger">{t("Could not read herdr: @error", { "@error": error })}</p>;
+  const stoppedNote = t("Asleep bots, stopped herdr sessions and machines that do not answer.");
   const offRow = (o: (typeof off)[number]) => {
     const isDown = o.kind === "down";
     const name =
       o.kind === "bot" ? (
-        <button type="button" title="Open this bot" onClick={() => go(`/wbot/${o.bot.id}`)} className="truncate text-left hover:underline">
+        <button type="button" title={t("Open this bot")} onClick={() => go(`/wbot/${o.bot.id}`)} className="truncate text-left hover:underline">
           {o.bot.name}
         </button>
       ) : (
         <span className="truncate">{o.kind === "down" ? o.machine : o.s.name}</span>
       );
     const meta =
-      o.kind === "bot" ? `${o.machine} · asleep, not in any herdr pane` : o.kind === "stopped" ? `${o.machine} · herdr session stopped` : `machine not answering · checked ${ageS} s ago`;
+      o.kind === "bot"
+        ? t("@machine · asleep, not in any herdr pane", { "@machine": o.machine })
+        : o.kind === "stopped"
+          ? t("@machine · herdr session stopped", { "@machine": o.machine })
+          : t("machine not answering · checked @age s ago", { "@age": ageS });
     const tip = o.kind === "down" ? [o.s.name, o.s.error, o.s.host].filter(Boolean).join(" · ") : undefined;
     return P ? (
       <div key={o.key} className="flex items-center gap-3 border-b border-select px-4 py-[9px] last:border-b-0">
@@ -125,7 +131,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
         </span>
         {isDown && (
           <button type="button" disabled={loading} onClick={() => void load(true)} className="shrink-0 rounded-[9px] border border-[#dcddeb] px-3 py-[5px] text-[12.5px] leading-4 font-semibold hover:border-ginger/40 disabled:opacity-50 dark:border-line">
-            Try again
+            {t("Try again")}
           </button>
         )}
       </div>
@@ -140,7 +146,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
         </span>
         {isDown && (
           <button type="button" disabled={loading} onClick={() => void load(true)} className="h-7 shrink-0 rounded-[7px] border border-select px-3 text-[13px] leading-4 hover:bg-raise disabled:opacity-50">
-            Try again
+            {t("Try again")}
           </button>
         )}
       </div>
@@ -148,7 +154,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
   };
   const showAllOff = off.length > OFF_CAP && (
     <button type="button" onClick={() => setShowStopped(!showStopped)} className={P ? "text-[13px] leading-4 font-bold text-[#5132bb] hover:underline dark:text-ginger" : "text-[13px] leading-4 text-soft hover:text-ink"}>
-      {showStopped ? "Show fewer" : P ? "Show all" : `Show all ${off.length}`}
+      {showStopped ? t("Show fewer") : P ? t("Show all") : t("Show all @n", { "@n": off.length })}
     </button>
   );
   // the full herdr tree, folded: copy a session's command, open a session, workspace or pane in WezTerm
@@ -156,8 +162,9 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
     <section className="flex flex-col gap-3">
       <button type="button" aria-expanded={tree} onClick={() => setTree(!tree)} className={`flex items-center gap-1.5 self-start text-[13px] leading-4 hover:text-ink ${P ? "font-bold text-soft" : "text-soft"}`}>
         <ChevronRight size={14} className={`shrink-0 transition-transform ${tree ? "rotate-90" : ""}`} />
-        herdr sessions · {live.length} running{stopped.length ? `, ${stopped.length} stopped` : ""}
-        <span className="font-normal text-faint">· copy a command, open one in WezTerm</span>
+        {t("herdr sessions")} · {t("@n running", { "@n": live.length })}
+        {stopped.length ? `, ${t("@n stopped", { "@n": stopped.length })}` : ""}
+        <span className="font-normal text-faint">· {t("copy a command, open one in WezTerm")}</span>
       </button>
       {tree && <div>{machines.map(machineBlock)}</div>}
     </section>
@@ -172,14 +179,14 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
       <div className="mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-12">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <h2 className="page-title text-[34px] leading-10">{data ? `${cards.length} live, ${working} working` : "Live board"}</h2>
+            <h2 className="page-title text-[34px] leading-10">{data ? t("@live live, @working working", { "@live": cards.length, "@working": working }) : t("Live board")}</h2>
             <p className="text-[14px] leading-[18px] text-mute tabular">
               {needs}
               {facts}
             </p>
           </div>
           {allMachines.length > 1 && (
-            <div role="tablist" aria-label="Machine" className="flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] bg-raise/60 p-[3px]">
+            <div role="tablist" aria-label={t("Machine")} className="flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] bg-raise/60 p-[3px]">
               {[null, ...allMachines].map((m) => (
                 <button
                   key={m ?? "all"}
@@ -189,15 +196,15 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
                   onClick={() => setOnly(m)}
                   className={`shrink-0 rounded-lg px-[11px] py-[5px] text-[13px] leading-4 ${pick === m ? "bg-card font-medium text-ink dark:bg-select" : "text-soft hover:text-ink"}`}
                 >
-                  {m ?? "All"}
+                  {m ?? t("All")}
                 </button>
               ))}
             </div>
           )}
           <button
             type="button"
-            title="Read herdr again"
-            aria-label="Refresh"
+            title={t("Read herdr again")}
+            aria-label={t("Refresh")}
             onClick={() => void load(true)}
             disabled={loading}
             className="grid size-[34px] shrink-0 place-items-center rounded-[9px] border border-select hover:bg-raise"
@@ -213,8 +220,8 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
               <Monitor size={15} strokeWidth={1.6} className="shrink-0 text-soft" />
               <h3 className="text-[14px] leading-[18px] font-medium">{m}</h3>
               <span className="text-[13px] leading-4 text-faint">
-                {m === data?.machine ? `${local ? "this computer" : "purrbot runs here"} · ` : ""}
-                {list.length} live
+                {m === data?.machine ? `${local ? t("this computer") : t("purrbot runs here")} · ` : ""}
+                {t("@n live", { "@n": list.length })}
               </span>
             </div>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
@@ -226,7 +233,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
         {off.length > 0 && (
           <section className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-              <h3 className="text-[14px] leading-[18px] font-medium">Stopped · {off.length}</h3>
+              <h3 className="text-[14px] leading-[18px] font-medium">{t("Stopped")} · {off.length}</h3>
               <p className="min-w-0 flex-1 text-[13px] leading-4 text-faint">{stoppedNote}</p>
               {showAllOff}
             </div>

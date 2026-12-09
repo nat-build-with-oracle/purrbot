@@ -6,6 +6,7 @@ import { shortPath } from "../util";
 import { apiUrl } from "../host";
 import { LOOK } from "../look";
 import { MANUAL } from "./shared";
+import { t } from "../i18n";
 
 // text, or (a team file that is not text, like an OpenBot import .zip) its kind, size and a download link
 export type CharterFile = { path: string; text?: string; kind?: string; size?: number; download?: string };
@@ -40,7 +41,7 @@ export function CharterFiles({ wsId, defaultOpen = false, mark }: { wsId: string
   return (
     <div className="mt-8 scroll-mt-6" ref={box}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink">
-        <FileCode size={15} /> {open ? "Hide team file (YAML)" : "Show team file (YAML)"}
+        <FileCode size={15} /> {open ? t("Hide team file (YAML)") : t("Show team file (YAML)")}
       </button>
       {open && d && (
         <div className="mt-2 overflow-hidden rounded-xl border border-line">
@@ -58,12 +59,12 @@ export function CharterFiles({ wsId, defaultOpen = false, mark }: { wsId: string
             <div className="flex flex-wrap items-center gap-3 px-4 py-4 text-[13px] text-soft">
               <FileArchive size={16} className="text-faint" />
               <span>
-                {d.files[sel].kind} file · {bytes(d.files[sel].size)}
+                {t("@kind file", { "@kind": d.files[sel].kind ?? "" })} · {bytes(d.files[sel].size)}
               </span>
               <a href={apiUrl(d.files[sel].download!)} download className="rounded-lg border border-line px-2.5 py-1 text-[12.5px] text-ink hover:bg-raise">
-                Download
+                {t("Download")}
               </a>
-              <span className="text-[12px] text-faint">Not text, so it is not shown here.</span>
+              <span className="text-[12px] text-faint">{t("Not text, so it is not shown here.")}</span>
             </div>
           ) : (
             <pre className="max-h-[420px] overflow-auto px-4 py-3 font-mono text-[12px] leading-[1.55] text-soft">{d.files[sel]?.text ?? ""}</pre>
@@ -132,19 +133,19 @@ export function CharterView({ ws, wsId, form, footer }: { ws: Workspace; wsId: s
   const content = manual ? (
     <p className="text-[12.5px] leading-[18px] text-soft">{MANUAL}</p>
   ) : !loaded ? (
-    <p className="text-[12.5px] leading-[18px] text-faint">Reading the charter…</p>
+    <p className="text-[12.5px] leading-[18px] text-faint">{t("Reading the charter…")}</p>
   ) : !f ? (
-    <p className="text-[12.5px] leading-[18px] text-faint">No team file to show.</p>
+    <p className="text-[12.5px] leading-[18px] text-faint">{t("No team file to show.")}</p>
   ) : f.download ? (
     <div className="flex flex-wrap items-center gap-3 text-[13px] text-soft">
       <FileArchive size={16} className="text-faint" />
       <span>
-        {f.kind} file · {bytes(f.size)}
+        {t("@kind file", { "@kind": f.kind ?? "" })} · {bytes(f.size)}
       </span>
       <a href={apiUrl(f.download)} download className="rounded-lg border border-line px-2.5 py-1 text-[12.5px] text-ink hover:bg-raise">
-        Download
+        {t("Download")}
       </a>
-      <span className="text-[12px] text-faint">Not text, so it is not shown here.</span>
+      <span className="text-[12px] text-faint">{t("Not text, so it is not shown here.")}</span>
     </div>
   ) : (
     <pre className="font-mono text-[12px] leading-[19px] whitespace-pre">
@@ -155,7 +156,7 @@ export function CharterView({ ws, wsId, form, footer }: { ws: Workspace; wsId: s
   return (
     <div className="overflow-hidden rounded-[14px] border border-line bg-card">
       <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
-        <p className="shrink-0 text-[14px] leading-[18px] font-medium">Team file</p>
+        <p className="shrink-0 text-[14px] leading-[18px] font-medium">{t("Team file")}</p>
         <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-[15px] text-faint" title={d ? `${d.repo} · ${d.head}` : undefined}>
           {d ? `${shortPath(d.repo)} · ${d.head}` : ""}
         </p>

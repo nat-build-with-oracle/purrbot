@@ -10,10 +10,11 @@ import { ChevronRight, Copy, ExternalLink, Monitor } from "lucide-react";
 import { showHerdr, type WsBot } from "./api";
 import { BotAvatar } from "./identity";
 import { useWorkspace } from "./workspace";
-import { copyText, shortPath, plural } from "./util";
+import { copyText, shortPath } from "./util";
 import { go } from "./lib";
-import { type Agent, type Space, type Sess, type MapData, dot, agentsOf, cmdOf } from "./herdr/model";
+import { type Agent, type Space, type Sess, type MapData, dot, agentsOf, cmdOf, count } from "./herdr/model";
 import { LiveBoard } from "./herdr/LiveBoard";
+import { t } from "./i18n";
 
 export function HerdrPage() {
   const { ws } = useWorkspace();
@@ -32,7 +33,7 @@ export function HerdrPage() {
     setLoading(true);
     try {
       const r = await fetch(`/api/herdr/map${fresh ? "?fresh=1" : ""}`);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) throw new Error(t("HTTP @status", { "@status": r.status }));
       const d = (await r.json()) as MapData;
       setData(d);
       setError(null);
@@ -46,8 +47,8 @@ export function HerdrPage() {
   }, []);
   useEffect(() => {
     void load(false);
-    const t = setInterval(() => void load(true), 15000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => void load(true), 15000);
+    return () => clearInterval(timer);
   }, [load]);
 
   const say = (k: string, v: string) => {
@@ -55,12 +56,12 @@ export function HerdrPage() {
     setTimeout(() => setNote((n) => ({ ...n, [k]: "" })), 3000);
   };
   const openIn = async (key: string, hs: string, workspace?: string, pane?: string) => {
-    say(key, "opening…");
+    say(key, t("opening…"));
     try {
       const r = await showHerdr(hs, workspace, pane);
-      say(key, r.how === "raised" ? "window raised" : r.how === "opened" ? "window opened" : "could not open WezTerm");
+      say(key, r.how === "raised" ? t("window raised") : r.how === "opened" ? t("window opened") : t("could not open WezTerm"));
     } catch {
-      say(key, "could not open WezTerm");
+      say(key, t("could not open WezTerm"));
     }
   };
 
@@ -94,12 +95,12 @@ export function HerdrPage() {
             <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
             <span className="truncate text-[14.5px] font-semibold">{s.name}</span>
             <span className="min-w-0 truncate text-[12.5px] text-soft">
-              {plural(s.workspaces.length, "workspace")} · {plural(agentsOf(s), "agent")}
+              {count(s.workspaces.length, "@n workspace", "@n workspaces")} · {count(agentsOf(s), "@n agent", "@n agents")}
               {/* the accent means working everywhere (Office, phone); amber is kept for "needs you" */}
-              {s.workspaces.some((w) => w.agents.some((a) => a.status === "working")) && <span className="text-ginger"> · working</span>}
+              {s.workspaces.some((w) => w.agents.some((a) => a.status === "working")) && <span className="text-ginger"> · {t("working")}</span>}
             </span>
           </button>
-          <button type="button" title="Copy command" className="rounded p-1 text-faint hover:bg-raise hover:text-ink" onClick={() => (void copyText(cmdOf(s)), say(key, "copied"))}>
+          <button type="button" title={t("Copy command")} className="rounded p-1 text-faint hover:bg-raise hover:text-ink" onClick={() => (void copyText(cmdOf(s)), say(key, t("copied")))}>
             <Copy size={13} />
           </button>
           {s.via ? (
@@ -113,7 +114,7 @@ export function HerdrPage() {
         </div>
         {isOpen && (
           <div className="border-t border-line px-3 py-2">
-            {s.workspaces.length === 0 && <p className="py-1 text-[13px] text-faint">no workspaces</p>}
+            {s.workspaces.length === 0 && <p className="py-1 text-[13px] text-faint">{t("no workspaces")}</p>}
             {s.workspaces.map((w) => (
               <div key={w.id} className="py-1.5">
                 <div className="flex items-center gap-2 text-[13.5px]">
@@ -121,11 +122,11 @@ export function HerdrPage() {
                   <span className="text-[12px] text-faint">
                     {w.id}
                     {w.branch ? ` · ${w.branch}` : ""}
-                    {w.focused ? " · focused" : ""}
+                    {w.focused ? ` · ${t("focused")}` : ""}
                   </span>
                   {!s.via && (
                     <button type="button" className="ml-auto text-[12px] text-soft hover:text-ink hover:underline" onClick={() => void openIn(`${key}:${w.id}`, s.name, w.id)}>
-                      {note[`${key}:${w.id}`] || "open"}
+                      {note[`${key}:${w.id}`] || t("open")}
                     </button>
                   )}
                 </div>
@@ -148,7 +149,7 @@ export function HerdrPage() {
                       </span>
                       {!s.via && (
                         <button type="button" className="ml-auto shrink-0 text-[12px] hover:text-ink hover:underline" onClick={() => void openIn(`${key}:${a.pane}`, s.name, w.id, a.pane)}>
-                          {note[`${key}:${a.pane}`] || "open"}
+                          {note[`${key}:${a.pane}`] || t("open")}
                         </button>
                       )}
                     </div>
@@ -165,7 +166,7 @@ export function HerdrPage() {
     <section key={m} className="mb-7">
       <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold tracking-wide text-faint uppercase">
         <Monitor size={14} /> {m}
-        {m === data?.machine && <span className="font-normal normal-case">(this machine)</span>}
+        {m === data?.machine && <span className="font-normal normal-case">{t("(this machine)")}</span>}
       </h3>
       <div className="space-y-2">{live.filter((s) => s.machine === m).map(sessionCard)}</div>
     </section>

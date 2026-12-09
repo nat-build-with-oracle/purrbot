@@ -5,10 +5,11 @@ import { type WsBot } from "../api";
 import { markdown } from "../util";
 import { type RoomFull } from "./types";
 import { SiteRoomView } from "./SiteRoomView";
+import { t } from "../i18n";
 
 export const Markdown = ({ text }: { text: string }) => <div className="md [overflow-wrap:anywhere]" dangerouslySetInnerHTML={{ __html: markdown(text, { breaks: true }) }} />;
 
-export const when = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+export const when = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 export function RoomView({ roomId, bots, onChange }: { roomId: string; bots: WsBot[]; onChange: () => void }) {
   const [room, setRoom] = useState<RoomFull | null>(null);
@@ -19,12 +20,12 @@ export function RoomView({ roomId, bots, onChange }: { roomId: string; bots: WsB
   const load = useCallback(async () => {
     const r = await fetch(`/api/rooms/${roomId}`);
     if (r.ok) setRoom(await r.json());
-    else setError("room not found");
+    else setError(t("room not found"));
   }, [roomId]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 2000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 2000);
+    return () => clearInterval(timer);
   }, [load]);
   useEffect(() => {
     if (room && room.messages.length !== count.current) {
@@ -33,11 +34,11 @@ export function RoomView({ roomId, bots, onChange }: { roomId: string; bots: WsB
     }
   }, [room]);
   const send = async () => {
-    const t = text.trim();
-    if (!t) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
     setText("");
-    const r = await fetch(`/api/rooms/${roomId}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t }) });
-    if (!r.ok) setError((await r.json()).error ?? `HTTP ${r.status}`);
+    const r = await fetch(`/api/rooms/${roomId}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: trimmed }) });
+    if (!r.ok) setError((await r.json()).error ?? t("HTTP @status", { "@status": r.status }));
     void load();
     onChange();
   };
