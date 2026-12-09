@@ -119,6 +119,17 @@ export const COMMANDS: Command[] = [
     examples: ["purrbot sessions --limit 5", "purrbot sessions --ws demo-team --json"],
   },
   {
+    name: "locate",
+    group: "Chat & sessions",
+    summary: "where ask would go for a name: folder, oracle, how it was found (nothing is sent)",
+    usage: ["locate <bot|folder|oracle>"],
+    flags: {},
+    notes: [
+      "Found the way ask finds it: a workspace bot, a folder, maw-cli's oracle registry (loaded in process), a herdr pane, then the ghq tree. owner/repo must match the folder's git remote and its ghq path, or it is not found. Output: name, owner/repo, folder, how; --json for scripts.",
+    ],
+    examples: ["purrbot locate people", "purrbot locate laris-co/people-oracle --json"],
+  },
+  {
     name: "peek",
     group: "Chat & sessions",
     summary: "what a session is doing, from its transcript, in local time (read only)",

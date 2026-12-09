@@ -12,7 +12,7 @@
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json, moved by
 // PURRBOT_CLI_CONFIG), else "local" (This computer).
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dataDir } from "../datadir";
@@ -176,11 +176,15 @@ function wantedSlug(ref: string): Slug | null {
   const parts = ref.split("/").filter(Boolean);
   return parts.length >= 2 ? { owner: parts.at(-2)!.toLowerCase(), repo: squash(parts.at(-1)!) } : null;
 }
-// owner/repo of a folder's origin remote (https, ssh or scp form); null when it has none
-function remoteSlug(dir: string): Slug | null {
+// owner/repo of a folder's origin remote (https, ssh or scp form), as written; null when it has none
+function remoteName(dir: string): string | null {
   const r = Bun.spawnSync(["git", "-C", dir, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore", timeout: 4000 });
-  const m = r.stdout.toString().trim().match(/[:/]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/);
-  return m ? { owner: m[1].toLowerCase(), repo: squash(m[2]) } : null;
+  const m = r.stdout.toString().trim().match(/[:/]([^/:@]+)\/([^/]+?)(?:\.git)?\/?$/);
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+function remoteSlug(dir: string): Slug | null {
+  const n = remoteName(dir);
+  return n ? { owner: n.split("/")[0].toLowerCase(), repo: squash(n.split("/")[1]) } : null;
 }
 const sameSlug = (a: Slug, b: Slug) => a.owner === b.owner && a.repo === b.repo;
 const pathSlug = (dir: string): Slug => {
@@ -263,7 +267,7 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
     if (existsSync(p)) return { cwd: p };
     die(`no such folder: ${p}`);
   }
-  const oracle = mawLocate(ref);
+  const oracle = await mawLocate(ref);
   const slug = wantedSlug(ref);
   if (oracle && slug && !isSlug(oracle.local_path, slug, { fallback: { owner: oracle.org.toLowerCase(), repo: squash(oracle.repo) } })) notThisOracle(ref, [oracle.local_path]);
   if (oracle) {
@@ -288,17 +292,58 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
 
 // maw's registry of oracles. null when maw is missing or the name is unknown; dies on an ambiguous name
 // (maw lists the full names to pick from) or when the oracle has no checkout on this machine.
-function mawLocate(ref: string): Oracle | null {
-  if (!Bun.which("maw") || /^[.~\/]/.test(ref)) return null;
-  const r = Bun.spawnSync(["maw", "locate", ref, "--json", "--no-remote"], { stdout: "pipe", stderr: "pipe", timeout: 8000 });
-  const err = (r.stderr.toString() + r.stdout.toString()).trim();
-  if (/matches \d+ oracles/.test(err)) die(err.replace(/^maw: /, ""));
-  if (r.exitCode !== 0) return null;
-  let o: Oracle;
+// The maw on PATH is maw-cli's Bun CLI (…/maw-cli/src/js/src/cli.ts): its registry reader and resolver are plain modules
+// (node:fs only), so they are loaded here and run in process, the same code `maw locate` runs, with no process per
+// lookup. A maw that is not that (a compiled host, an older maw) is run as `maw locate --json`.
+type MawOracle = { name: string; org: string; repo: string; localPath: string };
+type MawResolution = { kind: "found"; oracle: MawOracle; how: string } | { kind: "none" } | { kind: "ambiguous"; candidates: MawOracle[] };
+type MawLib = { read: () => MawOracle[]; resolve: (o: MawOracle[], target: string) => MawResolution; dir: string };
+let mawLib: MawLib | null | undefined;
+async function loadMawCli(bin = Bun.which("maw")): Promise<MawLib | null> {
+  if (mawLib !== undefined) return mawLib;
+  mawLib = null;
+  if (!bin) return null;
   try {
-    o = JSON.parse(r.stdout.toString());
+    const dir = dirname(realpathSync(bin));
+    const reg = join(dir, "mod.readOracleRegistry.ts");
+    const res = join(dir, "mod.resolveOracle.ts");
+    if (!existsSync(reg) || !existsSync(res)) return null;
+    const [a, b] = await Promise.all([import(reg), import(res)]);
+    if (typeof a.readOracleRegistry === "function" && typeof b.resolveOracle === "function") mawLib = { read: a.readOracleRegistry, resolve: b.resolveOracle, dir };
   } catch {
-    return null;
+    mawLib = null;
+  }
+  return mawLib;
+}
+async function mawLocate(ref: string): Promise<Oracle | null> {
+  if (!Bun.which("maw") || /^[.~\/]/.test(ref)) return null;
+  let o: Oracle;
+  const lib = await loadMawCli();
+  if (lib) {
+    let all: MawOracle[];
+    try {
+      all = lib.read();
+    } catch {
+      return null;
+    }
+    const r = lib.resolve(all, ref);
+    if (r.kind === "ambiguous") {
+      const shown = r.candidates.slice(0, 10);
+      const w = Math.max(...shown.map((c) => c.name.length));
+      die(`'${ref}' matches ${r.candidates.length} oracles:\n${shown.map((c) => `    ${c.name.padEnd(w)}  purrbot locate ${c.org}/${c.repo}`).join("\n")}${r.candidates.length > 10 ? `\n    … ${r.candidates.length - 10} more` : ""}`);
+    }
+    if (r.kind === "none") return null;
+    o = { name: r.oracle.name, org: r.oracle.org, repo: r.oracle.repo, local_path: r.oracle.localPath, via: `maw-cli locate, by ${r.how}` };
+  } else {
+    const r = Bun.spawnSync(["maw", "locate", ref, "--json", "--no-remote"], { stdout: "pipe", stderr: "pipe", timeout: 8000 });
+    const err = (r.stderr.toString() + r.stdout.toString()).trim();
+    if (/matches \d+ oracles/.test(err)) die(err.replace(/^maw: /, ""));
+    if (r.exitCode !== 0) return null;
+    try {
+      o = JSON.parse(r.stdout.toString());
+    } catch {
+      return null;
+    }
   }
   if (!o.local_path || !existsSync(o.local_path)) die(`oracle ${o.org}/${o.repo} has no checkout on this machine (maw says ${o.local_path || "none"})`);
   return o;
@@ -1926,6 +1971,17 @@ if (cmd === "doctor") {
   };
   await draw();
   if (flags.watch) while (true) { await Bun.sleep(5000); await draw(); }
+} else if (cmd === "locate") {
+  // locate (Nat 2026-12-10: "maw locate can use as lib to have purr locate?"): where `purrbot ask <ref>` would go, found
+  // the way ask finds it (workspace bot, folder, maw-cli's registry, herdr panes, the ghq tree, the owner/remote check).
+  // Nothing is sent.
+  const ref = pos[1];
+  if (!ref) usage("locate needs a bot, a folder or an oracle");
+  const { cwd, bot, ws, oracle } = await resolveBot(ref);
+  const how = bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? (oracle.via ?? "maw locate") : "folder";
+  const remote = remoteName(cwd);
+  if (asJson) console.log(JSON.stringify({ ref, cwd, how, oracle: oracle ? { name: oracle.name, org: oracle.org, repo: oracle.repo } : null, bot: bot ? { id: bot.id, name: bot.name, machine: (bot as { machine?: string }).machine ?? null } : null, remote }, null, 2));
+  else console.log(`${oracle ? `${oracle.name}\t${oracle.org}/${oracle.repo}` : bot ? `${bot.name}\t-` : `${cwd.split("/").at(-1)}\t-`}\t${cwd}\t${how}`);
 } else if (cmd === "peek") {
   // peek (Nat 2026-12-06: "can you peek his jsonl?" ... "make purrbot cli? check date time too"): what a session is
   // doing right now, read from its transcript, every line in LOCAL time (the jsonl stores UTC), with now and the file's

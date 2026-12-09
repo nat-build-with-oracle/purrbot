@@ -29,14 +29,38 @@ const people = repo("laris-co/people-oracle");
 const moved = repo("old-org/moved-oracle", "new-org/moved-oracle"); // path says old-org, remote says new-org
 const local = repo("solo/local-oracle", null); // no remote: judged by its path
 
-// PATH: a fake ghq, plus git and bun; no maw
+// PATH: a fake ghq, plus git and bun; no maw (a second PATH adds a fake maw-cli, below)
 const bin = join(tmp, "bin");
 mkdirSync(bin);
 writeFileSync(join(bin, "ghq"), `#!/bin/sh\nprintf '%s\\n' ${repos.map((r) => `'${r}'`).join(" ")}\n`);
 chmodSync(join(bin, "ghq"), 0o755);
 const PATH = [bin, dirname(Bun.which("git")!), dirname(process.execPath), "/usr/bin", "/bin"].join(":");
 
-async function dry(ref: string): Promise<{ code: number; out: string; err: string }> {
+// a stand-in maw-cli: maw is a link to <mawcli>/cli.ts, beside it the two modules purrbot loads in process. Its registry
+// knows "people" (laris-co) and two "pulse" oracles; cli.ts itself fails, so a result proves the modules were used.
+const mawcli = join(tmp, "maw-cli");
+const mawBin = join(tmp, "maw-bin");
+mkdirSync(mawcli);
+mkdirSync(mawBin);
+writeFileSync(join(mawcli, "cli.ts"), "#!/usr/bin/env bun\nprocess.exit(9);\n");
+chmodSync(join(mawcli, "cli.ts"), 0o755);
+const registry = [
+  { name: "people", org: "laris-co", repo: "people-oracle", localPath: people },
+  { name: "pulse", org: "laris-co", repo: "pulse-oracle", localPath: people },
+  { name: "pulse", org: "other", repo: "pulse-oracle", localPath: people },
+];
+writeFileSync(join(mawcli, "mod.readOracleRegistry.ts"), `export function readOracleRegistry() { return ${JSON.stringify(registry)}; }\n`);
+writeFileSync(
+  join(mawcli, "mod.resolveOracle.ts"),
+  `export function resolveOracle(o, t) {
+  const w = t.toLowerCase();
+  const by = (f, how) => { const m = o.filter(f); return m.length === 1 ? { kind: "found", oracle: m[0], how } : m.length > 1 ? { kind: "ambiguous", candidates: m } : null; };
+  return by((x) => x.name === w, "name") ?? by((x) => (x.org + "/" + x.repo).toLowerCase() === w, "slug") ?? { kind: "none" };
+}\n`,
+);
+Bun.spawnSync(["ln", "-s", join(mawcli, "cli.ts"), join(mawBin, "maw")]);
+
+async function dry(ref: string, cmd: "ask" | "locate" = "ask", withMaw = false): Promise<{ code: number; out: string; err: string }> {
   const server = Bun.serve({
     hostname: "localhost",
     port: 0,
@@ -49,14 +73,14 @@ async function dry(ref: string): Promise<{ code: number; out: string; err: strin
   });
   const env: Record<string, string | undefined> = {
     HOME: home,
-    PATH,
+    PATH: withMaw ? `${mawBin}:${PATH}` : PATH,
     PURRBOT_URL: server.url.origin,
     PURRBOT_DATA_DIR: join(home, "data"),
     PURRBOT_HOME: join(home, "purrbot"),
     PURRBOT_CLI_CONFIG: join(home, "cli.json"),
     NO_COLOR: "1",
   };
-  const p = Bun.spawn([process.execPath, join(root, "bin", "purrbot.ts"), "ask", ref, "hi", "--dry"], { cwd: tmp, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([process.execPath, join(root, "bin", "purrbot.ts"), ...(cmd === "ask" ? ["ask", ref, "hi", "--dry"] : ["locate", ref])], { cwd: tmp, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const kill = setTimeout(() => p.kill(), 30_000);
   const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
   clearTimeout(kill);
@@ -93,4 +117,25 @@ test("path and remote disagree: only a ref matching both is that oracle", async 
 test("a folder with no remote is judged by its path", async () => {
   expect((await dry("solo/local-oracle")).err).toContain(`-> ${local}`);
   expect((await dry("other/local-oracle")).code).not.toBe(0);
+}, 60_000);
+
+test("maw-cli's resolver runs in process: found by name and by slug, ambiguous names listed, owner still checked", async () => {
+  const name = await dry("people", "locate", true);
+  expect(name.code, name.err).toBe(0);
+  expect(name.out).toBe(`people\tlaris-co/people-oracle\t${people}\tmaw-cli locate, by name\n`);
+  expect((await dry("laris-co/people-oracle", "locate", true)).out).toContain("maw-cli locate, by slug");
+  const amb = await dry("pulse", "locate", true);
+  expect(amb.code).not.toBe(0);
+  expect(amb.err).toContain("'pulse' matches 2 oracles");
+  expect(amb.err).toContain("purrbot locate other/pulse-oracle");
+  // the registry knows laris-co/people-oracle, not this owner: not found, the near miss named
+  const other = await dry("nat-build-with-oracle/people-oracle", "locate", true);
+  expect(other.code).not.toBe(0);
+  expect(other.err).toContain("is not on this machine (laris-co/people-oracle has that name, another owner)");
+}, 60_000);
+
+test("ask and locate agree on where a name goes", async () => {
+  const a = await dry("people", "ask", true);
+  expect(a.err).toContain(`-> ${people}`);
+  expect((await dry("people", "locate", true)).out).toContain(`\t${people}\t`);
 }, 60_000);
