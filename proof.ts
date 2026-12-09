@@ -1,8 +1,14 @@
 // What a turn REALLY ran, for the Debug panel (Nat 2026-11-29: "show the proof in the Debug panel too"): the engine,
-// the child process the server started (argv only), where its API calls go, which credential NAMES it carries and the
-// model the backend answered with. Never a secret value. scripts/prove-engine.ts is the same check from outside.
+// the child process the server started (argv only), where its API calls go, which credential NAMES it carries, the
+// provider and the pass entry (its NAME) its key came from, and the model the backend answered with. Never a secret
+// value. scripts/prove-engine.ts is the same check from outside.
+import { providerById } from "./config";
 const ENGINE_NAME: Record<string, string> = { pool: "Claude Agent SDK · query() (warm pool)", oneshot: "Claude Agent SDK · query() (one-shot)", cli: "claude -p" };
 const CREDS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"];
+// A credential value this long or longer is looked for in a proof record and never written (turnProof). A shorter one
+// is a placeholder (a local gateway takes any text: "test", "dummy"), not a key, and would be found inside model names,
+// pass entry names and hosts.
+const KEY_MIN = 12;
 
 const sh = (c: string[]) => {
   try {
@@ -29,14 +35,30 @@ function childArgv(session: string, turn: string | null): string | null {
   return best;
 }
 
-export function turnProof(o: { engine: string; env: Record<string, string>; session: string; turn: string | null; model?: string; claude?: string }) {
+// The provider a turn ran as (`--auth provider:<id>`, Settings → Providers): its id and the NAME of the pass entry its
+// key was read from (the provider's keyRef). Two providers can stand on one door (zai and zai2: same host, another
+// key), so dest alone cannot tell their turns apart; these two can. null for server, folder and token credentials.
+const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,30}$/; // the shape Settings saves an id in (config.ts)
+const PASS_NAME = /^[\w./-]{1,80}$/; // the shape Settings saves a keyRef in (config.ts)
+function providerProof(auth: string | undefined, env: Record<string, string>) {
+  const id = auth?.startsWith("provider:") ? auth.slice(9) : "";
+  if (!PROVIDER_ID.test(id)) return { provider: null, keyRef: null };
+  // the entry's name is written only while the row still is the door this turn's env was built from
+  const p = providerById(id);
+  const keyRef = p && p.baseUrl === env.ANTHROPIC_BASE_URL ? p.keyRef : "";
+  return { provider: id, keyRef: PASS_NAME.test(keyRef) ? keyRef : null };
+}
+
+// auth: the credentials the turn was asked for (the server's parseAuth of its --auth), so a `provider:<id>` turn is
+// recorded as that provider
+export function turnProof(o: { engine: string; env: Record<string, string>; session: string; turn: string | null; model?: string; claude?: string; auth?: string }) {
   const base = o.env.ANTHROPIC_BASE_URL;
   let dest = "api.anthropic.com (Claude, default)";
   try {
     if (base) dest = new URL(base).host + (/z\.ai/.test(base) ? " (Z.ai)" : "");
   } catch {}
   const argv = childArgv(o.session, o.turn);
-  return {
+  const p = {
     engine: o.engine,
     engineName: ENGINE_NAME[o.engine] ?? o.engine,
     process: argv ? argv.slice(0, 220) : null,
@@ -46,10 +68,18 @@ export function turnProof(o: { engine: string; env: Record<string, string>; sess
     creds: CREDS.filter((k) => o.env[k]),
     model: o.model ?? null,
     claudeCode: o.claude ?? null,
+    ...providerProof(o.auth, o.env),
   };
+  // names only, kept whatever a config file or a child process says: a key has the same characters as a pass entry's
+  // name (Settings accepts either in keyRef), so a text field of the record that holds a credential value of this
+  // turn's env is written as null
+  const values = CREDS.map((k) => o.env[k]).filter((v): v is string => Boolean(v && v.length >= KEY_MIN));
+  for (const [k, v] of Object.entries(p)) if (typeof v === "string" && values.some((value) => v.includes(value))) (p as Record<string, unknown>)[k] = null;
+  return p;
 }
 
-// every turn's proof, kept: ~/.config/purrbot/proof-log.jsonl (one line a turn, names only, never a value)
+// every turn's proof, kept: ~/.config/purrbot/proof-log.jsonl (one line a turn: names only, never a value. provider and
+// keyRef are the provider's id and its pass entry's name)
 import { appendFileSync, existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { dataDir } from "./datadir";
