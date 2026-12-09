@@ -515,11 +515,16 @@ const oneLine = (v: unknown, n = 160) => {
   const x = (typeof v === "string" ? v : JSON.stringify(v)) ?? "";
   return x.replace(/\s+/g, " ").slice(0, n) + (x.length > n ? "…" : "");
 };
-function toolInput(input: Record<string, unknown> | undefined): string {
+function toolInput(input: Record<string, unknown> | undefined, n = 200): string {
   if (!input) return "";
   const pick = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.query ?? input.prompt ?? input.description;
-  return oneLine(pick ?? input, 200);
+  return oneLine(pick ?? input, n);
 }
+// the default (not --trace) line for a tool call: its name and a short hint of what it does (issue #74)
+const toolLine = (name: string, input: Record<string, unknown> | undefined) => {
+  const hint = toolInput(input, 80);
+  return hint && hint !== "{}" ? `· ${name}  ${hint}` : `· ${name}`;
+};
 // one readable line per server log entry (the whole entry with --debug raw)
 function debugLine(kind: string, d: Record<string, any>): string {
   if (kind === "claude.debug") return "\n    " + String(d).trim().split("\n").slice(-6).join("\n    ");
@@ -734,8 +739,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       if (print === "text" || print === "chat") process.stdout.write(e.text);
     } else if (e.type === "assistant") {
       for (const b of e.blocks) {
-        if (b.type === "tool_use" && print === "text" && !trace) note(`\n· ${b.name}\n`);
-        if (b.type === "tool_use" && print === "chat" && !trace) process.stdout.write(`${streamed && !streamed.endsWith("\n") ? "\n" : ""}${P.dim(`· ${b.name}`)}\n`), (streamed += "\n");
+        if (b.type === "tool_use" && print === "text" && !trace) note(`\n${toolLine(b.name, b.input)}\n`);
+        if (b.type === "tool_use" && print === "chat" && !trace) process.stdout.write(`${streamed && !streamed.endsWith("\n") ? "\n" : ""}${P.dim(toolLine(b.name, b.input))}\n`), (streamed += "\n");
         // a message that never streamed (an API error such as a usage limit arrives whole): keep and print it
         if (b.type === "text" && b.text) {
           whole += (whole ? "\n\n" : "") + b.text;
