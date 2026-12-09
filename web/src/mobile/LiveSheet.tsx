@@ -6,6 +6,7 @@ import { Sheet } from "./Sheet";
 import { Segmented } from "./Segmented";
 import { SessionRow } from "./SessionRow";
 import { liveRows, TONE, toneOfState } from "./tone";
+import { t } from "../i18n";
 
 type Filter = "all" | "working" | "waiting";
 
@@ -15,22 +16,22 @@ export function LiveSheet({ sessions, working, waiting, herdr, machine, onClose 
   const pool = filter === "all" ? [...live, ...recent] : live.filter((r) => r.state === (filter === "working" ? "work" : "need"));
   const n = (state: "work" | "need") => live.filter((r) => r.state === state).length;
   return (
-    <Sheet title="Live board" sub={`${live.length} live · ${machine ?? "this computer"}`} onClose={onClose}>
+    <Sheet title={t("Live board")} sub={t("@n live · @machine", { "@n": live.length, "@machine": machine ?? t("this computer") })} onClose={onClose}>
       <div className="flex flex-col gap-3.5">
         <Segmented
-          label="Show"
+          label={t("Show")}
           value={filter}
           onChange={setFilter}
           options={[
-            { id: "all", label: `All ${live.length}` },
-            { id: "working", label: `Working ${n("work")}` },
-            { id: "waiting", label: `Needs you ${n("need")}` },
+            { id: "all", label: t("All @n", { "@n": live.length }) },
+            { id: "working", label: t("Working @n", { "@n": n("work") }) },
+            { id: "waiting", label: t("Needs you @n", { "@n": n("need") }) },
           ]}
         />
         <div className="flex items-center gap-2 px-1 font-mono text-[12px] leading-4">
           <span className={`size-2 rounded-full ${TONE.idle.dot}`} />
-          <span className="font-bold text-ink">{machine ?? "this computer"}</span>
-          <span className="text-faint">this machine · {pool.length}</span>
+          <span className="font-bold text-ink">{machine ?? t("this computer")}</span>
+          <span className="text-faint">{t("this machine · @n", { "@n": pool.length })}</span>
         </div>
         <div className="flex flex-col gap-0.5">
           {pool.map(({ s, state, word }) => {
@@ -47,10 +48,10 @@ export function LiveSheet({ sessions, working, waiting, herdr, machine, onClose 
               />
             );
           })}
-          {pool.length === 0 && <p className="px-1 py-2 text-[15px] text-soft">Nothing here right now.</p>}
+          {pool.length === 0 && <p className="px-1 py-2 text-[15px] text-soft">{t("Nothing here right now.")}</p>}
         </div>
         <a href="#/herdr" onClick={onClose} className="self-center rounded-full bg-raise px-4 py-2.5 text-[14px] leading-[18px] font-semibold text-ink">
-          Open the full live board
+          {t("Open the full live board")}
         </a>
       </div>
     </Sheet>

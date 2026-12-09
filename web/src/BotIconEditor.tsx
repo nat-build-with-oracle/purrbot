@@ -6,6 +6,7 @@ import { useIdentities } from "./identity";
 import { useDismiss } from "./ui";
 import { LOOK, NEW_FRAME } from "./look";
 import { siteBtn } from "./workspace";
+import { t } from "./i18n";
 
 export function BotIconEditor({ botKey, folder }: { botKey: string; folder: string }) {
   const { ids, refresh } = useIdentities();
@@ -49,7 +50,7 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
         aria-expanded={open}
         className={NEW_FRAME ? siteBtn(open) : "flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side"}
       >
-        <ImagePlus size={15} strokeWidth={LOOK === "purple" ? 2 : NEW_FRAME ? 1.7 : 2} className={NEW_FRAME ? "" : "text-soft"} /> Icon
+        <ImagePlus size={15} strokeWidth={LOOK === "purple" ? 2 : NEW_FRAME ? 1.7 : 2} className={NEW_FRAME ? "" : "text-soft"} /> {t("Icon")}
       </button>
       {open && (
         // the Claude look puts the bot's buttons on their own row at the left, so the box opens to the right
@@ -57,28 +58,28 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
           className={`absolute z-20 mt-2 w-[300px] rounded-xl border border-line bg-bg p-4 text-[13px] shadow-[0_12px_32px_-12px_rgb(0_0_0/0.3)] ${NEW_FRAME && LOOK !== "purple" ? "left-0" : "right-0"}`}
         >
           <div className="flex items-center">
-            <p className="font-semibold">Bot icon</p>
-            <button type="button" onClick={close} aria-label="Close" className="ml-auto -mr-1.5 grid size-7 place-items-center rounded-md text-faint hover:bg-side hover:text-ink">
+            <p className="font-semibold">{t("Bot icon")}</p>
+            <button type="button" onClick={close} aria-label={t("Close")} className="ml-auto -mr-1.5 grid size-7 place-items-center rounded-md text-faint hover:bg-side hover:text-ink">
               <X size={15} />
             </button>
           </div>
           <p className="mt-0.5 text-faint">
-            {id?.iconUrl ? `Now from ${id.source === "repo" ? "the repo (.purrbot/)" : "this computer"}.` : "Now the automatic cat."}
+            {id?.iconUrl ? t("Now from @where.", { "@where": id.source === "repo" ? t("the repo (.purrbot/)") : t("this computer") }) : t("Now the automatic cat.")}
           </p>
           <fieldset className="mt-3 space-y-1.5">
-            <legend className="sr-only">Where to keep it</legend>
+            <legend className="sr-only">{t("Where to keep it")}</legend>
             <label className="flex items-start gap-2">
               <input type="radio" name="scope" checked={scope === "repo"} onChange={() => setScope("repo")} className={`mt-1 ${NEW_FRAME ? "accent-ginger" : "accent-[#e8892b]"}`} />
               <span>
-                In the repo <span className="font-mono text-[12px] text-faint">.purrbot/</span>
-                <span className="block text-[12px] text-faint">every computer sees it after a commit; an agent can set it too</span>
+                {t("In the repo")} <span className="font-mono text-[12px] text-faint">.purrbot/</span>
+                <span className="block text-[12px] text-faint">{t("every computer sees it after a commit; an agent can set it too")}</span>
               </span>
             </label>
             <label className="flex items-start gap-2">
               <input type="radio" name="scope" checked={scope === "local"} onChange={() => setScope("local")} className={`mt-1 ${NEW_FRAME ? "accent-ginger" : "accent-[#e8892b]"}`} />
               <span>
-                Only this computer
-                <span className="block text-[12px] text-faint">kept in ~/.config/purrbot, nothing to commit</span>
+                {t("Only this computer")}
+                <span className="block text-[12px] text-faint">{t("kept in ~/.config/purrbot, nothing to commit")}</span>
               </span>
             </label>
           </fieldset>
@@ -100,11 +101,11 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
               onClick={() => picker.current?.click()}
               className={`bg-ginger-fill px-4 py-1.5 text-ginger-ink hover:bg-ginger-hover disabled:opacity-50 ${NEW_FRAME && LOOK !== "purple" ? "rounded-[9px] font-medium" : "rounded-full font-semibold"}`}
             >
-              {busy ? "Saving…" : "Choose image"}
+              {busy ? t("Saving…") : t("Choose image")}
             </button>
             {id?.iconUrl && (
               <button type="button" onClick={remove} className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-soft hover:bg-side hover:text-ink">
-                <Trash2 size={13} /> Remove
+                <Trash2 size={13} /> {t("Remove")}
               </button>
             )}
           </div>

@@ -6,16 +6,24 @@ import { useEffect, useState } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, Check, Copy } from "lucide-react";
 import { copyText, shortPath } from "./util";
 import { apiUrl, backend, hosted } from "./host";
+import { t } from "./i18n";
 
 
 type Row = { what: string; path: string; files: number; bytes: number };
 type Imported = { workspaces: number; rooms: number; messages?: number; tasks: number; kept: number };
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b > 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
-const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+// the caller gives the text for one ("@n file") and for more ("@n files")
+const count = (n: number, one: string, many: string) => t(n === 1 ? one : many, { "@n": n.toLocaleString() });
 // what an import added, in one sentence
 const said = {
   full: (d: Imported) =>
-    `Added ${count(d.workspaces, "workspace")}, ${count(d.rooms, "room")}, ${count(d.messages ?? 0, "new message")} in rooms you already had, ${count(d.tasks, "task")} · ${d.kept} already here, unchanged`,
+    t("Added @workspaces, @rooms, @messages in rooms you already had, @tasks · @kept already here, unchanged", {
+      "@workspaces": count(d.workspaces, "@n workspace", "@n workspaces"),
+      "@rooms": count(d.rooms, "@n room", "@n rooms"),
+      "@messages": count(d.messages ?? 0, "@n new message", "@n new messages"),
+      "@tasks": count(d.tasks, "@n task", "@n tasks"),
+      "@kept": d.kept,
+    }),
 };
 
 export function DataPage() {
@@ -55,15 +63,15 @@ export function DataPage() {
       <div className="mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-12">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <a href="#/settings" className="w-fit text-[13px] leading-4 text-mute hover:text-ink">← Settings</a>
-            <h2 className="page-title text-[34px] leading-10">Your data</h2>
-            <p className="max-w-[640px] text-[14px] leading-5 text-mute">Everything purrbot keeps is a plain file on this machine. No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.</p>
+            <a href="#/settings" className="w-fit text-[13px] leading-4 text-mute hover:text-ink">{t("← Settings")}</a>
+            <h2 className="page-title text-[34px] leading-10">{t("Your data")}</h2>
+            <p className="max-w-[640px] text-[14px] leading-5 text-mute">{t("Everything purrbot keeps is a plain file on this machine. No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.")}</p>
           </div>
           {machine && (
             <span className="flex h-[30px] shrink-0 items-center gap-2 rounded-full bg-code px-3 text-[13px] leading-4">
               <span className="size-2 shrink-0 rounded-full bg-[#2f9e62] dark:bg-[#5fc48a]" />
               <span className="font-medium">{machine}</span>
-              <span className="text-mute">{local ? "this computer" : "on the tailnet"}</span>
+              <span className="text-mute">{local ? t("this computer") : t("on the tailnet")}</span>
             </span>
           )}
         </div>
@@ -77,24 +85,24 @@ export function DataPage() {
                 </code>
               </div>
               <span className="shrink-0 text-[13px] leading-4 text-mute tabular">
-                {count(r.files, "file")} · {size(r.bytes)}
+                {count(r.files, "@n file", "@n files")} · {size(r.bytes)}
               </span>
-              <button type="button" title="Copy path" aria-label={`Copy the path of ${r.what}`} className="shrink-0 rounded text-faint hover:text-ink" onClick={() => void copyText(r.path)}>
+              <button type="button" title={t("Copy path")} aria-label={t("Copy the path of @what", { "@what": r.what })} className="shrink-0 rounded text-faint hover:text-ink" onClick={() => void copyText(r.path)}>
                 <Copy size={15} strokeWidth={1.6} />
               </button>
             </div>
           ))}
-          {!rows && <div className="px-4 py-[13px] text-[13px] leading-4 text-faint">reading…</div>}
+          {!rows && <div className="px-4 py-[13px] text-[13px] leading-4 text-faint">{t("reading…")}</div>}
         </div>
         <div className="flex flex-col gap-3.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <a href={apiUrl("/api/data/export")} className="flex h-9 items-center gap-2 rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover">
               <ArrowDownToLine size={15} strokeWidth={2} className="shrink-0" />
-              Download workspaces, bots, rooms and tasks (JSON)
+              {t("Download workspaces, bots, rooms and tasks (JSON)")}
             </a>
             <label className="flex h-9 cursor-pointer items-center gap-2 rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise">
               <ArrowUpFromLine size={15} strokeWidth={2} className="shrink-0" />
-              Import an export
+              {t("Import an export")}
               {importFile}
             </label>
           </div>
@@ -108,7 +116,7 @@ export function DataPage() {
               <p className="rounded-[10px] border border-danger/30 bg-danger/10 px-3.5 py-[11px] text-[13px] leading-[18px] text-danger">{note.error}</p>
             ))}
           <p className="text-[12.5px] leading-[19px] text-faint">
-            API keys are never in these files. They stay in your password store. Import only adds what is missing: new rooms, new messages in a room you already have, new tasks. Nothing here is overwritten or deleted. Conversations are Claude Code's own JSONL files, readable by any tool.
+            {t("API keys are never in these files. They stay in your password store. Import only adds what is missing: new rooms, new messages in a room you already have, new tasks. Nothing here is overwritten or deleted. Conversations are Claude Code's own JSONL files, readable by any tool.")}
           </p>
         </div>
       </div>
