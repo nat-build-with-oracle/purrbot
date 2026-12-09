@@ -169,6 +169,7 @@ describe("help", () => {
     expect(j.commands.length).toBe(COMMANDS.length);
     expect(j.commands.find((c) => c.name === "sessions")?.flags).toEqual([{ flag: "--limit", kind: "number", arg: "<n>", help: "how many (default 20)" }]);
     expect(j.exitCodes[2]).toBe("usage error");
+    expect(j.exitCodes[3]).toContain("API give-up");
   });
 });
 

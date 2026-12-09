@@ -6,11 +6,13 @@
 // grouped overview, `purrbot help <command>` (or `<command> --help`) one command, `purrbot help --json` all of it.
 // The argument parser (bin/cli/args.ts) checks each flag against that list: a typo is an error, never a silent no-op
 // (`--dyr` used to run the real turn). Exit codes: 0 ok, 1 runtime error (no server, refused, not found), 2 usage
-// error (a missing argument, an unknown flag or command). Colour only on a terminal, never with NO_COLOR or --no-color.
+// error (a missing argument, an unknown flag or command), 3 a turn that gave up on an API error (a 429 that stayed
+// after its retries, a limit: the reply is Claude Code's error line, not an answer). Colour only on a terminal, never
+// with NO_COLOR or --no-color.
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json, moved by
 // PURRBOT_CLI_CONFIG), else "local" (This computer).
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dataDir } from "../datadir";
@@ -490,6 +492,9 @@ type TurnResult = {
   target: { ref: string; kind: string; name: string; cwd: string; machine: string };
   how: string; session: string; engine: string; model: string | null; auth: string | null; on: string;
   reply: string; subtype?: string; turns?: number; ms?: number; denied?: string[];
+  // from the turn's transcript, when it is on this machine (apiTrail): API calls retried inside the turn, and the last
+  // one's error ("429 1302"). A turn that gave up is ok false with subtype "error_api" and error set (exit 3)
+  retries?: number; lastError?: string | null;
   // provider / keyRef: the provider a `--auth provider:<id>` turn ran as, and the NAME of the pass entry its key came
   // from (null for server, folder and token credentials); never a key value
   ran?: { engine?: string; dest?: string; model?: string; creds?: string[]; provider?: string | null; keyRef?: string | null } | null;
@@ -554,6 +559,80 @@ async function debugTail(session: string, base: string, write: (s: string) => vo
     }
   } catch {}
 }
+
+// What the API did inside the turn that just ended, read from its transcript (read only, the last 64 MB). Claude Code
+// retries a failing request in the same turn and notes each retry (system api_error). When the retries are used up it
+// does not fail the turn: it writes its own error line as an assistant message (isApiErrorMessage: true) and ends
+// with result subtype "success", so ask printed success and exited 0 for a turn that did no work (#49). The
+// transcript shows it, as it does to the purr skill. A turn's lines are the ones after its prompt.
+type ApiTrail = { dead: boolean; retries: number; lastError: string | null };
+// "10 retries (last 429 1302)"
+const retriesLine = (n: number, lastError: string | null) => `${n} ${n === 1 ? "retry" : "retries"}${lastError ? ` (last ${lastError})` : ""}`;
+// a transcript line that may be one of the three the trail reads
+const MESSAGE_LINE = /"type":\s*"(?:user|assistant)"|"subtype":\s*"api_error"/;
+// "429 1302": the HTTP status and the provider's code of one failed request, from Claude Code's note on it or from
+// its error line ("API Error: Request rejected (429) · [1302][Rate limit reached for requests]…")
+function apiErrorLabel(status: unknown, text: unknown): string | null {
+  const m = String(text ?? "");
+  let code: string | undefined;
+  try {
+    const e = JSON.parse(m.slice(m.indexOf("{"))) as { code?: unknown; error?: { code?: unknown } };
+    code = String(e.error?.code ?? e.code ?? "") || undefined;
+  } catch {
+    code = /\[(\d{3,6})\]/.exec(m)?.[1];
+  }
+  return [String(status ?? ""), code ?? ""].filter(Boolean).join(" ") || null;
+}
+// the transcript where Claude Code wrote a turn: its folder is named after the real path, the cwd the init event
+// reports (the folder asked for may be a symlink, /tmp on macOS, which gives another name)
+const transcriptFile = (ranIn: string, session: string) => join(homedir(), ".claude", "projects", ranIn.replace(/[^a-zA-Z0-9]/g, "-"), `${session}.jsonl`);
+function apiTrail(file: string): ApiTrail | null {
+  let size: number;
+  try {
+    size = statSync(file).size;
+  } catch {
+    return null; // no transcript on this machine (a turn on a peer, another engine)
+  }
+  const from = Math.max(0, size - 64 * 1024 * 1024);
+  const buf = Buffer.alloc(size - from);
+  try {
+    const fd = openSync(file, "r");
+    try {
+      readSync(fd, buf, 0, buf.length, from);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  const lines = buf.toString("utf8").split("\n");
+  if (from > 0) lines.shift(); // the window cut this line
+  const t: ApiTrail = { dead: false, retries: 0, lastError: null };
+  let last: { isApiErrorMessage?: boolean; apiErrorStatus?: number; message?: { content?: { type?: string; text?: string }[] } } | null = null;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    if (!MESSAGE_LINE.test(l)) continue; // most lines are no message (requests, attachments): skipped unparsed
+    let o: any;
+    try {
+      o = JSON.parse(l);
+    } catch {
+      continue;
+    }
+    const c = o.message?.content;
+    if (o.type === "user") {
+      if (Array.isArray(c) && c.some((b: any) => b.type === "tool_result")) continue;
+      break; // the prompt that started this turn: what is before it belongs to earlier turns
+    }
+    if (o.type === "system" && o.subtype === "api_error") {
+      t.retries++;
+      t.lastError ??= apiErrorLabel(o.error?.status, o.error?.message);
+    } else if (o.type === "assistant" && !last) last = o;
+  }
+  t.dead = last?.isApiErrorMessage === true;
+  if (t.dead) t.lastError ??= apiErrorLabel(last?.apiErrorStatus, last?.message?.content?.find((b) => b.type === "text")?.text);
+  return t;
+}
+
 async function turn(t: Target, text: string, pick: Pick, print: "text" | "events" | "none" | "chat", signal?: AbortSignal, onEvent?: (e: Record<string, any>) => void): Promise<TurnResult> {
   const { cwd, bot, ws } = t;
   // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
@@ -603,9 +682,11 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   const nl = () => (streamed && !streamed.endsWith("\n") ? ((streamed += "\n"), "\n") : "");
   const tools = new Map<string, Step>();
   let thinkingStep: Step | null = null;
+  let ranIn: string | null = null; // the folder Claude Code says it runs in (init): its transcript is named after it
   const dbg = new AbortController();
   signal?.addEventListener("abort", () => dbg.abort());
   for await (const e of ndjson("/api/turn", body, base, signal)) {
+    if (e.type === "init" && typeof e.cwd === "string") ranIn = e.cwd;
     if (print === "events") console.log(JSON.stringify(e));
     onEvent?.(e);
     if (trace) {
@@ -683,6 +764,22 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   dbg.abort();
   r.reply = (streamed || whole).trim();
   r.streamed = Boolean(streamed);
+  // what the API did in this turn, from the transcript when it is on this machine: a turn that gave up is no success
+  const trail = r.subtype && r.session ? apiTrail(ranIn ? transcriptFile(ranIn, r.session) : r.file) : null;
+  if (trail) {
+    r.retries = trail.retries;
+    r.lastError = trail.lastError;
+    if (trail.dead) {
+      r.ok = false;
+      r.subtype = "error_api";
+      r.error = `the model API ${trail.retries ? `gave up after ${trail.retries} ${trail.retries === 1 ? "retry" : "retries"}` : "did not answer"}${trail.lastError ? ` (${trail.lastError})` : ""}: the reply is Claude Code's error line, not an answer`;
+    }
+    // --trace: the retries were not visible while they happened (the server sends no retry events): the count comes now
+    if (trace && trail.dead) tw(`${at()} ${redC(`gave up${trail.retries ? ` · ${retriesLine(trail.retries, trail.lastError)}` : trail.lastError ? ` · ${trail.lastError}` : ""}`)}\n`);
+    else if (trace && trail.retries) tw(`${at()} ${dimC(retriesLine(trail.retries, trail.lastError))}\n`);
+  }
+  const gaveUp = r.subtype === "error_api" ? `\n· ${PE.red(`${r.error} · exit 3`)}` : "";
+  if (print === "events" && gaveUp) note(`${gaveUp}\n`);
   // the facts this CLI can check itself, next to what the AI reported (a peer's folder is on its own machine)
   if (t.askWhere) {
     const checked = base === BASE ? whereOf(cwd) : { machine: bot?.machine ?? "?", folder: cwd, worktree: "?", branch: "?" };
@@ -693,6 +790,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     if (w) note(`\n· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} session=${r.session}`);
     note(
       `\n· ${r.subtype} · ${r.turns} turns · ${Math.round((r.ms ?? 0) / 1000)} s${r.denied?.length ? ` · denied: ${r.denied.join(", ")}` : ""}` +
+        (trail?.retries ? ` · ${retriesLine(trail.retries, trail.lastError)}` : "") +
+        gaveUp +
         // ran: cli | api.anthropic.com (Claude, default) | claude-opus-5-5 | ANTHROPIC_AUTH_TOKEN, and "provider zai2"
         // after the model when the turn ran as a provider
         (r.ran ? `\n· ran: ${[r.ran.engine, r.ran.dest, r.ran.model, r.ran.provider ? `provider ${r.ran.provider}` : "", r.ran.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
@@ -992,7 +1091,8 @@ if (cmd === "doctor") {
   const r = await turn(t, text, await pickSession(t), asJson ? "none" : flags.ndjson ? "events" : "text");
   // --json: one object at the end (target, how, session, engine, reply, where checked + reported, timing)
   if (asJson) console.log(JSON.stringify({ ...r, streamed: undefined, dry: Boolean(flags.dry) }, null, 2));
-  if (!r.ok && !flags.dry) process.exit(1);
+  // 3: the turn gave up on an API error (its reply is Claude Code's error line); 1: any other turn that did not succeed
+  if (!r.ok && !flags.dry) process.exit(r.subtype === "error_api" ? 3 : 1);
 } else if (cmd === "chat") {
   // a terminal chat with one bot, folder or oracle: the talk session continues (the same conversation talk uses),
   // the pool engine keeps it warm, every reply streams. /hey types a line into the agent open in herdr instead.
@@ -1042,7 +1142,12 @@ if (cmd === "doctor") {
       else console.log(r.reply || dim(r.error ?? "(no text)"));
       const w = r.where;
       if (w) console.log(dim(`checked: machine=${w.checked.machine} worktree=${w.checked.worktree} branch=${w.checked.branch}${w.reported ? ` · reported session=${w.reported.session ?? "?"}` : " · no WHERE line in the reply"}`));
-      console.log(dim(`· ${((r.ms ?? Date.now() - t0) / 1000).toFixed(1)} s · ${r.turns ?? 0} turns · ${r.session.slice(0, 8)}${r.denied?.length ? ` · denied: ${r.denied.join(", ")}` : ""}`));
+      console.log(
+        dim(
+          `· ${((r.ms ?? Date.now() - t0) / 1000).toFixed(1)} s · ${r.turns ?? 0} turns · ${r.session.slice(0, 8)}${r.denied?.length ? ` · denied: ${r.denied.join(", ")}` : ""}` +
+            `${r.retries ? ` · ${retriesLine(r.retries, r.lastError ?? null)}` : ""}${r.subtype === "error_api" && r.error ? `\n· ${r.error}` : ""}`,
+        ),
+      );
     } finally {
       if (!said && running?.signal.aborted) console.log(dim("· stopped"));
       running = null;

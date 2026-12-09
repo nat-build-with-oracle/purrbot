@@ -80,6 +80,7 @@ export const COMMANDS: Command[] = [
       "A target is a workspace bot (id or name, with --ws), a folder path (./repo, ~/x, /abs), or an oracle name `maw locate` knows (neo, laris-co/drdo-oracle). A bare name is tried as an oracle first, then as a folder here.",
       "Output: the reply on stdout; the plan, session, timing and transcript file on stderr. --json prints one object when the turn ends (ok, target, how, session, engine, model, reply, where, steps, costUsd); --ndjson prints every server event.",
       "A session open in a herdr pane never gets a second writer: use talk (types into that pane), or ask without --resume.",
+      "A turn that gave up on an API error (a 429 that stayed after its retries, a limit: Claude Code writes its own error line as the reply) is no success: exit 3, and --json has ok false, subtype error_api and error. retries and lastError (\"429 1302\") are in --json for every turn, so a slow turn that did answer (exit 0) can be told from one that gave up.",
     ],
     examples: ['purrbot ask neo "what changed today?"', 'purrbot ask ./my-repo "summarise the README" --json', 'purrbot ask neo "run the tests" --resume --trace'],
   },
