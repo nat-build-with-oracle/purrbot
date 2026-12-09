@@ -669,9 +669,10 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
         saveCfg(c);
       }
       // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
-      const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[] }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
+      const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[]; cwd?: string }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
       r.ran = pr ? { engine: pr.engine, dest: pr.dest, model: pr.model, creds: pr.creds } : null;
-      r.file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`);
+      // the folder the server really ran in: a new session asked for a subfolder starts at the repo root (session-home.ts)
+      r.file = join(homedir(), ".claude", "projects", (pr?.cwd ?? cwd).replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`);
     } else if (e.type === "error") {
       r.error = e.message;
       if (print === "text") die(e.message);

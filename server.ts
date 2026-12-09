@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { listWithoutProbes } from "./probe-sessions";
 import { fillCwd } from "./session-cwd";
+import { claudeFile, recordSession, subNote, turnHome } from "./session-home";
 import { ghqRepos, warmRepos } from "./repos";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
@@ -314,8 +315,13 @@ async function turn(
 ) {
   const prompt = (body.prompt ?? "").trim();
   if (!prompt) return json({ error: "empty prompt" }, 400);
-  const cwd = expandDir(body.cwd);
-  if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return json({ error: `no such folder: ${cwd}` }, 400);
+  const asked = expandDir(body.cwd);
+  if (!existsSync(asked) || !statSync(asked).isDirectory()) return json({ error: `no such folder: ${asked}` }, 400);
+  // a new session asked for a folder inside a repo starts at the repo's root, so its transcript sits with the repo's
+  // other sessions in ~/.claude/projects (session-home.ts); the model is told the folder it was asked for
+  const home = turnHome(asked, body.sessionId);
+  const cwd = home.cwd;
+  if (home.sub) dlog("turn.home", body.sessionId ?? null, { asked, cwd });
 
   // no credentials chosen: a charter member brings its own token (claude_token), as its herdr pane does
   if (!body.auth && body.workspace && body.bot) {
@@ -400,7 +406,7 @@ async function turn(
         "Answers to what you send come back to this session as a new turn after your turn ends; do not wait or poll. Do not use `purrbot ask` for this.",
       ].join("\n")
     : "";
-  const append = [wsBot?.soul, recall ? recallPrompt(recall.hits) : "", hubNote].filter(Boolean).join("\n\n");
+  const append = [wsBot?.soul, recall ? recallPrompt(recall.hits) : "", hubNote, subNote(home, asked)].filter(Boolean).join("\n\n");
   const abort = new AbortController();
   const started = Date.now();
   const debugOn = Boolean(body.debug);
@@ -588,6 +594,12 @@ async function turn(
           } else if (m.type === "assistant" || m.type === "user") {
             send({ type: m.type, blocks: blocks(m.message) });
           } else if (m.type === "result") {
+            // ~/.purrbot/projects/<repo>/: an omp transcript is linked there, and every engine's turn goes in its index
+            try {
+              recordSession({ engine, session: m.session_id, cwd, file: engine === "omp" ? ompSessionFile(m.session_id) : claudeFile(cwd, m.session_id), model: model ?? undefined, dest: env.ANTHROPIC_BASE_URL ? new URL(env.ANTHROPIC_BASE_URL).host : "claude" });
+            } catch (e) {
+              dlog("turn.purrbot-home.error", m.session_id, { message: (e as Error).message });
+            }
             send({
               type: "result",
               subtype: m.subtype,
