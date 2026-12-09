@@ -34,7 +34,7 @@ const file = (f: string) => (mkdirSync(dirname(f), { recursive: true }), writeFi
  * that name (its init message reports it, unless report is false). server: the folder the server ran in, as its proof log
  * names it (default: the folder the CLI asked for, a member's own folder; null: no proof for this session).
  */
-type Turn = { ran: string; report?: boolean; server?: string | null; member?: boolean };
+type Turn = { ran: string; report?: boolean; server?: string | null; member?: boolean; tools?: { name: string; input: Record<string, unknown> }[] };
 type Run = { code: number; out: string; err: string; turns: number };
 
 async function purr(args: string[], t: Turn, talkedBefore = false): Promise<Run> {
@@ -52,6 +52,7 @@ async function purr(args: string[], t: Turn, talkedBefore = false): Promise<Run>
       file(filedIn(t.ran));
       const events = [
         { type: "init", sessionId: session, model: "test-model", claudeCode: "0.0.0", ...(t.report === false ? {} : { cwd: t.ran }) },
+        ...(t.tools ?? []).map((x, i) => ({ type: "assistant", blocks: [{ type: "tool_use", id: `tu${i}`, name: x.name, input: x.input }] })),
         { type: "delta", text: "ok" },
         { type: "result", subtype: "success", sessionId: session, ms: 5, turns: 1 },
       ];
@@ -141,4 +142,21 @@ test("peek finds the session through the link", async () => {
   expect(o.session).toBe(session);
   expect(o.file).toBe(filedIn(real));
   expect(existsSync(o.file)).toBe(true);
+}, 60_000);
+
+// issue #74: the default output named each tool call and nothing else, so what the bot searched or ran was not seen
+test("default ask: each tool line carries a short hint of its input", async () => {
+  const long = "cat " + "x".repeat(200);
+  const r = await purr(["ask", real, "hi"], {
+    ran: real,
+    tools: [
+      { name: "mcp__relic5__relic_search", input: { query: "พี่ปาน ว่าง", limit: 15 } },
+      { name: "Bash", input: { command: long, description: "read" } },
+      { name: "ToolSearch", input: {} },
+    ],
+  });
+  expect(r.code, r.err).toBe(0);
+  expect(r.err).toContain("· mcp__relic5__relic_search  พี่ปาน ว่าง\n");
+  expect(r.err).toContain(`· Bash  ${long.slice(0, 80)}…\n`); // cut to 80 characters
+  expect(r.err).toContain("· ToolSearch\n"); // nothing to show: the name alone
 }, 60_000);
