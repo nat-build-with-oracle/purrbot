@@ -1,6 +1,7 @@
 // The richer transcript rows: approval cards, recalled notes, thinking and tool boxes, and the fold they open with.
 import { BookMarked, Brain, Check, ChevronRight, Lock, X } from "lucide-react";
 import { answerApproval } from "../api";
+import { t } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { type Item, toolSummary } from "../transcript";
 import { zoom } from "../Lightbox";
@@ -24,7 +25,7 @@ export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" 
         <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-soft">{summary}</span>
         {state !== "waiting" && (
           <span className={`flex shrink-0 items-center gap-1 text-[12px] ${state === "allowed" ? "text-[#3f9a5a]" : "text-danger"}`}>
-            {state === "allowed" ? <><Check size={13} /> Allowed</> : <><X size={13} /> Denied</>}
+            {state === "allowed" ? <><Check size={13} /> {t("Allowed")}</> : <><X size={13} /> {t("Denied")}</>}
           </span>
         )}
       </div>
@@ -33,13 +34,13 @@ export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" 
           <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] whitespace-pre-wrap">{JSON.stringify(item.input, null, 2)}</pre>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <button type="button" onClick={() => answer(true)} className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13px] font-semibold text-ginger-ink hover:bg-ginger-hover">
-              Allow
+              {t("Allow")}
             </button>
             <button type="button" onClick={() => answer(true, true)} className="rounded-full border border-line px-4 py-1.5 text-[13px] font-medium hover:bg-side">
-              Always allow {item.tool}
+              {t("Always allow @tool", { "@tool": item.tool })}
             </button>
             <button type="button" onClick={() => answer(false)} className="rounded-full px-4 py-1.5 text-[13px] text-danger hover:bg-side">
-              Deny
+              {t("Deny")}
             </button>
           </div>
         </>
@@ -61,7 +62,7 @@ export function Recall({ item }: { item: Extract<Item, { kind: "recall" }> }) {
         className="flex items-center gap-1.5 rounded-full border border-[color-mix(in_oklab,var(--ginger-fill)_35%,var(--line))] bg-[color-mix(in_oklab,var(--ginger-fill)_8%,var(--bg))] px-2.5 py-1 text-soft hover:text-ink"
       >
         <BookMarked size={13} className="text-ginger" />
-        {n ? `Remembered ${n} ${n === 1 ? "note" : "notes"}` : "Nothing in memory for this"}
+        {n ? (n === 1 ? t("Remembered 1 note") : t("Remembered @n notes", { "@n": n })) : t("Nothing in memory for this")}
         <span className="text-faint tabular">· {item.ms} ms</span>
         {n > 0 && <ChevronRight size={13} className={`transition-transform duration-200 ${open ? "rotate-90" : ""}`} />}
       </button>
@@ -116,7 +117,7 @@ export function Thinking({ text, live = false }: { text: string; live?: boolean;
         aria-expanded={shown}
       >
         <Brain size={14} className={`shrink-0 ${live ? "animate-pulse text-ginger" : ""}`} />
-        <span className="shrink-0">{live ? "Thinking…" : "Thinking"}</span>
+        <span className="shrink-0">{live ? t("Thinking…") : t("Thinking")}</span>
         <ChevronRight size={13} className={`shrink-0 transition-transform duration-200 ${shown ? "rotate-90" : ""}`} />
         {live && !open && tail && <span className="min-w-0 truncate text-[12.5px] text-faint italic">{tail}</span>}
       </button>
@@ -140,7 +141,7 @@ export function Tool({ item, latest = false }: { item: Extract<Item, { kind: "to
   const open = manual ?? latest;
   const peek = manual === null; // opened by the turn, not by a click: a fixed-height peek at the newest output
   const pending = item.result === undefined;
-  const peekText = pending ? toolSummary(item.name, item.input) : (item.result || "(no output)");
+  const peekText = pending ? toolSummary(item.name, item.input) : (item.result || t("(no output)"));
   const peekRef = useFollow(peekText, peek && open);
   const readPath = item.name === "Read" ? String((item.input as { file_path?: string } | undefined)?.file_path ?? "") : "";
   const readImage = readPath && /\.(png|jpe?g|gif|webp)$/i.test(readPath) && !item.isError ? { path: readPath, src: apiUrl(`/api/file?path=${encodeURIComponent(readPath)}`) } : null;
@@ -190,7 +191,7 @@ export function Tool({ item, latest = false }: { item: Extract<Item, { kind: "to
             <pre
               className={`max-h-72 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap ${item.isError ? "text-danger" : ""}`}
             >
-              {item.result || "(no output)"}
+              {item.result || t("(no output)")}
             </pre>
           )}
         </div>

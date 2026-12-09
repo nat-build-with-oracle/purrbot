@@ -5,9 +5,10 @@
 import { useEffect, useState } from "react";
 import { Loader2, Moon, Sun, Timer, TriangleAlert } from "lucide-react";
 import { type KeepView, type Sleep, getKeep, setKeepApi } from "../api";
+import { t } from "../i18n";
 import { Picker } from "../ui";
 
-const NAME: Record<Sleep, string> = { adhoc: "Ad hoc", short: "Short", longrun: "Long run" };
+const NAME: Record<Sleep, string> = { adhoc: t("Ad hoc"), short: t("Short"), longrun: t("Long run") };
 
 export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string; cwd: string | null; buttonClass?: string }) {
   const [k, setK] = useState<KeepView | null>(null);
@@ -19,10 +20,10 @@ export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string
         .then((v) => !stop && setK(v))
         .catch(() => {});
     tick();
-    const t = setInterval(tick, 4000);
+    const timer = setInterval(tick, 4000);
     return () => {
       stop = true;
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [sessionId, cwd]);
   if (!k) return null;
@@ -31,7 +32,7 @@ export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string
   const state = k.sleep === "longrun" ? (k.live ? "awake" : (k.keep?.state ?? "waking")) : null;
   const pick = (v: string) => {
     const [sleep, q] = v.split(":") as [Sleep, string | undefined];
-    setBusy(sleep === "longrun" ? "Waking…" : k.live ? "Closing its pane…" : "Saving…");
+    setBusy(sleep === "longrun" ? t("Waking…") : k.live ? t("Closing its pane…") : t("Saving…"));
     setKeepApi(sessionId, { sleep, quietMin: q ? Number(q) : undefined, cwd })
       .then(setK)
       .catch((e) => alert((e as Error).message))
@@ -48,30 +49,31 @@ export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string
   ) : (
     <Moon size={12} />
   );
+  // the label is parts joined by " · ": the mode, then for a long run its quiet hours and how it is now
   const label =
     busy ??
     (k.sleep === "longrun"
-      ? `Long run${quiet ? ` · ${quiet >= 60 ? `${quiet / 60} h` : `${quiet} min`}` : ""}${state === "awake" ? " · awake" : state === "failed" ? " · could not wake" : " · waking"}`
-      : `${NAME[k.sleep]}${k.chosen ? "" : k.team?.sleep ? " (team)" : " (default)"}`);
+      ? [NAME.longrun, quiet ? (quiet >= 60 ? t("@n h", { "@n": quiet / 60 }) : t("@n min", { "@n": quiet })) : "", state === "awake" ? t("awake") : state === "failed" ? t("could not wake") : t("waking")].filter(Boolean).join(" · ")
+      : k.chosen ? NAME[k.sleep] : k.team?.sleep ? t("@name (team)", { "@name": NAME[k.sleep] }) : t("@name (default)", { "@name": NAME[k.sleep] }));
   const title = [
     k.sleep === "longrun"
       ? k.live
-        ? `Awake in herdr ${k.live.hsession} ${k.live.pane}. purrbot wakes it again if a restart takes the pane away.`
-        : (k.keep?.note ?? "Waking in herdr")
+        ? t("Awake in herdr @session @pane. purrbot wakes it again if a restart takes the pane away.", { "@session": k.live.hsession, "@pane": k.live.pane })
+        : (k.keep?.note ?? t("Waking in herdr"))
       : k.sleep === "short"
-        ? "Wakes for each message and stays warm a few minutes after it, then sleeps."
-        : "Wakes for each message and sleeps once it has answered: nothing runs between messages.",
+        ? t("Wakes for each message and stays warm a few minutes after it, then sleeps.")
+        : t("Wakes for each message and sleeps once it has answered: nothing runs between messages."),
     k.chosen
       ? ""
       : k.team?.sleep
-        ? `Nothing chosen for this session: ${k.team.member} in team ${k.team.name} has sleep: ${k.team.sleep} in its team file.`
-        : `Nothing chosen for this session: its folder's / Settings' engine gives ${NAME[k.fallback]}.`,
+        ? t("Nothing chosen for this session: @member in team @team has sleep: @sleep in its team file.", { "@member": k.team.member, "@team": k.team.name, "@sleep": k.team.sleep })
+        : t("Nothing chosen for this session: its folder's / Settings' engine gives @sleep.", { "@sleep": NAME[k.fallback] }),
   ]
     .filter(Boolean)
     .join(" ");
   return (
     <Picker
-      ariaLabel="Sleep: how this session lives between messages"
+      ariaLabel={t("Sleep: how this session lives between messages")}
       title={title}
       icon={icon}
       label={label}
@@ -81,11 +83,11 @@ export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string
       buttonClass={buttonClass}
       chevron={false}
       options={[
-        { group: "Wakes for each message", value: "adhoc", label: "Ad hoc", note: "Asleep again once it answers. Nothing runs between messages" },
-        { group: "Wakes for each message", value: "short", label: "Short", note: "Stays warm 5 min after each answer: follow-ups start in about 2 s" },
-        { group: "Stays awake in herdr", value: "longrun", label: "Long run", note: "Until you put it to sleep. Woken again after a restart" },
-        { group: "Stays awake in herdr", value: "longrun:60", label: "Long run · 1 h", note: "Falls asleep after 1 quiet hour" },
-        { group: "Stays awake in herdr", value: "longrun:240", label: "Long run · 4 h", note: "Falls asleep after 4 quiet hours" },
+        { group: t("Wakes for each message"), value: "adhoc", label: NAME.adhoc, note: t("Asleep again once it answers. Nothing runs between messages") },
+        { group: t("Wakes for each message"), value: "short", label: NAME.short, note: t("Stays warm 5 min after each answer: follow-ups start in about 2 s") },
+        { group: t("Stays awake in herdr"), value: "longrun", label: NAME.longrun, note: t("Until you put it to sleep. Woken again after a restart") },
+        { group: t("Stays awake in herdr"), value: "longrun:60", label: t("Long run · 1 h"), note: t("Falls asleep after 1 quiet hour") },
+        { group: t("Stays awake in herdr"), value: "longrun:240", label: t("Long run · 4 h"), note: t("Falls asleep after 4 quiet hours") },
       ]}
     />
   );

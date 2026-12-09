@@ -2,6 +2,7 @@
 import { useCallback, useEffect } from "react";
 import { loadSession } from "../api";
 import { type Route, type View } from "../lib";
+import { t } from "../i18n";
 import { fromHistory, lastModel } from "../transcript";
 import { viewOf } from "./routing";
 import { type AppState } from "./useAppState";
@@ -20,7 +21,7 @@ export function useRouteHistory({ setLoading, setItems, setModel, abort, setBusy
       setItems(fromHistory(msgs));
       setModel(lastModel(msgs));
     } catch (e) {
-      setItems([{ kind: "meta", id: "err", text: `Could not load this session: ${(e as Error).message}`, tone: "error" }]);
+      setItems([{ kind: "meta", id: "err", text: t("Could not load this session: @error", { "@error": (e as Error).message }), tone: "error" }]);
     } finally {
       setLoading(false);
     }

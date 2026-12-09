@@ -10,6 +10,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Check, Moon, Sun } from "lucide-react";
 import { LOOK, LOOKS, setLook } from "../look";
+import { t } from "../i18n";
 
 export function ThemeMenu({ dark, setDark, children, label, className, align = "right", up = false }: {
   dark: boolean;
@@ -51,10 +52,10 @@ export function ThemeMenu({ dark, setDark, children, label, className, align = "
       {open && (
         <div role="menu" className={`absolute z-50 w-[248px] rounded-2xl border border-line bg-card p-2 shadow-xl ${align === "right" ? "right-0" : "left-0"} ${up ? "bottom-full mb-2" : "top-full mt-2"}`}>
           <div className="flex gap-1 rounded-[10px] bg-raise p-1">
-            {mode(false, <Sun size={14} />, "Light")}
-            {mode(true, <Moon size={14} />, "Dark")}
+            {mode(false, <Sun size={14} />, t("Light"))}
+            {mode(true, <Moon size={14} />, t("Dark"))}
           </div>
-          <p className="px-2 pt-3 pb-1.5 text-[11.5px] leading-[14px] font-semibold tracking-[0.06em] text-faint uppercase">Look</p>
+          <p className="px-2 pt-3 pb-1.5 text-[11.5px] leading-[14px] font-semibold tracking-[0.06em] text-faint uppercase">{t("Look")}</p>
           {LOOKS.map((l) => (
             <button
               key={l.id}
@@ -85,14 +86,14 @@ export const ThemeProvider = ThemeCtx.Provider;
 
 // the swatch of the look in use + "Theme" (on a phone, or with `compact`, the swatch alone, same round button)
 export function LookButton({ compact = false }: { compact?: boolean }) {
-  const t = useContext(ThemeCtx);
-  if (!t) return null;
+  const theme = useContext(ThemeCtx);
+  if (!theme) return null;
   const look = LOOKS.find((l) => l.id === LOOK) ?? LOOKS[0];
   return (
     <ThemeMenu
-      dark={t.dark}
-      setDark={t.setDark}
-      label={`Theme: ${look.name}, ${t.dark ? "dark" : "light"}. Change the look, or light and dark`}
+      dark={theme.dark}
+      setDark={theme.setDark}
+      label={t("Theme: @look, @mode. Change the look, or light and dark", { "@look": look.name, "@mode": theme.dark ? t("dark") : t("light") })}
       className={`flex h-9 shrink-0 items-center gap-2 rounded-full border border-line bg-card text-[13.5px] leading-4 font-semibold text-ink hover:bg-raise ${
         compact ? "w-9 justify-center" : "pr-3.5 pl-3 max-sm:w-9 max-sm:justify-center max-sm:px-0"
       }`}
@@ -102,7 +103,7 @@ export function LookButton({ compact = false }: { compact?: boolean }) {
           <span key={c} className="size-[9px]" style={{ background: c }} />
         ))}
       </span>
-      <span className={compact ? "sr-only" : "max-sm:sr-only"}>Theme</span>
+      <span className={compact ? "sr-only" : "max-sm:sr-only"}>{t("Theme")}</span>
     </ThemeMenu>
   );
 }

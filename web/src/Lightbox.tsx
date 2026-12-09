@@ -1,5 +1,6 @@
 // Click an image in the chat: it opens large over the page (no navigation). Click or Esc closes;
 // click the image to switch between fit-to-screen and its real size (then drag-scroll).
+import { t } from "./i18n";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -21,9 +22,9 @@ export function Lightbox() {
       <div className="flex shrink-0 items-center gap-3 px-5 py-3 text-[13px] text-white/75">
         <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{img.caption ?? ""}</span>
         <a href={img.src} target="_blank" rel="noreferrer" className="rounded-full px-3 py-1 hover:bg-white/10 hover:text-white">
-          Open in a new tab
+          {t("Open in a new tab")}
         </a>
-        <button type="button" aria-label="Close" onClick={() => setImg(null)} className="grid size-8 place-items-center rounded-full hover:bg-white/10 hover:text-white">
+        <button type="button" aria-label={t("Close")} onClick={() => setImg(null)} className="grid size-8 place-items-center rounded-full hover:bg-white/10 hover:text-white">
           <X size={18} />
         </button>
       </div>

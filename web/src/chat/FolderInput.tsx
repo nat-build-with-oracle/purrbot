@@ -3,6 +3,7 @@
 // is, and an empty box keeps the form's default. Arrow keys and Enter choose; Escape closes the list.
 import { useEffect, useId, useMemo, useState } from "react";
 import { shortPath } from "../util";
+import { t } from "../i18n";
 import { looksLikePath, searchRows } from "./folderPick";
 import { loadRepos } from "./repos";
 
@@ -43,7 +44,7 @@ export function FolderInput({ value, onChange, placeholder, className }: { value
         }}
       />
       {shown && (
-        <ul id={listId} role="listbox" aria-label="Repos" className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-line bg-card p-1 shadow-lg">
+        <ul id={listId} role="listbox" aria-label={t("Repos")} className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-line bg-card p-1 shadow-lg">
           {rows.map((r, i) => (
             <li
               key={r.folder}
