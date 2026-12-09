@@ -12,7 +12,7 @@
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json, moved by
 // PURRBOT_CLI_CONFIG), else "local" (This computer).
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dataDir } from "../datadir";
@@ -362,6 +362,41 @@ function whereOf(cwd: string, machine?: string): Where {
     worktree: !top ? "not a git repo" : top === main ? "main checkout" : top,
     branch: git("branch", "--show-current") || (top ? "detached" : "-"),
   };
+}
+
+// the last `max` bytes of a transcript, as whole JSONL lines (the first, cut line dropped): active, online
+function transcriptTail(f: string, size: number, max = 65536): string[] {
+  const n = Math.min(size, max);
+  const fd = openSync(f, "r");
+  const b = Buffer.alloc(n);
+  readSync(fd, b, 0, n, size - n);
+  closeSync(fd);
+  return b.toString("utf8").split("\n").slice(1).filter(Boolean);
+}
+// a transcript's newest event: USER prompt, -> tool call, <- result, SAY text; plus its cwd and entrypoint
+function transcriptLastEvent(lines: string[]): { kind: string; text: string; cwd?: string; who?: string } {
+  let cwd: string | undefined, who: string | undefined;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let d: any;
+    try {
+      d = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    cwd ??= d.cwd;
+    who ??= d.entrypoint;
+    const c = d.message?.content;
+    if (d.type === "user" && typeof c === "string") return { kind: "USER", text: c, cwd, who };
+    if (d.type === "user" && Array.isArray(c) && c[0]?.type === "tool_result") {
+      const r = c[0].content;
+      return { kind: "<-", text: typeof r === "string" ? r : (r ?? []).map((y: any) => y.text ?? "").join(" "), cwd, who };
+    }
+    if (d.type === "assistant" && Array.isArray(c)) {
+      const x = [...c].reverse().find((y: any) => y.type === "tool_use" || (y.type === "text" && y.text.trim()));
+      if (x) return x.type === "tool_use" ? { kind: "->", text: `${x.name} ${JSON.stringify(x.input)}`, cwd, who } : { kind: "SAY", text: x.text, cwd, who };
+    }
+  }
+  return { kind: "", text: "", cwd, who };
 }
 
 // talk memory key: the machine the session lives on (a peer bot's sessions are on that peer), then the folder
@@ -1787,6 +1822,80 @@ if (cmd === "doctor") {
       })();
   const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await api<{ stopped: boolean }>("/api/turn/stop", { sessionId })) })));
   out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? P.green("stopped") : P.dim("nothing running")}`)) : none(`nothing running for ${pos[1]}`)));
+} else if (cmd === "online") {
+  // online (Nat 2026-12-10: "ตอนนี้มี session ไหนออนไลน์ใน herdr บ้าง? purrbot มันไม่เห็นรู้เลย"): every agent open in
+  // herdr, in every running herdr session, idle ones too (active shows only what wrote in the last minutes), then the
+  // writers outside herdr: purrbot turns and headless runs. One row each: where it runs, its status, how long since it
+  // last wrote, the folder, and its newest transcript line. Read only (issue #79).
+  const proj = join(homedir(), ".claude", "projects");
+  const mins = Number(flags.minutes ?? 15);
+  const t0 = Date.now();
+  type Live = { sessionId: string; pane: string; hsession?: string; status: string; cwd?: string };
+  const live = await api<Live[]>("/api/herdr");
+  const working = new Set(await api<string[]>("/api/working").catch(() => [] as string[]));
+  let dirs: string[] | undefined; // read once, only when a transcript is not where its folder says
+  const fileOf = (id: string, cwd?: string): string | null => {
+    if (cwd) {
+      const f = join(claudeDir(cwd), `${id}.jsonl`);
+      if (existsSync(f)) return f;
+    }
+    dirs ??= (() => { try { return readdirSync(proj); } catch { return []; } })();
+    for (const d of dirs) if (existsSync(join(proj, d, `${id}.jsonl`))) return join(proj, d, `${id}.jsonl`);
+    return null;
+  };
+  type Row = { how: string; hsession: string | null; pane: string | null; status: string; session: string; cwd: string; ageSeconds: number | null; last: { kind: string; text: string } };
+  const rowOf = (id: string, base: Omit<Row, "session" | "cwd" | "ageSeconds" | "last">, cwd?: string): Row => {
+    const f = fileOf(id, cwd);
+    let age: number | null = null, last = { kind: "", text: "" }, where = cwd ?? "";
+    if (f) {
+      const st = statSync(f);
+      age = Math.round((t0 - st.mtimeMs) / 1000);
+      const e = transcriptLastEvent(transcriptTail(f, st.size, 512 * 1024)); // a big tool result can fill the last 64 KB
+      last = { kind: e.kind, text: e.text.replace(/\s+/g, " ").slice(0, 300) };
+      where ||= e.cwd ?? "";
+    }
+    return { ...base, session: id, cwd: where, ageSeconds: age, last };
+  };
+  let rows: Row[] = live.map((a) => rowOf(a.sessionId, { how: "herdr", hsession: a.hsession ?? null, pane: a.pane, status: working.has(a.sessionId) && a.status !== "working" ? `${a.status}+turn` : a.status }, a.cwd));
+  const inHerdr = new Set(live.map((a) => a.sessionId));
+  // outside herdr: a purrbot turn running now, and transcripts written in the last --minutes by no pane
+  for (const id of working) if (!inHerdr.has(id)) rows.push(rowOf(id, { how: "purrbot turn", hsession: null, pane: null, status: "working" }));
+  const seen = new Set(rows.map((r) => r.session));
+  const fs = await import("node:fs");
+  const cut = t0 - mins * 60_000;
+  for (const d of fs.readdirSync(proj)) {
+    let names: string[] = [];
+    try { names = fs.readdirSync(join(proj, d)); } catch { continue; }
+    for (const n of names) {
+      if (!n.endsWith(".jsonl") || seen.has(n.slice(0, -6))) continue;
+      let st;
+      try { st = statSync(join(proj, d, n)); } catch { continue; }
+      if (st.mtimeMs < cut) continue;
+      const e = transcriptLastEvent(transcriptTail(join(proj, d, n), st.size));
+      if (!e.kind) continue; // probes and sessions that only started
+      rows.push({ how: e.who === "sdk-cli" ? "headless" : "no pane", hsession: null, pane: null, status: "-", session: n.slice(0, -6), cwd: e.cwd ?? "", ageSeconds: Math.round((t0 - st.mtimeMs) / 1000), last: { kind: e.kind, text: e.text.replace(/\s+/g, " ").slice(0, 300) } });
+    }
+  }
+  if (typeof flags.session === "string") rows = rows.filter((r) => r.hsession === flags.session);
+  if (typeof flags.status === "string") rows = rows.filter((r) => r.status.startsWith(String(flags.status)));
+  const order = (r: Row) => (r.how === "herdr" ? 0 : r.how === "purrbot turn" ? 1 : 2);
+  rows.sort((a, b) => order(a) - order(b) || (a.hsession ?? "").localeCompare(b.hsession ?? "") || (a.ageSeconds ?? 1e12) - (b.ageSeconds ?? 1e12));
+  const herdrN = rows.filter((r) => r.how === "herdr");
+  const per = [...new Set(herdrN.map((r) => r.hsession))].map((h) => `${h} ${herdrN.filter((r) => r.hsession === h).length}`).join(" · ");
+  if (asJson) {
+    console.log(JSON.stringify({ ok: true, now: new Date(t0).toISOString(), minutes: mins, agents: rows }, null, 2));
+    process.exit(0);
+  }
+  const W = process.stdout.columns ?? (Number(process.env.COLUMNS) || 160);
+  const other = rows.length - herdrN.length;
+  console.log(`· ${herdrN.length} open in herdr${per ? ` (${per})` : ""} · ${other} other writer${other === 1 ? "" : "s"} in the last ${mins} min`);
+  for (const r of rows) {
+    const where = r.how === "herdr" ? `${r.hsession} ${r.pane}` : r.how;
+    const folder = r.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, "");
+    console.log("");
+    console.log(`${where.padEnd(18).slice(0, 18)} ${r.status.padEnd(10).slice(0, 10)} ${(r.ageSeconds === null ? "-" : ago(r.ageSeconds * 1000)).padStart(4)}  ${r.session.slice(0, 8)}  ${folder}`.slice(0, W));
+    if (r.last.kind) console.log(`${" ".repeat(19)}${r.last.kind.padEnd(4)} ${r.last.text}`.slice(0, W));
+  }
 } else if (cmd === "active") {
   // active (Nat 2026-12-06: "1 herdr with current active running jsonl"): every Claude Code transcript written in the
   // last few minutes, newest first: how long ago, who writes it (a herdr pane, a headless purrbot turn, or neither),
@@ -1795,29 +1904,8 @@ if (cmd === "doctor") {
   const proj = join(homedir(), ".claude", "projects");
   const mins = Number(flags.minutes ?? 15);
   const loc = (ms: number) => { const d = new Date(ms); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":"); };
-  const tail = (f: string, size: number, max = 65536) => {
-    const n = Math.min(size, max), fd = fs.openSync(f, "r"), b = Buffer.alloc(n);
-    fs.readSync(fd, b, 0, n, size - n); fs.closeSync(fd);
-    return b.toString("utf8").split("\n").slice(1).filter(Boolean);
-  };
-  const lastEvent = (lines: string[]): { kind: string; text: string; cwd?: string; who?: string } => {
-    let cwd: string | undefined, who: string | undefined;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      let d: any;
-      try { d = JSON.parse(lines[i]); } catch { continue; }
-      cwd ??= d.cwd; who ??= d.entrypoint;
-      const c = d.message?.content;
-      if (d.type === "user" && typeof c === "string") return { kind: "USER", text: c, cwd, who };
-      if (d.type === "user" && Array.isArray(c) && c[0]?.type === "tool_result") {
-        const r = c[0].content; return { kind: "<-", text: typeof r === "string" ? r : (r ?? []).map((y: any) => y.text ?? "").join(" "), cwd, who };
-      }
-      if (d.type === "assistant" && Array.isArray(c)) {
-        const x = [...c].reverse().find((y: any) => y.type === "tool_use" || (y.type === "text" && y.text.trim()));
-        if (x) return x.type === "tool_use" ? { kind: "->", text: `${x.name} ${JSON.stringify(x.input)}`, cwd, who } : { kind: "SAY", text: x.text, cwd, who };
-      }
-    }
-    return { kind: "", text: "", cwd, who };
-  };
+  const tail = transcriptTail;
+  const lastEvent = transcriptLastEvent;
   const prevSeen = new Map<string, number>();
   // --tab (Nat 2026-12-06: "we should new tab and split pane in herdr! easy!"): no drawing of our own. One new herdr
   // tab, split into a grid (--cols, default 3; at most --max panes, default 6), one `purrbot peek <id> --follow` per
