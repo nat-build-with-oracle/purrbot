@@ -17,6 +17,8 @@ const tool = {
 async function ask(args: { tool_name: string; input: Record<string, unknown>; tool_use_id?: string }) {
   try {
     const r = await fetch(`${URL_}/api/approvals/ask`, {
+      // a person answers this: no 5-minute cut (Bun's default), or claude gets "deny: The operation timed out" (issue #78)
+      timeout: false,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ turn: TURN, tool: args.tool_name, input: args.input, toolUseId: args.tool_use_id }),
