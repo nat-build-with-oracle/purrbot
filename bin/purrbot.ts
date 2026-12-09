@@ -12,7 +12,7 @@
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json, moved by
 // PURRBOT_CLI_CONFIG), else "local" (This computer).
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dataDir } from "../datadir";
@@ -168,6 +168,49 @@ type Oracle = { name: string; org: string; repo: string; local_path: string; via
 // then the ghq tree, matched on the folder name without "-oracle" and without separators ("sai samorn" =
 // sai-samorn-oracle). Two or more matches -> say which, never guess.
 const squash = (x: string) => x.toLowerCase().replace(/-oracle$/, "").replace(/[^a-z0-9]/g, "");
+// A target written owner/repo names one oracle: a folder is it only when its git remote AND (for a ghq checkout) its
+// path say that owner and repo. A folder of another org with the same repo name is "not found", never used in its place:
+// "nat-build-with-oracle/people-oracle" ran in laris-co/people-oracle (issue #76). A bare name has no owner to check.
+type Slug = { owner: string; repo: string };
+function wantedSlug(ref: string): Slug | null {
+  const parts = ref.split("/").filter(Boolean);
+  return parts.length >= 2 ? { owner: parts.at(-2)!.toLowerCase(), repo: squash(parts.at(-1)!) } : null;
+}
+// owner/repo of a folder's origin remote (https, ssh or scp form), as written; null when it has none
+function remoteName(dir: string): string | null {
+  const r = Bun.spawnSync(["git", "-C", dir, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore", timeout: 4000 });
+  const m = r.stdout.toString().trim().match(/[:/]([^/:@]+)\/([^/]+?)(?:\.git)?\/?$/);
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+function remoteSlug(dir: string): Slug | null {
+  const n = remoteName(dir);
+  return n ? { owner: n.split("/")[0].toLowerCase(), repo: squash(n.split("/")[1]) } : null;
+}
+const sameSlug = (a: Slug, b: Slug) => a.owner === b.owner && a.repo === b.repo;
+const pathSlug = (dir: string): Slug => {
+  const p = dir.split("/");
+  return { owner: (p.at(-2) ?? "").toLowerCase(), repo: squash(p.at(-1) ?? "") };
+};
+// the folder is the owner/repo asked for. ghq: the path is <owner>/<repo>, so it must match too. A folder with no remote
+// is judged by its path (or by what maw says it is: fallback)
+function isSlug(dir: string, want: Slug, opts: { ghq?: boolean; fallback?: Slug } = {}): boolean {
+  const remote = remoteSlug(dir);
+  if (remote && !sameSlug(remote, want)) return false;
+  if (opts.ghq && !sameSlug(pathSlug(dir), want)) return false;
+  return Boolean(remote) || sameSlug(opts.fallback ?? pathSlug(dir), want);
+}
+// what a folder really is, for the "not found" line: its remote, else its path
+const slugText = (dir: string) => {
+  const s = remoteSlug(dir) ?? pathSlug(dir);
+  return `${s.owner}/${dir.split("/").at(-1)}`;
+};
+function notThisOracle(ref: string, near: string[]): never {
+  const names = [...new Set(near.map(slugText))];
+  die(
+    `"${ref}" is not on this machine${names.length ? ` (${names.join(", ")} ${names.length === 1 ? "has" : "have"} that name, another owner)` : ""}`,
+    `ghq get ${ref} to clone it${names.length ? `, or ask ${names[0]}` : ""}`,
+  );
+}
 // live herdr agents a name points at by what a person sees: the herdr workspace label ("homekeeper-oracle") or the
 // agent's own name. Homekeeper runs in laris-co/homelab under a workspace named homekeeper-oracle, so neither maw
 // locate (homekeeper-oracle checkout, nothing open there) nor the folder name found it (Nat 2026-12-06)
@@ -180,21 +223,31 @@ async function liveByLabel(ref: string): Promise<LiveAgent[]> {
 async function findByName(ref: string): Promise<Oracle | null> {
   const want = squash(ref.split("/").pop() ?? ref);
   if (!want) return null;
+  const slug = wantedSlug(ref);
+  const near: string[] = []; // folders with the repo name but another owner or remote
+  const keep = (dirs: string[], ghq = false) => (slug ? dirs.filter((d) => isSlug(d, slug, { ghq }) || (near.push(d), false)) : dirs);
   const asOracle = (path: string, via: string): Oracle => {
     const parts = path.split("/");
     return { name: parts.at(-1)!.replace(/-oracle$/, ""), org: parts.at(-2) ?? "", repo: parts.at(-1)!, local_path: path, via };
   };
   const live = (await api<LiveAgent[]>("/api/herdr").catch(() => [] as LiveAgent[])).filter((a) => a.cwd && squash(a.cwd.split("/").pop()!) === want);
-  const liveDirs = [...new Set(live.map((a) => a.cwd!))];
-  if (liveDirs.length === 1) return asOracle(liveDirs[0], `found open in herdr ${live[0].hsession} ${live[0].pane}`);
+  const liveDirs = keep([...new Set(live.map((a) => a.cwd!))]);
+  if (liveDirs.length === 1) {
+    const a = live.find((x) => x.cwd === liveDirs[0])!;
+    return asOracle(liveDirs[0], `found open in herdr ${a.hsession} ${a.pane}`);
+  }
   if (liveDirs.length > 1) die(`"${ref}" matches several folders open in herdr: ${liveDirs.join(", ")}: give the path`);
   const byLabel = await liveByLabel(ref);
-  const labelDirs = [...new Set(byLabel.map((a) => a.cwd!))];
-  if (labelDirs.length === 1) return asOracle(labelDirs[0], `found open in herdr ${byLabel[0].hsession} ${byLabel[0].pane} (workspace ${byLabel[0].workspace ?? byLabel[0].name})`);
+  const labelDirs = keep([...new Set(byLabel.map((a) => a.cwd!))]);
+  if (labelDirs.length === 1) {
+    const a = byLabel.find((x) => x.cwd === labelDirs[0])!;
+    return asOracle(labelDirs[0], `found open in herdr ${a.hsession} ${a.pane} (workspace ${a.workspace ?? a.name})`);
+  }
   const g = Bun.spawnSync(["ghq", "list", "-p"], { stdout: "pipe", stderr: "ignore" });
-  const dirs = g.stdout.toString().split("\n").filter((d) => d && squash(d.split("/").pop()!) === want);
+  const dirs = keep(g.stdout.toString().split("\n").filter((d) => d && squash(d.split("/").pop()!) === want), true);
   if (dirs.length === 1) return asOracle(dirs[0], "found in the ghq tree");
   if (dirs.length > 1) die(`"${ref}" matches several repos: ${dirs.join(", ")}: give the path`);
+  if (near.length) notThisOracle(ref, near);
   return null;
 }
 
@@ -214,14 +267,17 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
     if (existsSync(p)) return { cwd: p };
     die(`no such folder: ${p}`);
   }
-  const oracle = mawLocate(ref);
+  const oracle = await mawLocate(ref);
+  const slug = wantedSlug(ref);
+  if (oracle && slug && !isSlug(oracle.local_path, slug, { fallback: { owner: oracle.org.toLowerCase(), repo: squash(oracle.repo) } })) notThisOracle(ref, [oracle.local_path]);
   if (oracle) {
     // maw's checkout has nothing open, but a herdr workspace with that name runs the oracle in another folder: use it
     const all = await api<LiveAgent[]>("/api/herdr").catch(() => [] as LiveAgent[]);
     if (!all.some((a) => a.cwd === oracle.local_path)) {
       const byLabel = await liveByLabel(ref);
-      const dirs = [...new Set(byLabel.map((a) => a.cwd!))];
-      if (dirs.length === 1) return { cwd: dirs[0], oracle: { ...oracle, local_path: dirs[0], via: `maw locate, but open in herdr ${byLabel[0].hsession} ${byLabel[0].pane} (workspace ${byLabel[0].workspace ?? byLabel[0].name})` } };
+      const dirs = [...new Set(byLabel.map((a) => a.cwd!))].filter((d) => !slug || isSlug(d, slug));
+      const a = byLabel.find((x) => x.cwd === dirs[0]);
+      if (dirs.length === 1 && a) return { cwd: dirs[0], oracle: { ...oracle, local_path: dirs[0], via: `maw locate, but open in herdr ${a.hsession} ${a.pane} (workspace ${a.workspace ?? a.name})` } };
     }
     return { cwd: oracle.local_path, oracle };
   }
@@ -236,17 +292,58 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
 
 // maw's registry of oracles. null when maw is missing or the name is unknown; dies on an ambiguous name
 // (maw lists the full names to pick from) or when the oracle has no checkout on this machine.
-function mawLocate(ref: string): Oracle | null {
-  if (!Bun.which("maw") || /^[.~\/]/.test(ref)) return null;
-  const r = Bun.spawnSync(["maw", "locate", ref, "--json", "--no-remote"], { stdout: "pipe", stderr: "pipe", timeout: 8000 });
-  const err = (r.stderr.toString() + r.stdout.toString()).trim();
-  if (/matches \d+ oracles/.test(err)) die(err.replace(/^maw: /, ""));
-  if (r.exitCode !== 0) return null;
-  let o: Oracle;
+// The maw on PATH is maw-cli's Bun CLI (…/maw-cli/src/js/src/cli.ts): its registry reader and resolver are plain modules
+// (node:fs only), so they are loaded here and run in process, the same code `maw locate` runs, with no process per
+// lookup. A maw that is not that (a compiled host, an older maw) is run as `maw locate --json`.
+type MawOracle = { name: string; org: string; repo: string; localPath: string };
+type MawResolution = { kind: "found"; oracle: MawOracle; how: string } | { kind: "none" } | { kind: "ambiguous"; candidates: MawOracle[] };
+type MawLib = { read: () => MawOracle[]; resolve: (o: MawOracle[], target: string) => MawResolution; dir: string };
+let mawLib: MawLib | null | undefined;
+async function loadMawCli(bin = Bun.which("maw")): Promise<MawLib | null> {
+  if (mawLib !== undefined) return mawLib;
+  mawLib = null;
+  if (!bin) return null;
   try {
-    o = JSON.parse(r.stdout.toString());
+    const dir = dirname(realpathSync(bin));
+    const reg = join(dir, "mod.readOracleRegistry.ts");
+    const res = join(dir, "mod.resolveOracle.ts");
+    if (!existsSync(reg) || !existsSync(res)) return null;
+    const [a, b] = await Promise.all([import(reg), import(res)]);
+    if (typeof a.readOracleRegistry === "function" && typeof b.resolveOracle === "function") mawLib = { read: a.readOracleRegistry, resolve: b.resolveOracle, dir };
   } catch {
-    return null;
+    mawLib = null;
+  }
+  return mawLib;
+}
+async function mawLocate(ref: string): Promise<Oracle | null> {
+  if (!Bun.which("maw") || /^[.~\/]/.test(ref)) return null;
+  let o: Oracle;
+  const lib = await loadMawCli();
+  if (lib) {
+    let all: MawOracle[];
+    try {
+      all = lib.read();
+    } catch {
+      return null;
+    }
+    const r = lib.resolve(all, ref);
+    if (r.kind === "ambiguous") {
+      const shown = r.candidates.slice(0, 10);
+      const w = Math.max(...shown.map((c) => c.name.length));
+      die(`'${ref}' matches ${r.candidates.length} oracles:\n${shown.map((c) => `    ${c.name.padEnd(w)}  purrbot locate ${c.org}/${c.repo}`).join("\n")}${r.candidates.length > 10 ? `\n    … ${r.candidates.length - 10} more` : ""}`);
+    }
+    if (r.kind === "none") return null;
+    o = { name: r.oracle.name, org: r.oracle.org, repo: r.oracle.repo, local_path: r.oracle.localPath, via: `maw-cli locate, by ${r.how}` };
+  } else {
+    const r = Bun.spawnSync(["maw", "locate", ref, "--json", "--no-remote"], { stdout: "pipe", stderr: "pipe", timeout: 8000 });
+    const err = (r.stderr.toString() + r.stdout.toString()).trim();
+    if (/matches \d+ oracles/.test(err)) die(err.replace(/^maw: /, ""));
+    if (r.exitCode !== 0) return null;
+    try {
+      o = JSON.parse(r.stdout.toString());
+    } catch {
+      return null;
+    }
   }
   if (!o.local_path || !existsSync(o.local_path)) die(`oracle ${o.org}/${o.repo} has no checkout on this machine (maw says ${o.local_path || "none"})`);
   return o;
@@ -1874,6 +1971,17 @@ if (cmd === "doctor") {
   };
   await draw();
   if (flags.watch) while (true) { await Bun.sleep(5000); await draw(); }
+} else if (cmd === "locate") {
+  // locate (Nat 2026-12-10: "maw locate can use as lib to have purr locate?"): where `purrbot ask <ref>` would go, found
+  // the way ask finds it (workspace bot, folder, maw-cli's registry, herdr panes, the ghq tree, the owner/remote check).
+  // Nothing is sent.
+  const ref = pos[1];
+  if (!ref) usage("locate needs a bot, a folder or an oracle");
+  const { cwd, bot, ws, oracle } = await resolveBot(ref);
+  const how = bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? (oracle.via ?? "maw locate") : "folder";
+  const remote = remoteName(cwd);
+  if (asJson) console.log(JSON.stringify({ ref, cwd, how, oracle: oracle ? { name: oracle.name, org: oracle.org, repo: oracle.repo } : null, bot: bot ? { id: bot.id, name: bot.name, machine: (bot as { machine?: string }).machine ?? null } : null, remote }, null, 2));
+  else console.log(`${oracle ? `${oracle.name}\t${oracle.org}/${oracle.repo}` : bot ? `${bot.name}\t-` : `${cwd.split("/").at(-1)}\t-`}\t${cwd}\t${how}`);
 } else if (cmd === "peek") {
   // peek (Nat 2026-12-06: "can you peek his jsonl?" ... "make purrbot cli? check date time too"): what a session is
   // doing right now, read from its transcript, every line in LOCAL time (the jsonl stores UTC), with now and the file's
