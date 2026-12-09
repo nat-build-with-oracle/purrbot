@@ -145,6 +145,21 @@ export const COMMANDS: Command[] = [
     examples: ["purrbot peek neo", `purrbot peek ${ID} --since 13:05`, "purrbot peek ./my-repo --follow"],
   },
   {
+    name: "online",
+    group: "Chat & sessions",
+    summary: "every agent open in herdr (idle too), how it runs, its newest line",
+    usage: ["online [--session <herdr session>] [--status working|idle|done] [--minutes 15]"],
+    flags: {
+      session: f("value", "only this herdr session (laris-co, nexus, nsm…)", "<name>"),
+      status: f("value", "only this status: working, idle, done", "<status>"),
+      minutes: f("number", "writers outside herdr: written in the last N minutes (default 15)", "<n>"),
+    },
+    notes: [
+      "Every agent open in a running herdr session, from the server's herdr view, whether it wrote lately or not; then purrbot turns running now and headless runs written in the last --minutes. Each: where (herdr session + pane, purrbot turn, headless, no pane), status, time since its last write, folder, newest line (USER prompt, -> tool, <- result, SAY). Read only. active lists only recent writers.",
+    ],
+    examples: ["purrbot online", "purrbot online --session nexus", "purrbot online --status working --json"],
+  },
+  {
     name: "active",
     group: "Chat & sessions",
     summary: "every transcript being written now: who writes it, its newest line",
