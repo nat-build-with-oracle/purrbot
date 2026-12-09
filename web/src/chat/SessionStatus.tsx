@@ -1,9 +1,7 @@
 // The status line under the composer: what really runs this session now.
 import { useEffect, useState } from "react";
 import { ChevronUp, ShieldOff } from "lucide-react";
-import { NEW_FRAME } from "../look";
 import { DOT, TONE } from "../lib";
-import { PURPLE } from "./look";
 import { modelName, paneFacts, paneTone } from "./statusFacts";
 
 // What really runs this session now, like Claude Code's own statusline (Nat 2026-11-29: "can you show current like
@@ -25,27 +23,13 @@ export function SessionStatus({ id }: { id: string }) {
     };
   }, [id]);
   if (!st) return null;
-  // the newer looks: one quiet line under the box, as the designs have no status panel
-  if (NEW_FRAME) {
-    const line =
-      st.kind === "pane"
-        ? `herdr ${st.hsession} ${st.pane} · ${st.lines.find((l) => l.trim())?.replace(/\\~/g, "~").trim() ?? st.status}`
-        : st.engine || st.model
-          ? `${st.model ?? "?"} · ${st.engine ?? "?"} → ${st.dest ?? "?"}${st.ctx ? ` · ctx ${Math.round(st.ctx / 1000)}k` : ""}`
-          : "";
-    return line ? (
-      <p className={`mx-auto mt-2 truncate text-center font-mono text-[11px] leading-[14px] text-soft ${PURPLE ? "max-w-[820px]" : "max-w-[680px]"}`} title={st.kind === "pane" ? st.lines.join("\n") : "the last turn of this session, as purrbot ran it (Proof)"}>
-        {line}
-      </p>
-    ) : null;
-  }
   return <ClassicStatus st={st} id={id} />;
 }
 
 const WORD = { need: "needs you", work: "working", idle: "live, idle" } as const;
 const sep = <span className="shrink-0 text-line" aria-hidden>·</span>;
 
-// Classic (2026-12-07, Nat: "bring status line in"): the status line as one row of facts under the composer: the pane's
+// Every look (2026-12-07, Nat: "bring status line in"): the status line as one row of facts under the composer: the pane's
 // state, the pane, the model, how full the context is, the plan's usage, the branch, a permission mode worth seeing.
 // Before, the pane's six raw lines sat in a grey box under every session. Details opens them as they are.
 function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {

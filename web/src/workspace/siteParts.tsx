@@ -1,14 +1,13 @@
 // Shared parts of the newer looks' bot pages: header buttons, the page head, the sessions list and the block frame.
 // BotPage.tsx (a bot on This computer) builds its page from these too.
 import { useActions, useMenu } from "../ContextMenu";
-import { ChevronLeft, ChevronRight, Crown, Plus } from "lucide-react";
+import { ChevronLeft, Crown, Plus } from "lucide-react";
 import { useState } from "react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "../api";
 import { BotAvatar } from "../identity";
 import { titleOf } from "../lib";
-import { worktreeOf } from "../bots";
 import { PinButton } from "../ui";
-import { ago, shortPath } from "../util";
+import { ago } from "../util";
 import { GithubLink, useGithub } from "../github";
 import { LOOK } from "../look";
 
@@ -75,24 +74,6 @@ export function BotPageHead({ of, live = false, name, crumb, badges, line, mono,
 }) {
   const gh = useGithub(github);
   const repo = <GithubLink path={github} showMissing className={`self-start font-mono text-[12px] leading-4 ${PURPLE && gh ? "text-[#5132bb]! dark:text-ginger!" : ""}`} />;
-  if (PURPLE)
-    return (
-      <div className="flex flex-wrap items-center gap-x-[22px] gap-y-4">
-        <BotAvatar of={of} size={84} live={live} />
-        <div className="flex min-w-[240px] flex-1 flex-col gap-1.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="page-title min-w-0 truncate text-[44px] leading-12">{name}</h2>
-            {badges}
-          </div>
-          {line && <p className="truncate text-[16px] leading-[22px] font-medium text-soft" title={typeof line === "string" ? line : undefined}>{line}</p>}
-          <div className="flex flex-col items-start gap-[5px] pt-0.5">
-            <p className="max-w-full truncate font-mono text-[12px] leading-4 text-soft">{mono}</p>
-            {repo}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">{actions}</div>
-      </div>
-    );
   return (
     <>
       <a href={crumb.href} className="flex items-center gap-2 self-start text-[13.5px] leading-4 text-mute hover:text-ink">
@@ -131,22 +112,6 @@ export function BotSessions({ title, note, sessions, prefs, onPin, action }: {
   const rows = (all ? sessions : sessions.slice(0, 5)).map((s) => {
     const common = { href: `#/s/${s.sessionId}`, onContextMenu: (e: React.MouseEvent) => menu.open(e, actions.forSession(s)), title: `${titleOf(s)}\n${s.cwd ?? ""}` };
     const pin = <PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />;
-    if (PURPLE) {
-      const wt = worktreeOf(s.cwd);
-      const branch = s.gitBranch && s.gitBranch !== "HEAD" ? s.gitBranch : null;
-      return (
-        <a key={s.sessionId} {...common} className="group flex items-center gap-3.5 rounded-xl p-2 hover:bg-card">
-          <BotAvatar of={s.cwd ?? ""} size={30} />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-[15px] leading-[19px] font-medium">{titleOf(s)}</span>
-            <span className="truncate font-mono text-[11.5px] leading-4 text-soft">{wt ? `wt/${wt}` : (branch ?? shortPath(s.cwd))}</span>
-          </span>
-          {pin}
-          <span className="w-[34px] shrink-0 text-right text-[12.5px] leading-4 text-soft tabular">{agoSpaced(s.lastModified)}</span>
-          <ChevronRight size={16} className="shrink-0 text-soft" />
-        </a>
-      );
-    }
     return (
       <a key={s.sessionId} {...common} className="group flex items-center gap-3 border-t border-line px-0.5 py-[11px] hover:bg-raise/40">
         <span className="min-w-0 flex-1 truncate text-[14.5px] leading-[18px]">{titleOf(s)}</span>
@@ -155,23 +120,6 @@ export function BotSessions({ title, note, sessions, prefs, onPin, action }: {
       </a>
     );
   });
-  if (PURPLE)
-    return (
-      <section className="flex flex-col gap-1">
-        <div className="flex items-center gap-2 px-2">
-          <h3 className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold">
-            {title} <span className="font-medium text-faint tabular">{sessions.length}</span>
-          </h3>
-          {action}
-          {more && (
-            <button type="button" onClick={() => setAll(!all)} className="shrink-0 text-[13px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger">
-              {all ? "Show fewer" : "See all"}
-            </button>
-          )}
-        </div>
-        {rows}
-      </section>
-    );
   return (
     <section className="flex flex-col gap-1">
       <div className="flex items-baseline gap-2.5 pb-1.5">
@@ -191,10 +139,9 @@ export function BotSessions({ title, note, sessions, prefs, onPin, action }: {
 
 // One block of a bot page: a section of the right panel in the Claude look (a rule between them), a card in Purple
 // (grow: fill the column's height, so both columns end together)
-export function BotBlock({ title, note, icon, action, grow = false, className = "gap-3", children }: {
+export function BotBlock({ title, note, action, grow = false, className = "gap-3", children }: {
   title?: string;
   note?: React.ReactNode;
-  icon?: React.ReactNode;
   action?: React.ReactNode;
   grow?: boolean;
   className?: string;
@@ -202,21 +149,14 @@ export function BotBlock({ title, note, icon, action, grow = false, className = 
 }) {
   const head =
     title &&
-    (PURPLE ? (
-      <div className="flex items-center gap-2.5">
-        {icon}
-        <h3 className="shrink-0 text-[15px] leading-5 font-semibold">{title}</h3>
-        <span className="min-w-0 flex-1 truncate text-[12.5px] leading-4 text-soft">{note}</span>
-        {action}
-      </div>
-    ) : (
+    (
       <div className="flex items-center gap-2">
         <h3 className="shrink-0 text-[14px] leading-[18px] font-medium">{title}</h3>
         {note && <span className="min-w-0 truncate text-[12.5px] leading-4 text-faint">{note}</span>}
         <span className="flex-1" />
         {action}
       </div>
-    ));
+    );
   return (
     <section className={`flex flex-col ${className} ${PURPLE ? `rounded-2xl border border-line bg-card px-5 py-[18px] ${grow ? "flex-1" : ""}` : "border-b border-line py-[18px] first:pt-0 last:border-b-0"}`}>
       {head}

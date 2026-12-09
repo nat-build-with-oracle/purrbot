@@ -6,13 +6,12 @@
 // The newer looks make it the Live board of their Paper designs: a card for every agent alive in a herdr pane, the ones
 // that are not (asleep bots, stopped sessions, machines that do not answer) under it, the full herdr tree folded at the end.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, Copy, ExternalLink, Monitor, RefreshCw } from "lucide-react";
+import { ChevronRight, Copy, ExternalLink, Monitor } from "lucide-react";
 import { showHerdr, type WsBot } from "./api";
 import { BotAvatar } from "./identity";
 import { useWorkspace } from "./workspace";
 import { copyText, shortPath, plural } from "./util";
 import { go } from "./lib";
-import { NEW_FRAME } from "./look";
 import { type Agent, type Space, type Sess, type MapData, dot, agentsOf, cmdOf } from "./herdr/model";
 import { LiveBoard } from "./herdr/LiveBoard";
 
@@ -172,92 +171,6 @@ export function HerdrPage() {
     </section>
   );
 
-  if (!NEW_FRAME)
-    return (
-      <div className="mx-auto w-full max-w-[1100px] flex-1 overflow-y-auto px-6 py-6">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="min-w-0 flex-1">
-            {/* the page's own name, as the menu calls it; herdr is what it reads */}
-            <h2 className="text-[18px] font-semibold">Live board</h2>
-            <p className="text-[13px] text-soft">
-              {data ? `herdr sessions on your machines · ${live.length} running · ${stopped.length} stopped · ${plural([...new Set(sessions.map((s) => s.machine))].length, "machine")} · read ${Math.max(0, Math.round((Date.now() - data.cachedAt) / 1000))} s ago` : "reading herdr…"}
-            </p>
-          </div>
-          <button type="button" onClick={() => void load(true)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-raise" disabled={loading}>
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
-          </button>
-        </div>
-        {error && <p className="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-[13px] text-red-700 dark:bg-red-950/30">Could not read herdr: {error}</p>}
-
-        {ws && where.length > 0 && (
-          <section className="mb-7">
-            <h3 className="mb-2 text-[13px] font-semibold tracking-wide text-faint uppercase">Where {ws.name}'s bots are</h3>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {where.map(({ bot, at }) => (
-                <div key={bot.id} className="flex items-center gap-3 rounded-xl border border-line px-3 py-2.5">
-                  <BotAvatar of={bot.cwd} size={30} />
-                  <div className="min-w-0 flex-1">
-                    <button type="button" className="truncate text-[14px] font-medium hover:underline" onClick={() => go(`/wbot/${bot.id}`)}>
-                      {bot.name}
-                    </button>
-                    {at.length ? (
-                      at.map(({ s, w, a }) => (
-                        <div key={`${s.via ?? s.name}:${a.pane}`} className="flex items-center gap-1.5 text-[12.5px] text-soft">
-                          <span className={`size-2 rounded-full ${dot(a.status)}`} />
-                          <span className="truncate">
-                            {s.via ? `${s.machine} · ` : ""}
-                            <b className="font-medium text-ink">{s.name}</b> · {w.label} · {a.pane} · {a.status}
-                          </span>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="text-[12.5px] text-faint">asleep: not in any herdr pane</div>
-                    )}
-                  </div>
-                  {at.find((x) => !x.s.via) && (
-                    <button
-                      type="button"
-                      title="Open this pane in WezTerm"
-                      className="flex shrink-0 items-center gap-1 rounded-lg border border-line px-2 py-1 text-[12px] hover:bg-raise"
-                      onClick={() => {
-                        const x = at.find((y) => !y.s.via)!;
-                        void openIn(`bot:${bot.id}`, x.s.name, x.w.id, x.a.pane);
-                      }}
-                    >
-                      <ExternalLink size={12} /> {note[`bot:${bot.id}`] || "open"}
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {machines.map(machineBlock)}
-
-        {(stopped.length > 0 || down.length > 0) && (
-          <section className="mb-6">
-            <button type="button" className="mb-2 flex items-center gap-1 text-[13px] font-semibold tracking-wide text-faint uppercase" onClick={() => setShowStopped(!showStopped)}>
-              <ChevronRight size={14} className={`transition-transform ${showStopped ? "rotate-90" : ""}`} /> Stopped or not answering ({stopped.length + down.length})
-            </button>
-            {showStopped && (
-              <div className="flex flex-wrap gap-1.5">
-                {stopped.map((s) => (
-                  <span key={s.name} className="rounded-full border border-line px-2.5 py-0.5 text-[12.5px] text-soft">
-                    {s.name}
-                  </span>
-                ))}
-                {down.map((s) => (
-                  <span key={s.via!} className="rounded-full border border-dashed border-line px-2.5 py-0.5 text-[12.5px] text-faint" title={s.host ?? ""}>
-                    {s.machine}:{s.name} · {s.error}
-                  </span>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-      </div>
-    );
 
   return (
     <LiveBoard

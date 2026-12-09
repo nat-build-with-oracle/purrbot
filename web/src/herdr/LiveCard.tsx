@@ -4,7 +4,6 @@ import { shortPath } from "../util";
 import { go } from "../lib";
 import { LOOK } from "../look";
 import { botKeyOf } from "../bots";
-import { Pill } from "../Home";
 import { cmdOf, toneOf, stateWord, WORD, WORD_DOT, SERIF, topicOf, type Live } from "./model";
 
 export function LiveCard({ c, note, onPane, onCopy }: { c: Live; note: string; onPane: () => void; onCopy: () => void }) {
@@ -49,40 +48,6 @@ export function LiveCard({ c, note, onPane, onCopy }: { c: Live; note: string; o
       </button>
     ) : null;
 
-  if (P)
-    return (
-      <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-line bg-card px-4 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <BotAvatar of={of} size={30} />
-          <div className="flex min-w-0 grow flex-col">
-            <p className="flex min-w-0 text-[15px] leading-[19px] font-semibold">{nameEl}</p>
-            <p className="truncate font-mono text-[11px] leading-[15px] text-soft">
-              {s.machine} · {w.label}
-            </p>
-          </div>
-          <span className="shrink-0">
-            <Pill tone={tone} label={stateWord(a.status)} />
-          </span>
-        </div>
-        <div className="flex flex-col rounded-[10px] bg-[#f8f7fd] px-2.5 py-2 font-mono text-[11.5px] leading-[17px] text-soft dark:bg-raise">
-          <p title={a.cwd} className="truncate">
-            <span className="text-hint">dir </span>
-            {shortPath(a.cwd)}
-          </p>
-          {w.branch && (
-            <p className="truncate">
-              <span className="text-hint">git </span>
-              {w.branch}
-            </p>
-          )}
-          {said && <p className="truncate font-bold text-ink">{said}</p>}
-        </div>
-        <div className="mt-auto flex items-center justify-between gap-3 text-[12px] leading-4 text-faint">
-          {pane}
-          {action}
-        </div>
-      </div>
-    );
 
   return (
     <div className={`flex min-w-0 flex-col gap-2.5 rounded-[14px] border bg-card px-4 py-3.5 ${tone === "need" ? "border-[#b7791f]/30 dark:border-[#f0b35a]/15" : "border-raise"}`}>

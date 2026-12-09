@@ -30,24 +30,20 @@ export function NewWorkspaceButton() {
   );
 }
 
-// The three kinds of import, in each look's words (the Claude look's short note, Purple's longer one); the full
+// The three kinds of import, with a short note; the full
 // description is the tooltip
 export const IMPORT_KINDS = [
   {
     type: "openbot",
     name: "OpenBot import",
-    ext: "(.zip or openbot-import.json)",
     short: "a .zip or openbot-import.json",
-    note: "agents with instructions, channels with a lead",
     full: "the file we made for OpenBot: agents with instructions, channels with a lead",
   },
-  { type: "fleet", name: "Team file", ext: "(fleet YAML)", short: "a fleet YAML file", note: "bots with soul, model and folder in one file", full: "bots with soul, model and folder in one YAML file" },
+  { type: "fleet", name: "Team file", short: "a fleet YAML file", full: "bots with soul, model and folder in one YAML file" },
   {
     type: "charter",
     name: "Team charter repo",
-    ext: "",
     short: "a folder with a team charter in it",
-    note: "each bot runs in its own folder",
     full: "a repo with teams/<team>.yaml and oracles/<name>/config.yaml; each bot runs in its real body",
   },
 ] as const;
@@ -86,128 +82,66 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
     setSure(false);
     onDone();
   };
-  const item = (k: keyof typeof what, label: string, note: string) => (
-    <label className="flex items-start gap-2">
-      <input type="checkbox" checked={what[k]} onChange={(e) => setWhat({ ...what, [k]: e.target.checked })} className="mt-1 accent-[#e8892b]" />
-      <span>
-        {label}
-        <span className="block text-[12px] text-faint">{note}</span>
-      </span>
+
+  // where each thing lives is in the tooltip
+  const box = (k: keyof typeof what, label: string, note: string, mono: boolean) => (
+    <label key={k} title={note} className="flex cursor-pointer items-center gap-2.5">
+      <input type="checkbox" checked={what[k]} onChange={(e) => setWhat({ ...what, [k]: e.target.checked })} className="peer sr-only" />
+      <Tick kind="check" on={what[k]} />
+      <span className="text-[14px] leading-[18px]">{label}</span>
     </label>
   );
-  if (NEW_FRAME) {
-    // Purple shows where each thing lives beside it; the Claude look keeps that in the tooltip
-    const box = (k: keyof typeof what, label: string, note: string, mono: boolean) => (
-      <label key={k} title={PURPLE ? undefined : note} className="flex cursor-pointer items-center gap-2.5">
-        <input type="checkbox" checked={what[k]} onChange={(e) => setWhat({ ...what, [k]: e.target.checked })} className="peer sr-only" />
-        <Tick kind="check" on={what[k]} />
-        {PURPLE ? (
-          <>
-            <span className="w-[150px] shrink-0 text-[13.5px] leading-[18px] font-semibold">{label}</span>
-            <span className={`min-w-0 truncate text-faint ${mono ? "font-mono text-[11px] leading-[15px]" : "text-[12px] leading-[15px]"}`}>{note}</span>
-          </>
-        ) : (
-          <span className="text-[14px] leading-[18px]">{label}</span>
-        )}
-      </label>
-    );
-    const boxes = [
-      box("workspaces", "Imported workspaces", "~/.config/purrbot/workspaces", true),
-      box("prefs", "Settings", PURPLE ? "pins, tokens, models, arguments, icons" : "pins, tokens, models, arguments and icons kept on this computer", false),
-      box("uploads", "Attached files", "~/.cache/purrbot/uploads", true),
-    ];
-    const buttons = sure ? (
-      <div className="flex shrink-0 items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setSure(false)}
-          className={PURPLE ? "rounded-[22px] px-3 py-[7px] text-[13px] leading-4 font-semibold text-soft hover:bg-select" : "flex h-[34px] items-center rounded-[9px] px-3 text-[14px] leading-[18px] text-mute hover:bg-raise hover:text-ink"}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={run}
-          className={
-            PURPLE
-              ? "rounded-[22px] bg-danger px-3.5 py-[7px] text-[13px] leading-4 font-bold text-ginger-ink hover:opacity-90"
-              : "flex h-[34px] items-center rounded-[9px] bg-danger px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:opacity-90"
-          }
-        >
-          Yes, reset
-        </button>
-      </div>
-    ) : (
+  const boxes = [
+    box("workspaces", "Imported workspaces", "~/.config/purrbot/workspaces", true),
+    box("prefs", "Settings", "pins, tokens, models, arguments and icons kept on this computer", false),
+    box("uploads", "Attached files", "~/.cache/purrbot/uploads", true),
+  ];
+  const buttons = sure ? (
+    <div className="flex shrink-0 items-center gap-2">
       <button
         type="button"
-        onClick={() => setSure(true)}
-        disabled={!Object.values(what).some(Boolean)}
+        onClick={() => setSure(false)}
+        className={PURPLE ? "rounded-[22px] px-3 py-[7px] text-[13px] leading-4 font-semibold text-soft hover:bg-select" : "flex h-[34px] items-center rounded-[9px] px-3 text-[14px] leading-[18px] text-mute hover:bg-raise hover:text-ink"}
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={run}
         className={
           PURPLE
-            ? "shrink-0 rounded-[22px] border border-[#dcddeb] px-3.5 py-[7px] text-[13px] leading-4 font-bold text-danger hover:bg-select disabled:opacity-50 dark:border-line"
-            : "flex h-[34px] shrink-0 items-center rounded-[9px] border border-danger/20 px-3.5 text-[14px] leading-[18px] font-medium text-danger hover:bg-danger/10 disabled:opacity-35"
+            ? "rounded-[22px] bg-danger px-3.5 py-[7px] text-[13px] leading-4 font-bold text-ginger-ink hover:opacity-90"
+            : "flex h-[34px] items-center rounded-[9px] bg-danger px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:opacity-90"
         }
       >
-        Reset…
+        Yes, reset
       </button>
-    );
-    const done = result && <p className="text-[12.5px] leading-[18px] text-soft">{result}</p>;
-    if (PURPLE)
-      return (
-        <section className="flex flex-col gap-2.5 rounded-2xl border border-line bg-card px-[18px] py-4">
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 className="text-[15px] leading-5 font-bold">Reset purrbot</h3>
-            <span className="text-[12px] leading-4 text-faint">nothing is deleted</span>
-          </div>
-          {boxes}
-          <div className="flex items-center justify-between gap-3 pt-0.5">
-            <p title="Files move to ~/.config/purrbot/backups/. Claude Code sessions, bot folders and repos are not touched." className="min-w-0 text-[12px] leading-4 text-soft">
-              Files move to a backup folder. Sessions and repos stay.
-            </p>
-            {buttons}
-          </div>
-          {done}
-        </section>
-      );
-    return (
-      <section className="flex min-w-0 flex-[1_1_346px] flex-col gap-3.5 rounded-[14px] border border-raise px-5 py-[18px]">
-        <div className="flex flex-col gap-[3px]">
-          <h3 className="text-[15px] leading-5 font-semibold">Reset purrbot</h3>
-          <p className="text-[13px] leading-[17px] text-mute">Start fresh on this machine.</p>
-        </div>
-        <div className="flex flex-col gap-[11px]">{boxes}</div>
-        <p className="text-[13px] leading-[19px] text-mute">Files move to a backups folder. Nothing is deleted. Claude Code sessions, bot folders and repos are not touched.</p>
-        {done}
-        <div className="mt-auto flex justify-end">{buttons}</div>
-      </section>
-    );
-  }
-  return (
-    <div className="mt-12">
-      <h3 className="text-[18px] font-semibold">Reset purrbot</h3>
-      <div className="mt-3 space-y-3 rounded-xl border border-line p-4 text-[14px]">
-        {item("workspaces", "Imported workspaces", "~/.config/purrbot/workspaces")}
-        {item("prefs", "Settings", "pins, tokens, models, arguments and icons kept on this computer")}
-        {item("uploads", "Attached files", "~/.cache/purrbot/uploads")}
-        <p className="text-[12.5px] text-soft">
-          Files move to ~/.config/purrbot/backups/, nothing is deleted. Claude Code sessions, bot folders and repos are not touched.
-        </p>
-        {sure ? (
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={run} className="rounded-full bg-danger px-4 py-1.5 font-semibold text-white hover:opacity-90">
-              Yes, reset
-            </button>
-            <button type="button" onClick={() => setSure(false)} className="rounded-full px-3 py-1.5 text-soft hover:bg-side">
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <button type="button" onClick={() => setSure(true)} disabled={!Object.values(what).some(Boolean)} className="rounded-full border border-line px-4 py-1.5 font-medium hover:bg-side disabled:opacity-50">
-            Reset…
-          </button>
-        )}
-        {result && <p className="text-[13px] text-soft">{result}</p>}
-      </div>
     </div>
+  ) : (
+    <button
+      type="button"
+      onClick={() => setSure(true)}
+      disabled={!Object.values(what).some(Boolean)}
+      className={
+        PURPLE
+          ? "shrink-0 rounded-[22px] border border-[#dcddeb] px-3.5 py-[7px] text-[13px] leading-4 font-bold text-danger hover:bg-select disabled:opacity-50 dark:border-line"
+          : "flex h-[34px] shrink-0 items-center rounded-[9px] border border-danger/20 px-3.5 text-[14px] leading-[18px] font-medium text-danger hover:bg-danger/10 disabled:opacity-35"
+      }
+    >
+      Reset…
+    </button>
+  );
+  const done = result && <p className="text-[12.5px] leading-[18px] text-soft">{result}</p>;
+  return (
+    <section className="flex min-w-0 flex-[1_1_346px] flex-col gap-3.5 rounded-[14px] border border-raise px-5 py-[18px]">
+      <div className="flex flex-col gap-[3px]">
+        <h3 className="text-[15px] leading-5 font-semibold">Reset purrbot</h3>
+        <p className="text-[13px] leading-[17px] text-mute">Start fresh on this machine.</p>
+      </div>
+      <div className="flex flex-col gap-[11px]">{boxes}</div>
+      <p className="text-[13px] leading-[19px] text-mute">Files move to a backups folder. Nothing is deleted. Claude Code sessions, bot folders and repos are not touched.</p>
+      {done}
+      <div className="mt-auto flex justify-end">{buttons}</div>
+    </section>
   );
 }

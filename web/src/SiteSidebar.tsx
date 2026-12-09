@@ -1,18 +1,17 @@
-// The sidebar of the newer looks (Purple, Claude look, Build with Oracle), drawn from their Paper designs (Nat 2026-12-06):
-// the brand row, the main rows, History (recent sessions) and a footer with the machine and Settings.
-// Classic (ginger, and the page purrbot serves itself) keeps Sidebar.tsx unchanged.
+// The sidebar of every look (Nat 2026-12-08: "make ux menu consistency of each theme"; the designs are the Paper ones of
+// 2026-12-06): the brand row, the main rows, History (recent sessions) and a footer with the machine and Settings.
+// Purple draws it in its own sizes; Classic, the Claude look and Build with Oracle share the other sizes, each in its own
+// colours. Classic had a sidebar of its own (Sidebar.tsx, with a Bots / Folders / Sessions tree) until then.
 // Media, Artifacts and Scheduled are in the designs as planned features; their rows come with the features.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Bug, Check, ChevronsUpDown, Download, type LucideIcon, PanelLeft, Plus, Search, Settings, Smartphone, Settings2 } from "lucide-react";
-import { NAV, type NavId, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "./nav";
+import { t } from "./i18n";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronsUpDown, Download, type LucideIcon, Plus, Search, Settings, Smartphone, Settings2 } from "lucide-react";
+import { NAV, type NavId, SEARCH, SETTINGS_ON, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "./nav";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
-import { useActions, useMenu } from "./ContextMenu";
-import { botKeyOf } from "./bots";
-import { DOT, go, titleOf } from "./lib";
+import { go } from "./lib";
 import { useWorkspace } from "./workspace";
-import { BotAvatar } from "./identity";
-import { type Note, NotificationBell } from "./Notifications";
-import { backend, backendLabel, changeMachine, hosted } from "./host";
+import { History } from "./sidebar/History";
+import { backendLabel, changeMachine, hosted, machineWhere } from "./host";
 import { BRAND, LOOK } from "./look";
 
 type Row = { Icon: LucideIcon; label: string; hint?: string; active?: boolean; onClick: () => void; add?: { label: string; active: boolean; onClick: () => void } };
@@ -32,12 +31,7 @@ export function SiteSidebar({
   working = [],
   waiting = [],
   machine,
-  notes,
-  onNotes,
-  debugOpen,
   onSearch,
-  onDebug,
-  onHide,
 }: {
   sessions: SessionInfo[] | null;
   error: string | null;
@@ -47,15 +41,8 @@ export function SiteSidebar({
   working?: string[];
   waiting?: string[];
   machine: string | null; // the server's machine name (/api/info), when it sends one
-  notes: Note[];
-  onNotes: (n: Note[]) => void;
-  debugOpen: boolean;
   onSearch: () => void;
-  onDebug: () => void;
-  onHide: () => void;
 }) {
-  const menu = useMenu();
-  const actions = useActions();
   const [page, setPage] = useState(() => segmentOfHash(location.hash));
   useEffect(() => {
     const f = () => setPage(segmentOfHash(location.hash));
@@ -77,24 +64,13 @@ export function SiteSidebar({
     };
   };
   const [newChat, ...watch] = SIDEBAR_MAIN.map(navRow);
-  const top: Row[] = [newChat, { Icon: Search, label: "Search", hint: "⌘K", onClick: onSearch }];
+  const top: Row[] = [newChat, { Icon: Search, label: SEARCH.label, hint: SEARCH.hint, onClick: onSearch }];
   // Team, Rooms and Tasks are always listed, as in the designs; outside a workspace their page says how to get one
   const rest: Row[] = SIDEBAR_REST.map(navRow);
 
-  // History: pinned first, then the newest; archived ones stay out (the Bots page still lists them)
-  const history = useMemo(() => {
-    const archived = new Set(prefs.archivedSessions ?? []);
-    const list = (sessions ?? []).filter((s) => !archived.has(s.sessionId));
-    const pinned = prefs.pinnedSessions.map((id) => list.find((s) => s.sessionId === id)).filter((s): s is SessionInfo => Boolean(s));
-    const rest = list.filter((s) => !prefs.pinnedSessions.includes(s.sessionId)).sort((a, b) => b.lastModified - a.lastModified);
-    return [...pinned, ...rest].slice(0, 80);
-  }, [sessions, prefs.pinnedSessions, prefs.archivedSessions]);
-  const inHerdr = new Set(herdr.map((a) => a.sessionId));
-
-  const local = !hosted || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(backend() || location.origin).hostname);
   const name = machine ?? backendLabel();
-  const where = local ? "this computer" : "on the tailnet";
-  const machineTitle = hosted ? `Connected to ${backendLabel()}. Click to change machine.` : "purrbot on this computer";
+  const where = machineWhere();
+  const machineTitle = hosted ? t("Connected to @host. Click to change machine.", { "@host": backendLabel() }) : t("purrbot on this computer");
 
   const row = (r: Row, small = false) => {
     const main = (
@@ -132,70 +108,28 @@ export function SiteSidebar({
     );
   };
 
-  const historyRows = (
-    <>
-      {error && <p className="px-2 py-1 text-[12.5px] text-danger">Could not list sessions: {error}</p>}
-      {!sessions && !error && <p className="px-2 py-1 text-[12.5px] text-faint">Loading…</p>}
-      {sessions && !history.length && <p className="px-2 py-1 text-[12.5px] text-faint">No sessions yet.</p>}
-      {history.map((s) => {
-        const id = s.sessionId;
-        const state = waiting.includes(id) ? "waiting" : working.includes(id) ? "working" : inHerdr.has(id) ? "live" : null;
-        const folder = s.cwd ? botKeyOf(s.cwd).name : "";
-        const common = {
-          href: `#/s/${id}`,
-          onContextMenu: (e: React.MouseEvent) => menu.open(e, actions.forSession(s)),
-          title: s.cwd ? `${titleOf(s)}\n${s.cwd}` : titleOf(s),
-        };
-        if (P)
-          return (
-            <a key={id} {...common} className={`flex h-8 shrink-0 items-center gap-2.5 rounded-[9px] px-2 ${id === activeId ? "site-active bg-select" : "hover:bg-select/60"}`}>
-              <BotAvatar of={s.cwd ?? ""} size={18} />
-              <span className="min-w-0 flex-1 truncate text-[14px] leading-[18px]">{titleOf(s)}</span>
-              {state === "live" && <span title="live in herdr" className={`size-[7px] shrink-0 rounded-full ${DOT.idle}`} />}
-              {state === "working" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-ginger">working</span>}
-              {state === "waiting" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-[#965010] dark:text-[#f0b35a]">needs you</span>}
-            </a>
-          );
-        return (
-          <a key={id} {...common} className={`flex shrink-0 items-center gap-2 rounded-[9px] px-2.5 py-2 text-[14.5px] leading-[18px] ${id === activeId ? "site-active bg-select text-ink" : "text-ink/95 hover:bg-raise"}`}>
-            <span className="min-w-0 flex-1 truncate">
-              {titleOf(s)}
-              {folder && ` · ${folder}`}
-            </span>
-            {state && (
-              <span
-                title={state === "waiting" ? "needs you" : state === "working" ? "working" : "live in herdr"}
-                className={`size-1.5 shrink-0 rounded-full ${state === "waiting" ? DOT.need : state === "working" ? DOT.work : DOT.idle}`}
-              />
-            )}
-          </a>
-        );
-      })}
-    </>
-  );
+  const historyRows = <History sessions={sessions} error={error} activeId={activeId} prefs={prefs} herdr={herdr} working={working} waiting={waiting} />;
 
-  if (P)
-    return (
-      <aside className="site-sidebar flex w-[272px] shrink-0 flex-col border-r border-line bg-side">
-        <div className="flex h-16 shrink-0 items-center px-5">
-          <WorkspaceBrand />
+
+
+  return (
+    <aside className="site-sidebar flex w-[260px] shrink-0 flex-col border-r border-line bg-side px-2.5 pt-3.5 pb-3">
+      {/* the sidebar button, the bell and Debug are in the top bar, as in every look */}
+      <div className="flex h-9 shrink-0 items-center pr-1.5 pb-4 pl-2">
+        <WorkspaceBrand />
+      </div>
+
+      <nav className="flex shrink-0 flex-col gap-0.5">
+        {/* the same groups as every look (nav.ts): New chat, Search, Live board, Office, a rule, the rest */}
+        {[...top, ...watch].map((r) => row(r))}
+        <div className="px-2.5 py-[5px]">
+          <div className="h-px bg-line" />
         </div>
-        <nav className="flex shrink-0 flex-col gap-0.5 px-3.5">
-          {[...top, ...watch].map((r) => row(r))}
-        </nav>
-        <nav className="flex shrink-0 flex-col gap-0.5 px-3.5 pt-2">
-          <div className="h-px shrink-0 bg-line" />
-          <div className="h-1.5 shrink-0" />
-          {rest.map((r) => row(r, true))}
-        </nav>
-        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3.5 pt-4 pb-2">
-          <div className="flex shrink-0 items-center justify-between px-1.5 pb-1.5">
-            <p className="text-[14px] leading-[18px] font-semibold">History</p>
-            <a href="#/chats" className="text-[12.5px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger">
-              All chats
-            </a>
-          </div>
-          {historyRows}
+        {rest.map((r) => row(r))}
+      </nav>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto pt-[18px]">
+        {historyRows}
         </div>
         <footer className="flex shrink-0 flex-col gap-1.5 border-t border-select px-5 pt-3.5 pb-[18px]">
           <div className="flex items-center justify-between gap-2">
@@ -206,15 +140,15 @@ export function SiteSidebar({
                 <span className="text-soft"> · {where}</span>
               </span>
             </button>
-            <a href="#/pair" aria-label="Pair a phone" title="Pair a phone: scan a QR code" className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${page === "pair" ? "bg-select text-ginger" : "text-soft"}`}>
+            <a href="#/pair" aria-label={NAV.pair.label} title={t("Pair a phone: scan a QR code")} aria-current={page === "pair" ? "page" : undefined} className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${page === "pair" ? "bg-select text-ginger" : "text-soft"}`}>
               <Smartphone size={17} strokeWidth={1.8} />
             </a>
-            <a href="#/settings" aria-label="Settings" title="Settings" className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${["settings", "data", "proof", "plugins"].includes(page) ? "bg-select text-ginger" : "text-soft"}`}>
+            <a href="#/settings" aria-label={NAV.settings.label} title={NAV.settings.label} aria-current={SETTINGS_ON.includes(page) ? "page" : undefined} className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${SETTINGS_ON.includes(page) ? "bg-select text-ginger" : "text-soft"}`}>
               <Settings size={18} strokeWidth={1.8} />
             </a>
           </div>
           <p className="truncate text-[12px] leading-4 text-soft">
-            Server <span className="font-mono text-[11px] leading-[14px] text-ink">{hosted ? backendLabel() : "same origin"}</span>
+            {t("Server")} <span className="font-mono text-[11px] leading-[14px] text-ink">{hosted ? backendLabel() : t("same origin")}</span>
           </p>
         </footer>
       </aside>
@@ -222,36 +156,27 @@ export function SiteSidebar({
 
   return (
     <aside className="site-sidebar flex w-[260px] shrink-0 flex-col border-r border-line bg-side px-2.5 pt-3.5 pb-3">
-      <div className="flex shrink-0 items-center gap-[9px] pt-0.5 pr-1.5 pb-4 pl-2">
-        <button type="button" onClick={onHide} aria-label="Hide sidebar" title="Hide sidebar" className="-m-[5px] grid size-7 shrink-0 place-items-center rounded-md text-soft hover:bg-raise hover:text-ink">
-          <PanelLeft size={18} />
-        </button>
+      {/* the sidebar button, the bell and Debug are in the top bar, as in every look */}
+      <div className="flex h-9 shrink-0 items-center pr-1.5 pb-4 pl-2">
         <WorkspaceBrand />
-        <div className="flex shrink-0 gap-0.5 rounded-[9px] bg-raise p-[3px]">
-          <NotificationBell compact notes={notes} waiting={waiting} onChange={onNotes} />
-          <button
-            type="button"
-            onClick={onDebug}
-            aria-pressed={debugOpen}
-            aria-label="Debug: what happens behind the page"
-            title="Debug: what happens behind the page"
-            className={`grid h-[26px] w-[30px] place-items-center rounded-[7px] hover:bg-select ${debugOpen ? "bg-select text-ink" : "text-soft hover:text-ink"}`}
-          >
-            <Bug size={16} />
-          </button>
-        </div>
       </div>
 
       <nav className="flex shrink-0 flex-col gap-0.5">
-        {top.map((r) => row(r))}
+        {/* the same groups as every look (nav.ts): New chat, Search, Live board, Office, a rule, the rest */}
+        {[...top, ...watch].map((r) => row(r))}
         <div className="px-2.5 py-[5px]">
           <div className="h-px bg-line" />
         </div>
-        {[...watch, ...rest].map((r) => row(r))}
+        {rest.map((r) => row(r))}
       </nav>
 
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto pt-[18px]">
-        <p className="shrink-0 px-2.5 pb-2 text-[13px] leading-4 text-mute">History</p>
+        <div className="flex shrink-0 items-center justify-between px-2.5 pb-2">
+          <p className="text-[13px] leading-4 text-mute">{t("History")}</p>
+          <a href="#/chats" className="text-[12.5px] leading-4 text-soft hover:text-ink hover:underline">
+            {t("All chats")}
+          </a>
+        </div>
         {historyRows}
       </div>
 
@@ -263,10 +188,10 @@ export function SiteSidebar({
           {hosted && <ChevronsUpDown size={14} className="shrink-0 text-mute" />}
         </button>
         <span className="h-[18px] w-px shrink-0 bg-line" />
-        <a href="#/pair" aria-label="Pair a phone" title="Pair a phone: scan a QR code" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${page === "pair" ? "bg-select text-ink" : "text-soft"}`}>
+        <a href="#/pair" aria-label={NAV.pair.label} title={t("Pair a phone: scan a QR code")} aria-current={page === "pair" ? "page" : undefined} className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${page === "pair" ? "bg-select text-ink" : "text-soft"}`}>
           <Smartphone size={16} strokeWidth={1.9} />
         </a>
-        <a href="#/settings" aria-label="Settings" title="Settings" className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${["settings", "data", "proof", "plugins"].includes(page) ? "bg-select text-ink" : "text-soft"}`}>
+        <a href="#/settings" aria-label={NAV.settings.label} title={NAV.settings.label} aria-current={SETTINGS_ON.includes(page) ? "page" : undefined} className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${SETTINGS_ON.includes(page) ? "bg-select text-ink" : "text-soft"}`}>
           <Settings size={17} strokeWidth={1.9} />
         </a>
       </footer>
@@ -291,7 +216,7 @@ function WorkspaceBrand() {
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        title={`Workspace: ${current?.name ?? "This computer"}`}
+        title={t("Workspace: @name", { "@name": current?.name ?? t("This computer") })}
         className={`-mx-1.5 flex w-[calc(100%+12px)] min-w-0 items-center rounded-lg px-1.5 text-left hover:bg-raise ${P ? "gap-2.5" : "gap-[9px]"}`}
       >
         <img src={BRAND} alt="" width={22} height={22} className="shrink-0 rounded-md" />
@@ -302,7 +227,7 @@ function WorkspaceBrand() {
       </button>
       {open && (
         <div className="absolute top-full left-0 z-30 mt-1 w-[236px] rounded-xl border border-line bg-bg p-1.5 text-[13.5px] shadow-[0_12px_32px_-12px_rgb(0_0_0/0.3)]">
-          <p className="px-2 pt-1 pb-1.5 text-[12px] text-faint">Switch workspace</p>
+          <p className="px-2 pt-1 pb-1.5 text-[12px] text-faint">{t("Switch workspace")}</p>
           {list.map((w) => (
             <button
               key={w.id}
@@ -312,17 +237,17 @@ function WorkspaceBrand() {
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{w.name}</span>
-                <span className="block truncate text-[11.5px] text-faint">{w.kind === "local" ? "every Claude Code session here" : `${w.bots} bots`}</span>
+                <span className="block truncate text-[11.5px] text-faint">{w.kind === "local" ? t("every Claude Code session here") : t("@n bots", { "@n": w.bots ?? 0 })}</span>
               </span>
               {w.id === id && <Check size={15} className="shrink-0 text-ginger" />}
             </button>
           ))}
           <div className="my-1 border-t border-line" />
           <a href="#/workspaces" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-raise">
-            <Download size={14} className="text-soft" /> Import a team…
+            <Download size={14} className="text-soft" /> {t("Import a team…")}
           </a>
           <a href="#/workspaces" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-raise">
-            <Settings2 size={14} className="text-soft" /> Manage workspaces
+            <Settings2 size={14} className="text-soft" /> {t("Manage workspaces")}
           </a>
         </div>
       )}

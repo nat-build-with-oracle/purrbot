@@ -9,7 +9,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Info, List, Maximize2, Orbit, Pause, X } from "lucide-react";
 import type { HerdrAgent, SessionInfo, Workspace } from "../api";
 import { botKeyOf } from "../bots";
-import { LOOK, NEW_FRAME } from "../look";
 import { useSize } from "../mobile/useSize";
 import { ago } from "../util";
 import { demoFleet, isDemoId } from "./demo";
@@ -178,9 +177,6 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
     el.style.transform = `translate(${Math.max(8, left)}px, ${Math.max(8, top)}px)`;
   };
 
-  // the newer looks without a top bar (Claude, Build with Oracle) float the sidebar button and the Theme pill in the
-  // corners: the HUD starts under them and carries the page title itself
-  const bare = NEW_FRAME && LOOK !== "purple";
   const chip = (on: boolean) =>
     `flex shrink-0 items-center rounded-full border py-1.5 leading-4 font-semibold backdrop-blur-md transition-colors ${phone ? "gap-1 px-2 text-[12.5px]" : "gap-1.5 px-3 text-[13px]"} ${on ? "border-ink bg-ink text-bg" : "border-line bg-card/85 text-soft hover:text-ink"}`;
   const needText = c?.need ? { color: palette.dark ? palette.state.need : "#9a5f10" } : undefined;
@@ -191,7 +187,6 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
     <div className="flex flex-col gap-2.5">
       <div className="flex items-start gap-3">
         <div className="pointer-events-auto min-w-0 flex-1">
-          {bare && <h2 className={`page-title ${phone ? "text-[26px] leading-8" : "text-[32px] leading-10"}`}>Office</h2>}
           <p className="text-[13.5px] leading-5 text-soft tabular" aria-live="polite">
             {c && phone ? (
               // a phone has room for the two that matter; the chips below carry every count
@@ -325,7 +320,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
             </div>
           )}
           {/* the HUD: what is going on and the filters on top, the key and the camera at the bottom */}
-          <div ref={topHud} className={`pointer-events-none absolute inset-x-0 top-0 z-10 bg-linear-to-b from-bg from-50% to-transparent px-4 pb-4 sm:px-6 ${bare ? "pt-[calc(env(safe-area-inset-top)+52px)] sm:pt-14" : "pt-3 sm:pt-4"}`}>{header}</div>
+          <div ref={topHud} className={`pointer-events-none absolute inset-x-0 top-0 z-10 bg-linear-to-b from-bg from-50% to-transparent px-4 pb-4 sm:px-6 pt-3 sm:pt-4`}>{header}</div>
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-3 bg-linear-to-t from-bg/80 to-transparent px-4 pt-8 pb-3 sm:px-6 sm:pb-5">
             <div className="pointer-events-auto flex min-w-0 flex-col items-start gap-2">
               {(legend || size === "desktop") && <div className="rounded-[14px] border border-line bg-card/90 px-3 py-2.5 shadow-[0_10px_30px_-18px_rgb(0_0_0/0.5)] backdrop-blur-md">{legendItems}</div>}
@@ -379,7 +374,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className={`mx-auto flex max-w-[1180px] flex-col gap-4 px-4 pb-8 sm:px-6 ${bare ? "pt-[calc(env(safe-area-inset-top)+52px)] sm:pt-14" : "pt-3 sm:pt-4"}`}>
+          <div className={`mx-auto flex max-w-[1180px] flex-col gap-4 px-4 pb-8 sm:px-6 pt-3 sm:pt-4`}>
             {header}
             {(lost || !webgl) && (
               <p className="rounded-[12px] border border-line bg-raise/60 px-3 py-2 text-[13px] leading-5 text-soft">

@@ -1,12 +1,13 @@
-// The title in App's top bar: the page name, the bot, or the session heading, per look.
+// The title in App's top bar: the page name (always nav.ts's, so a page has one name in every look), the bot, or the
+// session heading, drawn per look.
 import { type Prefs, type HerdrAgent, type SessionInfo, type WsBot } from "../api";
 import { NAV } from "../nav";
-import { LOOK, NEW_FRAME } from "../look";
+import { LOOK } from "../look";
 import { shortPath } from "../util";
 import { botKeyOf } from "../bots";
 import { type Route, botName } from "../lib";
 import { Crumb } from "../ui";
-import { ClaudeSessionTitle, PurpleSessionHeading, SessionHeading } from "../Header";
+import { SessionHeading } from "../Header";
 import { BotAvatar } from "../identity";
 import { type useWorkspace } from "../workspace";
 import { PurpleCrumb } from "./AppBits";
@@ -15,7 +16,6 @@ type Props = {
   route: Route;
   ws: ReturnType<typeof useWorkspace>["ws"];
   wsBot: WsBot | undefined;
-  purpleSession: boolean;
   sessionId: string | null;
   current: SessionInfo | undefined;
   cwd: string;
@@ -24,41 +24,41 @@ type Props = {
   togglePin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 };
 
-export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, cwd, live, prefs, togglePin }: Props) {
+export function BarTitle({ route, ws, wsBot, sessionId, current, cwd, live, prefs, togglePin }: Props) {
   const barTitle = LOOK === "purple" ? "text-[19px] leading-6 font-semibold" : "text-[15px] font-semibold";
   return (
     <>
       {route.page === "newbot" ? (
-        <h1 className={barTitle}>{LOOK === "purple" && <PurpleCrumb />}New bot</h1>
+        <h1 className={barTitle}>{LOOK === "purple" && <PurpleCrumb />}{NAV.newbot.label}</h1>
       ) : LOOK === "purple" && ((route.page === "wbot" && wsBot) || route.page === "bot") ? (
         <h1 className={`${barTitle} min-w-0 truncate`}>
           <PurpleCrumb />
           {route.page === "bot" ? botName(route.key) : wsBot?.name}
         </h1>
       ) : route.page === "settings" ? (
-        <h1 className={barTitle}>Settings</h1>
+        <h1 className={barTitle}>{NAV.settings.label}</h1>
       ) : route.page === "proof" ? (
-        <h1 className={barTitle}>{LOOK === "purple" ? "Settings" : "Proof"}</h1>
+        <h1 className={barTitle}>{NAV.proof.label}</h1>
       ) : route.page === "plugins" ? (
         <h1 className={barTitle}>{NAV.plugins.label}</h1>
       ) : route.page === "workspaces" ? (
-        <h1 className={barTitle}>Workspaces</h1>
+        <h1 className={barTitle}>{NAV.workspaces.label}</h1>
       ) : route.page === "team" ? (
-        <h1 className={barTitle}>Team</h1>
+        <h1 className={barTitle}>{NAV.team.label}</h1>
       ) : route.page === "herdr" ? (
         <h1 className={barTitle}>{NAV.live.label}</h1>
       ) : route.page === "rooms" ? (
-        <h1 className={barTitle}>Rooms</h1>
+        <h1 className={barTitle}>{NAV.rooms.label}</h1>
       ) : route.page === "tasks" ? (
-        <h1 className={barTitle}>Tasks</h1>
+        <h1 className={barTitle}>{NAV.tasks.label}</h1>
       ) : route.page === "chats" ? (
-        <h1 className={barTitle}>Chats</h1>
+        <h1 className={barTitle}>{NAV.chats.label}</h1>
       ) : route.page === "pair" ? (
-        <h1 className={barTitle}>Pair a phone</h1>
+        <h1 className={barTitle}>{NAV.pair.label}</h1>
       ) : route.page === "data" ? (
-        <h1 className={barTitle}>{LOOK === "purple" ? "Settings" : "Your data"}</h1>
+        <h1 className={barTitle}>{NAV.data.label}</h1>
       ) : route.page === "office" ? (
-        <h1 className={barTitle}>Office</h1>
+        <h1 className={barTitle}>{NAV.office.label}</h1>
       ) : route.page === "wbot" && wsBot ? (
         <div className="flex min-w-0 items-center gap-3">
           <BotAvatar of={wsBot.cwd} size={30} />
@@ -78,22 +78,14 @@ export function BarTitle({ route, ws, wsBot, purpleSession, sessionId, current, 
             <p className="truncate text-[12px] text-faint">{route.key.startsWith("oracle:") ? "Oracle" : shortPath(route.key)}</p>
           </div>
         </div>
-      ) : LOOK === "claude" && route.page === "new" ? null : LOOK === "purple" && route.page === "new" ? (
-        <h1 className={barTitle}>New chat</h1>
-      ) : purpleSession && sessionId ? (
-        <PurpleSessionHeading id={sessionId} session={current} cwd={cwd} live={live} pinned={prefs.pinnedSessions.includes(sessionId)} onPin={() => togglePin("pinnedSessions", sessionId)} />
-      ) : LOOK === "claude" && sessionId ? (
-        <ClaudeSessionTitle id={sessionId} session={current} cwd={cwd} live={live} pinned={prefs.pinnedSessions.includes(sessionId)} onPin={() => togglePin("pinnedSessions", sessionId)} />
       ) : (
         <>
-        {LOOK !== "claude" && (
-        // on a phone the top bar has its own back arrow to Chats: two chevrons side by side read as a glitch
+        {/* on a phone the top bar has its own back arrow to Chats: two chevrons side by side read as a glitch */}
         <Crumb
           href={current?.cwd ? `#/bot/${encodeURIComponent(botKeyOf(current.cwd).key)}` : "#/"}
           label={current?.cwd ? botKeyOf(current.cwd).name : "Bots"}
           className="max-sm:hidden"
         />
-        )}
         <SessionHeading
           route={route}
           session={current}

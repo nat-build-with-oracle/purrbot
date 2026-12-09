@@ -123,7 +123,7 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
     ),
     hidden: (
       <CCard>
-        <HiddenSessions variant="claude" />
+        <HiddenSessions />
       </CCard>
     ),
   };

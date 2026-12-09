@@ -84,33 +84,6 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
         <Trash2 size={16} strokeWidth={PURPLE ? 1.8 : 1.3} />
       </ConfirmButton>
     );
-    if (PURPLE)
-      return (
-        <div
-          key={w.id}
-          {...row}
-          className={`group flex items-center gap-3.5 rounded-2xl border px-4 py-[13px] transition-colors duration-150 ${current ? "border-ink bg-ink text-bg" : "cursor-pointer border-line bg-card hover:border-[#dcddeb] dark:hover:border-faint/40"}`}
-        >
-          {local ? (
-            <img src={BRAND} alt="" className="size-10 shrink-0 rounded-[11px] object-cover" />
-          ) : (
-            <span className={`grid size-10 shrink-0 place-items-center rounded-xl text-[15px] leading-[18px] font-bold tabular ${current ? "bg-bg/12" : "bg-select"}`}>{w.bots}</span>
-          )}
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-[15.5px] leading-5 font-semibold">{w.name}</span>
-            <span className={`truncate text-[12.5px] leading-4 ${current ? "text-bg/80" : "text-faint"}`}>{sub}</span>
-            {where && <span className={`truncate font-mono text-[11px] leading-[15px] ${current ? "text-bg/80" : "text-faint"}`}>{where}</span>}
-          </span>
-          {current ? (
-            <span className="flex shrink-0 items-center gap-1.5 text-[13px] leading-4 font-bold">
-              <Check size={16} strokeWidth={2.4} className="text-[#d7f36a]" /> Signed in
-            </span>
-          ) : (
-            <span className="shrink-0 rounded-[22px] border border-[#dcddeb] px-[13px] py-1.5 text-[13px] leading-4 font-bold group-hover:bg-select dark:border-line">Switch</span>
-          )}
-          {del}
-        </div>
-      );
     return (
       <div key={w.id} {...row} className={`group flex items-center gap-3.5 border-b border-line px-4 py-[13px] last:border-b-0 ${current ? "bg-raise/60" : "cursor-pointer hover:bg-raise/30"}`}>
         {local ? (
@@ -161,9 +134,8 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
           <span className={`flex min-w-0 flex-col ${PURPLE ? "gap-px" : "gap-0.5"}`}>
             <span className={PURPLE ? "text-[14px] leading-[17px] font-semibold" : "text-[14px] leading-4 font-medium"}>
               {k.name}
-              {PURPLE && k.ext && <span className="font-normal text-soft"> {k.ext}</span>}
             </span>
-            <span className={PURPLE ? "text-[12px] leading-4 text-faint" : "text-[12.5px] leading-4 text-faint"}>{PURPLE ? k.note : k.short}</span>
+            <span className={PURPLE ? "text-[12px] leading-4 text-faint" : "text-[12.5px] leading-4 text-faint"}>{k.short}</span>
           </span>
         </label>
       ))}
@@ -178,7 +150,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
         onDrop={drop}
         aria-label={fileLabel}
         title={type === "charter" ? undefined : "A path, Choose file…, or drop the file here"}
-        placeholder={PURPLE ? undefined : type === "charter" ? "Charter repo folder" : "Path to the file"}
+        placeholder={type === "charter" ? "Charter repo folder" : "Path to the file"}
         className={`${field} flex-1 font-mono ${PURPLE ? "text-[12px]" : "text-[13px] placeholder:font-sans placeholder:text-[14px]"}`}
       />
       {type !== "charter" && (
@@ -234,7 +206,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       value={name}
       onChange={(e) => setName(e.target.value)}
       aria-label="Workspace name (optional)"
-      placeholder={preview?.name ?? (PURPLE ? "optional" : "Workspace name (optional)")}
+      placeholder={preview?.name ?? "Workspace name (optional)"}
       className={`${field} w-full`}
     />
   );
@@ -297,62 +269,6 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
   );
   const errorLine = error && <p className="text-[13px] leading-[18px] text-danger">{error}</p>;
 
-  if (PURPLE)
-    return (
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-[18px] px-14 pt-3 pb-14 max-md:px-6">
-          <div className="flex flex-wrap items-end justify-between gap-6">
-            <div className="flex min-w-0 flex-col gap-2.5">
-              <h2 className="page-title text-[56px] leading-[58px]">Workspaces</h2>
-              <p className="text-[14px] leading-5 text-soft">Like accounts: pick one and purrbot shows only its bots and sessions.</p>
-            </div>
-            <NewWorkspaceButton />
-          </div>
-          <div className="flex flex-wrap items-start gap-5">
-            <div className="flex w-[470px] max-w-full shrink-0 flex-col gap-2.5">
-              {rows}
-              <ResetPanel onDone={onReset} />
-            </div>
-            <section className="flex min-w-[320px] flex-1 flex-col gap-3.5 rounded-[20px] border border-line bg-card px-5 py-[18px]">
-              <div className="flex flex-col gap-0.5">
-                <h3 className="text-[17px] leading-[22px] font-bold">Import a team</h3>
-                <p className="text-[12.5px] leading-4 text-faint">One file or one repo becomes one workspace.</p>
-              </div>
-              {kinds}
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[12px] leading-4 text-faint">{fileLabel}</span>
-                {fileRow}
-              </div>
-              <div className="flex flex-wrap gap-2.5">
-                {teamPick && (
-                  <label className="flex min-w-[160px] flex-1 basis-0 flex-col gap-1.5">
-                    <span className="text-[12px] leading-4 text-faint">Team</span>
-                    {teamPick}
-                  </label>
-                )}
-                <label className="flex min-w-[160px] flex-1 basis-0 flex-col gap-1.5">
-                  <span className="text-[12px] leading-4 text-faint">Workspace name</span>
-                  {nameInput}
-                </label>
-              </div>
-              <div className="flex items-center gap-2">
-                {previewBtn}
-                {importBtn}
-                {startBtn}
-              </div>
-              {errorLine}
-              {report}
-              {preview && (
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-[13px] leading-4 font-semibold">{summary}</p>
-                  {previewList}
-                </div>
-              )}
-            </section>
-          </div>
-        </div>
-      </div>
-    );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-16">

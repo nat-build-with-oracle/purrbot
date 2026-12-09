@@ -65,3 +65,48 @@ describe("one menu for every surface", () => {
     expect(segmentOfHash("#/s/123")).toBe("s");
   });
 });
+
+// Nat 2026-12-08: "make ux menu consistency of each theme". The looks differ in sizes and colours only; these read the
+// two sidebars and the top bar as text, so a look that grows its own row, its own bell or its own Debug fails here.
+describe("every look has the same menu and controls", () => {
+  const src = (f: string) => require("node:fs").readFileSync(require("node:path").join(import.meta.dir, f), "utf8") as string;
+  const site = src("SiteSidebar.tsx");
+  const app = src("App.tsx");
+  const bar = src("app/TopBar.tsx");
+  test("one sidebar for every look, its rows, Search and the Settings rule from nav.ts", () => {
+    expect(app).toContain("<SiteSidebar");
+    expect(app).not.toMatch(/<Sidebar\b/);
+    for (const s of [site]) {
+      for (const name of ["SIDEBAR_MAIN", "SIDEBAR_REST", "SEARCH", "SETTINGS_ON"]) expect(s).toContain(name);
+      // the footer: Pair a phone and Settings, and they mark the current page
+      expect(s).toContain('href="#/pair"');
+      expect(s).toContain('href="#/settings"');
+      expect(s).toContain('aria-current={SETTINGS_ON.includes(page)');
+    }
+  });
+  test("the bell, Debug and the sidebar button live in the top bar only, one each", () => {
+    for (const s of [site]) {
+      expect(s).not.toContain("NotificationBell");
+      expect(s).not.toContain("Debug: what happens");
+      expect(s).not.toContain("Hide sidebar");
+    }
+    expect(bar.match(/<NotificationBell /g)?.length).toBe(1);
+    expect(bar.match(/aria-label=\{t\("Debug: what happens behind the page"\)\}/g)?.length).toBe(1);
+    expect(bar.match(/onClick=\{\(\) => setSideOpen\(!sideOpen\)\}/g)?.length).toBe(1);
+    expect(bar).toContain("<LookButton />");
+  });
+  test("page titles come from nav.ts, never a look's own word", () => {
+    const title = src("app/BarTitle.tsx");
+    expect(title).not.toMatch(/LOOK === "purple" \? "Settings"/);
+    expect(title).not.toMatch(/<h1 className=\{barTitle\}>[A-Z]/);
+  });
+});
+
+describe("menu text goes through t()", () => {
+  const src = (f: string) => require("node:fs").readFileSync(require("node:path").join(import.meta.dir, f), "utf8") as string;
+  test("every nav.ts label and short name is t(\"…\")", () => {
+    const nav = src("nav.ts");
+    expect(nav).not.toMatch(/(label|short): "/);
+    expect(nav.match(/label: t\("/g)?.length).toBeGreaterThanOrEqual(Object.keys(NAV).length);
+  });
+});

@@ -1,11 +1,11 @@
 // One member as a card in the newer looks, with its repo line and state badge colours.
-import { Crown, Moon } from "lucide-react";
+import { Crown } from "lucide-react";
 import { BotAvatar, keyOf, useTint } from "../identity";
 import { useGithub } from "../github";
 import { type WsBot } from "../api";
 import { coatFor } from "../cat";
 import { LOOK } from "../look";
-import { type Act, type ChatTo, CrownFill, type Live, repoLabel } from "./shared";
+import { type Act, type ChatTo, type Live, repoLabel } from "./shared";
 
 // the folder's repo as the Purple card writes it (owner/repo, mono, in the accent); "local only" when it has none
 export function RepoLine({ path }: { path: string }) {
@@ -99,75 +99,6 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
     waiting: "claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)",
   };
 
-  if (P) {
-    const btn = "shrink-0 rounded-[9px] border px-[9px] py-[5px] text-[12.5px] leading-4 disabled:opacity-50";
-    const plain = `${btn} border-[#dcddeb] font-semibold hover:bg-select dark:border-line`;
-    return (
-      <div style={{ "--tint": tint } as React.CSSProperties} className="flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-line bg-card">
-        <a
-          href={`#/wbot/${b.id}`}
-          title={`${b.name}: its page`}
-          className={`group relative flex h-20 shrink-0 items-center justify-center ${awake ? "bg-[color:color-mix(in_oklab,var(--tint)_12%,var(--card))] dark:bg-[color:color-mix(in_oklab,var(--tint)_22%,var(--card))]" : "bg-[#f3f2f7] dark:bg-[#262a39]"}`}
-        >
-          <BotAvatar of={b.cwd} size={54} className="transition duration-200 group-hover:scale-105" />
-          {b.chief && (
-            <span className="absolute top-2.5 left-2.5 flex items-center gap-1 rounded-full bg-card px-2 py-0.5 text-[11.5px] leading-[15px] font-bold text-ginger">
-              <CrownFill /> Lead
-            </span>
-          )}
-          {badge}
-        </a>
-        <div className="flex flex-1 flex-col gap-1 px-4 pt-3.5 pb-4">
-          <p className="truncate text-[16px] leading-5 font-semibold">{b.name}</p>
-          <p className="min-h-4 truncate text-[12.5px] leading-4 text-soft">{b.title}</p>
-          <div className="flex min-w-0 pt-1">
-            <RepoLine path={b.cwd} />
-          </div>
-          {waiting ? (
-            <p className="truncate text-[12px] leading-[15px] font-medium text-[#965010] dark:text-[#f0b35a]" title={tips.waiting}>
-              waiting at a prompt, pane {l?.pane}
-            </p>
-          ) : (
-            <p className="truncate font-mono text-[11px] leading-[15px] text-soft" title="machine · herdr session · Claude token">
-              {where}
-            </p>
-          )}
-          {driftLine}
-          <div className="mt-auto flex flex-wrap gap-1.5 pt-2.5">
-            <button type="button" onClick={talk} title={tips.chat} className={plain}>
-              Chat
-            </button>
-            {canWatch && (
-              <button type="button" onClick={watch} title={tips.watch} className={plain}>
-                Watch
-              </button>
-            )}
-            {waiting && (
-              <button type="button" disabled={!!busy} onClick={trust} title={tips.trust} className={`${btn} border-[#e8c9a6] bg-[#fbf3ea] font-semibold text-[#965010] hover:bg-[#f7e9da] dark:border-[#f0b35a]/40 dark:bg-[#f0b35a]/12 dark:text-[#f0b35a]`}>
-                Trust folder
-              </button>
-            )}
-            {/* a card waiting at a prompt has no room for three words: its Close is the moon alone */}
-            {awake ? (
-              waiting ? (
-                <button type="button" disabled={!!busy} onClick={sleep} title={tips.close} aria-label="Close" className={`${plain} px-[7px]`}>
-                  {busy === b.id ? "…" : <Moon size={13} className="my-px" />}
-                </button>
-              ) : (
-                <button type="button" disabled={!!busy} onClick={sleep} title={tips.close} className={plain}>
-                  {busy === b.id ? "…" : "Close"}
-                </button>
-              )
-            ) : (
-              <button type="button" disabled={!!busy} onClick={wake} title={tips.open} className={`${btn} border-[#d7f36a] bg-[#d7f36a] font-bold text-[#263409] hover:bg-[#cbe955]`}>
-                {busy === b.id ? "…" : "Open"}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   const btn = "flex h-7 shrink-0 items-center rounded-[7px] px-[11px] text-[13px] leading-4 disabled:opacity-50";
   const plain = `${btn} border border-select hover:bg-raise`;

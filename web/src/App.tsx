@@ -1,13 +1,8 @@
 import { useEffect, useState } from "react";
-import { PanelLeft } from "lucide-react";
 import { getConfig, type Config } from "./api";
-import { LOOK, NEW_FRAME } from "./look";
 import { botKeyOf } from "./bots";
 import { type Route, type View, setHashParam } from "./lib";
-import { IconButton } from "./ui";
-import { LookButton, ThemeProvider } from "./app/ThemeMenu";
-import { PurpleViewTabs } from "./Header";
-import { Sidebar } from "./Sidebar";
+import { ThemeProvider } from "./app/ThemeMenu";
 import { SiteSidebar } from "./SiteSidebar";
 import { DebugPanel } from "./DebugPanel";
 import { IdentityProvider } from "./identity";
@@ -83,11 +78,8 @@ export function App() {
 
   const actions = sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPick, ws, reloadWs, togglePin, sessions, savePrefs, menu });
 
-  // the newer looks share SiteSidebar; the Claude look also drops the top bar on content pages (Paper designs, Nat 2026-12-06)
-  const siteLook = NEW_FRAME;
-  const bare = NEW_FRAME && LOOK !== "purple" && route.page !== "session" && route.page !== "new" && route.page !== "awaken";
-  // Purple's session page has a taller header: the title over the session id and its CLI lines (b · 03)
-  const purpleSession = LOOK === "purple" && route.page === "session" && Boolean(sessionId);
+  // every look keeps the top bar on every page (one place for the sidebar button, the bell, Debug and Theme: Nat
+  // 2026-12-08, "make ux menu consistency of each theme")
   const onView = (v: View) => setHashParam("view", v === "chat" ? null : v);
   const canTerminal = Boolean(sessionId || cwd) && !busy && writer?.by !== "chat";
   // phone (Paper page "m · Mobile", Nat 2026-12-07): Today and Chats carry their own header; the top-level pages get
@@ -121,7 +113,7 @@ export function App() {
       {sideOpen && narrow && <button type="button" aria-label="Close menu" onClick={() => setSideOpen(false)} className="fixed inset-0 z-40 bg-black/40" />}
       {sideOpen && (
         <div className={narrow ? "fixed inset-y-0 left-0 z-50 flex w-[86vw] max-w-[320px] shadow-2xl [&>aside]:w-full" : "contents"}>
-        {siteLook ? (
+        {/* one sidebar in every look (Nat 2026-12-08); each look draws it in its own sizes and colours */}
           <SiteSidebar
             sessions={wsSessions}
             error={listError}
@@ -131,46 +123,12 @@ export function App() {
             working={working}
             waiting={waiting}
             machine={info?.machine ?? null}
-            notes={notes}
-            onNotes={setNotes}
-            debugOpen={debugOpen}
             onSearch={() => setPalette(true)}
-            onDebug={() => setDebugOpen(!debugOpen)}
-            onHide={() => setSideOpen(false)}
           />
-        ) : (
-          <Sidebar
-            sessions={wsSessions}
-            wsActiveBot={wsBot?.id ?? null}
-            error={listError}
-            activeId={sessionId}
-            onRefresh={refreshList}
-            gateway={info?.gateway ?? null}
-            prefs={prefs}
-            herdr={herdr}
-            working={working}
-            waiting={waiting}
-            onPin={togglePin}
-          />
-        )}
         </div>
       )}
-      <main className={`flex min-w-0 flex-1 flex-col ${bare ? "relative" : ""} ${tabs ? "pb-[calc(env(safe-area-inset-bottom)+68px)]" : ""}`}>
-        {/* c, Claude look: content pages have no top bar (their heading is in the page), so the sidebar button floats */}
-        {bare && !sideOpen && !tabs && (
-          <div className="absolute top-2.5 left-3 z-20">
-            <IconButton label="Show sidebar" onClick={() => setSideOpen(true)}>
-              <PanelLeft size={18} />
-            </IconButton>
-          </div>
-        )}
-        {/* ...and the Theme pill floats in the top-right corner, where the top bar has it in the other looks */}
-        {bare && !ownHead && (
-          <div className="absolute top-2.5 right-3 z-30 max-sm:top-[calc(env(safe-area-inset-top)+10px)]">
-            <LookButton />
-          </div>
-        )}
-        {!bare && !ownHead && (
+      <main className={`flex min-w-0 flex-1 flex-col ${tabs ? "pb-[calc(env(safe-area-inset-bottom)+68px)]" : ""}`}>
+        {!ownHead && (
           <TopBar
             route={route}
             view={view}
@@ -185,7 +143,6 @@ export function App() {
             setDebugOpen={setDebugOpen}
             ws={ws}
             wsBot={wsBot}
-            purpleSession={purpleSession}
             sessionId={sessionId}
             current={current}
             cwd={cwd}
@@ -194,7 +151,6 @@ export function App() {
             togglePin={togglePin}
           />
         )}
-        {LOOK === "purple" && (route.page === "session" || (route.page === "new" && view === "terminal")) && <PurpleViewTabs view={view} onChange={onView} canTerminal={canTerminal} />}
         <Toasts
           toasts={toasts}
           onClose={(id) => setToasts((t) => t.filter((x) => x.id !== id))}
