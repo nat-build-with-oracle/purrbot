@@ -12,3 +12,4 @@ process.env.PURRBOT_UPLOADS = join(root, "uploads");
 // these two name single files and win over PURRBOT_DATA_DIR: unset, they follow it
 delete process.env.PURRBOT_PREFS;
 delete process.env.PURRBOT_CLI_CONFIG;
+process.env.PURRBOT_HOME = join(root, "purrbot-home");

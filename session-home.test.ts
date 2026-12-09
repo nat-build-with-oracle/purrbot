@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitRoot, projectDirName, subNote, turnHome } from "./session-home";
@@ -53,4 +53,20 @@ test("a folder reached through a link (/tmp on macOS) is not mistaken for a subf
   const root = gitRoot(r)!; // the real path, maybe /private/var/...
   expect(turnHome(r, undefined, root, projects)).toEqual({ cwd: r, sub: "" });
   expect(turnHome(join(r, "x"), undefined, root, projects).sub).toBe("x");
+});
+
+test("~/.purrbot/projects: an omp transcript is linked under the repo's folder name, every turn indexed", async () => {
+  const { recordSession, purrbotHome, claudeFile } = await import("./session-home");
+  process.env.PURRBOT_HOME = join(tmp, "ph");
+  expect(purrbotHome()).toBe(join(tmp, "ph"));
+  const omp = join(tmp, "omp-a.jsonl");
+  writeFileSync(omp, "{}\n");
+  const dir = recordSession({ engine: "omp", session: "s-omp", cwd: repo, file: omp, model: "glm-5.4" });
+  expect(dir).toBe(join(tmp, "ph", "projects", projectDirName(repo)));
+  expect(readlinkSync(join(dir, "s-omp.jsonl"))).toBe(omp);
+  recordSession({ engine: "omp", session: "s-omp", cwd: repo, file: omp }); // second turn: link kept, no error
+  recordSession({ engine: "cli", session: "s-cc", cwd: repo, file: claudeFile(repo, "s-cc") }); // Claude Code: index only
+  expect(existsSync(join(dir, "s-cc.jsonl"))).toBe(false);
+  const idx = readFileSync(join(dir, "index.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  expect(idx.map((x) => x.engine)).toEqual(["omp", "omp", "cli"]);
 });

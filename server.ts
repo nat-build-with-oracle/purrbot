@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { listWithoutProbes } from "./probe-sessions";
 import { fillCwd } from "./session-cwd";
-import { subNote, turnHome } from "./session-home";
+import { claudeFile, recordSession, subNote, turnHome } from "./session-home";
 import { ghqRepos, warmRepos } from "./repos";
 import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
@@ -594,6 +594,12 @@ async function turn(
           } else if (m.type === "assistant" || m.type === "user") {
             send({ type: m.type, blocks: blocks(m.message) });
           } else if (m.type === "result") {
+            // ~/.purrbot/projects/<repo>/: an omp transcript is linked there, and every engine's turn goes in its index
+            try {
+              recordSession({ engine, session: m.session_id, cwd, file: engine === "omp" ? ompSessionFile(m.session_id) : claudeFile(cwd, m.session_id), model: model ?? undefined, dest: env.ANTHROPIC_BASE_URL ? new URL(env.ANTHROPIC_BASE_URL).host : "claude" });
+            } catch (e) {
+              dlog("turn.purrbot-home.error", m.session_id, { message: (e as Error).message });
+            }
             send({
               type: "result",
               subtype: m.subtype,
