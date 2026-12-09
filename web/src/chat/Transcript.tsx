@@ -1,6 +1,7 @@
 // The conversation view: the scrolling list of messages, the row for each item, images named in a reply, the live status.
 import { CircleAlert } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { t } from "../i18n";
 import { type Item } from "../transcript";
 import { markdown } from "../util";
 import { zoom } from "../Lightbox";
@@ -75,7 +76,7 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
         <img src={apiUrl(item.src)} alt="" className="max-h-80 max-w-[min(480px,85%)] rounded-xl border border-line object-contain" />
       </a>
     ) : (
-      <div className={`text-[12.5px] text-faint ${item.mine ? "ml-auto" : ""}`}>[{item.note ?? "image"}]</div>
+      <div className={`text-[12.5px] text-faint ${item.mine ? "ml-auto" : ""}`}>[{item.note ?? t("image")}]</div>
     );
   if (item.kind === "tool") return <Tool item={item} latest={latest} />;
   if (item.kind === "recall") return <Recall item={item} />;
@@ -113,8 +114,8 @@ function LocalImages({ text }: { text: string }) {
 function LiveStatus({ phase }: { phase: { label: string; since: number } | null }) {
   const [, tick] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 500);
-    return () => clearInterval(t);
+    const timer = setInterval(() => tick((n) => n + 1), 500);
+    return () => clearInterval(timer);
   }, []);
   const secs = phase ? Math.max(0, Math.floor((Date.now() - phase.since) / 1000)) : 0;
   return (
@@ -124,7 +125,7 @@ function LiveStatus({ phase }: { phase: { label: string; since: number } | null 
           <span key={i} className="size-1.5 animate-pulse rounded-full bg-ginger-fill" style={{ animationDelay: `${i * 120}ms` }} />
         ))}
       </span>
-      <span className="text-soft">{phase?.label ?? "Working"}</span>
+      <span className="text-soft">{phase?.label ?? t("Working")}</span>
       <span className="tabular">· {secs} s</span>
     </div>
   );

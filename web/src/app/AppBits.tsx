@@ -7,7 +7,7 @@ export function PurpleCrumb() {
   return (
     <>
       <a href="#/" className="font-medium text-soft hover:text-ink hover:underline">
-        Bots
+        {t("Bots")}
       </a>
       <span className="px-2.5 font-medium text-[#b9b8cc] dark:text-hint">›</span>
     </>

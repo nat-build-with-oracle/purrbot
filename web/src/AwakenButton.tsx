@@ -1,10 +1,11 @@
 // Kept apart from Awaken.tsx so the button does not pull Three.js into the main bundle.
 import { Sparkle } from "lucide-react";
 import { LOOK } from "./look";
+import { t } from "./i18n";
 
 // The button that starts it: gold, breathing, with a sheen that runs across it. The newer looks (Paper bot page)
 // draw it quieter: an outlined button with a ✦ in the Claude look, a lilac pill in Purple.
-export function AwakenButton({ disabled, onClick, label = "Awaken" }: { disabled?: boolean; onClick: () => void; label?: string }) {
+export function AwakenButton({ disabled, onClick, label = t("Awaken") }: { disabled?: boolean; onClick: () => void; label?: string }) {
   return (
       <button
         type="button"

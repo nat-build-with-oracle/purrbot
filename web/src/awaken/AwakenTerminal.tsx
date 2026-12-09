@@ -1,5 +1,6 @@
 // The terminal over the awaken scene: the real Claude Code run, line by line, and which engine runs it.
 import { useEffect, useRef, useState } from "react";
+import { t } from "../i18n";
 
 // One line of the real Claude Code run shown in the terminal over the scene.
 export type AwakenLine = { kind: "cmd" | "ok" | "err" | "think" | "say" | "sys"; text: string };
@@ -16,7 +17,8 @@ export function AwakenTerminal({ lines, folder, done }: { lines: AwakenLine[]; f
     Promise.all([fetch("/api/prefs").then((r) => r.json()).catch(() => ({})), fetch("/api/config").then((r) => r.json()).catch(() => ({}))]).then(
       ([p, c]: [{ engine?: Record<string, string> }, { engine?: string }]) => {
         const e = p.engine?.[folder] || c.engine || "cli";
-        setEngine({ cli: "claude -p", pool: "SDK pool", oneshot: "SDK one-shot", omp: "omp" }[e] ?? e);
+        // the commands ("claude -p", "omp") are names; the two pools have words
+        setEngine({ cli: "claude -p", pool: t("SDK pool"), oneshot: t("SDK one-shot"), omp: "omp" }[e] ?? e);
       },
     );
   }, [folder]);
@@ -25,8 +27,8 @@ export function AwakenTerminal({ lines, folder, done }: { lines: AwakenLine[]; f
     <div className="pointer-events-auto absolute top-6 right-6 w-[min(520px,42vw)] animate-[aw-fade_500ms_ease-out_both] overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/85 font-mono text-[12px] leading-[1.55] text-white/80 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.8)] [transform:translateZ(0)]">
       <div className="flex items-center gap-2 border-b border-white/10 px-3.5 py-2 text-[11.5px] text-white/55">
         <span className={`size-2 rounded-full ${done ? "bg-[#4cae6a]" : "animate-pulse bg-[#ffcf4a]"}`} />
-        <span className="truncate">{engine ?? "claude"} · awakening in {folder}</span>
-        <span className="ml-auto shrink-0">{done ? "done" : "live"}</span>
+        <span className="truncate">{t("@engine · awakening in @folder", { "@engine": engine ?? "claude", "@folder": folder })}</span>
+        <span className="ml-auto shrink-0">{done ? t("done") : t("live")}</span>
       </div>
       <div ref={box} className="max-h-[38vh] overflow-y-auto px-3.5 py-2.5">
         {lines.map((l, i) => (

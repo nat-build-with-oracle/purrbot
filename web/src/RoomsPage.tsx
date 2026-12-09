@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useWorkspace } from "./workspace";
 import { type RoomItem } from "./rooms/types";
 import { SiteRooms } from "./rooms/SiteRooms";
+import { t } from "./i18n";
 
 export function RoomsPage({ roomId }: { roomId?: string }) {
   const { id: wsId, ws } = useWorkspace();
@@ -21,11 +22,11 @@ export function RoomsPage({ roomId }: { roomId?: string }) {
   }, [wsId]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
   }, [load]);
 
-  if (!ws || wsId === "local") return <NeedsWorkspace title="Rooms belong to a workspace" what="Rooms are chats with a workspace's bots, one to one or as a group." />;
+  if (!ws || wsId === "local") return <NeedsWorkspace title={t("Rooms belong to a workspace")} what={t("Rooms are chats with a workspace's bots, one to one or as a group.")} />;
   return <SiteRooms rooms={rooms} roomId={roomId} bots={ws.bots} wsId={wsId} making={making} setMaking={setMaking} load={load} />;
 }
 

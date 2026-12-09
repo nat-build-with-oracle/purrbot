@@ -1,5 +1,6 @@
 // The title in App's top bar: the page name (always nav.ts's, so a page has one name in every look), the bot, or the
 // session heading, drawn per look.
+import { t } from "../i18n";
 import { type Prefs, type HerdrAgent, type SessionInfo, type WsBot } from "../api";
 import { NAV } from "../nav";
 import { LOOK } from "../look";
@@ -68,14 +69,14 @@ export function BarTitle({ route, ws, wsBot, sessionId, current, cwd, live, pref
           </div>
         </div>
       ) : route.page === "home" || route.page === "bots" ? (
-        <h1 className={barTitle}>{ws ? ws.name : "Bots"}</h1>
+        <h1 className={barTitle}>{ws ? ws.name : t("Bots")}</h1>
       ) : route.page === "bot" ? (
         <div className="flex min-w-0 items-center gap-3">
-          <Crumb href="#/" label="Bots" />
+          <Crumb href="#/" label={t("Bots")} />
           <BotAvatar of={route.key} size={30} />
           <div className="min-w-0">
             <h1 className="truncate text-[15px] leading-tight font-semibold">{botName(route.key)}</h1>
-            <p className="truncate text-[12px] text-faint">{route.key.startsWith("oracle:") ? "Oracle" : shortPath(route.key)}</p>
+            <p className="truncate text-[12px] text-faint">{route.key.startsWith("oracle:") ? t("Oracle") : shortPath(route.key)}</p>
           </div>
         </div>
       ) : (
@@ -83,7 +84,7 @@ export function BarTitle({ route, ws, wsBot, sessionId, current, cwd, live, pref
         {/* on a phone the top bar has its own back arrow to Chats: two chevrons side by side read as a glitch */}
         <Crumb
           href={current?.cwd ? `#/bot/${encodeURIComponent(botKeyOf(current.cwd).key)}` : "#/"}
-          label={current?.cwd ? botKeyOf(current.cwd).name : "Bots"}
+          label={current?.cwd ? botKeyOf(current.cwd).name : t("Bots")}
           className="max-sm:hidden"
         />
         <SessionHeading

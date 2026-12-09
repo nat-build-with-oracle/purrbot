@@ -1,5 +1,6 @@
 // Right-click menus and a small ask-for-text dialog, shared by the whole page.
 // Components call useMenu().open(event, items); what a session or a bot offers comes from useActions().
+import { t } from "./i18n";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { SessionInfo, WsBot } from "./api";
 
@@ -111,10 +112,10 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
             />
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => (ask.resolve(null), setAsk(null))} className="rounded-full px-4 py-1.5 text-[13.5px] text-soft hover:bg-side">
-                Cancel
+                {t("Cancel")}
               </button>
               <button type="submit" className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13.5px] font-semibold text-ginger-ink hover:bg-ginger-hover">
-                Save
+                {t("Save")}
               </button>
             </div>
           </form>

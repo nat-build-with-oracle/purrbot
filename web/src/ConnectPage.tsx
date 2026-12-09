@@ -7,7 +7,11 @@ import { ChevronRight, Monitor, ShieldCheck } from "lucide-react";
 import { blockedByHttps, canonical, picking, setBackend, usedAt } from "./host";
 import { type Discovery, type Found, useDiscovery } from "./discover";
 import { BRAND } from "./look";
+import { t } from "./i18n";
 import hero from "./assets/cats/hero-wide.jpg"; // the whole picture, as in both designs (1200x800, cut to 720)
+
+// purrbot itself answered, with a refusal (403, another status): its message shows as it is, in whatever language
+class Answered extends Error {}
 
 export function ConnectPage() {
   const [value, setValue] = useState("");
@@ -32,18 +36,18 @@ export function ConnectPage() {
   async function connect(raw: string) {
     const origin = canonical(raw);
     setFailed(null);
-    if (!origin) return setError("Type a machine, like localhost:<port> or https://<machine>.");
-    if (blockedByHttps(origin)) return setError("This page is https, so the browser allows plain http only on this computer. Use the machine's https address.");
+    if (!origin) return setError(t("Type a machine, like localhost:<port> or https://<machine>."));
+    if (blockedByHttps(origin)) return setError(t("This page is https, so the browser allows plain http only on this computer. Use the machine's https address."));
     setBusy(true);
     setError(null);
     try {
       const r = await fetch(`${origin}/api/prefs`, { cache: "no-store" });
-      if (r.status === 403) throw new Error(`purrbot there does not allow ${location.host} yet: add it to PURRBOT_SITES and restart it.`);
-      if (!r.ok) throw new Error(`purrbot answered ${r.status}.`);
+      if (r.status === 403) throw new Answered(t("purrbot there does not allow @host yet: add it to PURRBOT_SITES and restart it.", { "@host": location.host }));
+      if (!r.ok) throw new Answered(t("purrbot answered @status.", { "@status": r.status }));
       use(origin);
     } catch (e) {
-      const msg = (e as Error).message;
-      setError(msg.startsWith("purrbot") ? msg : `No answer from ${new URL(origin).host}. Is purrbot running there? Chrome may first ask to allow access to your local network.`);
+      // purrbot's own words about itself show as they are; any other error means it did not answer
+      setError(e instanceof Answered ? e.message : t("No answer from @host. Is purrbot running there? Chrome may first ask to allow access to your local network.", { "@host": new URL(origin).host }));
       setFailed(origin);
     } finally {
       setBusy(false);
@@ -70,8 +74,8 @@ export function ConnectPage() {
         autoFocus
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="localhost:port or https://machine"
-        aria-label="Machine address"
+        placeholder={t("localhost:port or https://machine")}
+        aria-label={t("Machine address")}
         spellCheck={false}
         autoCapitalize="off"
         className="min-w-0 flex-1 bg-transparent font-mono text-[14.5px] leading-5 outline-none placeholder:text-[#8f8f8f]"
@@ -81,7 +85,7 @@ export function ConnectPage() {
         disabled={busy || !value.trim()}
         className="h-10 shrink-0 rounded-[10px] bg-ginger-fill px-4 text-[14.5px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-60"
       >
-        {busy ? "Checking…" : "Connect"}
+        {busy ? t("Checking…") : t("Connect")}
       </button>
     </form>
   );
@@ -90,7 +94,7 @@ export function ConnectPage() {
       {error}
       {failed && (
         <button type="button" onClick={() => use(failed)} className="ml-2 font-semibold text-ink underline-offset-2 hover:underline">
-          Connect anyway
+          {t("Connect anyway")}
         </button>
       )}
     </div>
@@ -107,10 +111,10 @@ export function ConnectPage() {
       <div className="flex flex-1 items-center justify-center px-6 pb-24">
         <div className="flex w-full max-w-[560px] flex-col gap-7">
           <div className="flex h-[230px] items-center gap-2 overflow-hidden rounded-[20px] bg-[#f8f1e9]">
-            <img src={hero} alt="A blue point Siamese cat beside a closed laptop" className="h-full w-[262px] shrink-0 object-cover object-left max-[520px]:hidden" />
+            <img src={hero} alt={t("A blue point Siamese cat beside a closed laptop")} className="h-full w-[262px] shrink-0 object-cover object-left max-[520px]:hidden" />
             <div className="flex min-w-0 grow flex-col gap-2.5 pr-7.5 max-[520px]:pl-7">
-              <h1 className="page-title text-[30px] leading-9 tracking-[-0.015em] text-[#25243b]">Which machine today?</h1>
-              <p className="text-[14px] leading-5 text-[#5d6076]">This page is only the window. Your oracles live on the machine you pick.</p>
+              <h1 className="page-title text-[30px] leading-9 tracking-[-0.015em] text-[#25243b]">{t("Which machine today?")}</h1>
+              <p className="text-[14px] leading-5 text-[#5d6076]">{t("This page is only the window. Your oracles live on the machine you pick.")}</p>
             </div>
           </div>
           <div className="flex flex-col gap-3">
@@ -119,7 +123,7 @@ export function ConnectPage() {
           </div>
           <Machines d={d} onPick={pick} />
           <p className="flex items-center justify-center gap-2 pt-1 text-center text-[13px] leading-[18px] text-faint">
-            <ShieldCheck size={14} className="shrink-0" /> No login. Works for any machine this computer can reach on the tailnet.
+            <ShieldCheck size={14} className="shrink-0" /> {t("No login. Works for any machine this computer can reach on the tailnet.")}
           </p>
         </div>
       </div>
@@ -135,11 +139,11 @@ function Machines({ d, onPick }: { d: Discovery; onPick: (f: Found) => void }) {
   const anyLocal = d.found.some((f) => f.local);
   const notes = (
     <>
-      {anyLocal && !d.localDone && d.lna === "prompt" && <Note>Chrome may ask to let this site reach your local network. Click Allow, and the search goes on.</Note>}
-      {anyLocal && d.lna === "denied" && <Note>Chrome blocks this site from your local network, so purrbot on this computer cannot answer. Allow it in the site settings, left of the address bar.</Note>}
+      {anyLocal && !d.localDone && d.lna === "prompt" && <Note>{t("Chrome may ask to let this site reach your local network. Click Allow, and the search goes on.")}</Note>}
+      {anyLocal && d.lna === "denied" && <Note>{t("Chrome blocks this site from your local network, so purrbot on this computer cannot answer. Allow it in the site settings, left of the address bar.")}</Note>}
     </>
   );
-  const empty = <p className="pl-1 text-[13px] leading-5 text-soft">No purrbot answered on this computer. Start it, or connect to another machine by address; from then on this page finds that machine, and the purrbots on its tailnet, by itself.</p>;
+  const empty = <p className="pl-1 text-[13px] leading-5 text-soft">{t("No purrbot answered on this computer. Start it, or connect to another machine by address; from then on this page finds that machine, and the purrbots on its tailnet, by itself.")}</p>;
   const recent = rows.filter((f) => f.from !== "tailnet");
   const peers = rows.filter((f) => f.from === "tailnet");
   const dup = dupTitles(rows);
@@ -159,9 +163,9 @@ function Machines({ d, onPick }: { d: Discovery; onPick: (f: Found) => void }) {
   return (
     <div className="flex flex-col gap-5">
       {notes}
-      {recent.length > 0 && list(d.localDone ? "Recent machines" : "Looking for purrbot…", recent)}
-      {peers.length > 0 && list("On the tailnet", peers, d.tailnet ? `${d.tailnet.online} online, seen from ${d.tailnet.via}` : undefined)}
-      {!rows.length && (d.done ? empty : <p className="pl-1 text-[13px] leading-4 text-mute">Looking for purrbot…</p>)}
+      {recent.length > 0 && list(d.localDone ? t("Recent machines") : t("Looking for purrbot…"), recent)}
+      {peers.length > 0 && list(t("On the tailnet"), peers, d.tailnet ? t("@n online, seen from @via", { "@n": d.tailnet.online, "@via": d.tailnet.via }) : undefined)}
+      {!rows.length && (d.done ? empty : <p className="pl-1 text-[13px] leading-4 text-mute">{t("Looking for purrbot…")}</p>)}
     </div>
   );
 }
@@ -187,25 +191,25 @@ function dupTitles(rows: Found[]) {
 
 // what a click on the row would meet, in a sentence (the row's tooltip; the error line for pair / site)
 function hintOf(f: Found) {
-  if (f.state === "pair") return "That purrbot asks for pairing: run purrbot pair on that machine, or open it from the tailnet login that owns the machine.";
-  if (f.state === "site") return `That purrbot does not allow ${location.host} yet: update it, or add ${location.origin} to PURRBOT_SITES, then restart it.`;
-  if (f.state === "none") return "No purrbot answered there just now.";
+  if (f.state === "pair") return t("That purrbot asks for pairing: run purrbot pair on that machine, or open it from the tailnet login that owns the machine.");
+  if (f.state === "site") return t("That purrbot does not allow @host yet: update it, or add @origin to PURRBOT_SITES, then restart it.", { "@host": location.host, "@origin": location.origin });
+  if (f.state === "none") return t("No purrbot answered there just now.");
   return f.origin;
 }
 
 const labelOf = (f: Found) =>
-  f.state === "checking" ? "checking…" : f.state === "ok" ? (f.local ? "this computer" : "on the tailnet") : f.state === "pair" ? "needs pairing" : f.state === "site" ? "not open to this site" : "not answering";
+  f.state === "checking" ? t("checking…") : f.state === "ok" ? (f.local ? t("this computer") : t("on the tailnet")) : f.state === "pair" ? t("needs pairing") : f.state === "site" ? t("not open to this site") : t("not answering");
 
 // "used now", "2 h ago", "yesterday": when this browser last opened that machine
-function usedLabel(t: number | null) {
-  if (!t) return "";
-  const s = (Date.now() - t) / 1000;
-  if (s < 120) return "used now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  if (s < 172800) return "yesterday";
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)} days ago`;
-  return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+function usedLabel(at: number | null) {
+  if (!at) return "";
+  const s = (Date.now() - at) / 1000;
+  if (s < 120) return t("used now");
+  if (s < 3600) return t("@n min ago", { "@n": Math.floor(s / 60) });
+  if (s < 86400) return t("@n h ago", { "@n": Math.floor(s / 3600) });
+  if (s < 172800) return t("yesterday");
+  if (s < 86400 * 30) return t("@n days ago", { "@n": Math.floor(s / 86400) });
+  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 

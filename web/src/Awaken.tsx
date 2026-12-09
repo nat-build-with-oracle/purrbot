@@ -14,6 +14,7 @@ import { AwakenAsk } from "./awaken/AwakenAsk";
 import { type AwakenLine, AwakenTerminal } from "./awaken/AwakenTerminal";
 import { runAwakenScene } from "./awaken/runScene";
 import { type Score, randomLoopKey } from "./awaken/score";
+import { t } from "./i18n";
 
 export { randomLoopKey, scoreWav } from "./awaken/score";
 export type { AwakenLine } from "./awaken/AwakenTerminal";
@@ -98,7 +99,7 @@ export function AwakenScene({
       className={`fixed inset-0 z-[100] bg-[#05040a] ${ready ? "cursor-pointer" : ""}`}
       onClick={() => (dragged.current ? (dragged.current = false) : ready && onFinish())}
       role="dialog"
-      aria-label={`Awakening ${name}`}
+      aria-label={t("Awakening @name", { "@name": name })}
     >
       <div ref={host} className="absolute inset-0" />
       <div ref={shadeEl} className="pointer-events-none absolute inset-x-0 bottom-0 h-[42vh] bg-[linear-gradient(to_top,rgb(5_4_10/0.85),transparent)]" style={{ opacity: 0 }} />
@@ -107,7 +108,7 @@ export function AwakenScene({
       <div ref={flashEl} className="pointer-events-none absolute inset-0 bg-white" style={{ opacity: 0 }} />
       {stage !== "run" && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[13vh] flex flex-col items-center text-center text-[#fff6dc]">
-          <p className="animate-[aw-fade_600ms_ease-out_both] text-[13px] font-semibold tracking-[0.5em] text-[#ffcf4a] uppercase">{awake ? "Awakened" : "Awakening…"}</p>
+          <p className="animate-[aw-fade_600ms_ease-out_both] text-[13px] font-semibold tracking-[0.5em] text-[#ffcf4a] uppercase">{awake ? t("Awakened") : t("Awakening…")}</p>
           <h2 className="mt-3 animate-[aw-title_900ms_cubic-bezier(.2,.8,.2,1)_both] text-[clamp(40px,7vw,88px)] leading-none font-bold drop-shadow-[0_0_24px_rgb(255_207_74/0.6)]">
             {name}
           </h2>
@@ -116,15 +117,15 @@ export function AwakenScene({
       )}
       <div className="absolute inset-x-0 bottom-6 flex justify-center gap-3 text-[12.5px] text-white/55">
         {ready ? (
-          <span className="animate-[aw-fade_500ms_ease-out_both] rounded-full border border-white/20 px-4 py-1.5 text-white/85">Click or press Enter to meet {name}</span>
+          <span className="animate-[aw-fade_500ms_ease-out_both] rounded-full border border-white/20 px-4 py-1.5 text-white/85">{t("Click or press Enter to meet @name", { "@name": name })}</span>
         ) : stage === "ready" ? (
-          <span>{awake ? "Writing the bot's folder…" : "Claude Code is still setting the bot up…"}</span>
+          <span>{awake ? t("Writing the bot's folder…") : t("Claude Code is still setting the bot up…")}</span>
         ) : null}
         {stage === "run" && at === undefined && progress !== undefined && (
-          <span className="flex items-center rounded-full border border-white/15" onClick={(e) => e.stopPropagation()} title="The waiting music's key: move it if several bots are awakening at once">
-            <button type="button" onClick={() => moveKey(-1)} className="rounded-l-full px-2.5 py-1.5 hover:bg-white/10 hover:text-white" aria-label="Key down">−</button>
-            <span className="min-w-[64px] text-center font-mono">♪ key {loopKey > 0 ? `+${loopKey}` : loopKey}</span>
-            <button type="button" onClick={() => moveKey(1)} className="rounded-r-full px-2.5 py-1.5 hover:bg-white/10 hover:text-white" aria-label="Key up">+</button>
+          <span className="flex items-center rounded-full border border-white/15" onClick={(e) => e.stopPropagation()} title={t("The waiting music's key: move it if several bots are awakening at once")}>
+            <button type="button" onClick={() => moveKey(-1)} className="rounded-l-full px-2.5 py-1.5 hover:bg-white/10 hover:text-white" aria-label={t("Key down")}>−</button>
+            <span className="min-w-[64px] text-center font-mono">{t("♪ key")} {loopKey > 0 ? `+${loopKey}` : loopKey}</span>
+            <button type="button" onClick={() => moveKey(1)} className="rounded-r-full px-2.5 py-1.5 hover:bg-white/10 hover:text-white" aria-label={t("Key up")}>+</button>
           </span>
         )}
         <button
@@ -132,7 +133,7 @@ export function AwakenScene({
           onClick={(e) => (e.stopPropagation(), onSkip())}
           className="rounded-full px-3 py-1.5 hover:bg-white/10 hover:text-white"
         >
-          Esc to skip
+          {t("Esc to skip")}
         </button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 // The herdr map's types, and how the page reads it: state colours, tones, the command that reaches a session.
 import { type WsBot } from "../api";
 import { LOOK } from "../look";
+import { t } from "../i18n";
 
 export type Agent = { pane: string; kind: string; status: string; title: string; cwd: string; sessionId: string | null };
 export type Space = { id: string; label: string; status: string; focused: boolean; panes: number; branch: string | null; agents: Agent[] };
@@ -16,7 +17,9 @@ export const cmdOf = (s: Sess) => (s.via ? `herdr --machine ${s.via}` : `herdr -
 export type Tone = "need" | "work" | "idle" | "rest";
 export const toneOf = (s: string): Tone => (s === "blocked" ? "need" : s === "working" ? "work" : s === "idle" || s === "done" ? "idle" : "rest");
 export const RANK: Record<Tone, number> = { need: 0, work: 1, idle: 2, rest: 3 };
-export const stateWord = (s: string) => (s === "blocked" ? "needs you" : s);
+export const stateWord = (s: string) => (s === "blocked" ? t("needs you") : s);
+// "1 agent", "2 agents": a key for the singular and one for the plural, since not every language adds an "s"
+export const count = (n: number, one: string, many: string) => t(n === 1 ? one : many, { "@n": n });
 // the Claude look's state: a coloured dot and word (Paper: working #5fc48a, needs you #f0b35a, idle grey)
 export const WORD: Record<Tone, string> = { need: "text-[#b7791f] dark:text-[#f0b35a]", work: "text-[#2f8a4c] dark:text-[#5fc48a]", idle: "text-soft", rest: "text-faint" };
 export const WORD_DOT: Record<Tone, string> = { need: "bg-[#b7791f] dark:bg-[#f0b35a]", work: "bg-[#2f8a4c] dark:bg-[#5fc48a]", idle: "bg-faint", rest: "bg-hint" };

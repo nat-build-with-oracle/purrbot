@@ -3,6 +3,7 @@
 // opens that session. Kept in localStorage (the last 50), so a reload does not lose them.
 import { Bell, Check, Lock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { t } from "./i18n";
 import { BotAvatar } from "./identity";
 import { ago } from "./util";
 
@@ -41,9 +42,9 @@ export function NotificationBell({ notes, waiting, onChange, compact = false }: 
     <div ref={box} className="relative">
       <button
         type="button"
-        aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+        aria-label={unread ? t("Notifications, @n unread", { "@n": unread }) : t("Notifications")}
         aria-expanded={open}
-        title="Notifications: approvals waiting and turns that finished"
+        title={t("Notifications: approvals waiting and turns that finished")}
         onClick={() => setOpen(!open)}
         className={
           compact
@@ -63,20 +64,20 @@ export function NotificationBell({ notes, waiting, onChange, compact = false }: 
       {open && (
         <div className={`absolute top-full z-50 mt-2 w-[380px] animate-[pop_140ms_ease-out] ${compact ? "left-0 origin-top-left" : "right-0 origin-top-right"} overflow-hidden rounded-2xl border border-line bg-bg shadow-[0_18px_44px_-14px_rgb(0_0_0/0.35)]`}>
           <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-            <p className="flex-1 text-[14px] font-semibold">Notifications</p>
+            <p className="flex-1 text-[14px] font-semibold">{t("Notifications")}</p>
             {unread > 0 && (
               <button type="button" onClick={() => onChange(notes.map((n) => ({ ...n, read: true })))} className="text-[12.5px] text-soft hover:text-ink">
-                Mark all read
+                {t("Mark all read")}
               </button>
             )}
             {notes.length > 0 && (
               <button type="button" onClick={() => onChange([])} className="text-[12.5px] text-faint hover:text-ink">
-                Clear
+                {t("Clear")}
               </button>
             )}
           </div>
           <div className="max-h-[min(460px,65vh)] overflow-y-auto p-1.5">
-            {notes.length === 0 && <p className="px-3 py-6 text-center text-[13px] text-faint">Nothing yet. A chime and a note here when a bot needs your OK or finishes a turn.</p>}
+            {notes.length === 0 && <p className="px-3 py-6 text-center text-[13px] text-faint">{t("Nothing yet. A chime and a note here when a bot needs your OK or finishes a turn.")}</p>}
             {notes.map((n) => {
               const live = n.kind === "waiting" && still.has(n.sessionId);
               return (
@@ -95,7 +96,7 @@ export function NotificationBell({ notes, waiting, onChange, compact = false }: 
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13.5px] font-medium">{n.title}</span>
                     <span className={`block text-[12px] ${live ? "font-semibold text-ginger" : "text-faint"}`}>
-                      {n.kind === "waiting" ? (live ? "Needs your OK · waiting now" : "Asked for your OK") : "Finished its turn"} · {ago(n.at)}
+                      {n.kind === "waiting" ? (live ? t("Needs your OK · waiting now") : t("Asked for your OK")) : t("Finished its turn")} · {ago(n.at)}
                     </span>
                   </span>
                   {!n.read && <span className="mt-2 size-2 shrink-0 rounded-full bg-[#e5484d]" />}
@@ -125,11 +126,11 @@ export function Toasts({ toasts, onOpen, onClose }: { toasts: Note[]; onOpen: (n
               </span>
             </span>
             <span className="min-w-0 flex-1">
-              <span className={`block text-[12px] font-semibold ${n.kind === "waiting" ? "text-ginger" : "text-[#3f9a5a]"}`}>{n.kind === "waiting" ? "Needs your OK" : "Finished its turn"}</span>
+              <span className={`block text-[12px] font-semibold ${n.kind === "waiting" ? "text-ginger" : "text-[#3f9a5a]"}`}>{n.kind === "waiting" ? t("Needs your OK") : t("Finished its turn")}</span>
               <span className="block truncate text-[13.5px] font-medium">{n.title}</span>
             </span>
           </button>
-          <button type="button" aria-label="Close" onClick={() => onClose(n.id)} className="shrink-0 px-1 text-[16px] leading-none text-faint hover:text-ink">
+          <button type="button" aria-label={t("Close")} onClick={() => onClose(n.id)} className="shrink-0 px-1 text-[16px] leading-none text-faint hover:text-ink">
             ×
           </button>
         </div>

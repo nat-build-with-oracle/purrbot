@@ -10,6 +10,7 @@ import type { RoomPlan } from "./layout";
 import type { OfficePalette } from "./palette";
 import { FLOOR_Y } from "./sceneDesks";
 import { flatQuad, shadeMaterial } from "./sceneShaders";
+import { t } from "../i18n";
 
 const RIM_H = 0.36;
 const RIM_T = 0.13;
@@ -31,9 +32,9 @@ function rounded(w: number, d: number, r: number, hole = false) {
   return s;
 }
 const extrude = (shape: THREE.Shape, depth: number, y = 0) => new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 6 }).rotateX(-Math.PI / 2).translate(0, y, 0);
-function ring(w: number, d: number, t: number) {
+function ring(w: number, d: number, thick: number) {
   const s = rounded(w, d, RADIUS) as THREE.Shape;
-  s.holes.push(rounded(w - 2 * t, d - 2 * t, Math.max(0.05, RADIUS - t), true) as THREE.Path);
+  s.holes.push(rounded(w - 2 * thick, d - 2 * thick, Math.max(0.05, RADIUS - thick), true) as THREE.Path);
   return s;
 }
 
@@ -167,10 +168,15 @@ export function buildRooms(scene: THREE.Scene, onPick: (key: string) => void) {
     const r = v.room;
     const c = r.counts;
     v.name.textContent = r.name;
-    v.meta.textContent = r.desks.length === 0 ? "no sessions yet" : c.live > 0 ? `${c.live} live` : c.sleep > 0 ? `${c.sleep} asleep` : "quiet";
-    v.ask.textContent = `${c.need} needs you`;
+    v.meta.textContent = r.desks.length === 0 ? t("no sessions yet") : c.live > 0 ? t("@n live", { "@n": c.live }) : c.sleep > 0 ? t("@n asleep", { "@n": c.sleep }) : t("quiet");
+    v.ask.textContent = t("@n needs you", { "@n": c.need });
     v.ask.classList.toggle("hidden", c.need === 0);
-    v.el.title = `${r.name}: ${r.desks.length} ${r.desks.length === 1 ? "session" : "sessions"}${c.live ? `, ${c.live} live` : ""}${c.work ? `, ${c.work} working` : ""}${c.need ? `, ${c.need} ${STATE_WORD.need}` : ""}. Double-click the room or click here to look closer.`;
+    const sessions = r.desks.length === 1 ? t("@n session", { "@n": r.desks.length }) : t("@n sessions", { "@n": r.desks.length });
+    v.el.title = t("@summary. Double-click the room or click here to look closer.", {
+      "@summary": [`${r.name}: ${sessions}`, c.live ? t("@n live", { "@n": c.live }) : "", c.work ? t("@n working", { "@n": c.work }) : "", c.need ? t("@n needs you", { "@n": c.need }) : ""]
+        .filter(Boolean)
+        .join(", "),
+    });
     v.el.setAttribute("aria-label", v.el.title);
     if (pal) v.dot.style.background = r.desks.length ? pal.state[r.state] : pal.line;
     v.lw = 0; // its text changed: measure it again
@@ -244,10 +250,10 @@ export function buildRooms(scene: THREE.Scene, onPick: (key: string) => void) {
   // Glide, pulse the asking rooms' light, and size each label to what the room shows on screen. A label that would sit
   // under the HUD at the top (clipTop, CSS px) hides, and so does one that would cover a label of a room ahead of it
   // in line (the focused room's always shows).
-  function step(t: number, dt: number, camera: THREE.PerspectiveCamera, w: number, h: number, focus: string | null, still: boolean, clipTop = 0): boolean {
+  function step(now: number, dt: number, camera: THREE.PerspectiveCamera, w: number, h: number, focus: string | null, still: boolean, clipTop = 0): boolean {
     const ease = still ? 1 : 1 - Math.exp(-dt * 6);
     let moving = false;
-    mat.strip.need!.opacity = still ? 0.9 : 0.6 + 0.4 * Math.sin(t * 5);
+    mat.strip.need!.opacity = still ? 0.9 : 0.6 + 0.4 * Math.sin(now * 5);
     mat.strip.work!.opacity = 0.85;
     mat.strip.idle!.opacity = 0.45;
     right.setFromMatrixColumn(camera.matrixWorld, 0).normalize();

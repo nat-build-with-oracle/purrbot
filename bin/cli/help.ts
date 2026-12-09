@@ -83,7 +83,8 @@ export function renderOverview(p: Paint, ctx: HelpCtx): string {
     "",
     `${p.dim("server")}     ${ctx.url} ${p.dim(ctx.urlFromEnv ? "(PURRBOT_URL)" : "(the default; PURRBOT_URL changes it)")}`,
     `${p.dim("workspace")}  ${ctx.workspace} ${p.dim("(--ws <id>, or purrbot ws use <id>)")}`,
-    `${p.dim("more")}       purrbot help <command> ${p.dim("for its flags and examples · --json for scripts · exit 0 ok, 1 error, 2 usage")}`,
+    `${p.dim("more")}       purrbot help <command> ${p.dim("for its flags and examples · --json for scripts")}`,
+    `${p.dim("exits")}      ${p.dim("0 ok · 1 error · 2 usage · 3 a turn gave up on an API error (ask)")}`,
   );
   return lines.join("\n");
 }
@@ -130,7 +131,7 @@ export function helpJson(ctx: HelpCtx) {
     version: ctx.version,
     server: ctx.url,
     workspace: ctx.workspace,
-    exitCodes: { 0: "ok", 1: "runtime error", 2: "usage error" },
+    exitCodes: { 0: "ok", 1: "runtime error", 2: "usage error", 3: "API give-up: a turn (ask) ended on an API error; the reply is Claude Code's error line, not an answer" },
     globalFlags: flagJson(GLOBAL),
     groups: GROUPS,
     commands: COMMANDS.map(commandJson),

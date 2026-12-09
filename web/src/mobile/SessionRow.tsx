@@ -7,19 +7,20 @@ import { botKeyOf } from "../bots";
 import { titleOf } from "../lib";
 import { ago } from "../util";
 import { TONE, type Tone } from "./tone";
+import { t } from "../i18n";
 
 export function SessionRow({ s, tone, action, size = 42, plain = false }: { s: SessionInfo; tone: Tone; action?: ReactNode; size?: number; plain?: boolean }) {
-  const t = TONE[tone];
+  const colors = TONE[tone];
   const who = botKeyOf(s.cwd ?? "").name;
-  const state = tone === "waiting" ? " · asks you" : tone === "working" ? " · working" : "";
+  const state = tone === "waiting" ? ` · ${t("asks you")}` : tone === "working" ? ` · ${t("working")}` : "";
   return (
     <a
       href={`#/s/${s.sessionId}`}
-      className={`flex items-center gap-3 rounded-[18px] p-2.5 transition-colors ${tone === "waiting" && !plain ? t.row : "hover:bg-raise active:bg-raise"}`}
+      className={`flex items-center gap-3 rounded-[18px] p-2.5 transition-colors ${tone === "waiting" && !plain ? colors.row : "hover:bg-raise active:bg-raise"}`}
     >
       <BotAvatar of={s.cwd ?? ""} size={size} live={tone === "working"} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={`flex items-baseline justify-between gap-2 font-mono text-[12px] leading-4 ${tone === "idle" ? "text-soft" : t.text}`}>
+        <span className={`flex items-baseline justify-between gap-2 font-mono text-[12px] leading-4 ${tone === "idle" ? "text-soft" : colors.text}`}>
           <span className="truncate">
             {who}
             {state}
