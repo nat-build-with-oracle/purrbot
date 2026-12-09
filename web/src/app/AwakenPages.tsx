@@ -53,7 +53,7 @@ export function AwakenAll({ bots, ws }: { bots: WsBot[]; ws?: string }) {
       <AwakenScene
         name={t("@n bots", { "@n": list.length })}
         title={list.map((b) => b.name.replace(/ Oracle$/i, "")).join(" · ")}
-        folder={ws ?? "workspace"}
+        folder={ws ?? t("workspace")}
         canFinish={allAwake}
         log={log}
         awake={allAwake}
