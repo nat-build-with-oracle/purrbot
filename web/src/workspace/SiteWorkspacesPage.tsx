@@ -6,6 +6,7 @@ import { shortPath } from "../util";
 import { BRAND } from "../look";
 import { PURPLE } from "./siteParts";
 import { NewWorkspaceButton, IMPORT_KINDS, Tick, ResetPanel } from "./WorkspaceControls";
+import { t } from "../i18n";
 
 // The type of a charter team in the import form, as /api/teams returns it.
 export type TeamChoice = { name: string; members: { machine: string | null }[]; machine?: string; session?: string };
@@ -44,10 +45,13 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
     const current = w.id === id;
     const local = w.kind === "local";
     const sub = local
-      ? "every Claude Code session on this computer"
+      ? t("every Claude Code session on this computer")
       : w.source?.type === "manual"
-        ? `${w.bots} bots · made in purrbot`
-        : `${w.bots} bots · ${w.source?.type === "charter" ? "team charter" : w.source?.type === "openbot" ? "OpenBot import" : "team file"}`;
+        ? t("@n bots · made in purrbot", { "@n": w.bots ?? "" })
+        : t("@n bots · @kind", {
+            "@n": w.bots ?? "",
+            "@kind": w.source?.type === "charter" ? t("team charter") : w.source?.type === "openbot" ? t("OpenBot import") : t("team file"),
+          });
     const where = !local && w.source?.type !== "manual" ? shortPath(w.source?.path) : null;
     const pick = () => !current && switchTo(w.id, { stay: true });
     const row = {
@@ -64,9 +68,9 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       // one click arms it, the second deletes (see WorkspacesPage)
       <ConfirmButton
         stop
-        ariaLabel={`Delete ${w.name}`}
-        title="Delete this workspace (its sessions stay on disk)"
-        confirm="Delete?"
+        ariaLabel={t("Delete @name", { "@name": w.name })}
+        title={t("Delete this workspace (its sessions stay on disk)")}
+        confirm={t("Delete?")}
         onConfirm={async () => {
           await deleteWorkspace(w.id);
           if (current) switchTo("local");
@@ -105,10 +109,10 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
         </span>
         {current ? (
           <span className="flex shrink-0 items-center gap-1.5 text-[13px] leading-4 font-medium text-[#2f8a4c] dark:text-[#5fc48a]">
-            <Check size={13} strokeWidth={2.2} /> In use
+            <Check size={13} strokeWidth={2.2} /> {t("In use")}
           </span>
         ) : (
-          <span className="shrink-0 text-[13px] leading-4 text-mute group-hover:text-ink">Switch</span>
+          <span className="shrink-0 text-[13px] leading-4 text-mute group-hover:text-ink">{t("Switch")}</span>
         )}
         {del}
       </div>
@@ -141,7 +145,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       ))}
     </div>
   );
-  const fileLabel = type === "charter" ? "Charter repo folder" : "File: a path, Choose file…, or drop it here";
+  const fileLabel = type === "charter" ? t("Charter repo folder") : t("File: a path, Choose file…, or drop it here");
   const fileRow = (
     <div className="flex items-center gap-2">
       <input
@@ -149,8 +153,8 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
         onChange={(e) => setPath(e.target.value)}
         onDrop={drop}
         aria-label={fileLabel}
-        title={type === "charter" ? undefined : "A path, Choose file…, or drop the file here"}
-        placeholder={type === "charter" ? "Charter repo folder" : "Path to the file"}
+        title={type === "charter" ? undefined : t("A path, Choose file…, or drop the file here")}
+        placeholder={type === "charter" ? t("Charter repo folder") : t("Path to the file")}
         className={`${field} flex-1 font-mono ${PURPLE ? "text-[12px]" : "text-[13px] placeholder:font-sans placeholder:text-[14px]"}`}
       />
       {type !== "charter" && (
@@ -175,7 +179,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
                 : "flex h-[38px] shrink-0 items-center rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium whitespace-nowrap hover:bg-raise"
             }
           >
-            Choose file…
+            {t("Choose file…")}
           </button>
         </>
       )}
@@ -186,15 +190,16 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       <select
         value={team}
         onChange={(e) => (setTeam(e.target.value), setPreview(null))}
-        aria-label="Team"
-        title="One team = one workspace; or all of them"
+        aria-label={t("Team")}
+        title={t("One team = one workspace; or all of them")}
         className={`${field} w-full appearance-none pr-8`}
       >
-        <option value="">All {teams.length} teams</option>
-        {teams.map((t) => (
-          <option key={t.name} value={t.name}>
-            {t.name} · {t.members.length} members{t.machine ? ` · ${t.machine}` : ""}
-            {t.session ? ` · session ${t.session}` : ""}
+        <option value="">{t("All @n teams", { "@n": teams.length })}</option>
+        {teams.map((c) => (
+          <option key={c.name} value={c.name}>
+            {c.name} · {t("@n members", { "@n": c.members.length })}
+            {c.machine ? ` · ${c.machine}` : ""}
+            {c.session ? ` · ${t("session")} ${c.session}` : ""}
           </option>
         ))}
       </select>
@@ -205,7 +210,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
     <input
       value={name}
       onChange={(e) => setName(e.target.value)}
-      aria-label="Workspace name (optional)"
+      aria-label={t("Workspace name (optional)")}
       placeholder={preview?.name ?? "Workspace name (optional)"}
       className={`${field} w-full`}
     />
@@ -221,7 +226,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
           : "flex h-[34px] shrink-0 items-center rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise disabled:opacity-35"
       }
     >
-      Preview
+      {t("Preview")}
     </button>
   );
   const importBtn = (
@@ -235,7 +240,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
           : "flex h-[34px] shrink-0 items-center rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-35 disabled:hover:bg-ginger-fill"
       }
     >
-      Import and switch
+      {t("Import and switch")}
     </button>
   );
   // the checked file gives a member sleep: longrun: import, then wake those (Start team)
@@ -244,24 +249,26 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       type="button"
       disabled={busy}
       onClick={() => run(true, undefined, true)}
-      title="Import, then wake its long-run members"
+      title={t("Import, then wake its long-run members")}
       className={
         PURPLE
           ? "shrink-0 rounded-[28px] border border-[#dcddeb] px-[17px] py-3 text-[14px] leading-[18px] font-semibold hover:bg-select disabled:opacity-50 dark:border-line"
           : "flex h-[34px] shrink-0 items-center rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise disabled:opacity-35"
       }
     >
-      Import and start team
+      {t("Import and start team")}
     </button>
   );
-  const summary = preview && `${preview.name}: ${preview.bots.length} bots in ${new Set(preview.bots.map((b) => b.team)).size} teams`;
+  const summary =
+    preview &&
+    t("@name: @bots bots in @teams teams", { "@name": preview.name, "@bots": preview.bots.length, "@teams": new Set(preview.bots.map((b) => b.team)).size });
   const previewList = preview && (
     <ul className={`max-h-64 overflow-y-auto border ${PURPLE ? "rounded-xl border-line" : "rounded-[10px] border-line"}`}>
       {preview.bots.map((b) => (
         <li key={b.id} title={b.cwd} className={`flex gap-2.5 border-b px-3 py-1.5 last:border-b-0 ${PURPLE ? "border-select" : "border-line"}`}>
           <span className={`w-[124px] shrink-0 truncate ${PURPLE ? "text-[12.5px] leading-4 font-semibold" : "text-[13px] leading-[18px] font-medium"}`}>{b.name}</span>
           <span className={`min-w-0 flex-1 truncate text-faint ${PURPLE ? "text-[12px] leading-4" : "text-[12.5px] leading-[18px]"}`}>
-            {b.team} · {b.model ?? "default model"}
+            {b.team} · {b.model ?? t("default model")}
           </span>
         </li>
       ))}
@@ -274,8 +281,8 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       <div className="mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-16">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <h2 className="page-title text-[34px] leading-10">Workspaces</h2>
-            <p className="text-[14px] leading-[18px] text-mute">Like accounts: pick one and purrbot shows only its bots and sessions.</p>
+            <h2 className="page-title text-[34px] leading-10">{t("Workspaces")}</h2>
+            <p className="text-[14px] leading-[18px] text-mute">{t("Like accounts: pick one and purrbot shows only its bots and sessions.")}</p>
           </div>
           <NewWorkspaceButton />
         </div>
@@ -283,15 +290,15 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
         <div className="flex flex-wrap items-stretch gap-3.5">
           <section className="flex min-w-0 flex-[1_1_520px] flex-col gap-3.5 rounded-[14px] border border-raise px-5 py-[18px]">
             <div className="flex flex-col gap-[3px]">
-              <h3 className="text-[15px] leading-5 font-semibold">Import a team</h3>
-              <p className="text-[13px] leading-[17px] text-mute">Brings bots from a file into a new workspace.</p>
+              <h3 className="text-[15px] leading-5 font-semibold">{t("Import a team")}</h3>
+              <p className="text-[13px] leading-[17px] text-mute">{t("Brings bots from a file into a new workspace.")}</p>
             </div>
             {kinds}
             {fileRow}
             {teamPick}
             {nameInput}
             <div className="flex items-center gap-2 pt-0.5">
-              <p className="min-w-0 flex-1 text-[12.5px] leading-4 text-faint">{summary ?? "Preview lists its bots before anything is saved."}</p>
+              <p className="min-w-0 flex-1 text-[12.5px] leading-4 text-faint">{summary ?? t("Preview lists its bots before anything is saved.")}</p>
               {previewBtn}
               {importBtn}
               {startBtn}

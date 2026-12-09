@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useEffect, useState } from "react";
 import { getConfig, type Config } from "./api";
 import { botKeyOf } from "./bots";
@@ -110,7 +111,7 @@ export function App() {
     <IdentityProvider sessions={sessions} extra={(ws?.bots ?? []).map((b) => ({ key: botKeyOf(b.cwd).key, folder: b.cwd }))}>
     {/* the whole app has a max width, centred: on a wide screen it does not stretch edge to edge (Nat 2026-11-29) */}
     <div className="mx-auto flex h-full max-w-[1360px] bg-bg min-[1361px]:border-x min-[1361px]:border-line">
-      {sideOpen && narrow && <button type="button" aria-label="Close menu" onClick={() => setSideOpen(false)} className="fixed inset-0 z-40 bg-black/40" />}
+      {sideOpen && narrow && <button type="button" aria-label={t("Close menu")} onClick={() => setSideOpen(false)} className="fixed inset-0 z-40 bg-black/40" />}
       {sideOpen && (
         <div className={narrow ? "fixed inset-y-0 left-0 z-50 flex w-[86vw] max-w-[320px] shadow-2xl [&>aside]:w-full" : "contents"}>
         {/* one sidebar in every look (Nat 2026-12-08); each look draws it in its own sizes and colours */}
@@ -153,8 +154,8 @@ export function App() {
         )}
         <Toasts
           toasts={toasts}
-          onClose={(id) => setToasts((t) => t.filter((x) => x.id !== id))}
-          onOpen={(n) => (setToasts((t) => t.filter((x) => x.id !== n.id)), setNotes(notes.map((x) => (x.id === n.id ? { ...x, read: true } : x))), (location.hash = `#/s/${n.sessionId}`))}
+          onClose={(id) => setToasts((list) => list.filter((x) => x.id !== id))}
+          onOpen={(n) => (setToasts((list) => list.filter((x) => x.id !== n.id)), setNotes(notes.map((x) => (x.id === n.id ? { ...x, read: true } : x))), (location.hash = `#/s/${n.sessionId}`))}
         />
 
         {route.page === "pair" ? (

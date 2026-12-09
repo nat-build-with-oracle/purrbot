@@ -1,6 +1,7 @@
 // The status line under the composer: what really runs this session now.
 import { useEffect, useState } from "react";
 import { ChevronUp, ShieldOff } from "lucide-react";
+import { t } from "../i18n";
 import { DOT, TONE } from "../lib";
 import { modelName, paneFacts, paneTone } from "./statusFacts";
 
@@ -16,17 +17,17 @@ export function SessionStatus({ id }: { id: string }) {
     let alive = true;
     const load = () => fetch(`/api/sessions/${id}/status`).then((r) => (r.ok ? r.json() : null)).then((d) => alive && setSt(d)).catch(() => {});
     load();
-    const t = setInterval(load, 5000);
+    const timer = setInterval(load, 5000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [id]);
   if (!st) return null;
   return <ClassicStatus st={st} id={id} />;
 }
 
-const WORD = { need: "needs you", work: "working", idle: "live, idle" } as const;
+const WORD = { need: t("needs you"), work: t("working"), idle: t("live, idle") } as const;
 const sep = <span className="shrink-0 text-line" aria-hidden>·</span>;
 
 // Every look (2026-12-07, Nat: "bring status line in"): the status line as one row of facts under the composer: the pane's
@@ -39,18 +40,18 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
   const model = st.kind === "pane" ? f.model : modelName(st.model);
   const ctx = st.kind === "pane" ? f.ctxPct : undefined;
   const tone = st.kind === "pane" ? paneTone(st.status) : null;
-  const creds = st.kind === "turn" ? (st.creds.includes("CLAUDE_CODE_OAUTH_TOKEN") ? "Claude token" : st.creds.includes("ANTHROPIC_AUTH_TOKEN") ? "provider key" : st.creds.includes("ANTHROPIC_API_KEY") ? "API key" : "Claude login") : null;
+  const creds = st.kind === "turn" ? (st.creds.includes("CLAUDE_CODE_OAUTH_TOKEN") ? t("Claude token") : st.creds.includes("ANTHROPIC_AUTH_TOKEN") ? t("provider key") : st.creds.includes("ANTHROPIC_API_KEY") ? t("API key") : t("Claude login")) : null;
   const raw =
     st.kind === "pane"
       ? st.lines.map((l) => l.replace(/\\~/g, "~"))
-      : [`📡 ${id.slice(0, 8)} • ${st.model ?? "?"} • ${st.engine ?? "?"} → ${st.dest ?? "?"} · 🔐 ${creds}${st.ctx ? ` · ctx ${Math.round(st.ctx / 1000)}k` : ""}`];
+      : [`📡 ${id.slice(0, 8)} • ${st.model ?? "?"} • ${st.engine ?? "?"} → ${st.dest ?? "?"} · 🔐 ${creds}${st.ctx ? ` · ${t("ctx")} ${Math.round(st.ctx / 1000)}k` : ""}`];
   return (
     <div className="relative mx-auto mt-2 flex max-w-[760px] justify-center">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        title={st.kind === "pane" ? `herdr ${st.hsession} ${st.pane}: the pane's status line. Click for every line.` : "The last turn of this session, as purrbot ran it. Click for the whole line."}
+        title={st.kind === "pane" ? t("herdr @session @pane: the pane's status line. Click for every line.", { "@session": st.hsession, "@pane": st.pane }) : t("The last turn of this session, as purrbot ran it. Click for the whole line.")}
         className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-full px-2.5 py-1 text-[12px] leading-4 whitespace-nowrap text-soft hover:bg-side"
       >
         {tone && (
@@ -63,7 +64,7 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
           <>
             {sep}
             <span className="shrink-0 @max-2xl:hidden">
-              herdr {st.hsession} › <span className="font-mono text-[11.5px]">{st.pane}</span>
+              {t("herdr @session ›", { "@session": st.hsession ?? "" })} <span className="font-mono text-[11.5px]">{st.pane}</span>
             </span>
             <span className="@max-2xl:hidden">{sep}</span>
           </>
@@ -85,7 +86,7 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
             {st.ctx ? (
               <>
                 {sep}
-                <span className="shrink-0 tabular">ctx {Math.round(st.ctx / 1000)}k</span>
+                <span className="shrink-0 tabular">{t("ctx")} {Math.round(st.ctx / 1000)}k</span>
               </>
             ) : null}
           </>
@@ -93,8 +94,8 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
         {ctx !== undefined && (
           <>
             {sep}
-            <span className="flex shrink-0 items-center gap-1.5 tabular" title={f.ctxText ? `context ${f.ctxText}` : undefined}>
-              ctx
+            <span className="flex shrink-0 items-center gap-1.5 tabular" title={f.ctxText ? t("context @ctx", { "@ctx": f.ctxText }) : undefined}>
+              {t("ctx")}
               <span className="relative h-1.5 w-9 overflow-hidden rounded-full bg-raise">
                 <span className={`absolute inset-y-0 left-0 rounded-full ${ctx >= 80 ? "bg-[#b7791f] dark:bg-[#e0a43a]" : "bg-soft"}`} style={{ width: `${ctx}%` }} />
               </span>
@@ -103,9 +104,9 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
           </>
         )}
         {f.limitPct !== undefined && (
-          <span className="flex shrink-0 items-center gap-2 tabular @max-xl:hidden" title="the plan's usage, and the time until it resets">
+          <span className="flex shrink-0 items-center gap-2 tabular @max-xl:hidden" title={t("the plan's usage, and the time until it resets")}>
             {sep}
-            limit {f.limitPct}%{f.limitReset && <span className="text-faint">· {f.limitReset}</span>}
+            {t("limit")} {f.limitPct}%{f.limitReset && <span className="text-faint">· {f.limitReset}</span>}
           </span>
         )}
         {f.branch && (
@@ -115,10 +116,10 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
           </span>
         )}
         {f.mode && (
-          <span className={`flex shrink-0 items-center gap-1 @max-lg:hidden ${f.mode === "bypass permissions" ? TONE.need : ""}`} title={`${f.mode} on: set in the pane (shift+tab there)`}>
+          <span className={`flex shrink-0 items-center gap-1 @max-lg:hidden ${f.mode === "bypass permissions" ? TONE.need : ""}`} title={t("@mode on: set in the pane (shift+tab there)", { "@mode": f.mode })}>
             {sep}
             {f.mode === "bypass permissions" && <ShieldOff size={12} />}
-            {f.mode === "bypass permissions" ? "bypass" : f.mode}
+            {f.mode === "bypass permissions" ? t("bypass") : f.mode}
           </span>
         )}
         <ChevronUp size={13} className={`shrink-0 text-faint transition-transform ${open ? "" : "rotate-180"}`} aria-hidden />

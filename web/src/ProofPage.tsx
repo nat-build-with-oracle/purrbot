@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { BotAvatar } from "./identity";
 import { SelectBox } from "./SettingsPage";
+import { t } from "./i18n";
 
 type P = { at: number; session: string; cwd: string; engine: string; engineName: string; process: string | null; viaP: boolean; sdkStdio: boolean | null; dest: string; creds: string[]; model: string | null; claudeCode: string | null };
 
@@ -15,21 +16,22 @@ const isZai = (p: P) => /z\.ai/.test(p.dest) || /^glm/i.test(p.model ?? "");
 // ── the newer looks ──
 // a turn whose calls left api.anthropic.com went to another provider (Z.ai, or any ANTHROPIC_BASE_URL)
 const viaProvider = (p: P) => isZai(p) || !/^api\.anthropic\.com\b/.test(p.dest);
-const ENGINES: Record<string, string> = { pool: "Agent SDK · warm pool", oneshot: "Agent SDK · one-shot", cli: "claude -p" };
+// "claude -p" is the command itself, so it stays as written
+const ENGINES: Record<string, string> = { pool: t("Agent SDK · warm pool"), oneshot: t("Agent SDK · one-shot"), cli: "claude -p" };
 const engineLabel = (p: P) => ENGINES[p.engine] ?? p.engineName;
 // Claude models by family ("opus", not "claude-opus-5-5"), as in the designs; other providers keep their own name
 const modelLabel = (p: P, other: string) => `${isZai(p) ? "Z.ai" : viaProvider(p) ? other : "Claude"} · ${viaProvider(p) ? (p.model ?? "?") : (p.model ?? "?").replace(/^claude-/, "").replace(/(-\d+)+$/, "")}`;
 // the process line with session UUIDs cut to 8 characters (the full line stays in the tooltip)
-const procShort = (s: string | null) => s ? s.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "$1") : "(process not found)";
+const procShort = (s: string | null) => s ? s.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "$1") : t("(process not found)");
 // "api.anthropic.com (Claude, default)": the host is the fact; the note in brackets repeats the model chip
 const destLabel = (p: P) => p.dest.replace(/\s*\(.*\)$/, "");
-const agoLong = (t: number) => {
-  const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  if (s < 86400 * 7) return `${Math.floor(s / 86400)} d ago`;
-  return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+const agoLong = (at: number) => {
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 60) return t("just now");
+  if (s < 3600) return t("@n min ago", { "@n": Math.floor(s / 60) });
+  if (s < 86400) return t("@n h ago", { "@n": Math.floor(s / 3600) });
+  if (s < 86400 * 7) return t("@n d ago", { "@n": Math.floor(s / 86400) });
+  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 };
 // the Claude look's chips: soft fills, one colour per engine and per kind of model
 const CLAUDE_CHIP = {
@@ -57,8 +59,8 @@ export function ProofPage() {
   useEffect(() => {
     load();
     fetch("/api/auth").then((r) => r.json()).then((a) => setTokens(a.tokens ?? [])).catch(() => {});
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
   }, []);
   const check = async () => {
     setRun({ busy: true });
@@ -75,18 +77,23 @@ export function ProofPage() {
   const other = count(viaProvider);
   const tokenOptions = (
     <>
-      <option value="">Server env only</option>
-      {tokens.map((t) => (
-        <option key={t} value={t}>
-          Server env + token {t}
+      <option value="">{t("Server env only")}</option>
+      {tokens.map((tok) => (
+        <option key={tok} value={tok}>
+          {t("Server env + token @token", { "@token": tok })}
         </option>
       ))}
     </>
   );
   const sameAs = `bun scripts/prove-engine.ts${token ? ` --token ${token}` : ""}`;
-  const meta = (p: P) => `${p.cwd.split("/").slice(-1)[0]} · session ${p.session.slice(0, 8)}${p.claudeCode ? ` · Claude Code ${p.claudeCode}` : ""}`;
-  const empty = rows?.length === 0 && <p className="text-[13px] leading-[18px] text-soft">No turns logged yet. Every turn from now on writes a row here.</p>;
-  const loading = rows === null && <p className="text-[13px] leading-[18px] text-faint">reading…</p>;
+  const meta = (p: P) =>
+    t("@folder · session @id@code", {
+      "@folder": p.cwd.split("/").slice(-1)[0],
+      "@id": p.session.slice(0, 8),
+      "@code": p.claudeCode ? t(" · Claude Code @version", { "@version": p.claudeCode }) : "",
+    });
+  const empty = rows?.length === 0 && <p className="text-[13px] leading-[18px] text-soft">{t("No turns logged yet. Every turn from now on writes a row here.")}</p>;
+  const loading = rows === null && <p className="text-[13px] leading-[18px] text-faint">{t("reading…")}</p>;
 
   // One Proof page in every look, like Settings (Nat 2026-12-08: "make ux menu consistency of each theme").
   // The Claude look (flame) and Build with Oracle, its Paper design: the serif heading, four quiet counts, the check in one
@@ -95,19 +102,19 @@ export function ProofPage() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="@container mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-12">
         <div className="flex flex-col gap-1.5">
-          <a href="#/settings" className="w-fit text-[13px] leading-4 text-mute hover:text-ink">← Settings</a>
-          <h2 className="page-title text-[34px] leading-10">Proof</h2>
+          <a href="#/settings" className="w-fit text-[13px] leading-4 text-mute hover:text-ink">{t("← Settings")}</a>
+          <h2 className="page-title text-[34px] leading-10">{t("Proof")}</h2>
           <p className="max-w-[700px] text-[14px] leading-5 text-mute">
-            What every turn really ran: the engine, the process, where its calls went, which login it used (names only, never a value) and the model that answered.
+            {t("What every turn really ran: the engine, the process, where its calls went, which login it used (names only, never a value) and the model that answered.")}
           </p>
         </div>
         <div className="grid grid-cols-2 gap-3 @min-[640px]:grid-cols-4">
           {(
             [
-              ["Agent SDK turns", sdk],
-              ["claude -p turns", cli],
-              ["Provider turns", other],
-              ["Claude turns", n - other],
+              [t("Agent SDK turns"), sdk],
+              [t("claude -p turns"), cli],
+              [t("Provider turns"), other],
+              [t("Claude turns"), n - other],
             ] as const
           ).map(([label, v]) => (
             <div key={label} className="flex flex-col gap-1 rounded-[14px] border border-raise px-4 py-[13px]">
@@ -122,17 +129,17 @@ export function ProofPage() {
         <section className="flex flex-col gap-3.5 rounded-[14px] border border-raise px-[18px] py-4">
           <div className="flex flex-col gap-x-6 gap-y-3 @min-[640px]:flex-row @min-[640px]:items-center">
             <div className="flex min-w-0 grow flex-col gap-1">
-              <h3 className="text-[15px] leading-5 font-semibold">Run the check</h3>
-              <p className="text-[13px] leading-[18px] text-mute">One tiny turn per engine and login, in a scratch folder. Each must answer PONG.</p>
+              <h3 className="text-[15px] leading-5 font-semibold">{t("Run the check")}</h3>
+              <p className="text-[13px] leading-[18px] text-mute">{t("One tiny turn per engine and login, in a scratch folder. Each must answer PONG.")}</p>
               <p className="text-[12px] leading-4 text-faint">
-                Same as <span className="font-mono text-[11.5px] text-soft">{sameAs}</span>
+                {t("Same as")} <span className="font-mono text-[11.5px] text-soft">{sameAs}</span>
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-x-6 gap-y-2 max-[420px]:flex-wrap">
               <SelectBox
                 wrap="w-[170px]"
-                aria-label="Credentials to test"
-                title="Server env always; add a maw token to test Claude too."
+                aria-label={t("Credentials to test")}
+                title={t("Server env always; add a maw token to test Claude too.")}
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 className="h-9 rounded-[10px] border border-select bg-field pl-3 text-[13.5px] leading-[18px] outline-none focus:border-hint"
@@ -145,7 +152,7 @@ export function ProofPage() {
                 onClick={check}
                 className="h-9 shrink-0 rounded-[9px] bg-ginger-fill px-4 text-[14px] leading-[18px] font-medium whitespace-nowrap text-ginger-ink hover:bg-ginger-hover disabled:opacity-60"
               >
-                {run.busy ? "Running… (about a minute)" : "Run the check"}
+                {run.busy ? t("Running… (about a minute)") : t("Run the check")}
               </button>
             </div>
           </div>
@@ -157,7 +164,7 @@ export function ProofPage() {
         </section>
         <div className="flex flex-col gap-2.5">
           <h3 className="text-[15px] leading-5 font-semibold">
-            Every turn <span className="text-[13px] font-normal text-faint">· newest first · kept in </span>
+            {t("Every turn")} <span className="text-[13px] font-normal text-faint">{t("· newest first · kept in")}{" "}</span>
             <span className="font-mono text-[12px] font-normal text-faint">~/.config/purrbot/proof-log.jsonl</span>
           </h3>
           {loading}
@@ -172,12 +179,12 @@ export function ProofPage() {
                       <ClaudeChip tone={p.engine === "cli" ? "cli" : p.engine === "omp" ? "omp" : "sdk"} title={p.engineName}>
                         {engineLabel(p)}
                       </ClaudeChip>
-                      <ClaudeChip tone={viaProvider(p) ? "provider" : "claude"}>{modelLabel(p, "Provider")}</ClaudeChip>
+                      <ClaudeChip tone={viaProvider(p) ? "provider" : "claude"}>{modelLabel(p, t("Provider"))}</ClaudeChip>
                       <ClaudeChip tone="plain" title={p.dest}>
                         → {destLabel(p)}
                       </ClaudeChip>
-                      <ClaudeChip tone="plain" title="The credential names this turn carried; never a value">
-                        {p.creds.join(", ") || "no credential env"}
+                      <ClaudeChip tone="plain" title={t("The credential names this turn carried; never a value")}>
+                        {p.creds.join(", ") || t("no credential env")}
                       </ClaudeChip>
                     </div>
                     <p title={p.process ?? ""} className="truncate font-mono text-[11.5px] leading-[15px] text-faint">

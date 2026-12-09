@@ -6,9 +6,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CornerDownLeft, FolderOpen, Search, X } from "lucide-react";
 import { type HerdrAgent, type SessionInfo } from "../api";
 import { botKeyOf, worktreeOf } from "../bots";
+import { t } from "../i18n";
 import { BotAvatar } from "../identity";
 import { DOT, TONE, botState, botsFrom, titleOf } from "../lib";
-import { ago, pathTail, plural, shortPath } from "../util";
+import { ago, pathTail, shortPath } from "../util";
 import { type FolderRow, looksLikePath, searchRows, startRows } from "./folderPick";
 
 import { loadRepos, type Repos } from "./repos";
@@ -59,7 +60,8 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
   useEffect(() => setActive(0), [q]);
   useEffect(() => rowsRef.current[active]?.scrollIntoView({ block: "nearest" }), [active]);
   const repoCount = repos?.repos.length ?? 0;
-  const repoWord = `${repoCount.toLocaleString("en-US")} ${repoCount === 1 ? "repo" : "repos"}`;
+  // "1 repo", "1,204 repos": the one and the many are each their own source string
+  const repoWord = repoCount === 1 ? t("1 repo") : t("@n repos", { "@n": repoCount.toLocaleString("en-US") });
   const matches = hits.filter((h) => h.kind !== "path").length;
 
   const key = (e: React.KeyboardEvent) => {
@@ -114,7 +116,7 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
           ) : r.last ? (
             <span className="shrink-0 text-[12px] text-faint tabular">{ago(r.last)}</span>
           ) : r.kind === "repo" ? (
-            <span className="shrink-0 text-[12px] text-faint">new here</span>
+            <span className="shrink-0 text-[12px] text-faint">{t("new here")}</span>
           ) : null}
           {on && <CornerDownLeft size={13} className="shrink-0 text-faint max-sm:hidden" aria-hidden />}
         </button>
@@ -125,8 +127,8 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-3 sm:px-6 sm:pt-10">
       <div className="mx-auto w-full max-w-[600px]">
-        <h2 className="text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink">Where should it run?</h2>
-        <p className="mt-1 text-[13.5px] leading-5 text-soft">Pick a bot or a repo. The new session starts in its folder.</p>
+        <h2 className="text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink">{t("Where should it run?")}</h2>
+        <p className="mt-1 text-[13.5px] leading-5 text-soft">{t("Pick a bot or a repo. The new session starts in its folder.")}</p>
         <div className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-bg px-3 focus-within:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]">
           <Search size={15} className="shrink-0 text-faint" />
           <input
@@ -134,49 +136,49 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={key}
-            placeholder={repoCount ? `Search ${repoWord} and your bots, or type a path` : "Search your bots, or type a path"}
+            placeholder={repoCount ? t("Search @repos and your bots, or type a path", { "@repos": repoWord }) : t("Search your bots, or type a path")}
             id={SEARCH_ID}
-            aria-label="Search folders for the new session"
+            aria-label={t("Search folders for the new session")}
             autoComplete="off"
             spellCheck={false}
             className="h-11 min-w-0 flex-1 bg-transparent text-[14.5px] text-ink outline-none placeholder:text-faint"
           />
           {q && (
-            <button type="button" onClick={() => (setQ(""), input.current?.focus())} aria-label="Clear the search" className="grid size-6 shrink-0 place-items-center rounded-md text-faint hover:text-ink">
+            <button type="button" onClick={() => (setQ(""), input.current?.focus())} aria-label={t("Clear the search")} className="grid size-6 shrink-0 place-items-center rounded-md text-faint hover:text-ink">
               <X size={14} />
             </button>
           )}
           {onCancel && !q && (
             <button type="button" onClick={onCancel} className="shrink-0 rounded-md px-2 py-1 text-[12.5px] text-soft hover:bg-side hover:text-ink">
-              Cancel
+              {t("Cancel")}
             </button>
           )}
         </div>
-        <ul aria-label="Folders" className="mt-1">
+        <ul aria-label={t("Folders")} className="mt-1">
           {searching ? (
             <>
-              <li className={SECTION}>{matches >= 40 ? "Best 40 matches" : matches ? plural(matches, "match", "matches") : hits.length ? "A folder on this computer" : loading ? "Loading your bots…" : "No match"}</li>
+              <li className={SECTION}>{matches >= 40 ? t("Best 40 matches") : matches ? matches === 1 ? t("1 match") : t("@n matches", { "@n": matches }) : hits.length ? t("A folder on this computer") : loading ? t("Loading your bots…") : t("No match")}</li>
               {hits.map(row)}
               {!hits.length && !loading && (
                 <li className="px-1 py-2 text-[13px] leading-5 text-soft">
-                  Nothing called “{q.trim()}” in your bots{repoCount ? ` or the ${repoWord} in ghq` : ""}. Type a full path, like ~/Code/my-app, to start anywhere.
+                  {repoCount ? t("Nothing called “@q” in your bots or the @repos in ghq. Type a full path, like ~/Code/my-app, to start anywhere.", { "@q": q.trim(), "@repos": repoWord }) : t("Nothing called “@q” in your bots. Type a full path, like ~/Code/my-app, to start anywhere.", { "@q": q.trim() })}
                 </li>
               )}
             </>
           ) : (
             <>
-              {start.recent.length > 0 && <li className={SECTION}>Recent</li>}
+              {start.recent.length > 0 && <li className={SECTION}>{t("Recent")}</li>}
               {start.recent.map((r, i) => row(r, i))}
-              {start.oracles.length > 0 && <li className={SECTION}>Oracles</li>}
+              {start.oracles.length > 0 && <li className={SECTION}>{t("Oracles")}</li>}
               {start.oracles.map((r, i) => row(r, start.recent.length + i))}
-              {!rows.length && <li className="px-1 py-3 text-[13px] text-soft">{loading ? "Loading your bots…" : "No sessions on this computer yet. Search a repo, or type a path."}</li>}
+              {!rows.length && <li className="px-1 py-3 text-[13px] text-soft">{loading ? t("Loading your bots…") : t("No sessions on this computer yet. Search a repo, or type a path.")}</li>}
             </>
           )}
         </ul>
         <p className="mt-3 px-1 text-[12px] leading-4 text-faint">
-          {repoCount ? `${repoWord} in ghq${repos?.root ? ` (${shortPath(repos.root)})` : ""} · ` : ""}
-          <span className="max-sm:hidden">↑ ↓ to move, Enter to choose · </span>
-          {folder ? `now: ${pathTail(folder)}` : "no folder: runs in your home folder"}
+          {repoCount ? `${t("@repos in ghq", { "@repos": repoWord })}${repos?.root ? ` (${shortPath(repos.root)})` : ""} · ` : ""}
+          <span className="max-sm:hidden">{t("↑ ↓ to move, Enter to choose")} · </span>
+          {folder ? t("now: @folder", { "@folder": pathTail(folder) }) : t("no folder: runs in your home folder")}
         </p>
       </div>
     </div>
@@ -191,7 +193,7 @@ function Starting({ folder, sessions, bots, onChange }: { folder: string; sessio
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-3 sm:px-6 sm:pt-10">
       <div className="mx-auto w-full max-w-[600px]">
-        <p className="px-1 text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">New session in</p>
+        <p className="px-1 text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">{t("New session in")}</p>
         <div className="mt-2 flex items-center gap-3 rounded-2xl border border-line p-3.5">
           <BotAvatar of={folder} size={40} />
           <div className="min-w-0 flex-1">
@@ -209,13 +211,13 @@ function Starting({ folder, sessions, bots, onChange }: { folder: string; sessio
             </p>
           </div>
           <button type="button" onClick={onChange} className="shrink-0 rounded-full border border-line px-3.5 py-1.5 text-[13px] font-medium text-soft hover:border-[color-mix(in_oklab,var(--ink)_35%,var(--line))] hover:text-ink">
-            Change
+            {t("Change")}
           </button>
         </div>
         {here.length > 0 && (
           <>
             <p className="px-1 pt-5 pb-1.5 text-[12.5px] text-soft">
-              Or pick up where you left off <span className="text-faint">· {plural(here.length, "session")} here</span>
+              {t("Or pick up where you left off")} <span className="text-faint">· {here.length === 1 ? t("1 session here") : t("@n sessions here", { "@n": here.length })}</span>
             </p>
             <ul className="flex flex-col gap-0.5">
               {here.slice(0, 3).map((s) => (
@@ -230,7 +232,7 @@ function Starting({ folder, sessions, bots, onChange }: { folder: string; sessio
             </ul>
           </>
         )}
-        <p className="mt-5 px-1 text-[13px] leading-5 text-soft">Say what you want in the box below. Terminal (top right) runs the Claude Code TUI here instead.</p>
+        <p className="mt-5 px-1 text-[13px] leading-5 text-soft">{t("Say what you want in the box below. Terminal (top right) runs the Claude Code TUI here instead.")}</p>
       </div>
     </div>
   );

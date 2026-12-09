@@ -1,19 +1,21 @@
 // The brain scene's types (stage, neuron, bolt, graph), the stage captions, and the jagged path a bolt follows.
 
+import { t } from "../i18n";
+
 export type Stage = "start" | "scan" | "chunks" | "embed" | "layout" | "links" | "done" | "error";
 export type Neuron = { x: number; y: number; tx: number; ty: number; r: number; born: number; hue: number; z?: number };
 export type Bolt = { a: number; b: number; path: [number, number][]; born: number; life: number; strength: number };
 export type Graph = { n: number; points: number[][]; links: [number, number, number][]; ids?: number[]; grp?: number[]; rooms?: string[] };
 
 export const STAGE_TEXT: Record<Stage, string> = {
-  start: "Reading the notes",
-  scan: "Scanning the notes in ψ/",
-  chunks: "Cutting the notes into memories",
-  embed: "Turning each memory into meaning (EmbeddingGemma, on this machine)",
-  layout: "Laying memories out by meaning",
-  links: "Connecting memories that mean the same",
-  done: "Brain ready",
-  error: "The build stopped",
+  start: t("Reading the notes"),
+  scan: t("Scanning the notes in ψ/"),
+  chunks: t("Cutting the notes into memories"),
+  embed: t("Turning each memory into meaning (EmbeddingGemma, on this machine)"),
+  layout: t("Laying memories out by meaning"),
+  links: t("Connecting memories that mean the same"),
+  done: t("Brain ready"),
+  error: t("The build stopped"),
 };
 
 export function jag(ax: number, ay: number, bx: number, by: number, rough: number): [number, number][] {
@@ -22,8 +24,8 @@ export function jag(ax: number, ay: number, bx: number, by: number, rough: numbe
   const nx = -(by - ay), ny = bx - ax;
   const len = Math.hypot(nx, ny) || 1;
   for (let i = 1; i < n; i++) {
-    const t = i / n, off = (Math.random() - 0.5) * rough * Math.sin(Math.PI * t);
-    pts.push([ax + (bx - ax) * t + (nx / len) * off, ay + (by - ay) * t + (ny / len) * off]);
+    const at = i / n, off = (Math.random() - 0.5) * rough * Math.sin(Math.PI * at);
+    pts.push([ax + (bx - ax) * at + (nx / len) * off, ay + (by - ay) * at + (ny / len) * off]);
   }
   pts.push([bx, by]);
   return pts;

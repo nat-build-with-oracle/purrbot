@@ -6,6 +6,7 @@ import { LookButton } from "../app/ThemeMenu";
 import { SessionRow } from "./SessionRow";
 import { Segmented } from "./Segmented";
 import { byUrgency, TONE, toneOf } from "./tone";
+import { t } from "../i18n";
 
 type Filter = "all" | "waiting" | "working";
 
@@ -20,27 +21,27 @@ export function MobileChats({ sessions, working, waiting, onSearch }: { sessions
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[640px] flex-col gap-3.5 px-4 pt-[calc(env(safe-area-inset-top)+14px)] pb-6">
         <header className="flex items-center justify-between">
-          <h1 className="text-[30px] leading-9 font-black tracking-[-0.025em] text-ink">Chats</h1>
+          <h1 className="text-[30px] leading-9 font-black tracking-[-0.025em] text-ink">{t("Chats")}</h1>
           <div className="flex items-center gap-2">
-            <button type="button" aria-label="Search" onClick={onSearch} className="grid size-10 place-items-center rounded-full border border-line bg-card text-ink">
+            <button type="button" aria-label={t("Search")} onClick={onSearch} className="grid size-10 place-items-center rounded-full border border-line bg-card text-ink">
               <Search size={19} />
             </button>
             <LookButton compact />
           </div>
         </header>
         <Segmented
-          label="Show"
+          label={t("Show")}
           value={filter}
           onChange={setFilter}
           options={[
-            { id: "all", label: `All ${count("all")}` },
-            { id: "waiting", label: `Needs you ${count("waiting")}` },
-            { id: "working", label: `Working ${count("working")}` },
+            { id: "all", label: t("All @n", { "@n": count("all") }) },
+            { id: "waiting", label: t("Needs you @n", { "@n": count("waiting") }) },
+            { id: "working", label: t("Working @n", { "@n": count("working") }) },
           ]}
         />
-        {sessions === null && <p className="px-1 text-[15px] text-soft">Reading the sessions on this computer…</p>}
+        {sessions === null && <p className="px-1 text-[15px] text-soft">{t("Reading the sessions on this computer…")}</p>}
         {sessions !== null && shown.length === 0 && (
-          <p className="px-1 text-[15px] text-soft">{filter === "waiting" ? "Nothing asks you right now." : filter === "working" ? "No bot is working right now." : "No sessions yet."}</p>
+          <p className="px-1 text-[15px] text-soft">{filter === "waiting" ? t("Nothing asks you right now.") : filter === "working" ? t("No bot is working right now.") : t("No sessions yet.")}</p>
         )}
         <div className="flex flex-col gap-1">
           {shown.slice(0, cap).map((s) => {
@@ -50,7 +51,7 @@ export function MobileChats({ sessions, working, waiting, onSearch }: { sessions
         </div>
         {shown.length > cap && (
           <button type="button" onClick={() => setMore(true)} className="self-center rounded-full bg-raise px-4 py-2 text-[14px] font-semibold text-ink">
-            Show {shown.length - cap} more
+            {t("Show @n more", { "@n": shown.length - cap })}
           </button>
         )}
       </div>

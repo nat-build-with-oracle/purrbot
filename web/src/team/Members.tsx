@@ -8,6 +8,7 @@ import { GithubLink } from "../github";
 import { type WsBot } from "../api";
 import { LOOK } from "../look";
 import { type Live, type Prefill, SleepChip } from "./shared";
+import { t } from "../i18n";
 
 // Charter build (Nat 2026-11-29: "ตอนสร้าง bot ใหม่มันก็ต้องไปอัปเดตใน Charter File ด้วย ... จะได้ migrate ไปมาหรือ commit ได้").
 // The new member is committed to the charter on a branch of its own (nothing pushed); push / PR it to make it everyone's.
@@ -29,7 +30,13 @@ export function useMemberForm(wsId: string, prefill: Prefill | null | undefined,
         setErr(d.error);
         return false;
       }
-      onDone(`${f.name} added to the charter: commit ${d.commit?.slice(0, 7)} on branch ${d.branch} (not pushed)${d.inWorkspace ? " · in this team now" : ""}`);
+      onDone(
+        t("@name added to the charter: commit @commit on branch @branch (not pushed)", {
+          "@name": f.name,
+          "@commit": d.commit?.slice(0, 7) ?? "",
+          "@branch": d.branch ?? "",
+        }) + (d.inWorkspace ? ` · ${t("in this team now")}` : ""),
+      );
       setF({ name: "", role: "", body: "", machine: "", token: "" });
       return true;
     } finally {
@@ -45,7 +52,7 @@ export function AddMember({ wsId, onDone, prefill }: { wsId: string; onDone: (s:
   if (!open)
     return (
       <button type="button" onClick={() => setOpen(true)} className="mt-4 flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink">
-        <UserPlus size={15} /> Add a member to the charter
+        <UserPlus size={15} /> {t("Add a member to the charter")}
       </button>
     );
   const field = (k: keyof typeof f, label: string, ph: string) => (
@@ -56,22 +63,22 @@ export function AddMember({ wsId, onDone, prefill }: { wsId: string; onDone: (s:
   );
   return (
     <div className="mt-4 rounded-2xl border border-line p-5">
-      <p className="text-[15px] font-semibold">Add a member to the charter</p>
-      <p className="mt-1 text-[12.5px] text-faint">Written as a git commit on a new branch of the charter repo. Nothing is pushed: push it or open a PR to share it.</p>
+      <p className="text-[15px] font-semibold">{t("Add a member to the charter")}</p>
+      <p className="mt-1 text-[12.5px] text-faint">{t("Written as a git commit on a new branch of the charter repo. Nothing is pushed: push it or open a PR to share it.")}</p>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {field("name", "Name", "demo-shop-oracle")}
-        {field("role", "Role", "answers the shop chat")}
-        {field("body", "Folder (body)", "~/Code/github.com/org/demo-shop-oracle")}
-        {field("machine", "Machine", "m5")}
-        {field("token", "Claude token name", "t2")}
+        {field("name", t("Name"), "demo-shop-oracle")}
+        {field("role", t("Role"), t("answers the shop chat"))}
+        {field("body", t("Folder (body)"), "~/Code/github.com/org/demo-shop-oracle")}
+        {field("machine", t("Machine"), "m5")}
+        {field("token", t("Claude token name"), "t2")}
       </div>
       {err && <p className="mt-3 text-[13px] text-[#c4600e]">{err}</p>}
       <div className="mt-4 flex gap-2">
         <button type="button" disabled={busy || !f.name.trim()} onClick={() => void submit().then((ok) => ok && setOpen(false))} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink disabled:opacity-50">
-          <GitCommitHorizontal size={15} /> {busy ? "Committing…" : "Commit to charter"}
+          <GitCommitHorizontal size={15} /> {busy ? t("Committing…") : t("Commit to charter")}
         </button>
         <button type="button" onClick={() => setOpen(false)} className="rounded-full border border-line px-4 py-2 text-[14px] text-soft hover:text-ink">
-          Cancel
+          {t("Cancel")}
         </button>
       </div>
     </div>
@@ -94,14 +101,14 @@ export function MemberForm({ wsId, prefill, onDone, onCancel }: { wsId: string; 
   );
   return (
     <div className={P ? "" : "rounded-[14px] border border-line bg-card p-5"}>
-      <p className={`text-[15px] leading-5 ${P ? "font-semibold" : "font-medium"}`}>Add a member to the charter</p>
-      <p className="mt-1 text-[12.5px] leading-[18px] text-faint">Written as a git commit on a new branch of the charter repo. Nothing is pushed: push it or open a PR to share it.</p>
+      <p className={`text-[15px] leading-5 ${P ? "font-semibold" : "font-medium"}`}>{t("Add a member to the charter")}</p>
+      <p className="mt-1 text-[12.5px] leading-[18px] text-faint">{t("Written as a git commit on a new branch of the charter repo. Nothing is pushed: push it or open a PR to share it.")}</p>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {field("name", "Name", "demo-shop-oracle")}
-        {field("role", "Role", "answers the shop chat")}
-        {field("body", "Folder (body)", "~/Code/github.com/org/demo-shop-oracle")}
-        {field("machine", "Machine", "m5")}
-        {field("token", "Claude token name", "t2")}
+        {field("name", t("Name"), "demo-shop-oracle")}
+        {field("role", t("Role"), t("answers the shop chat"))}
+        {field("body", t("Folder (body)"), "~/Code/github.com/org/demo-shop-oracle")}
+        {field("machine", t("Machine"), "m5")}
+        {field("token", t("Claude token name"), "t2")}
       </div>
       {err && <p className="mt-3 text-[13px] text-danger">{err}</p>}
       <div className="mt-4 flex gap-2">
@@ -115,7 +122,7 @@ export function MemberForm({ wsId, prefill, onDone, onCancel }: { wsId: string; 
               : "flex h-9 items-center gap-[7px] rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-50"
           }
         >
-          <GitCommitHorizontal size={15} /> {busy ? "Committing…" : "Commit to charter"}
+          <GitCommitHorizontal size={15} /> {busy ? t("Committing…") : t("Commit to charter")}
         </button>
         <button
           type="button"
@@ -126,7 +133,7 @@ export function MemberForm({ wsId, prefill, onDone, onCancel }: { wsId: string; 
               : "flex h-9 items-center rounded-[9px] border border-select px-[13px] text-[14px] leading-[18px] hover:bg-raise"
           }
         >
-          Cancel
+          {t("Cancel")}
         </button>
       </div>
     </div>
@@ -154,7 +161,7 @@ export function MemberCard({ b, l, busy, act, chat }: {
         <BotAvatar of={b.cwd} size={104} className="member-face drop-shadow-[0_10px_14px_color-mix(in_oklab,var(--tint)_45%,transparent)] transition duration-200 group-hover:scale-105" />
         {b.chief && (
           <span className="absolute top-3 left-3 flex items-center gap-1 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-semibold text-ginger">
-            <Crown size={11} /> Lead
+            <Crown size={11} /> {t("Lead")}
           </span>
         )}
         <span
@@ -170,16 +177,16 @@ export function MemberCard({ b, l, busy, act, chat }: {
           className={`absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium text-soft ${awake && !l?.session && l?.pane ? "cursor-pointer ring-1 ring-[#d98a1c] hover:bg-bg" : ""}`}
         >
           <span className={`size-2 rounded-full ${awake ? (l?.status === "working" ? "animate-pulse bg-[#3f9a5a]" : l?.status === "needs you" || l?.status === "blocked" ? "bg-[#d98a1c]" : "bg-[#3f9a5a]") : "bg-[#9a948a]"}`} />
-          {awake ? (l?.status === "working" ? "working" : l?.status === "needs you" || l?.status === "blocked" ? "needs you" : "awake") : "asleep"}
+          {awake ? (l?.status === "working" ? t("working") : l?.status === "needs you" || l?.status === "blocked" ? t("needs you") : t("awake")) : t("asleep")}
         </span>
       </a>
       <div className="flex flex-1 flex-col gap-1.5 p-5">
         <p className="truncate text-[17px] leading-tight font-semibold">{b.name}</p>
         <p className="truncate text-[13px] text-faint">{b.title}</p>
         <GithubLink path={b.cwd} showMissing className="font-mono text-[11.5px]" />
-        <p className="mt-1 truncate font-mono text-[11.5px] text-faint" title="machine · herdr session · Claude token">
-          {l?.machine ?? b.machine ?? "this machine"}
-          {awake && l?.pane ? ` · ${`${l.herdr ?? ""} ${l.pane}`.trim()}` : b.session ? ` · session ${b.session}` : ""}
+        <p className="mt-1 truncate font-mono text-[11.5px] text-faint" title={t("machine · herdr session · Claude token")}>
+          {l?.machine ?? b.machine ?? t("this machine")}
+          {awake && l?.pane ? ` · ${`${l.herdr ?? ""} ${l.pane}`.trim()}` : b.session ? ` · ${t("session")} ${b.session}` : ""}
           {b.token ? ` · ${b.token}` : ""}
         </p>
         {(b.sleep || l?.sleep) && (
@@ -187,37 +194,37 @@ export function MemberCard({ b, l, busy, act, chat }: {
         )}
         {l?.local && <WhereLine w={l} />}
         {awake && !l?.session && l?.pane && (
-          <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#b86e0a]" title="claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)">
-            waiting at a prompt in herdr pane {l.pane}
-            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/trust`)} className="rounded-md border border-[#b86e0a]/40 px-2 py-0.5 font-semibold hover:bg-[#b86e0a]/10 disabled:opacity-50" title="Answer Claude Code's 'trust this folder?' with Yes (only if that is the question on screen)">
-              Trust folder
+          <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#b86e0a]" title={t("claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)")}>
+            {t("waiting at a prompt in herdr pane @pane", { "@pane": l.pane })}
+            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/trust`)} className="rounded-md border border-[#b86e0a]/40 px-2 py-0.5 font-semibold hover:bg-[#b86e0a]/10 disabled:opacity-50" title={t("Answer Claude Code's 'trust this folder?' with Yes (only if that is the question on screen)")}>
+              {t("Trust folder")}
             </button>
           </p>
         )}
         {drift && (
-          <p className="text-[11.5px] text-[#c4600e]" title="The charter names one herdr session, the bot runs in another. Fix the charter or move the bot.">
-            charter says {b.session}, live in {l?.liveSession}
+          <p className="text-[11.5px] text-[#c4600e]" title={t("The charter names one herdr session, the bot runs in another. Fix the charter or move the bot.")}>
+            {t("charter says @session, live in @live", { "@session": b.session ?? "", "@live": l?.liveSession ?? "" })}
           </p>
         )}
         <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
-          <button type="button" onClick={() => void chat(b.cwd, l?.session ?? null, l?.peer)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink" title="Talk to it now, one turn at a time (works asleep too)">
-            <MessagesSquare size={13} /> Chat
+          <button type="button" onClick={() => void chat(b.cwd, l?.session ?? null, l?.peer)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink" title={t("Talk to it now, one turn at a time (works asleep too)")}>
+            <MessagesSquare size={13} /> {t("Chat")}
           </button>
           {awake && l?.session && l.pane && (
-            <button type="button" onClick={() => (l.peer ? window.open(`${l.peer}/#/s/${l.session}?view=terminal`, "_blank", "noopener") : (location.hash = `#/s/${l.session}?view=terminal`))} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink" title={`Watch its herdr pane ${l.pane} live here (the same pane, nothing restarts)`}>
-              <SquareTerminal size={13} /> Watch
+            <button type="button" onClick={() => (l.peer ? window.open(`${l.peer}/#/s/${l.session}?view=terminal`, "_blank", "noopener") : (location.hash = `#/s/${l.session}?view=terminal`))} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink" title={t("Watch its herdr pane @pane live here (the same pane, nothing restarts)", { "@pane": l?.pane ?? "" })}>
+              <SquareTerminal size={13} /> {t("Watch")}
             </button>
           )}
           {awake ? (
-            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/sleep`)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink disabled:opacity-50" title="Close its herdr pane (transcript kept, wake card written)">
-              <Moon size={13} /> {busy === b.id ? "…" : "Close"}
+            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/sleep`)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink disabled:opacity-50" title={t("Close its herdr pane (transcript kept, wake card written)")}>
+              <Moon size={13} /> {busy === b.id ? "…" : t("Close")}
             </button>
           ) : (
-            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/wake`)} className="flex items-center gap-1.5 rounded-lg bg-ginger-fill px-2.5 py-1.5 text-[12.5px] font-semibold text-ginger-ink disabled:opacity-50" title="Open it in its herdr session and keep it running">
-              <Power size={13} /> {busy === b.id ? "…" : "Open"}
+            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/wake`)} className="flex items-center gap-1.5 rounded-lg bg-ginger-fill px-2.5 py-1.5 text-[12.5px] font-semibold text-ginger-ink disabled:opacity-50" title={t("Open it in its herdr session and keep it running")}>
+              <Power size={13} /> {busy === b.id ? "…" : t("Open")}
             </button>
           )}
-          {l?.local === false && <span className="text-[11px] text-faint" title="Open / Close go to the purrbot on that machine">via {l.machine}</span>}
+          {l?.local === false && <span className="text-[11px] text-faint" title={t("Open / Close go to the purrbot on that machine")}>{t("via")} {l.machine}</span>}
         </div>
       </div>
     </div>
@@ -255,14 +262,14 @@ export function AlsoHere({ session, memberDirs, onAdd }: { session: string | nul
         })
         .catch(() => {});
     load();
-    const t = setInterval(load, 15000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 15000);
+    return () => clearInterval(timer);
   }, [session, memberDirs.join("|")]);
   if (!session || !rows.length) return null;
   return (
     <div className="mt-8">
-      <p className="text-[13px] font-semibold text-soft">Also running in herdr session {session}, not in the charter</p>
-      <p className="mt-0.5 text-[12px] text-faint">The team repo, worktrees, bots started by hand. Add one to the charter to make it a member, or leave it as it is.</p>
+      <p className="text-[13px] font-semibold text-soft">{t("Also running in herdr session @session, not in the charter", { "@session": session })}</p>
+      <p className="mt-0.5 text-[12px] text-faint">{t("The team repo, worktrees, bots started by hand. Add one to the charter to make it a member, or leave it as it is.")}</p>
       <div className="mt-3 overflow-hidden rounded-xl border border-line">
         {rows.map(({ machine, a }, i) => {
           const name = a.cwd.split("/").filter(Boolean).pop() ?? a.cwd;
@@ -271,12 +278,12 @@ export function AlsoHere({ session, memberDirs, onAdd }: { session: string | nul
             <div key={`${machine}:${a.pane}`} className={`flex items-center gap-3 px-4 row-y-10 ${i ? "border-t border-line" : ""}`}>
               <BotAvatar of={a.cwd} size={26} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium">{name}{worktree && <span className="ml-2 text-[11.5px] font-normal text-faint">worktree</span>}</p>
+                <p className="truncate text-[14px] font-medium">{name}{worktree && <span className="ml-2 text-[11.5px] font-normal text-faint">{t("worktree")}</span>}</p>
                 <p className="truncate font-mono text-[11.5px] text-faint">{machine} · {a.pane} · {a.status ?? "?"} · {a.cwd}</p>
               </div>
               {!worktree && (
                 <button type="button" onClick={() => onAdd({ name: name.toLowerCase().replace(/[^a-z0-9-]/g, "-"), body: a.cwd, machine })} className="flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-soft hover:text-ink">
-                  <UserPlus size={13} /> Add to charter
+                  <UserPlus size={13} /> {t("Add to charter")}
                 </button>
               )}
             </div>

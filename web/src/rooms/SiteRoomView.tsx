@@ -6,23 +6,24 @@ import { go } from "../lib";
 import { markdown } from "../util";
 import { LOOK } from "../look";
 import { type RoomFull } from "./types";
+import { t } from "../i18n";
 
 // 24-hour clock, as the designs write it (09:12, 14:01)
-export const clock = (t: number) =>
-  new Date(t).toLocaleTimeString([], {
+export const clock = (ms: number) =>
+  new Date(ms).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
   });
 
 // "Today", "Yesterday", a weekday within the week, else the date
-export function dayLabel(t: number) {
-  const d = new Date(t);
+export function dayLabel(ms: number) {
+  const d = new Date(ms);
   const now = new Date();
   const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((start(now) - start(d)) / 86400000);
-  if (days <= 0) return "Today";
-  if (days === 1) return "Yesterday";
+  if (days <= 0) return t("Today");
+  if (days === 1) return t("Yesterday");
   if (days < 7) return d.toLocaleDateString([], { weekday: "long" });
   return d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
 }
@@ -49,7 +50,7 @@ export function asked(text: string, members: WsBot[]) {
     .sort((x, y) => x.i - y.i)
     .map((x) => x.b.name);
 }
-export const andList = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+export const andList = (names: string[]) => (names.length < 2 ? names.join("") : t("@rest and @last", { "@rest": names.slice(0, -1).join(", "), "@last": names[names.length - 1] }));
 
 // plain text with each @mention set apart
 export function Mentions({ text, re, className }: { text: string; re: RegExp | null; className: string }) {
@@ -102,7 +103,7 @@ export function SiteRoomView({
   busy: WsBot | null | undefined;
   bots: WsBot[];
   text: string;
-  setText: (t: string) => void;
+  setText: (value: string) => void;
   error: string | null;
   send: () => Promise<void>;
   end: React.RefObject<HTMLDivElement | null>;
@@ -123,8 +124,8 @@ export function SiteRoomView({
     b && room.sessions[b.id] ? (
       <>
         {" · "}
-        <button type="button" onClick={() => go(`/s/${room.sessions[b.id]}`)} title="Open this bot's session in the room" className={P ? "font-semibold text-[#5132bb] hover:underline dark:text-ginger" : "hover:text-ink hover:underline"}>
-          session
+        <button type="button" onClick={() => go(`/s/${room.sessions[b.id]}`)} title={t("Open this bot's session in the room")} className={P ? "font-semibold text-[#5132bb] hover:underline dark:text-ginger" : "hover:text-ink hover:underline"}>
+          {t("session")}
         </button>
       </>
     ) : null;
@@ -146,14 +147,17 @@ export function SiteRoomView({
     const b = bots.find((x) => x.id === m.from);
     if (m.from === "you") {
       const who = group ? asked(m.text, members) : [];
-      const only = who.length && who.length < members.length ? ` · only ${andList(who)} answer${who.length === 1 ? "s" : ""}` : "";
+      const only =
+        who.length && who.length < members.length
+          ? ` · ${who.length === 1 ? t("only @names answers", { "@names": andList(who) }) : t("only @names answer", { "@names": andList(who) })}`
+          : "";
       items.push(
         <div key={m.id} className="flex flex-col items-end gap-1.5">
           <div className="max-w-[85%] rounded-[18px] bg-user px-4 py-2.5 text-[15.5px] leading-[23px] whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
             <Mentions text={m.text} re={re} className={mark} />
           </div>
           <p className="pr-1.5 text-[12px] leading-4 text-faint">
-            You · {clock(m.at)}
+            {t("You")} · {clock(m.at)}
             {only}
           </p>
         </div>,
@@ -181,7 +185,7 @@ export function SiteRoomView({
     <div className="flex items-center gap-2">
       <BotAvatar of={busy.cwd} size={22} />
       <span className="text-[13.5px] leading-4 font-medium text-ink/90">{busy.name}</span>
-      <span className="text-[13.5px] leading-4 text-mute">is answering</span>
+      <span className="text-[13.5px] leading-4 text-mute">{t("is answering")}</span>
       <span className="flex animate-pulse gap-1 pl-0.5" aria-hidden="true">
         <span className="size-[5px] rounded-[3px] bg-mute" />
         <span className="size-[5px] rounded-[3px] bg-mute/65" />
@@ -189,7 +193,7 @@ export function SiteRoomView({
       </span>
     </div>
   );
-  const hello = room.messages.length === 0 && <p className={`text-center text-[13.5px] leading-5 ${P ? "text-soft" : "text-faint"}`}>Say something. {group ? "Everyone answers in turn; write @name to ask only that bot." : ""}</p>;
+  const hello = room.messages.length === 0 && <p className={`text-center text-[13.5px] leading-5 ${P ? "text-soft" : "text-faint"}`}>{t("Say something.")} {group ? t("Everyone answers in turn; write @name to ask only that bot.") : ""}</p>;
   const input = (
     <textarea
       value={text}
@@ -198,13 +202,15 @@ export function SiteRoomView({
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) (e.preventDefault(), void send());
       }}
       rows={1}
-      placeholder={group ? `Message the room · @${members[0].name} to ask one bot` : `Message ${members[0]?.name ?? ""}`}
+      placeholder={
+        group ? t("Message the room · @at to ask one bot", { "@at": `@${members[0].name}` }) : t("Message @bot", { "@bot": members[0]?.name ?? "" })
+      }
       className={`max-h-[200px] min-w-0 resize-none bg-transparent text-ink outline-none placeholder:text-faint [field-sizing:content] ${P ? "text-[15px] leading-[22px]" : "flex-1 py-[5px] text-[16px] leading-5"}`}
     />
   );
   const can = Boolean(text.trim());
   const names = members.map((b) => b.name).join(", ");
-  const how = group ? "Everyone answers in turn" : "Direct chat";
+  const how = group ? t("Everyone answers in turn") : t("Direct chat");
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -238,13 +244,13 @@ export function SiteRoomView({
             type="button"
             onClick={() => void send()}
             disabled={!can}
-            aria-label="Send"
+            aria-label={t("Send")}
             className={`grid size-[30px] shrink-0 place-items-center rounded-[9px] transition-colors ${can ? "bg-ginger-fill text-ginger-ink hover:bg-ginger-hover" : "bg-select text-mute"}`}
           >
             <ArrowUp size={15} strokeWidth={1.7} />
           </button>
         </div>
-        <p className="text-center text-[12.5px] leading-4 text-faint">{group ? "Write @name to ask only that bot. A bot that @mentions another passes the word on." : "Enter to send · Shift + Enter for a new line"}</p>
+        <p className="text-center text-[12.5px] leading-4 text-faint">{group ? t("Write @name to ask only that bot. A bot that @mentions another passes the word on.") : t("Enter to send · Shift + Enter for a new line")}</p>
       </div>
     </div>
   );

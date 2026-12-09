@@ -17,12 +17,13 @@ import { type Desk, type Filter, type KeepEntry, type Office, FILTERS, STATE_WOR
 import { type OfficePalette, readPalette } from "./palette";
 import { CatFace, OfficeList, StatePill } from "./OfficeList";
 import type { OfficeHandle } from "./runOffice";
+import { t } from "../i18n";
 
 type Props = { sessions: SessionInfo[] | null; herdr: HerdrAgent[]; working: string[]; waiting: string[]; ws: Workspace | null; pinned: string[]; machine: string | null; demo?: number };
 
 const keyOf = (cwd: string) => {
   const k = botKeyOf(cwd);
-  return { key: k.key, name: k.key ? k.name : "Elsewhere" };
+  return { key: k.key, name: k.key ? k.name : t("Elsewhere") };
 };
 
 function useMedia(q: string) {
@@ -70,10 +71,10 @@ function useKeep(on: boolean) {
         .then((k) => alive && setKeep(k && typeof k === "object" && !Array.isArray(k) && !("error" in k) ? (k as Record<string, KeepEntry>) : null))
         .catch(() => {});
     void load();
-    const t = setInterval(load, 15_000);
+    const timer = setInterval(load, 15_000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [on]);
   return keep;
@@ -99,14 +100,14 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     if (!demo) return;
-    const t = setInterval(() => setTick(Date.now()), 5000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setTick(Date.now()), 5000);
+    return () => clearInterval(timer);
   }, [demo]);
   useEffect(() => localStorage.setItem("purrbot-office-view", view), [view]);
   useEffect(() => {
     if (!note) return;
-    const t = setTimeout(() => setNote(null), 4000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setNote(null), 4000);
+    return () => clearTimeout(timer);
   }, [note]);
 
   // a team workspace shows its own people: panes and asks of its members' folders only
@@ -138,10 +139,10 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
     if (!show3d) return;
     const measure = () => {
       const p = pageBox.current?.getBoundingClientRect();
-      const t = topHud.current?.getBoundingClientRect();
+      const topBox = topHud.current?.getBoundingClientRect();
       const b = bottomHud.current?.getBoundingClientRect();
-      if (!p || !t || !b) return;
-      const next = { w: Math.round(p.width), h: Math.round(p.height), top: Math.round(t.bottom - p.top), bottom: Math.round(p.bottom - b.top) };
+      if (!p || !topBox || !b) return;
+      const next = { w: Math.round(p.width), h: Math.round(p.height), top: Math.round(topBox.bottom - p.top), bottom: Math.round(p.bottom - b.top) };
       setBox((x) => (x.w === next.w && x.h === next.h && x.top === next.top && x.bottom === next.bottom ? x : next));
     };
     measure();
@@ -163,7 +164,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
   }, [office, narrow]);
   const c = office?.counts;
   const onOpen = (d: Desk) => {
-    if (isDemoId(d.id)) return setNote(`A demo cat (${d.title}): there is no chat behind it.`);
+    if (isDemoId(d.id)) return setNote(t("A demo cat (@title): there is no chat behind it.", { "@title": d.title }));
     location.hash = `#/s/${d.id}`;
   };
   const hrefOf = (d: Desk) => (isDemoId(d.id) ? undefined : `#/s/${d.id}`);
@@ -191,47 +192,49 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
             {c && phone ? (
               // a phone has room for the two that matter; the chips below carry every count
               <>
-                <span className="font-semibold text-ink">{c.live} live</span>
+                <span className="font-semibold text-ink">{t("@n live", { "@n": c.live })}</span>
                 {" · "}
                 {c.need ? (
                   <span className="font-semibold" style={needText}>
-                    {c.need} {c.need === 1 ? "needs" : "need"} you
+                    {c.need === 1 ? t("@n needs you", { "@n": c.need }) : t("@n need you", { "@n": c.need })}
                   </span>
                 ) : (
-                  `${c.work} working`
+                  t("@n working", { "@n": c.work })
                 )}
               </>
             ) : c ? (
               <>
-                <span className="font-semibold text-ink">{c.live} live</span> · {c.work} working
+                <span className="font-semibold text-ink">{t("@n live", { "@n": c.live })}</span>
+                {" · "}
+                {t("@n working", { "@n": c.work })}
                 {" · "}
                 <span className="font-semibold" style={needText}>
-                  {c.need} {c.need === 1 ? "needs" : "need"} you
+                  {c.need === 1 ? t("@n needs you", { "@n": c.need }) : t("@n need you", { "@n": c.need })}
                 </span>
                 {(!box.w || box.w >= 720) && (
                   <span className="text-faint">
                     {" · "}
-                    {office!.rooms.length} {office!.rooms.length === 1 ? "room" : "rooms"}
+                    {office!.rooms.length === 1 ? t("@n room", { "@n": office!.rooms.length }) : t("@n rooms", { "@n": office!.rooms.length })}
                     {machine && !demo ? ` · ${machine}` : ""}
                   </span>
                 )}
               </>
             ) : (
-              "Opening the office…"
+              t("Opening the office…")
             )}
           </p>
         </div>
         <div className="pointer-events-auto flex shrink-0 items-center gap-2">
           {demo && (
-            <a href="#/office" title="Leave the demo: back to the real office" className="flex items-center gap-1 rounded-full bg-ginger-wash px-2.5 py-1 text-[12px] leading-4 font-semibold text-ginger">
-              {phone ? "Demo" : `Demo · ${c?.desks ?? 0} cats`} <X size={12} />
+            <a href="#/office" title={t("Leave the demo: back to the real office")} className="flex items-center gap-1 rounded-full bg-ginger-wash px-2.5 py-1 text-[12px] leading-4 font-semibold text-ginger">
+              {phone ? t("Demo") : t("Demo · @n cats", { "@n": c?.desks ?? 0 })} <X size={12} />
             </a>
           )}
-          <div role="group" aria-label="View" className="flex rounded-full border border-line bg-card/85 p-0.5 backdrop-blur-md">
+          <div role="group" aria-label={t("View")} className="flex rounded-full border border-line bg-card/85 p-0.5 backdrop-blur-md">
             {(
               [
                 ["3d", "3D", Box],
-                ["list", "List", List],
+                ["list", t("List"), List],
               ] as const
             ).map(([id, label, Icon]) => (
               <button
@@ -239,7 +242,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
                 type="button"
                 aria-pressed={view === id}
                 disabled={id === "3d" && !webgl}
-                title={id === "3d" && !webgl ? "3D needs WebGL, which this browser has turned off" : `${label} view`}
+                title={id === "3d" && !webgl ? t("3D needs WebGL, which this browser has turned off") : t("@label view", { "@label": label })}
                 onClick={() => (setView(id), id === "3d" && setLost(false))}
                 className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] leading-4 font-semibold disabled:opacity-40 ${view === id ? "bg-ink text-bg" : "text-soft hover:text-ink"}`}
               >
@@ -249,7 +252,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
           </div>
         </div>
       </div>
-      <div role="group" aria-label="Show" className={`pointer-events-auto -mx-1 flex overflow-x-auto px-1 pb-1 [scrollbar-width:none]! ${phone ? "gap-1" : "flex-wrap gap-1.5"}`}>
+      <div role="group" aria-label={t("Show")} className={`pointer-events-auto -mx-1 flex overflow-x-auto px-1 pb-1 [scrollbar-width:none]! ${phone ? "gap-1" : "flex-wrap gap-1.5"}`}>
         {FILTERS.map((f) => (
           <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={chip(filter === f.id)}>
             {f.id === "need" && <span className="size-2 rounded-full" style={{ background: palette.state.need }} />}
@@ -265,30 +268,35 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
   const legendItems = (
     <ul className="flex flex-col gap-1.5 text-[12.5px] leading-4 text-soft">
       <li className="flex items-center gap-2">
-        <span className="grid size-4 place-items-center rounded-full text-[10px] font-black text-white" style={{ background: "#e8a33d" }}>!</span> Needs you
+        <span className="grid size-4 place-items-center rounded-full text-[10px] font-black text-white" style={{ background: "#e8a33d" }}>!</span> {t("Needs you")}
       </li>
       <li className="flex items-center gap-2">
-        <span className="size-4 rounded-full" style={{ background: palette.state.work, boxShadow: `0 0 10px 1px ${palette.state.work}` }} /> Working: the monitor glows
+        <span className="size-4 rounded-full" style={{ background: palette.state.work, boxShadow: `0 0 10px 1px ${palette.state.work}` }} /> {t("Working: the monitor glows")}
       </li>
       <li className="flex items-center gap-2">
-        <span className="size-4 rounded-full opacity-80" style={{ background: palette.state.idle }} /> Live, idle: a soft light breathes
+        <span className="size-4 rounded-full opacity-80" style={{ background: palette.state.idle }} /> {t("Live, idle: a soft light breathes")}
       </li>
       <li className="flex items-center gap-2">
-        <span className="grid size-4 place-items-center text-[13px] leading-none font-extrabold" style={{ color: palette.state.sleep }}>z</span> Asleep: wakes on a message
+        <span className="grid size-4 place-items-center text-[13px] leading-none font-extrabold" style={{ color: palette.state.sleep }}>z</span> {t("Asleep: wakes on a message")}
       </li>
       <li className="flex items-center gap-2">
-        <span className="size-4 rounded-full border-2 opacity-70" style={{ borderColor: palette.state.off }} /> Not live: faded
+        <span className="size-4 rounded-full border-2 opacity-70" style={{ borderColor: palette.state.off }} /> {t("Not live: faded")}
       </li>
     </ul>
   );
 
-  const hint = phone ? "Drag to turn · pinch to zoom · tap a cat to open" : "Drag to turn · scroll to zoom · double-click a room · click a cat to open";
+  const hint = phone ? t("Drag to turn · pinch to zoom · tap a cat to open") : t("Drag to turn · scroll to zoom · double-click a room · click a cat to open");
 
   return (
     <div ref={pageBox} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
       {show3d ? (
         <>
-          <div role="region" aria-roledescription="3D office" aria-label={c ? `Office: ${office!.rooms.length} rooms, ${c.live} sessions live, ${c.work} working, ${c.need} need you. The List view reads the same as text.` : "Office"} className="absolute inset-0">
+          <div
+            role="region"
+            aria-roledescription={t("3D office")}
+            aria-label={c ? t("Office: @rooms rooms, @live sessions live, @work working, @need need you. The List view reads the same as text.", { "@rooms": office!.rooms.length, "@live": c.live, "@work": c.work, "@need": c.need }) : t("Office")}
+            className="absolute inset-0"
+          >
             {office && plan && (
               <OfficeScene
                 office={office}
@@ -311,10 +319,10 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
           {office && office.rooms.length === 0 && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
               <div className="pointer-events-auto max-w-[340px] rounded-[18px] border border-line bg-card/95 p-5 text-center shadow-lg backdrop-blur-md">
-                <p className="text-[16px] leading-6 font-semibold text-ink">Nobody is in the office yet</p>
-                <p className="mt-1 text-[14px] leading-5 text-soft">Start a session and its cat takes a desk here.</p>
+                <p className="text-[16px] leading-6 font-semibold text-ink">{t("Nobody is in the office yet")}</p>
+                <p className="mt-1 text-[14px] leading-5 text-soft">{t("Start a session and its cat takes a desk here.")}</p>
                 <a href="#/new" className="mt-3 inline-flex rounded-full bg-ginger-fill px-4 py-2 text-[13.5px] leading-4 font-semibold text-ginger-ink hover:bg-ginger-hover">
-                  New chat
+                  {t("New chat")}
                 </a>
               </div>
             </div>
@@ -326,15 +334,15 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
               {(legend || size === "desktop") && <div className="rounded-[14px] border border-line bg-card/90 px-3 py-2.5 shadow-[0_10px_30px_-18px_rgb(0_0_0/0.5)] backdrop-blur-md">{legendItems}</div>}
               {size !== "desktop" && (
                 <button type="button" aria-expanded={legend} onClick={() => setLegend(!legend)} className="flex items-center gap-1.5 rounded-full border border-line bg-card/85 px-3 py-1.5 text-[12.5px] leading-4 font-semibold text-soft backdrop-blur-md hover:text-ink">
-                  <Info size={13} /> {legend ? "Hide key" : "Key"}
+                  <Info size={13} /> {legend ? t("Hide key") : t("Key")}
                 </button>
               )}
-              {!phone && <p className="text-[11.5px] leading-4 text-faint">{reduced ? "Reduced motion: the camera stays still. " : ""}{hint}</p>}
+              {!phone && <p className="text-[11.5px] leading-4 text-faint">{reduced ? t("Reduced motion: the camera stays still. @hint", { "@hint": hint }) : hint}</p>}
             </div>
             <div ref={bottomHud} className="pointer-events-auto flex shrink-0 items-center gap-2">
               {focus && (
                 <button type="button" onClick={() => scene.current?.overview()} className="flex h-9 items-center gap-1.5 rounded-full border border-line bg-card/85 px-3 text-[12.5px] font-semibold text-ink backdrop-blur-md hover:border-ginger/50">
-                  <X size={13} /> Whole office
+                  <X size={13} /> {t("Whole office")}
                 </button>
               )}
               <button
@@ -342,13 +350,13 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
                 aria-pressed={orbit && !reduced}
                 disabled={reduced}
                 onClick={() => setOrbit(!orbit)}
-                title={reduced ? "Reduced motion is on: the camera stays still" : orbit ? "Stop turning" : "Turn slowly around the office"}
-                aria-label={orbit ? "Stop turning" : "Turn slowly around the office"}
+                title={reduced ? t("Reduced motion is on: the camera stays still") : orbit ? t("Stop turning") : t("Turn slowly around the office")}
+                aria-label={orbit ? t("Stop turning") : t("Turn slowly around the office")}
                 className={iconBtn}
               >
                 {orbit && !reduced ? <Pause size={15} /> : <Orbit size={16} />}
               </button>
-              <button type="button" onClick={() => scene.current?.overview()} title="See the whole office" aria-label="See the whole office" className={iconBtn}>
+              <button type="button" onClick={() => scene.current?.overview()} title={t("See the whole office")} aria-label={t("See the whole office")} className={iconBtn}>
                 <Maximize2 size={15} />
               </button>
             </div>
@@ -365,7 +373,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
                   </span>
                   <span className="flex items-center gap-1.5">
                     <StatePill desk={hover} palette={palette} />
-                    <span className="text-[11.5px] text-faint">click to open</span>
+                    <span className="text-[11.5px] text-faint">{t("click to open")}</span>
                   </span>
                 </div>
               </div>
@@ -378,10 +386,10 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
             {header}
             {(lost || !webgl) && (
               <p className="rounded-[12px] border border-line bg-raise/60 px-3 py-2 text-[13px] leading-5 text-soft">
-                {lost ? "The 3D view stopped (the graphics card reset it, or it could not start). The List shows the same; 3D can start again from the switch above." : "3D needs WebGL, which this browser has turned off: here is the same office as a list."}
+                {lost ? t("The 3D view stopped (the graphics card reset it, or it could not start). The List shows the same; 3D can start again from the switch above.") : t("3D needs WebGL, which this browser has turned off: here is the same office as a list.")}
               </p>
             )}
-            {office ? <OfficeList office={office} filter={filter} palette={palette} hrefOf={hrefOf} onOpen={onOpen} /> : <p className="py-6 text-[14px] text-soft">Opening the office…</p>}
+            {office ? <OfficeList office={office} filter={filter} palette={palette} hrefOf={hrefOf} onOpen={onOpen} /> : <p className="py-6 text-[14px] text-soft">{t("Opening the office…")}</p>}
           </div>
         </div>
       )}
@@ -391,7 +399,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
         </div>
       )}
       <p className="sr-only">
-        {office ? office.rooms.map((r) => `${r.name}: ${r.desks.filter((d) => passes(d.state, filter)).map((d) => `${d.title}, ${STATE_WORD[d.state]}`).join("; ") || "no sessions"}`).join(". ") : ""}
+        {office ? office.rooms.map((r) => `${r.name}: ${r.desks.filter((d) => passes(d.state, filter)).map((d) => `${d.title}, ${STATE_WORD[d.state]}`).join("; ") || t("no sessions")}`).join(". ") : ""}
       </p>
     </div>
   );

@@ -573,7 +573,7 @@ async function turn(
             if (turnSession.size > 500) turnSession.delete(turnSession.keys().next().value!);
             send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version });
             {
-              const pr = turnProof({ engine, env, session: m.session_id, turn: turnId, model: m.model, claude: m.claude_code_version });
+              const pr = turnProof({ engine, env, session: m.session_id, turn: turnId, model: m.model, claude: m.claude_code_version, auth: parseAuth(body.auth) });
               dlog("turn.proof", m.session_id, pr);
               logProof({ ...pr, session: m.session_id, cwd });
             }

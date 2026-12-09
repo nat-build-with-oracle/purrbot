@@ -495,7 +495,9 @@ type TurnResult = {
   // from the turn's transcript, when it is on this machine (apiTrail): API calls retried inside the turn, and the last
   // one's error ("429 1302"). A turn that gave up is ok false with subtype "error_api" and error set (exit 3)
   retries?: number; lastError?: string | null;
-  ran?: { engine?: string; dest?: string; model?: string; creds?: string[] } | null;
+  // provider / keyRef: the provider a `--auth provider:<id>` turn ran as, and the NAME of the pass entry its key came
+  // from (null for server, folder and token credentials); never a key value
+  ran?: { engine?: string; dest?: string; model?: string; creds?: string[]; provider?: string | null; keyRef?: string | null } | null;
   file: string; where: { checked: Where; reported: Record<string, string> | null } | null;
   streamed?: boolean;
   // what happened under the hood, in order: thinking, each tool call with its input, result and time
@@ -749,9 +751,9 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
         c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
         saveCfg(c);
       }
-      // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
-      const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[]; cwd?: string }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
-      r.ran = pr ? { engine: pr.engine, dest: pr.dest, model: pr.model, creds: pr.creds } : null;
+      // proof of what really ran: engine | endpoint | model | which provider and key, written by the server for this turn
+      const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[]; provider?: string | null; keyRef?: string | null; cwd?: string }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
+      r.ran = pr ? { engine: pr.engine, dest: pr.dest, model: pr.model, creds: pr.creds, provider: pr.provider ?? null, keyRef: pr.keyRef ?? null } : null;
       // the folder the server really ran in: a new session asked for a subfolder starts at the repo root (session-home.ts)
       r.file = join(homedir(), ".claude", "projects", (pr?.cwd ?? cwd).replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`);
     } else if (e.type === "error") {
@@ -790,7 +792,9 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       `\n· ${r.subtype} · ${r.turns} turns · ${Math.round((r.ms ?? 0) / 1000)} s${r.denied?.length ? ` · denied: ${r.denied.join(", ")}` : ""}` +
         (trail?.retries ? ` · ${retriesLine(trail.retries, trail.lastError)}` : "") +
         gaveUp +
-        (r.ran ? `\n· ran: ${[r.ran.engine, r.ran.dest, r.ran.model, r.ran.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
+        // ran: cli | api.anthropic.com (Claude, default) | claude-opus-5-5 | ANTHROPIC_AUTH_TOKEN, and "provider zai2"
+        // after the model when the turn ran as a provider
+        (r.ran ? `\n· ran: ${[r.ran.engine, r.ran.dest, r.ran.model, r.ran.provider ? `provider ${r.ran.provider}` : "", r.ran.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
         `\n· session ${r.session}\n· file ${r.file.replace(homedir(), "~")}\n· continue: purrbot ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}\n`,
     );
   }

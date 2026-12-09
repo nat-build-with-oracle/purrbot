@@ -2,6 +2,8 @@
 // 2026-12-07: "bring status line in"). A session held by a herdr pane has that pane's bottom lines: the Claude Code
 // statusline the machine runs (~/.claude/settings.json statusLine) plus Claude Code's own footer. Statuslines differ
 // from machine to machine, so every fact is optional and the full lines stay one click away; nothing here is invented.
+import { t } from "../i18n";
+
 export type StatusFacts = {
   model?: string; // "Opus 5.5"
   effort?: string; // "max"
@@ -25,7 +27,7 @@ export function paneFacts(lines: string[]): StatusFacts {
   const c = text.match(/\bctx\s+(\d{1,3})%(?:\s+(\d+(?:\.\d+)?[kM])\/(\d+(?:\.\d+)?[kM]))?/i);
   if (c) {
     f.ctxPct = Math.min(100, Number(c[1]));
-    if (c[2]) f.ctxText = `${c[2]} of ${c[3]}`;
+    if (c[2]) f.ctxText = t("@used of @total", { "@used": c[2], "@total": c[3] });
   } else {
     // Claude Code's own warning when no statusline says it: "Context left until auto-compact: 12%"
     const left = text.match(/Context left until auto-compact:\s*(\d{1,3})%/i);

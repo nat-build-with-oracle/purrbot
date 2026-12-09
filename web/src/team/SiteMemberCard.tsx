@@ -6,6 +6,7 @@ import { type WsBot } from "../api";
 import { coatFor } from "../cat";
 import { LOOK } from "../look";
 import { type Act, type ChatTo, type Live, repoLabel } from "./shared";
+import { t } from "../i18n";
 
 // the folder's repo as the Purple card writes it (owner/repo, mono, in the accent); "local only" when it has none
 export function RepoLine({ path }: { path: string }) {
@@ -14,8 +15,8 @@ export function RepoLine({ path }: { path: string }) {
   if (url === undefined) return <span className={`${cls} text-faint`}>&nbsp;</span>;
   if (url === null)
     return (
-      <span className={`${cls} text-faint`} title="This folder is not a git repository with a GitHub remote, so it exists only on this computer">
-        local only · not on GitHub
+      <span className={`${cls} text-faint`} title={t("This folder is not a git repository with a GitHub remote, so it exists only on this computer")}>
+        {t("local only · not on GitHub")}
       </span>
     );
   return (
@@ -26,7 +27,7 @@ export function RepoLine({ path }: { path: string }) {
 }
 
 export type Tone = "need" | "work" | "idle" | "rest";
-export const STATE: Record<Tone, string> = { need: "needs you", work: "working", idle: "awake", rest: "asleep" };
+export const STATE: Record<Tone, string> = { need: t("needs you"), work: t("working"), idle: t("awake"), rest: t("asleep") };
 // the state badge on the band: Claude look on a dark glass chip (a white one in its light theme), Purple on a white pill
 export const C_WORD: Record<Tone, string> = { need: "text-[#b7791f] dark:text-[#f0b35a]", work: "text-[#2f8a4c] dark:text-[#5fc48a]", idle: "text-soft dark:text-[#d6d6d6]", rest: "text-faint dark:text-mute" };
 export const C_DOT: Record<Tone, string> = { need: "bg-[#b7791f] dark:bg-[#f0b35a]", work: "animate-pulse bg-[#2f8a4c] dark:bg-[#5fc48a]", idle: "bg-[#2f8a4c] dark:bg-[#5fc48a]", rest: "border-[1.2px] border-faint" };
@@ -55,9 +56,9 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
   const tone: Tone = !awake ? "rest" : waiting || l?.status === "needs you" || l?.status === "blocked" ? "need" : l?.status === "working" ? "work" : "idle";
   const drift = awake && b.session && l?.liveSession && b.session !== l.liveSession;
   const remote = l?.local === false;
-  const via = remote ? ` · goes to the purrbot on ${l?.machine}` : "";
-  const pane = awake && l?.pane ? `${l.herdr ?? ""} ${P ? "" : "pane "}${l.pane}`.trim() : b.session ? `session ${b.session}` : "";
-  const where = `${l?.machine ?? b.machine ?? "this machine"}${pane ? ` · ${pane}` : ""}${b.token ? ` · ${b.token}` : ""}`;
+  const via = remote ? ` · ${t("goes to the purrbot on @machine", { "@machine": l?.machine ?? "" })}` : "";
+  const pane = awake && l?.pane ? `${l.herdr ?? ""} ${P ? "" : `${t("pane")} `}${l.pane}`.trim() : b.session ? `${t("session")} ${b.session}` : "";
+  const where = `${l?.machine ?? b.machine ?? t("this machine")}${pane ? ` · ${pane}` : ""}${b.token ? ` · ${b.token}` : ""}`;
   const trust = () => void act(b.id, `bots/${b.id}/trust`);
   const wake = () => void act(b.id, `bots/${b.id}/wake`);
   const sleep = () => void act(b.id, `bots/${b.id}/sleep`);
@@ -86,17 +87,17 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
     </span>
   );
   const driftLine = drift && (
-    <p className="text-[11.5px] leading-[15px] text-[#b7791f] dark:text-[#f0b35a]" title="The charter names one herdr session, the bot runs in another. Fix the charter or move the bot.">
-      charter says {b.session}, live in {l?.liveSession}
+    <p className="text-[11.5px] leading-[15px] text-[#b7791f] dark:text-[#f0b35a]" title={t("The charter names one herdr session, the bot runs in another. Fix the charter or move the bot.")}>
+      {t("charter says @session, live in @live", { "@session": b.session ?? "", "@live": l?.liveSession ?? "" })}
     </p>
   );
   const tips = {
-    chat: "Talk to it now, one turn at a time (works asleep too)",
-    watch: `Watch its herdr pane ${l?.pane ?? ""} live here (the same pane, nothing restarts)`,
-    trust: "Answer Claude Code's 'trust this folder?' with Yes (only if that is the question on screen)",
-    open: `Open it in its herdr session and keep it running${via}`,
-    close: `Close its herdr pane (transcript kept, wake card written)${via}`,
-    waiting: "claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)",
+    chat: t("Talk to it now, one turn at a time (works asleep too)"),
+    watch: t("Watch its herdr pane @pane live here (the same pane, nothing restarts)", { "@pane": l?.pane ?? "" }),
+    trust: t("Answer Claude Code's 'trust this folder?' with Yes (only if that is the question on screen)"),
+    open: t("Open it in its herdr session and keep it running") + via,
+    close: t("Close its herdr pane (transcript kept, wake card written)") + via,
+    waiting: t("claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)"),
   };
 
 
@@ -111,7 +112,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
     >
       <a
         href={`#/wbot/${b.id}`}
-        title={`${b.name}: its page`}
+        title={t("@name: its page", { "@name": b.name })}
         className={`group relative flex h-[76px] shrink-0 items-center justify-center ${awake ? "bg-[color:color-mix(in_oklab,var(--tint)_var(--band),var(--card))]" : "bg-side dark:bg-field"}`}
       >
         <BotAvatar of={b.cwd} size={44} className={`transition duration-200 group-hover:scale-105 ${awake ? "" : "opacity-45"}`} />
@@ -119,12 +120,12 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
           <span className="absolute top-2.5 left-2.5 flex gap-1">
             {b.chief && (
               <span className={`${chip} gap-1 text-ink`}>
-                <Crown size={11} className="text-[#b7791f] dark:text-[#f0b35a]" /> Lead
+                <Crown size={11} className="text-[#b7791f] dark:text-[#f0b35a]" /> {t("Lead")}
               </span>
             )}
             {remote && (
-              <span className={`${chip} text-soft dark:text-[#d6d6d6]`} title="Open / Close go to the purrbot on that machine">
-                via {l?.machine}
+              <span className={`${chip} text-soft dark:text-[#d6d6d6]`} title={t("Open / Close go to the purrbot on that machine")}>
+                {t("via")} {l?.machine}
               </span>
             )}
           </span>
@@ -136,38 +137,38 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
           <p className={`truncate text-[15px] leading-[18px] font-medium ${awake ? "" : "text-ink/90"}`}>{b.name}</p>
           {waiting ? (
             <p className="truncate text-[13px] leading-[17px] text-[#b7791f] dark:text-[#f0b35a]" title={tips.waiting}>
-              Waiting at a prompt in pane {l?.pane}
+              {t("Waiting at a prompt in pane @pane", { "@pane": l?.pane ?? "" })}
             </p>
           ) : (
             <p className="min-h-[17px] truncate text-[13px] leading-[17px] text-mute">{b.title}</p>
           )}
         </div>
-        <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint" title="machine · herdr session · Claude token">
+        <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint" title={t("machine · herdr session · Claude token")}>
           {where}
         </p>
         {driftLine}
         <div className="mt-auto flex items-center gap-1.5 pt-0.5">
           {waiting && (
             <button type="button" disabled={!!busy} onClick={trust} title={tips.trust} className={primary}>
-              Trust folder
+              {t("Trust folder")}
             </button>
           )}
           {!awake && (
             <button type="button" disabled={!!busy} onClick={wake} title={tips.open} className={primary}>
-              {busy === b.id ? "…" : "Open"}
+              {busy === b.id ? "…" : t("Open")}
             </button>
           )}
           <button type="button" onClick={talk} title={tips.chat} className={plain}>
-            Chat
+            {t("Chat")}
           </button>
           {canWatch && (
             <button type="button" onClick={watch} title={tips.watch} className={plain}>
-              Watch
+              {t("Watch")}
             </button>
           )}
           {awake && (
             <button type="button" disabled={!!busy} onClick={sleep} title={tips.close} className="ml-auto shrink-0 text-[13px] leading-4 text-mute hover:text-ink disabled:opacity-50">
-              {busy === b.id ? "…" : "Close"}
+              {busy === b.id ? "…" : t("Close")}
             </button>
           )}
         </div>

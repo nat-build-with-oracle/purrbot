@@ -12,6 +12,7 @@ import type { OfficePalette } from "./palette";
 import { FLOOR_Y, buildDesks } from "./sceneDesks";
 import { buildRooms } from "./sceneRooms";
 import { buildStage } from "./sceneWorld";
+import { t } from "../i18n";
 
 export type OfficeEvents = {
   onHover: (desk: Desk | null, x: number, y: number) => void;
@@ -51,7 +52,7 @@ export function createOffice(host: HTMLElement, opts: { phone: boolean; reduced:
   let inFrame = false; // a frame is drawing now (see the loop below)
   let again = false; // something asked for one more frame while it drew
   let last = performance.now();
-  let t = 0;
+  let time = 0;
   let w = 1;
   let h = 1;
   let orbit = opts.orbit && !still;
@@ -149,7 +150,7 @@ export function createOffice(host: HTMLElement, opts: { phone: boolean; reduced:
       controls.target.copy(target);
       camera.position.copy(to);
       controls.update();
-    } else Object.assign(tween, { on: true, t0: t, dur }), tween.fromP.copy(camera.position), tween.toP.copy(to), tween.fromT.copy(controls.target), tween.toT.copy(target);
+    } else Object.assign(tween, { on: true, t0: time, dur }), tween.fromP.copy(camera.position), tween.toP.copy(to), tween.fromT.copy(controls.target), tween.toT.copy(target);
     kick();
   }
   // the whole office, framed again (and kept framed while the camera turns); a narrow screen also turns back to its
@@ -214,7 +215,7 @@ export function createOffice(host: HTMLElement, opts: { phone: boolean; reduced:
       state.style.color = pal.state[d.state];
       state.textContent = `● ${STATE_WORD[d.state]}`;
       el.append(title, state);
-      el.title = `${d.title} (${STATE_WORD[d.state]}): open the chat`;
+      el.title = t("@title (@state): open the chat", { "@title": d.title, "@state": STATE_WORD[d.state] });
       el.addEventListener("pointerdown", (e) => e.stopPropagation());
       el.addEventListener("click", (e) => (e.stopPropagation(), opts.onOpen(d)));
       const obj = new CSS2DObject(el);
@@ -351,9 +352,9 @@ export function createOffice(host: HTMLElement, opts: { phone: boolean; reduced:
   function draw(now: number): boolean {
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
-    t += dt;
+    time += dt;
     if (tween.on) {
-      const k = Math.min(1, (t - tween.t0) / tween.dur);
+      const k = Math.min(1, (time - tween.t0) / tween.dur);
       const e = easeInOut(k);
       controls.target.lerpVectors(tween.fromT, tween.toT, e);
       camera.position.lerpVectors(tween.fromP, tween.toP, e);
@@ -387,8 +388,8 @@ export function createOffice(host: HTMLElement, opts: { phone: boolean; reduced:
       }
     }
     camera.updateMatrixWorld();
-    const deskMoved = desks.step(t, dt, camera, still);
-    const roomMoved = rooms.step(t, dt, camera, w, h, focused, still, inset.top);
+    const deskMoved = desks.step(time, dt, camera, still);
+    const roomMoved = rooms.step(time, dt, camera, w, h, focused, still, inset.top);
     for (const tag of tags) {
       desks.catAt(tag.i, tag.obj.position);
       tag.obj.position.y = FLOOR_Y + 0.2;
@@ -411,7 +412,7 @@ export function createOffice(host: HTMLElement, opts: { phone: boolean; reduced:
       filter = f;
       const seats = new Map<string, SeatPlan>(next.seats.map((s) => [s.id, s]));
       rooms.update(office.rooms, next.rooms);
-      desks.update(office.desks, seats, filter, t);
+      desks.update(office.desks, seats, filter, time);
       stage.frame(next.center, next.radius);
       controls.minDistance = 4;
       controls.maxDistance = fitBox(WIDE.polar, 0, next.radius, next.radius, TARGET_Y) * 1.8 + 10;

@@ -6,6 +6,7 @@ import { LOOK } from "../look";
 import { type RoomItem } from "./types";
 import { NewRoom } from "./NewRoom";
 import { RoomView } from "./RoomView";
+import { t } from "../i18n";
 
 // The rooms in the newer looks: the list (who is answering, else the last thing said) beside the open room. The
 // Claude look puts them straight on the page, Purple inside one card under its top bar.
@@ -13,12 +14,12 @@ export function SiteRooms({ rooms, roomId, bots, wsId, making, setMaking, load }
   const P = LOOK === "purple";
   const sub = (r: RoomItem) =>
     r.busy
-      ? `${bots.find((b) => b.id === r.busy)?.name ?? r.busy} is answering…`
+      ? t("@bot is answering…", { "@bot": bots.find((b) => b.id === r.busy)?.name ?? r.busy })
       : r.last
         ? `${r.last.name}: ${r.last.text.replace(/\s+/g, " ").trim()}`
-        : `${r.members.length} bot${r.members.length > 1 ? "s" : ""} · no messages yet`;
+        : `${r.members.length > 1 ? t("@n bots", { "@n": r.members.length }) : t("@n bot", { "@n": r.members.length })} · ${t("no messages yet")}`;
   const empty = rooms.length === 0 && (
-    <p className={P ? "px-2 text-[12.5px] leading-[18px] text-soft" : "px-2.5 text-[13px] leading-[19px] text-faint"}>No rooms yet. Make one with one bot (a direct chat) or several (a group).</p>
+    <p className={P ? "px-2 text-[12.5px] leading-[18px] text-soft" : "px-2.5 text-[13px] leading-[19px] text-faint"}>{t("No rooms yet. Make one with one bot (a direct chat) or several (a group).")}</p>
   );
   const rows = rooms.map((r) => {
     const on = r.id === roomId;
@@ -40,16 +41,16 @@ export function SiteRooms({ rooms, roomId, bots, wsId, making, setMaking, load }
   ) : roomId ? (
     <RoomView key={roomId} roomId={roomId} bots={bots} onChange={load} />
   ) : (
-    <div className="grid flex-1 place-items-center text-[14px] text-soft">Pick a room, or make a new one.</div>
+    <div className="grid flex-1 place-items-center text-[14px] text-soft">{t("Pick a room, or make a new one.")}</div>
   );
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex w-[270px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line px-2.5 py-3.5">
         <div className="flex items-center pt-1 pr-2 pb-3 pl-2.5">
-          <h2 className="page-title text-[22px] leading-7">Rooms</h2>
+          <h2 className="page-title text-[22px] leading-7">{t("Rooms")}</h2>
           <span className="grow" />
           <button type="button" onClick={() => setMaking(true)} className="flex h-7 items-center gap-[5px] rounded-[7px] border border-select px-2.5 text-[13px] leading-4 hover:bg-raise">
-            <Plus size={12} strokeWidth={1.8} /> New
+            <Plus size={12} strokeWidth={1.8} /> {t("New")}
           </button>
         </div>
         {empty}

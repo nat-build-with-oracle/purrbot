@@ -1,6 +1,7 @@
 // The message box under a conversation: its state, uploads and send. One markup in every look (Nat 2026-12-08: one UX
 // in every look); the newer looks had their own (ComposerNewLook) until then.
 import { upload } from "../api";
+import { t } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { type ComposerFile, type ComposerProps } from "./composerTypes";
 import { ComposerClassic } from "./ComposerClassic";
@@ -19,10 +20,10 @@ export function Composer(props: ComposerProps) {
       setUploadError(null);
       try {
         const a = await upload(f);
-        if (attach === "path") setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${a.path} `);
+        if (attach === "path") setText((cur) => `${cur}${cur && !cur.endsWith(" ") ? " " : ""}${a.path} `);
         else setFiles((xs) => [...xs, { ...a, preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined }]);
       } catch (e) {
-        setUploadError(`${f.name}: ${(e as Error).message}`);
+        setUploadError(t("@file: @error", { "@file": f.name, "@error": (e as Error).message }));
       } finally {
         setUploading((n) => n - 1);
       }
@@ -38,9 +39,9 @@ export function Composer(props: ComposerProps) {
   }, [text]);
 
   const send = () => {
-    const t = text.trim();
-    if ((!t && !files.length) || disabledReason || uploading) return;
-    onSend(t || "(see attachment)", files.map((f) => ({ path: f.path, mediaType: f.mediaType })));
+    const draft = text.trim();
+    if ((!draft && !files.length) || disabledReason || uploading) return;
+    onSend(draft || "(see attachment)", files.map((f) => ({ path: f.path, mediaType: f.mediaType })));
     setText("");
     setFiles([]);
   };

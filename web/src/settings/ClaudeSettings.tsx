@@ -2,6 +2,7 @@
 // bar along the bottom.
 import { ArrowUpRight, Check } from "lucide-react";
 import { Segmented } from "../ui";
+import { Checkbox } from "./Checkbox";
 import { DensityPicker } from "./DensityPicker";
 import { shortPath } from "../util";
 import { SelectBox, cBox, CRow, CCard, type Sec, SECTIONS, KEYS } from "./parts";
@@ -101,15 +102,12 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
           <DensityPicker />
         </CRow>
         <CRow label="Debug">
-          <label className="flex items-center gap-2 text-[14px] leading-[18px]">
-            <input type="checkbox" checked={debugOpen} onChange={(e) => setDebugOpen(e.target.checked)} className="accent-ginger" /> Open the Debug panel
-          </label>
-          <label className="flex items-center gap-2 text-[14px] leading-[18px]">
-            <input type="checkbox" checked={claudeDebug} onChange={(e) => setClaudeDebug(e.target.checked)} className="accent-ginger" />
+          <Checkbox checked={debugOpen} onChange={(e) => setDebugOpen(e.target.checked)}>Open the Debug panel</Checkbox>
+          <Checkbox checked={claudeDebug} onChange={(e) => setClaudeDebug(e.target.checked)}>
             <span>
               <span className="font-mono text-[13px]">claude --debug</span> and OpenTelemetry on chat turns and terminals
             </span>
-          </label>
+          </Checkbox>
         </CRow>
       </CCard>
     ),
