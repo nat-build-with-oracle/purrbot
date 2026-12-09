@@ -3,6 +3,7 @@
 // workspaces, bots, recent sessions and team actions; ↑/↓ to move, Enter to run, Esc to close. ⌘J stays the send bar.
 import { Command, MessagesSquare, Moon, Power, Search, SquareTerminal, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { t } from "./i18n";
 import type { SessionInfo } from "./api";
 import { BotAvatar } from "./identity";
 import { titleOf } from "./lib";
@@ -29,36 +30,39 @@ export function CommandPalette({ sessions, onClose, onSendBar, onNote }: {
   const go = (hash: string) => () => {
     location.hash = hash;
   };
-  // a team action posts to the same routes the team page uses, then says what happened
+  // a team action posts to the same routes the team page uses, then says what happened. `what` is the action's own
+  // words, already through t(), so the notes built from them stay in the page's language
   const post = (path: string, what: string) => async () => {
-    onNote(`${what}…`);
+    onNote(t("@what…", { "@what": what }));
     const r = await fetch(`/api/workspaces/${wsId}/${path}`, { method: "POST" }).catch(() => null);
-    const d = r ? ((await r.json().catch(() => ({}))) as { did?: string; error?: string } | { did?: string; name?: string }[]) : { error: "no answer" };
-    onNote(Array.isArray(d) ? `${what}: ${d.length} members` : `${what}: ${d.did ?? d.error ?? "done"}`);
+    const d = r ? ((await r.json().catch(() => ({}))) as { did?: string; error?: string } | { did?: string; name?: string }[]) : { error: t("no answer") };
+    onNote(Array.isArray(d) ? t("@what: @n members", { "@what": what, "@n": d.length }) : t("@what: @result", { "@what": what, "@result": d.did ?? d.error ?? t("done") }));
   };
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [
       ...PALETTE.map((id): Item => {
         const n = NAV[id];
-        return { id: `p:${id}`, group: "Go to", label: n.label, sub: id === "team" && ws ? ws.name : undefined, keys: n.hint, icon: <n.Icon size={15} />, run: go("#" + n.route) };
+        return { id: `p:${id}`, group: t("Go to"), label: n.label, sub: id === "team" && ws ? ws.name : undefined, keys: n.hint, icon: <n.Icon size={15} />, run: go("#" + n.route) };
       }),
     ];
-    if (ws && ws.bots.length) out.push({ id: "a:send", group: "Do", label: "Send a line to a bot", sub: "send bar", keys: "⌘J", icon: <Command size={15} />, run: onSendBar });
+    if (ws && ws.bots.length) out.push({ id: "a:send", group: t("Do"), label: t("Send a line to a bot"), sub: t("send bar"), keys: "⌘J", icon: <Command size={15} />, run: onSendBar });
     if (ws?.source.type === "charter") {
-      out.push({ id: "a:wakeall", group: "Do", label: "Wake all members", sub: ws.name, icon: <Power size={15} />, run: post("wake-all", "Wake all") });
-      out.push({ id: "a:sleepall", group: "Do", label: "Sleep all members", sub: "keeps the team list", icon: <Moon size={15} />, run: post("sleep-all", "Sleep all") });
+      out.push({ id: "a:wakeall", group: t("Do"), label: t("Wake all members"), sub: ws.name, icon: <Power size={15} />, run: post("wake-all", t("Wake all")) });
+      out.push({ id: "a:sleepall", group: t("Do"), label: t("Sleep all members"), sub: t("keeps the team list"), icon: <Moon size={15} />, run: post("sleep-all", t("Sleep all")) });
       for (const b of ws.bots) {
-        out.push({ id: `a:open:${b.id}`, group: "Do", label: `Open ${b.name}`, sub: "in herdr, keeps running", icon: <SquareTerminal size={15} />, run: post(`bots/${b.id}/wake`, `Open ${b.name}`) });
-        out.push({ id: `a:close:${b.id}`, group: "Do", label: `Close ${b.name}`, sub: "to sleep, transcript kept", icon: <Moon size={15} />, run: post(`bots/${b.id}/sleep`, `Close ${b.name}`) });
+        const open = t("Open @bot", { "@bot": b.name });
+        const close = t("Close @bot", { "@bot": b.name });
+        out.push({ id: `a:open:${b.id}`, group: t("Do"), label: open, sub: t("in herdr, keeps running"), icon: <SquareTerminal size={15} />, run: post(`bots/${b.id}/wake`, open) });
+        out.push({ id: `a:close:${b.id}`, group: t("Do"), label: close, sub: t("to sleep, transcript kept"), icon: <Moon size={15} />, run: post(`bots/${b.id}/sleep`, close) });
       }
     }
     for (const b of ws?.bots ?? [])
-      out.push({ id: `b:${b.id}`, group: "Bots", label: b.name, sub: b.title, icon: <BotAvatar of={b.cwd} size={18} />, run: go(`#/wbot/${b.id}`) });
+      out.push({ id: `b:${b.id}`, group: t("Bots"), label: b.name, sub: b.title, icon: <BotAvatar of={b.cwd} size={18} />, run: go(`#/wbot/${b.id}`) });
     for (const w of list)
-      if (w.id !== wsId) out.push({ id: `w:${w.id}`, group: "Switch workspace", label: w.name, sub: w.kind === "local" ? "this computer" : `${w.bots} bots`, icon: <Users size={15} />, run: () => switchTo(w.id) });
+      if (w.id !== wsId) out.push({ id: `w:${w.id}`, group: t("Switch workspace"), label: w.name, sub: w.kind === "local" ? t("this computer") : t("@n bots", { "@n": w.bots ?? 0 }), icon: <Users size={15} />, run: () => switchTo(w.id) });
     for (const s of [...(sessions ?? [])].sort((a, b) => b.lastModified - a.lastModified).slice(0, 40))
-      out.push({ id: `s:${s.sessionId}`, group: "Sessions", label: titleOf(s), sub: s.cwd?.split("/").pop(), icon: <MessagesSquare size={15} />, run: go(`#/s/${s.sessionId}`) });
+      out.push({ id: `s:${s.sessionId}`, group: t("Sessions"), label: titleOf(s), sub: s.cwd?.split("/").pop(), icon: <MessagesSquare size={15} />, run: go(`#/s/${s.sessionId}`) });
     return out;
   }, [ws, wsId, list, sessions]);
 
@@ -99,13 +103,13 @@ export function CommandPalette({ sessions, onClose, onSendBar, onNote }: {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={key}
-            placeholder="Go to a page, bot, session, or type an action (open thor, sleep all)…"
+            placeholder={t("Go to a page, bot, session, or type an action (open thor, sleep all)…")}
             className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint"
           />
           <kbd className="rounded border border-line px-1.5 py-0.5 font-mono text-[11px] text-faint">esc</kbd>
         </div>
         <div ref={listRef} className="max-h-[56vh] overflow-y-auto py-1.5">
-          {shown.length === 0 && <p className="px-4 py-6 text-center text-[13.5px] text-faint">Nothing matches “{q}”.</p>}
+          {shown.length === 0 && <p className="px-4 py-6 text-center text-[13.5px] text-faint">{t("Nothing matches “@q”.", { "@q": q })}</p>}
           {shown.map((i, n) => {
             const head = i.group !== last ? ((last = i.group), i.group) : null;
             return (

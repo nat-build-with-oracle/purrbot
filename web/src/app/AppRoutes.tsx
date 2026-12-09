@@ -2,6 +2,7 @@
 import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useState } from "react";
 import { GitFork, Lock, SquareTerminal } from "lucide-react";
 import { type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../api";
+import { t } from "../i18n";
 import { SleepPicker } from "../chat/SleepPicker";
 import { NewChatPick, SEARCH_ID } from "../chat/NewChatPick";
 import { LOOK, NEW_FRAME } from "../look";
@@ -138,7 +139,7 @@ export function AppRoutes(p: Props) {
         wsBot ? (
           <WsBotPage bot={wsBot} sessions={wsSessions} prefs={prefs} herdr={herdr} onPin={togglePin} />
         ) : (
-          <div className="grid flex-1 place-items-center text-soft">This bot is not in the current workspace.</div>
+          <div className="grid flex-1 place-items-center text-soft">{t("This bot is not in the current workspace.")}</div>
         )
       ) : route.page === "home" || route.page === "bots" ? (
         ws ? (
@@ -173,7 +174,7 @@ export function AppRoutes(p: Props) {
               onFolder={setNewCwd}
               model={model}
               busy={false}
-              placeholder="Draft here, then send it into the terminal"
+              placeholder={t("Draft here, then send it into the terminal")}
               attach="path"
               terminal
               machine={info?.machine ?? null}
@@ -187,7 +188,7 @@ export function AppRoutes(p: Props) {
           {loading ? (
             <Skeleton />
           ) : items.length ? (
-            <Transcript items={items} busy={busy || remoteTurn} phase={remoteTurn ? { label: "Still answering (it kept going while you were away)", since: remoteSince.current } : phase} />
+            <Transcript items={items} busy={busy || remoteTurn} phase={remoteTurn ? { label: t("Still answering (it kept going while you were away)"), since: remoteSince.current } : phase} />
           ) : newChat ? (
             <NewChatPick sessions={visible} herdr={herdr} folder={cwd} picking={picking} onPick={pickFolder} onChange={changeFolder} onCancel={() => setPicking(false)} />
           ) : (
@@ -200,16 +201,18 @@ export function AppRoutes(p: Props) {
               <div className="flex max-w-full items-center gap-2 overflow-x-auto rounded-full border border-line bg-bg py-1 pr-1 pl-3.5 text-[12.5px] text-soft shadow-[0_6px_20px_-10px_rgb(0_0_0/0.25)] [scrollbar-width:none]">
                 <Lock size={12} className="shrink-0 text-faint" />
                 <span className="truncate">
-                  {remoteTurn ? "A turn is still writing this session" : `${liveWriter?.by === "herdr" ? `herdr pane ${liveWriter.pane}` : "The Terminal view"} is writing this session`}
+                  {remoteTurn
+                    ? t("A turn is still writing this session")
+                    : t("@where is writing this session", { "@where": liveWriter?.by === "herdr" ? t("herdr pane @pane", { "@pane": liveWriter.pane ?? "" }) : t("The Terminal view") })}
                 </span>
                 {liveWriter?.by === "herdr" && (
                   <button
                     type="button"
                     onClick={() => openInHerdr(sessionId).catch((e) => alert((e as Error).message))}
-                    title="Focus that herdr pane and bring its WezTerm window to the front"
+                    title={t("Focus that herdr pane and bring its WezTerm window to the front")}
                     className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] text-soft hover:text-ink"
                   >
-                    <SquareTerminal size={13} /> Focus
+                    <SquareTerminal size={13} /> {t("Focus")}
                   </button>
                 )}
                 {liveWriter?.by === "herdr" && (
@@ -219,22 +222,22 @@ export function AppRoutes(p: Props) {
                         .then((r) => r.json())
                         .then((d: { error?: string }) => (d.error ? alert(d.error) : setTimeout(() => location.reload(), 800)))
                     }
-                    confirm="Put it to sleep? click again"
-                    title="Sleep: close the herdr pane (the transcript stays); from then on each message here wakes it for one turn"
+                    confirm={t("Put it to sleep? click again")}
+                    title={t("Sleep: close the herdr pane (the transcript stays); from then on each message here wakes it for one turn")}
                     className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] text-soft hover:text-ink"
                     armedClassName="flex shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-[12.5px] font-semibold text-bg"
                   >
-                    Sleep · chat here
+                    {t("Sleep · chat here")}
                   </ConfirmButton>
                 )}
                 <ConfirmButton
                   onConfirm={() => forkHere(sessionId)}
-                  confirm="Fork → new session? click again"
-                  title="Copy this conversation into a new session that continues here"
+                  confirm={t("Fork → new session? click again")}
+                  title={t("Copy this conversation into a new session that continues here")}
                   className="flex shrink-0 items-center gap-1.5 rounded-full bg-ginger-fill px-3 py-1 text-[12.5px] font-semibold text-ginger-ink hover:bg-ginger-hover"
                   armedClassName="flex shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-[12.5px] font-semibold text-bg"
                 >
-                  <GitFork size={13} /> Fork
+                  <GitFork size={13} /> {t("Fork")}
                 </ConfirmButton>
               </div>
             </div>
@@ -254,12 +257,12 @@ export function AppRoutes(p: Props) {
                 {!locked && (
                 <ConfirmButton
                   onConfirm={() => forkHere(sessionId)}
-                  confirm="Fork → new session? click again"
-                  title="Fork: copy this conversation into a new session that continues here (works even when this one is locked elsewhere)"
+                  confirm={t("Fork → new session? click again")}
+                  title={t("Fork: copy this conversation into a new session that continues here (works even when this one is locked elsewhere)")}
                   className={footBtn}
                   armedClassName={footArmed}
                 >
-                  <GitFork size={12} /> Fork
+                  <GitFork size={12} /> {t("Fork")}
                 </ConfirmButton>
                 )}
                 {/* Sleep (Nat 2026-12-07): ad hoc / short / long run, in place of Summon (long run = the old Summon,
@@ -273,26 +276,26 @@ export function AppRoutes(p: Props) {
                       ? openInHerdr(sessionId).catch((e) => alert((e as Error).message))
                       : setHerdrPick({ id: sessionId, title: current ? titleOf(current) : sessionId.slice(0, 8) })
                   }
-                  title={live ? `Focus this session's herdr pane (${live.hsession} › ${live.pane}) and bring its WezTerm window to the front` : "Fork this session into a new herdr workspace (long run, stays open); this one stays here"}
+                  title={live ? t("Focus this session's herdr pane (@session › @pane) and bring its WezTerm window to the front", { "@session": live.hsession ?? "", "@pane": live.pane }) : t("Fork this session into a new herdr workspace (long run, stays open); this one stays here")}
                   className={footBtn}
                 >
-                  <SquareTerminal size={12} /> {live ? "Focus in herdr" : "Run in herdr"}
+                  <SquareTerminal size={12} /> {live ? t("Focus in herdr") : t("Run in herdr")}
                 </button>
                 )}
                 </>
               ) : route.page === "new" && cwd ? (
-                <button type="button" onClick={() => onView("terminal")} disabled={!canTerminal} title="Start the new session in a terminal instead (claude in this folder)" className={`${footBtn} disabled:opacity-50`}>
-                  <SquareTerminal size={12} /> Open in a terminal
+                <button type="button" onClick={() => onView("terminal")} disabled={!canTerminal} title={t("Start the new session in a terminal instead (claude in this folder)")} className={`${footBtn} disabled:opacity-50`}>
+                  <SquareTerminal size={12} /> {t("Open in a terminal")}
                 </button>
               ) : undefined
             }
-            disabledReason={remoteTurn ? "Still answering: new messages appear here as they land. Send again when it is done." : undefined}
+            disabledReason={remoteTurn ? t("Still answering: new messages appear here as they land. Send again when it is done.") : undefined}
             placeholder={
               liveWriter
-                ? `Runs in ${liveWriter.by === "herdr" ? `herdr pane ${liveWriter.pane}` : "the Terminal view"}: your message is typed there`
+                ? t("Runs in @where: your message is typed there", { "@where": liveWriter.by === "herdr" ? t("herdr pane @pane", { "@pane": liveWriter.pane ?? "" }) : t("the Terminal view") })
                 : route.page === "new"
-                  ? "Start a new session"
-                  : "Reply to this session"
+                  ? t("Start a new session")
+                  : t("Reply to this session")
             }
             auth={auth}
             // a pane or the Terminal view holds the session: the message is typed there, so credentials / engine / model
@@ -312,8 +315,8 @@ export function AppRoutes(p: Props) {
             engine={current?.engine === "omp" ? "omp" : engineChoice}
             onEngine={current?.engine === "omp" || liveWriter ? undefined : setEngine}
             onStop={() => {
-              const t = turn.current;
-              if (t) stopTurn({ turnId: t.id, sessionId: t.sessionId }).catch(() => {});
+              const cur = turn.current;
+              if (cur) stopTurn({ turnId: cur.id, sessionId: cur.sessionId }).catch(() => {});
               abort.current?.abort();
             }}
           />

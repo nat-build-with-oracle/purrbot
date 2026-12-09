@@ -2,6 +2,7 @@
 import { type Dispatch, type SetStateAction, useCallback } from "react";
 import { type Permission, type TurnEvent, type Writer, runTurn, sendToLive } from "../api";
 import { type Route, type View } from "../lib";
+import { t } from "../i18n";
 import { addBlocks } from "../transcript";
 import { type AppState } from "./useAppState";
 
@@ -29,7 +30,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
         setItems((it) => [...it, { kind: "user", id: `u${Date.now()}`, text: prompt }]);
         try {
           const r = await sendToLive(sessionId, prompt);
-          setItems((it) => [...it, { kind: "meta", id: `m${Date.now()}`, text: `Typed into ${r.to}. This view follows its transcript.` }]);
+          setItems((it) => [...it, { kind: "meta", id: `m${Date.now()}`, text: t("Typed into @to. This view follows its transcript.", { "@to": r.to }) }]);
         } catch (err) {
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
         }
@@ -44,26 +45,26 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
         ...it,
         ...attachments
           .filter((a) => a.mediaType.startsWith("image/"))
-          .map((a, i) => ({ kind: "meta" as const, id: `a${Date.now()}${i}`, text: `Attached image ${a.path.split("/").pop()}` })),
+          .map((a, i) => ({ kind: "meta" as const, id: `a${Date.now()}${i}`, text: t("Attached image @name", { "@name": a.path.split("/").pop() ?? "" }) })),
         { kind: "user", id: `u${Date.now()}`, text: prompt },
       ]);
       let live = "";
       let thinking = "";
-      setPhase({ label: "Starting Claude Code", since: Date.now() });
+      setPhase({ label: t("Starting Claude Code"), since: Date.now() });
       const onEvent = (e: TurnEvent) => {
         if (e.type === "init") {
           setModel(e.model);
           if (turn.current) turn.current.sessionId = e.sessionId;
           if (route.page === "new") history.replaceState(null, "", `#/s/${e.sessionId}`);
         } else if (e.type === "approval") {
-          setPhase({ label: `Waiting for you: ${e.tool}`, since: Date.now() });
+          setPhase({ label: t("Waiting for you: @tool", { "@tool": e.tool }), since: Date.now() });
           setItems((it) => [...it, { kind: "approval", id: e.id, tool: e.tool, input: e.input, state: "waiting" }]);
         } else if (e.type === "approval_done") {
           setItems((it) => it.map((x) => (x.kind === "approval" && x.id === e.id ? { ...x, state: e.allow ? "allowed" : "denied" } : x)));
         } else if (e.type === "recall") {
           setItems((it) => [...it, { kind: "recall", id: `recall${Date.now()}`, ms: e.ms, hits: e.hits }]);
         } else if (e.type === "phase") {
-          setPhase({ label: e.phase === "thinking" ? "Thinking" : e.phase === "writing" ? "Writing" : `Running ${e.tool ?? "a tool"}`, since: Date.now() });
+          setPhase({ label: e.phase === "thinking" ? t("Thinking") : e.phase === "writing" ? t("Writing") : t("Running @tool", { "@tool": e.tool ?? t("a tool") }), since: Date.now() });
         } else if (e.type === "thinking_delta") {
           thinking += e.text;
           setItems((it) => {
@@ -89,12 +90,14 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
               e.blocks,
             ),
           );
-          if (e.type === "user") setPhase({ label: "Reading the result", since: Date.now() });
+          if (e.type === "user") setPhase({ label: t("Reading the result"), since: Date.now() });
         } else if (e.type === "result") {
-          const denied = e.denied?.length ? ` · denied: ${[...new Set(e.denied)].join(", ")}` : "";
+          // the line is parts joined by " · ": the time, the turns, then the tools that were refused, when there are any
+          const parts = [`${(e.ms / 1000).toFixed(1)} s`, e.turns === 1 ? t("1 turn") : t("@n turns", { "@n": e.turns })];
+          if (e.denied?.length) parts.push(t("denied: @tools", { "@tools": [...new Set(e.denied)].join(", ") }));
           setItems((it) => [
             ...it,
-            { kind: "meta", id: `r${Date.now()}`, text: `${(e.ms / 1000).toFixed(1)} s · ${e.turns} turn${e.turns === 1 ? "" : "s"}${denied}` },
+            { kind: "meta", id: `r${Date.now()}`, text: parts.join(" · ") },
           ]);
           if (route.page === "new") setRoute({ page: "session", id: e.sessionId });
         } else if (e.type === "error") {
@@ -110,7 +113,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
       } catch (err) {
         if ((err as Error).name !== "AbortError")
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
-        else setItems((it) => [...it, { kind: "meta", id: `s${Date.now()}`, text: "Stopped" }]);
+        else setItems((it) => [...it, { kind: "meta", id: `s${Date.now()}`, text: t("Stopped") }]);
       } finally {
         setPhase(null);
         setBusy(false);

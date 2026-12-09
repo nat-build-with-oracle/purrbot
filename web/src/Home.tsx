@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useMemo, useState } from "react";
 import { Plus, Search, Star } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "./api";
@@ -36,13 +37,21 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
   const shown = all.filter((b) => b.kind === "oracle" || pinned.has(b.key) || b.live.length > 0);
   shown.sort((a, b) => Number(pinned.has(b.key)) - Number(pinned.has(a.key)) || Number(b.kind === "oracle") - Number(a.kind === "oracle") || b.last - a.last);
   const need = herdr.filter(needsYou).length;
-  const t = q.trim().toLowerCase();
-  const match = (b: Bot) => !t || b.name.toLowerCase().includes(t) || b.folder.toLowerCase().includes(t);
+  const needle = q.trim().toLowerCase();
+  const match = (b: Bot) => !needle || b.name.toLowerCase().includes(needle) || b.folder.toLowerCase().includes(needle);
   const cards = shown.filter(match);
-  const list = useMemo(() => (sessions ?? []).filter((s) => !t || titleOf(s).toLowerCase().includes(t) || (s.cwd ?? "").toLowerCase().includes(t)), [sessions, t]);
-  const counts = sessions ? `${herdr.length} live in herdr · ${oracles.length} oracles · ${bots.size - oracles.length} folders · ${sessions.length} sessions` : "Reading the sessions on this computer…";
+  const list = useMemo(() => (sessions ?? []).filter((s) => !needle || titleOf(s).toLowerCase().includes(needle) || (s.cwd ?? "").toLowerCase().includes(needle)), [sessions, needle]);
+  // the one and the many ("1 oracle", "3 oracles") are each their own source string, so a language words its own plural
+  const counts = sessions
+    ? [
+        t("@n live in herdr", { "@n": herdr.length }),
+        oracles.length === 1 ? t("1 oracle") : t("@n oracles", { "@n": oracles.length }),
+        bots.size - oracles.length === 1 ? t("1 folder") : t("@n folders", { "@n": bots.size - oracles.length }),
+        sessions.length === 1 ? t("1 session") : t("@n sessions", { "@n": sessions.length }),
+      ].join(" · ")
+    : t("Reading the sessions on this computer…");
   const empty = sessions && !list.length && (
-    <p className="mt-8 text-center text-soft">{sessions.length ? `No session matches “${q}”.` : "No Claude Code sessions yet. Start one with New chat."}</p>
+    <p className="mt-8 text-center text-soft">{sessions.length ? t("No session matches “@q”.", { "@q": q }) : t("No Claude Code sessions yet. Start one with New chat.")}</p>
   );
   const rows = list.slice(0, 120).map((s, i) => <SiteSessionRow key={s.sessionId} s={s} agent={herdr.find((a) => a.sessionId === s.sessionId)} last={i === Math.min(list.length, 120) - 1} />);
 
@@ -55,28 +64,28 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
         <div className="flex flex-wrap items-end gap-4">
           {/* on a phone the buttons go under the heading, as in the other looks */}
           <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:basis-full">
-            <h2 className="page-title text-[34px] leading-10">Pick up a thread.</h2>
+            <h2 className="page-title text-[34px] leading-10">{t("Pick up a thread.")}</h2>
             <p className="text-[14px] leading-[18px] text-mute tabular">
-              {need > 0 && sessions && <span className="text-[#b7791f] dark:text-[#f0b35a]">{need} need{need === 1 ? "s" : ""} you · </span>}
+              {need > 0 && sessions && <span className="text-[#b7791f] dark:text-[#f0b35a]">{need === 1 ? t("1 needs you") : t("@n need you", { "@n": need })} · </span>}
               {counts}
             </p>
           </div>
           <a href="#/newbot" className="flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise">
-            <Plus size={14} strokeWidth={2.1} /> New bot
+            <Plus size={14} strokeWidth={2.1} /> {t("New bot")}
           </a>
           <a href="#/new" className="flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover">
-            <Plus size={14} strokeWidth={2.1} /> New chat
+            <Plus size={14} strokeWidth={2.1} /> {t("New chat")}
           </a>
         </div>
         <label className="flex h-11 shrink-0 items-center gap-2.5 rounded-xl border border-line bg-field px-3.5">
           <Search size={16} className="shrink-0 text-mute" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find an oracle, a folder or a session" className="min-w-0 flex-1 bg-transparent text-[14.5px] leading-[18px] outline-none placeholder:text-faint" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Find an oracle, a folder or a session")} className="min-w-0 flex-1 bg-transparent text-[14.5px] leading-[18px] outline-none placeholder:text-faint" />
         </label>
         {cards.length > 0 && (
           <section className="flex flex-col gap-3">
             <div className="flex items-baseline gap-2.5">
-              <h3 className="text-[14px] leading-[18px] font-medium">{onlyOracles ? "Oracles" : "Bots"}</h3>
-              <span className="text-[13px] leading-4 text-faint">pinned first</span>
+              <h3 className="text-[14px] leading-[18px] font-medium">{onlyOracles ? t("Oracles") : t("Bots")}</h3>
+              <span className="text-[13px] leading-4 text-faint">{t("pinned first")}</span>
             </div>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-3">
               {cards.map((b) => (
@@ -87,10 +96,10 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
         )}
         <section className="flex flex-col gap-1.5">
           <div className="flex items-baseline gap-2.5 pb-1">
-            <h3 className="text-[14px] leading-[18px] font-medium">All sessions</h3>
-            <span className="text-[13px] leading-4 text-faint">newest first</span>
+            <h3 className="text-[14px] leading-[18px] font-medium">{t("All sessions")}</h3>
+            <span className="text-[13px] leading-4 text-faint">{t("newest first")}</span>
           </div>
-          {error && <p className="mt-2 text-danger">Could not list sessions: {error}</p>}
+          {error && <p className="mt-2 text-danger">{t("Could not list sessions: @error", { "@error": error })}</p>}
           <div>{rows}</div>
           {empty}
         </section>
@@ -123,12 +132,16 @@ export function Pill({ tone, label }: { tone: keyof typeof PILL; label: string }
 export function SiteBotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean; onPin: () => void }) {
   const st = botState(bot);
   const name = useIdentity(bot.key)?.name ?? bot.name;
-  const stats = `${bot.sessions.length} session${bot.sessions.length === 1 ? "" : "s"} · ${bot.live.length} live${bot.worktrees ? ` · ${bot.worktrees} worktree${bot.worktrees === 1 ? "" : "s"}` : ""}`;
+  const stats = [
+    bot.sessions.length === 1 ? t("1 session") : t("@n sessions", { "@n": bot.sessions.length }),
+    t("@n live", { "@n": bot.live.length }),
+    ...(bot.worktrees ? [bot.worktrees === 1 ? t("1 worktree") : t("@n worktrees", { "@n": bot.worktrees })] : []),
+  ].join(" · ");
   const star = (
     <button
       type="button"
-      aria-label={pinned ? "Unpin bot" : "Pin bot"}
-      title={pinned ? "Unpin" : "Pin"}
+      aria-label={pinned ? t("Unpin bot") : t("Pin bot")}
+      title={pinned ? t("Unpin") : t("Pin")}
       onClick={(e) => (e.preventDefault(), e.stopPropagation(), onPin())}
       className={`-m-1 grid size-[25px] shrink-0 place-items-center rounded-md hover:bg-select/60 ${pinned ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
     >
@@ -182,7 +195,7 @@ export function SiteSessionRow({ s, agent, last }: { s: SessionInfo; agent?: Her
       {tone && (
         <span className={`inline-flex shrink-0 items-center gap-[5px] rounded-md px-2 py-0.5 text-[12px] leading-4 ${tone === "need" ? "bg-[#f0b35a]/10 text-[#b7791f] dark:text-[#f0b35a]" : tone === "work" ? "bg-[#5fc48a]/10 text-[#2f8a4c] dark:text-[#5fc48a]" : "bg-raise text-soft"}`}>
           <span className={`size-1.5 rounded-full ${tone === "need" ? "bg-[#f0b35a]" : tone === "work" ? "bg-[#5fc48a]" : "bg-faint"}`} />
-          herdr · {agent!.status}
+          {t("herdr · @status", { "@status": agent!.status })}
         </span>
       )}
       <span className="w-16 shrink-0 text-right text-[13px] leading-4 text-faint tabular">{agoSpaced(s.lastModified)}</span>

@@ -1,6 +1,7 @@
 // The awaken route: one bot's awakening replayed (AwakenPreview), or every bot of the workspace at once (AwakenAll).
 import { lazy, useEffect, useRef, useState } from "react";
 import { type WsBot } from "../api";
+import { t } from "../i18n";
 import { botKeyOf } from "../bots";
 import { type Route } from "../lib";
 import { useIdentities, useIdentity } from "../identity";
@@ -44,13 +45,13 @@ export function AwakenAll({ bots, ws }: { bots: WsBot[]; ws?: string }) {
   const pending = list.find((b) => st[b.folder]?.ask);   // an approval card from one bot; answered one at a time
   const ask =
     lang === undefined
-      ? { text: `${list.length} bots are waking up together. Which language?`, choices: last && LANGS.includes(last) ? [last, ...LANGS.filter((l) => l !== last)] : LANGS, onAnswer: (a: string | null) => (a && localStorage.setItem("purrbot-awaken-lang", a), setLang(a)) }
-      : pending ? { ...st[pending.folder].ask!, text: `${pending.name}: ${st[pending.folder].ask!.text}` } : undefined;
+      ? { text: t("@n bots are waking up together. Which language?", { "@n": list.length }), choices: last && LANGS.includes(last) ? [last, ...LANGS.filter((l) => l !== last)] : LANGS, onAnswer: (a: string | null) => (a && localStorage.setItem("purrbot-awaken-lang", a), setLang(a)) }
+      : pending ? { ...st[pending.folder].ask!, text: t("@bot: @ask", { "@bot": pending.name, "@ask": st[pending.folder].ask!.text }) } : undefined;
   return (
     <>
       {lang !== undefined && list.map((b) => <AwakenRunner key={b.folder} bot={b} lang={lang} onState={(s) => setSt((x) => ({ ...x, [b.folder]: s }))} />)}
       <AwakenScene
-        name={`${list.length} bots`}
+        name={t("@n bots", { "@n": list.length })}
         title={list.map((b) => b.name.replace(/ Oracle$/i, "")).join(" · ")}
         folder={ws ?? "workspace"}
         canFinish={allAwake}
@@ -68,7 +69,7 @@ export function AwakenAll({ bots, ws }: { bots: WsBot[]; ws?: string }) {
 
 // Replay a bot's awakening (its own face and name). all=1 is AwakenAll: every bot at once, for real.
 export function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "awaken" }>; bots: WsBot[] }) {
-  const list = route.all && bots.length ? bots.map((b) => ({ name: b.name, title: b.title, folder: b.cwd })) : [{ name: route.name, title: route.folder ? undefined : "Preview of the awakening scene", folder: route.folder ?? `${route.name}-oracle` }];
+  const list = route.all && bots.length ? bots.map((b) => ({ name: b.name, title: b.title, folder: b.cwd })) : [{ name: route.name, title: route.folder ? undefined : t("Preview of the awakening scene"), folder: route.folder ?? `${route.name}-oracle` }];
   const [i, setI] = useState(0);
   const cur = list[Math.min(i, list.length - 1)];
   const id = useIdentity(cur.folder);
@@ -77,16 +78,16 @@ export function AwakenPreview({ route, bots }: { route: Extract<Route, { page: "
   type Feed = { lines?: AwakenLine[]; progress?: number; done?: boolean; ask?: string };
   const [feed, setFeed] = useState<Feed | null>(null);
   useEffect(() => {
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       const w = (window as unknown as { __awakenFeed?: Feed }).__awakenFeed;
       if (w) setFeed({ ...w, lines: w.lines ? [...w.lines] : undefined });
     }, 30);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   }, []);
   useEffect(() => {
     if (!route.all || route.at !== undefined) return;
-    const t = setTimeout(next, 10000); // roll call: each bot gets its moment, then the next one comes through
-    return () => clearTimeout(t);
+    const roll = setTimeout(next, 10000); // roll call: each bot gets its moment, then the next one comes through
+    return () => clearTimeout(roll);
   }, [i, route.all]);
   return (
     <AwakenScene

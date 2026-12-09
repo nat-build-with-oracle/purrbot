@@ -5,6 +5,7 @@
 // box at the bottom of the composer. Nat: "the new chat is shitty". Now a search box finds a repo by any part of its
 // name or path, and a typed path still works ("Use this folder").
 import { type SessionInfo } from "../api";
+import { t } from "../i18n";
 import { type Group, botKeyOf, groupByBot, isScratchFolder } from "../bots";
 
 export type FolderRow = {
@@ -70,5 +71,5 @@ export function searchRows(q: string, sessions: SessionInfo[], repos: string[], 
     .slice(0, limit)
     .map((x) => x.r);
   if (!looksLikePath(query)) return hits;
-  return [{ folder: query, name: "Use this folder", kind: "path" }, ...hits.filter((h) => h.folder !== query)];
+  return [{ folder: query, name: t("Use this folder"), kind: "path" }, ...hits.filter((h) => h.folder !== query)];
 }
