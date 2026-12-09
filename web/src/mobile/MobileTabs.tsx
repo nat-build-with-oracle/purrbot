@@ -3,13 +3,14 @@
 import { Menu } from "lucide-react";
 import type { Route } from "../lib";
 import { NAV, PHONE_TABS, isOn, segmentOfRoute } from "../nav";
+import { t } from "../i18n";
 
 const TABS = PHONE_TABS.map((id) => ({ id, href: "#" + NAV[id].route, label: NAV[id].short ?? NAV[id].label, Icon: NAV[id].Icon }));
 
 export function MobileTabs({ route, waiting, onMore }: { route: Route; waiting: number; onMore: () => void }) {
   return (
     <nav
-      aria-label="Sections"
+      aria-label={t("Sections")}
       className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-30 flex items-center justify-between rounded-full border border-line bg-card/95 p-1.5 shadow-[0_14px_30px_-12px_rgb(37_36_59/0.3)] backdrop-blur-md"
     >
       {TABS.map(({ id, href, label, Icon }) => {
@@ -32,7 +33,7 @@ export function MobileTabs({ route, waiting, onMore }: { route: Route; waiting: 
           </a>
         );
       })}
-      <button type="button" aria-label="More: bots, team, rooms, tasks, workspaces, settings" onClick={onMore} className="flex h-11 w-12 items-center justify-center rounded-full text-soft active:bg-raise">
+      <button type="button" aria-label={t("More: bots, team, rooms, tasks, workspaces, settings")} onClick={onMore} className="flex h-11 w-12 items-center justify-center rounded-full text-soft active:bg-raise">
         <Menu size={22} strokeWidth={2} />
       </button>
     </nav>

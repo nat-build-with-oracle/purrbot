@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { type AuthOptions, getAuth, getModels, type ModelOption, type WsBot } from "./api";
 import { useWorkspace } from "./workspace";
 import { LOOK, NEW_FRAME } from "./look";
+import { t } from "./i18n";
 
 const SOUL_MAX = 2000;
 const field = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-[13.5px] outline-none focus:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]";
@@ -95,47 +96,47 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
   return (
     <aside className={S.aside}>
       <div className={S.head}>
-        <span className={S.title}>Bot settings</span>
+        <span className={S.title}>{t("Bot settings")}</span>
         <span className={S.where}>{ws?.name}</span>
-        <button type="button" aria-label="Close bot settings" onClick={onClose} className={S.close}>
+        <button type="button" aria-label={t("Close bot settings")} onClick={onClose} className={S.close}>
           <X size={16} />
         </button>
       </div>
       <div className={S.body}>
         <section className="space-y-3">
-          <p className={S.group}>Who</p>
+          <p className={S.group}>{t("Who")}</p>
           <label className="block">
-            Name
+            {t("Name")}
             <input className={S.input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </label>
           <label className="block">
-            Also called
+            {t("Also called")}
             <input
               className={S.input}
               value={form.aliases}
-              placeholder="e.g. Pixel, พิกเซล, the front-desk bot"
+              placeholder={t("e.g. Pixel, พิกเซล, the front-desk bot")}
               onChange={(e) => setForm({ ...form, aliases: e.target.value })}
             />
-            <span className="mt-1 block text-[12px] text-faint">Other names, separated by commas: a nickname, a Thai name, its old name. Search and the CLI find it by any of them.</span>
+            <span className="mt-1 block text-[12px] text-faint">{t("Other names, separated by commas: a nickname, a Thai name, its old name. Search and the CLI find it by any of them.")}</span>
           </label>
           <label className="block">
-            Title
+            {t("Title")}
             <input className={S.input} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </label>
           <label className="block">
             <span className="flex justify-between">
-              Soul <span className={`tabular ${form.soul.length > SOUL_MAX ? "text-danger" : "text-faint"}`}>{form.soul.length} / {SOUL_MAX}</span>
+              {t("Soul")} <span className={`tabular ${form.soul.length > SOUL_MAX ? "text-danger" : "text-faint"}`}>{form.soul.length} / {SOUL_MAX}</span>
             </span>
             <textarea className={S.soul} value={form.soul} onChange={(e) => setForm({ ...form, soul: e.target.value })} />
-            <span className="mt-1 block text-[12px] text-faint">Added to Claude Code's system prompt for every turn of this bot.</span>
+            <span className="mt-1 block text-[12px] text-faint">{t("Added to Claude Code's system prompt for every turn of this bot.")}</span>
           </label>
         </section>
         <section className="space-y-3">
-          <p className={S.group}>How it runs</p>
+          <p className={S.group}>{t("How it runs")}</p>
           <label className="block">
-            Model
+            {t("Model")}
             <select className={S.input} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })}>
-              <option value="">Default (Settings, else Claude Code's)</option>
+              <option value="">{t("Default (Settings, else Claude Code's)")}</option>
               {models.filter((m) => m.value !== "default").map((m) => (
                 <option key={m.value} value={m.value}>
                   {m.displayName.toLowerCase() === m.value ? m.displayName : `${m.value} · ${m.displayName}`}
@@ -145,21 +146,21 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
             </select>
           </label>
           <label className="block">
-            Credentials
+            {t("Credentials")}
             <select className={S.input} value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })}>
-              <option value="">Default (the folder, else Settings)</option>
-              {(auth?.tokens ?? []).map((t) => (
-                <option key={t} value={t}>
-                  maw token {t}
+              <option value="">{t("Default (the folder, else Settings)")}</option>
+              {(auth?.tokens ?? []).map((tok) => (
+                <option key={tok} value={tok}>
+                  {t("maw token @token", { "@token": tok })}
                 </option>
               ))}
-              {form.token && !(auth?.tokens ?? []).includes(form.token) && <option value={form.token}>maw token {form.token} (not in pass)</option>}
+              {form.token && !(auth?.tokens ?? []).includes(form.token) && <option value={form.token}>{t("maw token @token (not in pass)", { "@token": form.token })}</option>}
             </select>
           </label>
           <label className="block">
-            Folder
+            {t("Folder")}
             <input className={S.folder} value={form.cwd} onChange={(e) => setForm({ ...form, cwd: e.target.value })} />
-            <span className="mt-1 block text-[12px] text-faint">Where its sessions start. Its icon comes from .purrbot/ here.</span>
+            <span className="mt-1 block text-[12px] text-faint">{t("Where its sessions start. Its icon comes from .purrbot/ here.")}</span>
           </label>
         </section>
       </div>
@@ -170,9 +171,9 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
           disabled={!dirty || saving || form.soul.length > SOUL_MAX}
           className={S.save}
         >
-          {saving ? "Saving…" : "Save"}
+          {saving ? t("Saving…") : t("Save")}
         </button>
-        {!dirty && !error && <span className="text-[12.5px] text-faint">Up to date</span>}
+        {!dirty && !error && <span className="text-[12.5px] text-faint">{t("Up to date")}</span>}
         {error && <span className="text-[12.5px] text-danger">{error}</span>}
       </div>
     </aside>

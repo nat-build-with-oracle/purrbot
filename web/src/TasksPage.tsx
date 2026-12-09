@@ -12,13 +12,14 @@ import { useWorkspace } from "./workspace";
 import { go } from "./lib";
 import { ago, markdown } from "./util";
 import { LOOK } from "./look";
+import { t } from "./i18n";
 
 type Task = { id: string; title: string; detail: string; workspace: string; bot: string; by: string; status: "todo" | "doing" | "done" | "failed"; createdAt: number; startedAt?: number; finishedAt?: number; result?: string; sessionId?: string };
 const COLS: { key: Task["status"]; label: string }[] = [
-  { key: "todo", label: "To do" },
-  { key: "doing", label: "Doing" },
-  { key: "done", label: "Done" },
-  { key: "failed", label: "Failed" },
+  { key: "todo", label: t("To do") },
+  { key: "doing", label: t("Doing") },
+  { key: "done", label: t("Done") },
+  { key: "failed", label: t("Failed") },
 ];
 
 export function TasksPage() {
@@ -32,8 +33,8 @@ export function TasksPage() {
   }, [wsId]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 3000);
+    return () => clearInterval(timer);
   }, [load]);
   const call = async (path: string, method: string, body?: unknown) => {
     setError(null);
@@ -41,7 +42,7 @@ export function TasksPage() {
     if (!r.ok) setError((await r.json()).error ?? `HTTP ${r.status}`);
     void load();
   };
-  if (!ws || wsId === "local") return <NeedsWorkspace title="Tasks belong to a workspace" what="Tasks are jobs you hand to a workspace's bots, from To do to Done." />;
+  if (!ws || wsId === "local") return <NeedsWorkspace title={t("Tasks belong to a workspace")} what={t("Tasks are jobs you hand to a workspace's bots, from To do to Done.")} />;
   return <SiteTasks tasks={tasks} ws={ws} wsId={wsId} call={call} error={error} />;
 }
 
@@ -64,8 +65,8 @@ function NewTask({ bots, onAdd }: { bots: WsBot[]; onAdd: (b: { title: string; d
       value={title}
       onChange={(e) => setTitle(e.target.value)}
       onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void add(true)}
-      placeholder="Give a bot a task…"
-      aria-label="Task"
+      placeholder={t("Give a bot a task…")}
+      aria-label={t("Task")}
       className={`min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint ${P ? "text-[15px] leading-[22px] caret-ginger" : "text-[16px] leading-[22px]"}`}
     />
   );
@@ -74,8 +75,8 @@ function NewTask({ bots, onAdd }: { bots: WsBot[]; onAdd: (b: { title: string; d
       value={detail}
       onChange={(e) => setDetail(e.target.value)}
       rows={1}
-      placeholder="Detail: what done looks like, files, links (optional)"
-      aria-label="Detail"
+      placeholder={t("Detail: what done looks like, files, links (optional)")}
+      aria-label={t("Detail")}
       className={`max-h-[160px] resize-none bg-transparent text-ink outline-none placeholder:text-faint [field-sizing:content] ${P ? "mr-2 mb-1 ml-[30px] text-[13.5px] leading-5" : "ml-7 text-[14px] leading-5"}`}
     />
   );
@@ -87,13 +88,13 @@ function NewTask({ bots, onAdd }: { bots: WsBot[]; onAdd: (b: { title: string; d
       </div>
       {detailInput}
       <div className="flex flex-wrap items-center gap-2 pt-1 pl-7">
-        <BotPick bots={bots} value={bot} onChange={setBot} title="Which bot does it" avatar={18} chevron={11} stroke={1.5} className="flex h-8 items-center gap-2 rounded-[9px] border border-select pr-2.5 pl-2 text-[13.5px] leading-4 font-medium hover:bg-select/40" />
+        <BotPick bots={bots} value={bot} onChange={setBot} title={t("Which bot does it")} avatar={18} chevron={11} stroke={1.5} className="flex h-8 items-center gap-2 rounded-[9px] border border-select pr-2.5 pl-2 text-[13.5px] leading-4 font-medium hover:bg-select/40" />
         <span className="grow" />
         <button type="button" disabled={!can} onClick={() => void add(false)} className="flex h-8 items-center rounded-[9px] border border-select px-[13px] text-[13.5px] leading-4 hover:bg-select/40 disabled:opacity-40">
-          Add to do
+          {t("Add to do")}
         </button>
         <button type="button" disabled={!can} onClick={() => void add(true)} className="flex h-8 items-center gap-[7px] rounded-[9px] bg-ginger-fill px-[13px] text-[13.5px] leading-4 font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-40">
-          <Play size={11} fill="currentColor" strokeWidth={0} /> Run now
+          <Play size={11} fill="currentColor" strokeWidth={0} /> {t("Run now")}
         </button>
       </div>
     </div>
@@ -110,21 +111,21 @@ const agoShort = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1 $2");
 function SiteTasks({ tasks, ws, wsId, call, error }: { tasks: Task[]; ws: Workspace; wsId: string; call: Call; error: string | null }) {
   const P = LOOK === "purple";
   const [opened, setOpened] = useState<Record<string, boolean>>({});
-  const count = (s: Task["status"]) => tasks.filter((t) => t.status === s).length;
+  const count = (s: Task["status"]) => tasks.filter((task) => task.status === s).length;
   const n = tasks.length;
   const head: Record<Task["status"], string> = { todo: "text-faint", doing: "text-ginger", done: "text-[#198154] dark:text-[#5fc48a]", failed: "text-danger" };
   const columns = (
     <div className={`grid grid-cols-2 items-start lg:grid-cols-4 ${P ? "gap-3.5" : "gap-3"}`}>
       {COLS.map((c) => {
-        const list = tasks.filter((t) => t.status === c.key);
+        const list = tasks.filter((task) => task.status === c.key);
         return (
           <div key={c.key} className="flex min-w-0 flex-col gap-2">
             <h3 className={P ? `px-0.5 pb-0.5 text-[11.5px] leading-[14px] font-bold tracking-[0.08em] uppercase ${head[c.key]}` : "px-0.5 pb-1 text-[12px] leading-4 font-medium tracking-[0.06em] text-faint uppercase"}>
               {c.label} · {list.length}
             </h3>
-            {list.map((t) => {
-              const isOpen = opened[t.id] ?? (P && t.status === "failed");
-              return <SiteTaskCard key={t.id} t={t} b={ws.bots.find((b) => b.id === t.bot)} bots={ws.bots} open={isOpen} onToggle={() => setOpened((o) => ({ ...o, [t.id]: !isOpen }))} call={call} />;
+            {list.map((task) => {
+              const isOpen = opened[task.id] ?? (P && task.status === "failed");
+              return <SiteTaskCard key={task.id} task={task} b={ws.bots.find((b) => b.id === task.bot)} bots={ws.bots} open={isOpen} onToggle={() => setOpened((o) => ({ ...o, [task.id]: !isOpen }))} call={call} />;
             })}
           </div>
         );
@@ -137,9 +138,9 @@ function SiteTasks({ tasks, ws, wsId, call, error }: { tasks: Task[]; ws: Worksp
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[944px] flex-col gap-5 px-8 pt-9 pb-16">
         <div className="flex flex-col gap-1.5">
-          <h2 className="page-title text-[34px] leading-10">Tasks</h2>
+          <h2 className="page-title text-[34px] leading-10">{t("Tasks")}</h2>
           <p className="text-[14px] leading-[18px] text-mute tabular">
-            {ws.name} · {n} task{n === 1 ? "" : "s"} · {count("done")} done · {count("failed")} failed
+            {[ws.name, n === 1 ? t("@n task", { "@n": n }) : t("@n tasks", { "@n": n }), t("@n done", { "@n": count("done") }), t("@n failed", { "@n": count("failed") })].join(" · ")}
           </p>
         </div>
         {composer}
@@ -156,7 +157,7 @@ function BotPick({ bots, value, onChange, title, className, avatar, chevron, str
   return (
     <label title={title} className={`relative shrink-0 cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ginger/40 ${className}`}>
       {avatar && b ? <BotAvatar of={b.cwd} size={avatar} /> : null}
-      <span className="max-w-[160px] truncate">{b?.name ?? (value || "no bots")}</span>
+      <span className="max-w-[160px] truncate">{b?.name ?? (value || t("no bots"))}</span>
       <ChevronDown size={chevron} strokeWidth={stroke} className="shrink-0 text-soft" />
       <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={title} className="absolute inset-0 cursor-pointer opacity-0">
         {bots.map((x) => (
@@ -171,24 +172,24 @@ function BotPick({ bots, value, onChange, title, className, avatar, chevron, str
 
 // One task card in the newer looks. Every action of the Classic card is here: Run / Run again, give it to another bot,
 // open its session, back to to do.
-function SiteTaskCard({ t, b, bots, open, onToggle, call }: { t: Task; b: WsBot | undefined; bots: WsBot[]; open: boolean; onToggle: () => void; call: Call }) {
+function SiteTaskCard({ task, b, bots, open, onToggle, call }: { task: Task; b: WsBot | undefined; bots: WsBot[]; open: boolean; onToggle: () => void; call: Call }) {
   const P = LOOK === "purple";
-  const todo = t.status === "todo";
-  const doing = t.status === "doing";
-  const done = t.status === "done";
-  const failed = t.status === "failed";
-  const run = () => void call(`/api/tasks/${t.id}/run`, "POST");
-  const give = (bot: string) => void call(`/api/tasks/${t.id}`, "PUT", { bot });
-  const back = () => void call(`/api/tasks/${t.id}`, "PUT", { status: "todo" });
-  const session = () => t.sessionId && go(`/s/${t.sessionId}`);
-  const when = t.finishedAt ?? t.startedAt ?? t.createdAt;
-  const detail = t.detail && <p className="text-[12.5px] leading-[18px] whitespace-pre-wrap text-soft [overflow-wrap:anywhere]">{t.detail}</p>;
+  const todo = task.status === "todo";
+  const doing = task.status === "doing";
+  const done = task.status === "done";
+  const failed = task.status === "failed";
+  const run = () => void call(`/api/tasks/${task.id}/run`, "POST");
+  const give = (bot: string) => void call(`/api/tasks/${task.id}`, "PUT", { bot });
+  const back = () => void call(`/api/tasks/${task.id}`, "PUT", { status: "todo" });
+  const session = () => task.sessionId && go(`/s/${task.sessionId}`);
+  const when = task.finishedAt ?? task.startedAt ?? task.createdAt;
+  const detail = task.detail && <p className="text-[12.5px] leading-[18px] whitespace-pre-wrap text-soft [overflow-wrap:anywhere]">{task.detail}</p>;
   // a failed task keeps its error in result: plain text, in the danger colour
-  const error = failed && t.result && <p className="text-[12.5px] leading-[18px] whitespace-pre-wrap text-danger [overflow-wrap:anywhere]">{t.result}</p>;
-  const report = !failed && t.result && (
+  const error = failed && task.result && <p className="text-[12.5px] leading-[18px] whitespace-pre-wrap text-danger [overflow-wrap:anywhere]">{task.result}</p>;
+  const report = !failed && task.result && (
     <div
       className={`md max-h-80 overflow-y-auto [overflow-wrap:anywhere] ${P ? "rounded-[10px] bg-bg px-2.5 py-2 text-[12.5px]! leading-[18px]! text-ink" : "rounded-lg bg-bg px-[11px] py-2.5 text-[14px]! leading-[21px]! text-ink/90"}`}
-      dangerouslySetInnerHTML={{ __html: markdown(t.result, { breaks: true }) }}
+      dangerouslySetInnerHTML={{ __html: markdown(task.result, { breaks: true }) }}
     />
   );
 
@@ -196,7 +197,7 @@ function SiteTaskCard({ t, b, bots, open, onToggle, call }: { t: Task; b: WsBot 
   const chip = "flex h-[26px] items-center gap-[5px] rounded-[7px] border border-select px-[9px] text-[12px] leading-4 text-ink hover:bg-raise";
   const showRun = (open || failed) && !doing;
   const showPick = open && !doing;
-  const showSession = open && Boolean(t.sessionId);
+  const showSession = open && Boolean(task.sessionId);
   const showBack = open && done;
   return (
     <div
@@ -204,7 +205,7 @@ function SiteTaskCard({ t, b, bots, open, onToggle, call }: { t: Task; b: WsBot 
     >
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex flex-col gap-2 text-left">
         <span className="flex items-start gap-2">
-          <span className={`grow text-[14px] leading-[19px] text-ink [overflow-wrap:anywhere] ${open ? "font-medium" : ""}`}>{t.title}</span>
+          <span className={`grow text-[14px] leading-[19px] text-ink [overflow-wrap:anywhere] ${open ? "font-medium" : ""}`}>{task.title}</span>
           {doing && (
             <span className="flex shrink-0 pt-1.5">
               <span className="size-2 animate-pulse rounded-sm bg-[#b7791f] shadow-[0_0_0_3px_rgb(183_121_31/0.18)] dark:bg-[#f0b35a] dark:shadow-[0_0_0_3px_rgb(240_179_90/0.18)]" />
@@ -214,7 +215,7 @@ function SiteTaskCard({ t, b, bots, open, onToggle, call }: { t: Task; b: WsBot 
         <span className="flex items-center gap-1.5">
           {b && <BotAvatar of={b.cwd} size={16} />}
           <span className="min-w-0 text-[12px] leading-4 text-faint">
-            {b?.name ?? t.bot} · by {t.by} · {doing ? `started ${agoShort(t.startedAt ?? t.createdAt)}` : agoShort(when)}
+            {b?.name ?? task.bot} · {t("by @who", { "@who": task.by })} · {doing ? t("started @when", { "@when": agoShort(task.startedAt ?? task.createdAt) }) : agoShort(when)}
           </span>
         </span>
       </button>
@@ -224,18 +225,18 @@ function SiteTaskCard({ t, b, bots, open, onToggle, call }: { t: Task; b: WsBot 
         <div className="flex flex-wrap items-center gap-2.5">
           {showRun && (
             <button type="button" onClick={run} className={chip}>
-              {todo ? <Play size={10} strokeWidth={1.8} /> : <RotateCw size={10} strokeWidth={1.8} />} {todo ? "Run" : "Run again"}
+              {todo ? <Play size={10} strokeWidth={1.8} /> : <RotateCw size={10} strokeWidth={1.8} />} {todo ? t("Run") : t("Run again")}
             </button>
           )}
-          {showPick && <BotPick bots={bots} value={t.bot} onChange={give} title="Give it to another bot" chevron={10} stroke={1.8} className={chip} />}
+          {showPick && <BotPick bots={bots} value={task.bot} onChange={give} title={t("Give it to another bot")} chevron={10} stroke={1.8} className={chip} />}
           {showSession && (
             <button type="button" onClick={session} className="text-[12px] leading-4 text-soft hover:text-ink hover:underline">
-              open session
+              {t("open session")}
             </button>
           )}
           {showBack && (
             <button type="button" onClick={back} className="text-[12px] leading-4 text-faint hover:text-ink hover:underline">
-              back to to do
+              {t("back to to do")}
             </button>
           )}
         </div>

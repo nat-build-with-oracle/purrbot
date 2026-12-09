@@ -10,17 +10,20 @@
 //          so a message wakes it
 //   off    not live: a transcript, nothing runs
 
+import { t } from "../i18n";
+
 export type DeskState = "need" | "work" | "idle" | "sleep" | "off";
 export type Filter = "all" | "live" | "work" | "need";
 
 export const STATES: DeskState[] = ["need", "work", "idle", "sleep", "off"];
 export const RANK: Record<DeskState, number> = { need: 0, work: 1, idle: 2, sleep: 3, off: 4 };
-export const STATE_WORD: Record<DeskState, string> = { need: "needs you", work: "working", idle: "live, idle", sleep: "asleep", off: "not live" };
+// the words themselves go through t(): the lists are made once, when the page loads, in the language read then
+export const STATE_WORD: Record<DeskState, string> = { need: t("needs you"), work: t("working"), idle: t("live, idle"), sleep: t("asleep"), off: t("not live") };
 export const FILTERS: { id: Filter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "live", label: "Live" },
-  { id: "work", label: "Working" },
-  { id: "need", label: "Needs you" },
+  { id: "all", label: t("All") },
+  { id: "live", label: t("Live") },
+  { id: "work", label: t("Working") },
+  { id: "need", label: t("Needs you") },
 ];
 
 export const isLive = (s: DeskState) => s === "need" || s === "work" || s === "idle";
@@ -76,8 +79,8 @@ export const CAT_COUNT = 6;
 export const catOf = (id: string) => hash(id) % CAT_COUNT;
 
 // a pane's terminal title starts with Claude Code's spinner glyph; the rest is the topic (herdr/model.ts topicOf)
-const topic = (t = "") => t.replace(/^[^\p{L}\p{N}]+/u, "").trim();
-const titleOf = (s: SessionLike) => s.customTitle || s.summary || s.firstPrompt || "Untitled session";
+const topic = (text = "") => text.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+const titleOf = (s: SessionLike) => s.customTitle || s.summary || s.firstPrompt || t("Untitled session");
 // a blocked pane says the most, then a working one, then any other
 const paneRank = (status: string) => (status === "blocked" ? 0 : status === "working" ? 1 : 2);
 // one pane per session (a session can be open in two): the one that says the most

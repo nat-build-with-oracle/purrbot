@@ -8,6 +8,7 @@ import { useIdentities } from "./identity";
 import { BotIconEditor } from "./BotIconEditor";
 import { BrainCard } from "./Brain";
 import { LOOK, NEW_FRAME } from "./look";
+import { t } from "./i18n";
 import { AwakenBlock, BotPageHead, BotSessions, LiveNow, NewChatLink, siteBtn } from "./workspace";
 
 const PURPLE = LOOK === "purple";
@@ -43,7 +44,7 @@ export function BotPage({
   // Nothing made up for a bot this computer does not know (a typo in a link, an old link, sessions moved away): the page
   // used to show "last Jan 1", "on another machine" and Awaken / New chat buttons that act on nothing. A folder with no
   // sessions yet (a new bot) or a pinned one keeps its page.
-  if (sessions === null && !pinned) return <p className="grid flex-1 place-items-center text-[14px] text-soft">Loading bots…</p>;
+  if (sessions === null && !pinned) return <p className="grid flex-1 place-items-center text-[14px] text-soft">{t("Loading bots…")}</p>;
   if (sessions && !mine.length && !bot.live.length && !pinned && !botKey.startsWith("/")) return <NoSuchBot botKey={botKey} sessions={sessions} herdr={herdr} />;
   const ordered = (list: SessionInfo[]) =>
     [...list].sort(
@@ -59,13 +60,17 @@ export function BotPage({
   const live = [...bot.live]
     .sort((x, y) => Number(x.status === "unknown") - Number(y.status === "unknown"))
     .filter((a) => a.sessionId && !seen.has(a.sessionId) && !!seen.add(a.sessionId));
-  const counts = `${mine.length} session${mine.length === 1 ? "" : "s"} · ${bot.worktrees} worktree${bot.worktrees === 1 ? "" : "s"} · ${bot.live.length} live`;
+  const counts = [
+    mine.length === 1 ? t("@n session", { "@n": mine.length }) : t("@n sessions", { "@n": mine.length }),
+    bot.worktrees === 1 ? t("@n worktree", { "@n": bot.worktrees }) : t("@n worktrees", { "@n": bot.worktrees }),
+    t("@n live", { "@n": bot.live.length }),
+  ].join(" · ");
   const quiet = (
     <>
       <BotIconEditor botKey={botKey} folder={bot.folder} />
       <button type="button" onClick={() => onPin("pinnedFolders", botKey)} aria-pressed={pinned} className={siteBtn()}>
         <Star size={15} strokeWidth={PURPLE ? 2 : 1.7} className={pinned ? "fill-ginger text-ginger" : "text-soft"} />
-        {pinned ? "Pinned" : "Pin bot"}
+        {pinned ? t("Pinned") : t("Pin bot")}
       </button>
       {bot.live.length > 0 && <MoveHere live={bot.live} />}
     </>
@@ -76,7 +81,7 @@ export function BotPage({
       of={botKey}
       live={bot.live.length > 0}
       name={name}
-      crumb={{ href: "#/", label: "Bots" }}
+      crumb={{ href: "#/", label: t("Bots") }}
       line={
         <>
           <span className={WORD[st.tone]}>{st.label}</span> · {counts}
@@ -98,28 +103,28 @@ export function BotPage({
     return (
       <BotSessions
         key={w.worktree ?? "(root)"}
-        title={only ? (live.length ? "Other sessions" : "Sessions") : (w.worktree ?? "Main checkout")}
-        note={only ? "on this computer" : w.worktree ? "worktree" : "main checkout"}
+        title={only ? (live.length ? t("Other sessions") : t("Sessions")) : (w.worktree ?? t("Main checkout"))}
+        note={only ? t("on this computer") : w.worktree ? t("worktree") : t("main checkout")}
         sessions={rest}
         prefs={prefs}
         onPin={onPin}
         action={
           <a
             href={`#/new?cwd=${encodeURIComponent(cwd)}`}
-            title={`New chat in ${shortPath(cwd)}`}
+            title={t("New chat in @path", { "@path": shortPath(cwd) })}
             className={
               PURPLE
                 ? "flex shrink-0 items-center gap-1 text-[13px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger"
                 : "flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] leading-4 text-mute hover:bg-raise hover:text-ink"
             }
           >
-            <Plus size={13} strokeWidth={PURPLE ? 2.4 : 1.8} /> New here
+            <Plus size={13} strokeWidth={PURPLE ? 2.4 : 1.8} /> {t("New here")}
           </a>
         }
       />
     );
   });
-  const empty = sessions && !mine.length && <p className="text-[14px] text-soft">No sessions for this bot yet. Start one with New chat.</p>;
+  const empty = sessions && !mine.length && <p className="text-[14px] text-soft">{t("No sessions for this bot yet. Start one with New chat.")}</p>;
   const brain = bot.folder && <BrainCard cwd={bot.folder} name={name} />;
   const awaken = bot.folder && <AwakenBlock bot={{ name, folder: bot.folder }} folderName={bot.folder.split("/").pop() ?? bot.name} fallback={`/new?cwd=${encodeURIComponent(bot.folder)}`} />;
   return (
@@ -157,14 +162,14 @@ function MoveHere({ live }: { live: HerdrAgent[] }) {
         try {
           const r = await moveFromHerdr(idle.map((a) => a.sessionId));
           await getHerdr().catch(() => null);
-          setState(`${r.moved.length} moved${r.skipped.length ? ` · ${r.skipped.length} left in herdr` : ""}`);
+          setState([t("@n moved", { "@n": r.moved.length }), r.skipped.length ? t("@n left in herdr", { "@n": r.skipped.length }) : ""].filter(Boolean).join(" · "));
         } catch (e) {
           setState((e as Error).message);
         }
       }}
       className={NEW_FRAME ? siteBtn() : "flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side disabled:text-faint"}
     >
-      {state && state !== "moving" ? state : state === "moving" ? "Moving…" : `Move ${idle.length} from herdr`}
+      {state && state !== "moving" ? state : state === "moving" ? t("Moving…") : t("Move @n from herdr", { "@n": idle.length })}
     </button>
   );
 }
@@ -181,14 +186,13 @@ function NoSuchBot({ botKey, sessions, herdr }: { botKey: string; sessions: Sess
   return (
     <div className="grid flex-1 place-items-center p-8">
       <div className="flex max-w-md flex-col items-center gap-3 text-center">
-        <h1 className="text-[18px] font-semibold text-ink">No bot called “{want}” here</h1>
+        <h1 className="text-[18px] font-semibold text-ink">{t("No bot called “@name” here", { "@name": want })}</h1>
         <p className="text-[14px] text-soft">
-          This computer has no sessions, live pane or pinned folder for it. The link may have a typo, or its sessions were moved
-          to another machine.
+          {t("This computer has no sessions, live pane or pinned folder for it. The link may have a typo, or its sessions were moved to another machine.")}
         </p>
         {near.length > 0 && (
           <p className="text-[14px] text-soft">
-            Did you mean{" "}
+            {t("Did you mean")}{" "}
             {near.map((x, i) => (
               <span key={x.b.key}>
                 {i > 0 && ", "}
@@ -202,10 +206,10 @@ function NoSuchBot({ botKey, sessions, herdr }: { botKey: string; sessions: Sess
         )}
         <div className="mt-1 flex flex-wrap justify-center gap-2">
           <a href="#/bots" className={link}>
-            All bots
+            {t("All bots")}
           </a>
           <a href="#/new" className={link}>
-            New chat
+            {t("New chat")}
           </a>
         </div>
       </div>

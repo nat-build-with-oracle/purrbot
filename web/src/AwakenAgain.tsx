@@ -5,6 +5,7 @@ import { lazy, Suspense } from "react";
 import { AwakenButton } from "./AwakenButton";
 import { type AwakenBot, useAwakening } from "./awakening";
 import { go } from "./lib";
+import { t } from "./i18n";
 
 const AwakenScene = lazy(() => import("./Awaken").then((m) => ({ default: m.AwakenScene })));
 
@@ -13,7 +14,7 @@ export function AwakenAgain({ bot, folderName, fallback }: { bot: AwakenBot; fol
   const busy = Boolean(aw.scene && !aw.scene.done);
   return (
     <>
-      <AwakenButton label="Awaken again" disabled={busy} onClick={() => void aw.run(bot, "again", fallback)} />
+      <AwakenButton label={t("Awaken again")} disabled={busy} onClick={() => void aw.run(bot, "again", fallback)} />
       {aw.scene && (
         <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#05040a]" />}>
           <AwakenScene

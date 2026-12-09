@@ -6,6 +6,7 @@ import { type AuthOptions, getAuth, getModels, type ModelOption } from "./api";
 import { useAwakening } from "./awakening";
 import { useIdentities } from "./identity";
 import { go } from "./lib";
+import { t } from "./i18n";
 import { lazy, Suspense } from "react";
 
 const AwakenScene = lazy(() => import("./Awaken").then((m) => ({ default: m.AwakenScene })));
@@ -33,11 +34,11 @@ export function NewBotPage() {
   const id = idTouched ? slugOf(form.id) : slugOf(form.name);
   const folderName = id ? (id.endsWith("-oracle") ? id : `${id}-oracle`) : "<id>-oracle";
   const defaultFolder = `~/.purrbot-bots/${ws?.id ?? "local"}/${folderName}`;
-  const where = ws ? ws.name : "This computer";
+  const where = ws ? ws.name : t("This computer");
   const taken = Boolean(ws && id && ws.bots.some((b) => b.id === id));
   const fullName = oracleName(form.name);
   const ready = form.name.trim() && id && !taken && form.soul.length <= SOUL_MAX && !saving;
-  const modelLabel = useMemo(() => (form.model ? form.model : "Default model"), [form.model]);
+  const modelLabel = useMemo(() => (form.model ? form.model : t("Default model")), [form.model]);
 
   // The real awakening: Claude Code runs once in the new folder (file edits allowed there) and sets the bot
   // up in the spirit of /awaken --fast. Its tool calls stream into the terminal over the scene.
@@ -48,7 +49,7 @@ export function NewBotPage() {
   const create = async (ceremony = false) => {
     setSaving(true);
     setError(null);
-    if (ceremony) (setLog([{ kind: "sys", text: "purrbot: making the bot's folder…" }]), setAwaken({ done: null }));
+    if (ceremony) (setLog([{ kind: "sys", text: t("purrbot: making the bot's folder…") }]), setAwaken({ done: null }));
     try {
       const r = await fetch("/api/bots", {
         method: "POST",
@@ -92,12 +93,12 @@ export function NewBotPage() {
     </Suspense>
   );
   const modelOptions = [
-    { value: "", label: "Default", note: "Settings, else Claude Code's own default" },
+    { value: "", label: t("Default"), note: t("Settings, else Claude Code's own default") },
     ...models.filter((m) => m.value !== "default").map((m) => ({ value: m.value, label: m.value, hint: m.displayName.toLowerCase() === m.value.toLowerCase() ? undefined : m.displayName, note: m.description })),
   ];
   const tokenOptions = [
-    { value: "", label: "Default", note: "The folder's .envrc, else Settings" },
-    ...(auth?.tokens ?? []).map((t) => ({ value: t, label: t, group: "maw tokens", note: "Read from pass when a session starts" })),
+    { value: "", label: t("Default"), note: t("The folder's .envrc, else Settings") },
+    ...(auth?.tokens ?? []).map((tok) => ({ value: tok, label: tok, group: t("maw tokens"), note: t("Read from pass when a session starts") })),
   ];
 
   // One New bot form in every look (Nat 2026-12-08): one quiet column of fields, then Awaken or Create quietly.
