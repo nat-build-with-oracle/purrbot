@@ -33,7 +33,7 @@ purrbot doctor            # read-only check: server, version, data, claude, herd
 purrbot ask ./repo "what changed today?" --dry
 ```
 
-`--json` gives machine output; exits are 0 ok, 1 error, 2 usage. The CLI section of `docs/api.md` has the rest.
+`--json` gives machine output; exits are 0 ok, 1 error, 2 usage, 3 a turn that gave up on an API error (`ask`). The CLI section of `docs/api.md` has the rest.
 
 ## Plugins
 

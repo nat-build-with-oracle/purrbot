@@ -28,6 +28,9 @@ Server            plugins · status (serve) · doctor · help · version
   word (`ask neo --json "hi"` keeps its message); `--` ends the flags.
 - Exit codes: `0` ok, `1` runtime error (no server, refused, not found), `2` usage error. Errors go to stderr, with
   the next step on the line below; an empty list says so on stderr, so stdout stays clean.
+- `ask` exits `3` when the turn gave up on an API error: Claude Code used up its retries on a 429 (or met a limit),
+  wrote its own error line as the reply, and still ended with `result` subtype `success`. The CLI reads it from the
+  turn's transcript (`isApiErrorMessage` on its last assistant message) and reports `ok: false`, subtype `error_api`.
 - Colour and symbols only on a terminal: `NO_COLOR=1` or `--no-color` turns them off, `FORCE_COLOR=1` on for a pipe.
   Tables are aligned by display width (Thai and wide characters included) and cut to the terminal's width.
 - `sessions` prints local time (it printed UTC).
@@ -82,6 +85,10 @@ The `--json` object of an ad-hoc turn:
 measured by the CLI; `reported` is parsed from the AI's own WHERE line. A `talk` that went into an open herdr pane
 prints `{ "ok": true, "mode": "live", "sent": true, "herdr": "...", "pane": "...", "session": "...", "replyTo": "..." }`.
 Any failure prints `{ "ok": false, "error": "..." }` and exits 1; a usage error adds `"usage": true` and exits 2.
+A turn that gave up on an API error prints the turn's object with `"ok": false, "subtype": "error_api", "error": "..."`
+and exits 3. `retries` and `lastError` (`"429 1302"`: HTTP status and the provider's code) are on every turn whose
+transcript is on this machine, so a slow turn that did answer (exit `0`, `"retries": 10`) can be told from one that
+gave up. They come from the transcript, read once when the turn ends: a turn on a peer has none here.
 
 `steps` lists what happened under the hood, in order: `thinking` (its text, when the model shows it), `recall`, and
 each `tool` with `name`, `input`, `ok`, `result` (first 2000 characters) and `ms`. `costUsd` is the turn's cost.
