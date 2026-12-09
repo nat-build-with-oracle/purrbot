@@ -41,6 +41,28 @@ export const DARK_BY_DEFAULT = LOOK === "claude" || LOOK === "oracle";
 // The brand mark: the blue point Siamese in the newer looks (whatever site they open on), purrbot's own cat in Classic
 export const BRAND = NEW_FRAME ? siameseBrand : "/purrbot.png";
 
+// Density of the list rows (styles.css): Default, Comfortable or Compact, like Gmail. Unlike the look it needs no
+// reload: only CSS variables change.
+export type Density = "default" | "comfortable" | "compact";
+export const DENSITIES: { id: Density; name: string; note: string; lines: number }[] = [
+  { id: "default", name: "Default", note: "room to breathe", lines: 2 },
+  { id: "comfortable", name: "Comfortable", note: "a little tighter", lines: 3 },
+  { id: "compact", name: "Compact", note: "most rows on screen", lines: 4 },
+];
+export function getDensity(): Density {
+  const v = localStorage.getItem("purrbot-density");
+  return DENSITIES.some((d) => d.id === v) ? (v as Density) : "default";
+}
+export function applyDensity(d: Density = getDensity()) {
+  if (d === "default") delete document.documentElement.dataset.density;
+  else document.documentElement.dataset.density = d;
+}
+export function setDensity(d: Density) {
+  if (d === "default") localStorage.removeItem("purrbot-density");
+  else localStorage.setItem("purrbot-density", d);
+  applyDensity(d);
+}
+
 export function setLook(next: Look) {
   if (next === SITE_LOOK_DEFAULT) localStorage.removeItem("purrbot-look");
   else localStorage.setItem("purrbot-look", next);

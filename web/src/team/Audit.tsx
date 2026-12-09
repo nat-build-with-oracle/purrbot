@@ -24,7 +24,7 @@ export function AuditList() {
       <p className="mb-2 text-[13px] font-semibold text-soft">Recent actions (audit log)</p>
       <div className="overflow-hidden rounded-xl border border-line font-mono text-[11.5px]">
         {rows.map((r, i) => (
-          <div key={i} className={`flex gap-3 px-3 py-1.5 ${i ? "border-t border-line" : ""} ${(r.status ?? 200) >= 400 ? "text-[#c4600e]" : "text-soft"}`}>
+          <div key={i} className={`flex gap-3 px-3 row-y-6 ${i ? "border-t border-line" : ""} ${(r.status ?? 200) >= 400 ? "text-[#c4600e]" : "text-soft"}`}>
             <span className="shrink-0 text-faint">{new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
             <span className="min-w-0 flex-1 truncate">{r.action}</span>
             <span className="shrink-0 truncate">{r.who}</span>

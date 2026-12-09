@@ -130,7 +130,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
         )}
       </div>
     ) : (
-      <div key={o.key} className="flex items-center gap-3 border-b border-line py-2.5 pr-3 pl-4 last:border-b-0">
+      <div key={o.key} className="flex items-center gap-3 border-b border-line row-y-10 pr-3 pl-4 last:border-b-0">
         <span className="flex w-2.5 shrink-0 justify-center">
           <span className={`size-2 rounded-full border-[1.5px] ${isDown ? "border-dashed border-danger" : "border-faint"}`} />
         </span>

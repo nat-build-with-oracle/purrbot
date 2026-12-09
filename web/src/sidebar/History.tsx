@@ -61,7 +61,7 @@ export function History({
             onContextMenu={(e) => menu.open(e, actions.forSession(s))}
             title={s.cwd ? `${titleOf(s)}\n${s.cwd}` : titleOf(s)}
             aria-current={id === activeId ? "page" : undefined}
-            className={`flex shrink-0 items-center gap-2.5 rounded-[9px] px-2 ${P ? "h-8 text-[14px]" : "h-[34px] text-[14px]"} leading-[18px] ${id === activeId ? "site-active bg-select text-ink" : "hover:bg-raise"}`}
+            className={`flex shrink-0 items-center gap-2.5 rounded-[9px] px-2 row-side row-text-14 leading-[18px] ${id === activeId ? "site-active bg-select text-ink" : "hover:bg-raise"}`}
           >
             <BotAvatar of={s.cwd ?? ""} size={18} />
             <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>

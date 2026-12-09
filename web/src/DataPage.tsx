@@ -69,7 +69,7 @@ export function DataPage() {
         </div>
         <div className="flex flex-col overflow-hidden rounded-[14px] border border-raise">
           {(rows ?? []).map((r) => (
-            <div key={r.path} className="flex items-center gap-3.5 border-b border-line px-4 py-[13px] last:border-b-0">
+            <div key={r.path} className="flex items-center gap-3.5 border-b border-line px-4 row-y-13 last:border-b-0">
               <div className="flex min-w-0 grow flex-col gap-[3px]">
                 <p className="truncate text-[14.5px] leading-[18px] font-medium">{r.what}</p>
                 <code title={r.path} className="truncate font-mono text-[12px] leading-4 text-faint">

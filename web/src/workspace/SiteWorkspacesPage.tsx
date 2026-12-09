@@ -85,7 +85,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       </ConfirmButton>
     );
     return (
-      <div key={w.id} {...row} className={`group flex items-center gap-3.5 border-b border-line px-4 py-[13px] last:border-b-0 ${current ? "bg-raise/60" : "cursor-pointer hover:bg-raise/30"}`}>
+      <div key={w.id} {...row} className={`group flex items-center gap-3.5 border-b border-line px-4 row-y-13 last:border-b-0 ${current ? "bg-raise/60" : "cursor-pointer hover:bg-raise/30"}`}>
         {local ? (
           <img src={BRAND} alt="" className="size-[34px] shrink-0 rounded-[9.5px] object-cover" />
         ) : (
