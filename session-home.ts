@@ -13,6 +13,18 @@ export function projectDirName(cwd: string): string {
   return cwd.replace(/[^A-Za-z0-9]/g, "-");
 }
 
+/**
+ * The path Claude Code knows a folder by: its links resolved. On macOS /tmp is a link to /private/tmp, and a session
+ * started in /tmp/x is filed under -private-tmp-x, never under -tmp-x. A folder that cannot be read comes back as given.
+ */
+export function realCwd(cwd: string): string {
+  try {
+    return realpathSync(cwd);
+  } catch {
+    return cwd;
+  }
+}
+
 export function projectsDir(): string {
   return process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_DIR, "projects") : join(homedir(), ".claude", "projects");
 }
@@ -37,16 +49,11 @@ export interface TurnHome {
  */
 export function turnHome(asked: string, sessionId?: string, root: string | null = gitRoot(asked), projects = projectsDir()): TurnHome {
   // git answers with the real path (/private/tmp on macOS); the caller may have come through a link (/tmp)
-  const real = (() => {
-    try {
-      return realpathSync(asked);
-    } catch {
-      return asked;
-    }
-  })();
+  const real = realCwd(asked);
   if (!root || root === asked || root === real) return { cwd: asked, sub: "" };
+  // a transcript is filed under the real path of the folder it ran in (realCwd), so that is the name to look for
   const has = (dir: string) => existsSync(join(projects, projectDirName(dir), `${sessionId}.jsonl`));
-  if (sessionId && (has(asked) || !has(root))) return { cwd: asked, sub: "" };
+  if (sessionId && (has(real) || !has(root))) return { cwd: asked, sub: "" };
   return { cwd: root, sub: relative(root, real) };
 }
 
@@ -76,7 +83,7 @@ export interface SessionRecord {
 
 /** link a non-Claude transcript into ~/.purrbot/projects/<cwd>/ and add the turn to that folder's index.jsonl */
 export function recordSession(r: SessionRecord): string {
-  const dir = join(purrbotHome(), "projects", projectDirName(r.cwd));
+  const dir = join(purrbotHome(), "projects", projectDirName(realCwd(r.cwd)));
   mkdirSync(dir, { recursive: true });
   const claude = r.file?.startsWith(projectsDir()) ?? false;
   if (r.file && !claude) {
@@ -96,7 +103,23 @@ export function recordSession(r: SessionRecord): string {
   return dir;
 }
 
+/** the folder Claude Code keeps the sessions of a cwd in: projects/<its real path, every char outside A-Za-z0-9 a dash> */
+export function claudeDir(cwd: string): string {
+  return join(projectsDir(), projectDirName(realCwd(cwd)));
+}
+
 /** where a Claude Code session's transcript is */
 export function claudeFile(cwd: string, session: string): string {
-  return join(projectsDir(), projectDirName(cwd), `${session}.jsonl`);
+  return join(claudeDir(cwd), `${session}.jsonl`);
+}
+
+/**
+ * Where the transcript of a turn that just ran is. Claude Code names the folder after the real path of the folder it ran
+ * in, which its init message reports (initCwd). Without one, the folder the server ran in stands in (cwd), and it is
+ * resolved here only when the turn ran on this machine (here): a peer's folder is on the peer, and this disk says
+ * nothing about it.
+ */
+export function turnFile(o: { initCwd?: string | null; cwd: string; here: boolean }, session: string): string {
+  const dir = o.initCwd ?? o.cwd;
+  return o.here ? claudeFile(dir, session) : join(projectsDir(), projectDirName(dir), `${session}.jsonl`);
 }

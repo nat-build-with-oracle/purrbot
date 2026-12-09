@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dataDir } from "../datadir";
 import { pairQrText, servedBase } from "../pair";
+import { claudeDir, claudeFile, turnFile } from "../session-home";
 import { parseArgs } from "./cli/args";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
@@ -318,7 +319,7 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
 // works), done when the pane is idle again and the last thing written is assistant text. Tool calls are reported on
 // the way. Up to --minutes (default 10).
 async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (name: string) => void): Promise<{ text: string; ms: number }> {
-  const file = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${live.session}.jsonl`);
+  const file = claudeFile(cwd, live.session);
   const { statSync, openSync, readSync, closeSync } = await import("node:fs");
   const size = () => (existsSync(file) ? statSync(file).size : 0);
   // talkLive sent already: the offset is a moment late, so step back to our own user line (it starts with "[from ")
@@ -418,7 +419,7 @@ async function waitRelayOut(cwd: string, id: string, ms: number): Promise<boolea
 const WHERE_ASK =
   "\n\n---\nEnd your reply with one line, measured by running commands, never guessed:\n" +
   "WHERE machine=<hostname -s> folder=<pwd> worktree=<git rev-parse --show-toplevel, or 'main checkout' when it is the main one> " +
-  "branch=<git branch --show-current> session=<your Claude Code session id: $PURRBOT_SESSION if set, else the newest .jsonl name in ~/.claude/projects/<this folder with / as ->/, without .jsonl>";
+  "branch=<git branch --show-current> session=<your Claude Code session id: $PURRBOT_SESSION if set, else the newest .jsonl name in ~/.claude/projects/<this folder's real path, as pwd -P prints it, with / as ->/, without .jsonl>";
 
 // the WHERE line the AI wrote (machine=.. folder=.. worktree=main checkout ..): values may hold spaces
 function parseWhere(text: string): Record<string, string> | null {
@@ -459,7 +460,7 @@ async function pickSession(t: Target): Promise<Pick> {
   // talk/chat continue the session used last time in this folder (one conversation, warm in the pool), unless --new
   if (flags.live && !sessionId && !flags.new && !flags.fresh) {
     const last = cfg().talk?.[`${base0(bot)}|${cwd}`];
-    const file = last && join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${last}.jsonl`);
+    const file = last && claudeFile(cwd, last);
     const open = last ? (await api<LiveAgent[]>("/api/herdr")).find((a) => a.sessionId === last) : undefined;
     if (last && open) note(`· last talk session ${last.slice(0, 8)} is open in herdr ${open.hsession ?? "default"} ${open.pane} now: starting a new one\n`);
     else if (last && (bot?.machine || (file && existsSync(file)))) (sessionId = last), (how = "continue talk session"), note(`· continuing session ${last} (--new for a fresh one)\n`);
@@ -601,6 +602,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   const nl = () => (streamed && !streamed.endsWith("\n") ? ((streamed += "\n"), "\n") : "");
   const tools = new Map<string, Step>();
   let thinkingStep: Step | null = null;
+  let ranIn: string | undefined; // the cwd of the init message: the real path of the folder Claude Code ran in
   const dbg = new AbortController();
   signal?.addEventListener("abort", () => dbg.abort());
   for await (const e of ndjson("/api/turn", body, base, signal)) {
@@ -641,6 +643,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     }
     if (e.type === "init") {
       r.session = e.sessionId;
+      if (typeof e.cwd === "string" && e.cwd) ranIn = e.cwd;
       if (print === "text" && !trace) note(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
     } else if (e.type === "recall") {
       if (print === "text") note(`· remembered ${e.hits.length} notes\n`);
@@ -671,8 +674,10 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       // proof of what really ran: engine | endpoint | model | which key, written by the server for this turn
       const pr = (await api<{ session?: string; engine?: string; dest?: string; model?: string; creds?: string[]; cwd?: string }[]>("/api/proof?limit=50", undefined, undefined, base).catch(() => [])).find((x) => x.session === id);
       r.ran = pr ? { engine: pr.engine, dest: pr.dest, model: pr.model, creds: pr.creds } : null;
-      // the folder the server really ran in: a new session asked for a subfolder starts at the repo root (session-home.ts)
-      r.file = join(homedir(), ".claude", "projects", (pr?.cwd ?? cwd).replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`);
+      // Claude Code files a session under the real path of the folder it ran in (/tmp/x is /private/tmp/x on macOS, so
+      // -private-tmp-x), and its init message reports that path. Without one, the folder the server ran in stands in
+      // (a new session asked for a subfolder starts at the repo root, session-home.ts), resolved on this machine only
+      r.file = turnFile({ initCwd: ranIn, cwd: pr?.cwd ?? cwd, here: base === BASE }, id);
     } else if (e.type === "error") {
       r.error = e.message;
       if (print === "text") die(e.message);
@@ -1081,7 +1086,7 @@ if (cmd === "doctor") {
     if (c === "/quit" || c === "/exit") break;
     if (c === "/help") console.log(help);
     else if (c === "/new") (pick = { how: "new session" }), console.log(dim("· the next line starts a new session"));
-    else if (c === "/session") console.log(dim(pick.sessionId ? `${pick.sessionId} · ${join(homedir(), ".claude", "projects", t.cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${pick.sessionId}.jsonl`).replace(homedir(), "~")} · engine ${engine}` : "no session yet"));
+    else if (c === "/session") console.log(dim(pick.sessionId ? `${pick.sessionId} · ${claudeFile(t.cwd, pick.sessionId).replace(homedir(), "~")} · engine ${engine}` : "no session yet"));
     else if (c === "/trace" || c === "/debug") {
       const k = c.slice(1);
       const on = !flags[k];
@@ -1771,7 +1776,7 @@ if (cmd === "doctor") {
   } else {
     const { cwd } = await resolveBot(ref);
     const live = (await api<{ sessionId: string; cwd?: string; pane: string; hsession?: string }[]>("/api/herdr")).find((a) => a.cwd === cwd);
-    const dir = join(proj, cwd.replace(/[^A-Za-z0-9]/g, "-"));
+    const dir = claudeDir(cwd); // named the way Claude Code names it: by the folder's real path, a link resolved
     if (live && existsSync(join(dir, `${live.sessionId}.jsonl`))) id = live.sessionId;
     else {
       const fs = await import("node:fs");
