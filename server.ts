@@ -181,7 +181,7 @@ export const paneModel = (cwd: string, id: string | null | undefined, memberToke
 // how much context a session's last answer carried (input + cache read + cache written), from its transcript
 export function lastContext(cwd: string, sessionId: string): number | null {
   if (!/^[0-9a-f-]{36}$/.test(sessionId)) return null;
-  const f = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`);
+  const f = claudeFile(cwd, sessionId);
   if (!existsSync(f)) return null;
   const lines = readFileSync(f, "utf8").slice(-400_000).split("\n").reverse();
   for (const l of lines) {
@@ -199,7 +199,7 @@ export function lastContext(cwd: string, sessionId: string): number | null {
 // (null from the tail alone would make purrbot pick a model for a session that already has one).
 export function lastModel(cwd: string, sessionId: string): string | null {
   if (!/^[0-9a-f-]{36}$/.test(sessionId)) return null;
-  const f = join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`);
+  const f = claudeFile(cwd, sessionId);
   if (!existsSync(f)) return null;
   const text = readFileSync(f, "utf8");
   const lastIn = (s: string) => [...s.matchAll(/"model":"([^"]+)"/g)].map((m) => m[1]).filter((m) => m !== "<synthetic>").at(-1) ?? null;
@@ -2228,7 +2228,7 @@ if (process.env.PURRBOT_KEEPER !== "0")
     quietMs: (id, cwd) => {
       if (!cwd) return null;
       try {
-        return Date.now() - statSync(join(homedir(), ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`)).mtimeMs;
+        return Date.now() - statSync(claudeFile(cwd, id)).mtimeMs;
       } catch {
         return null;
       }
