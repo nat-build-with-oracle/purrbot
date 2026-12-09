@@ -81,8 +81,8 @@ export function SiteSidebar({
         aria-current={r.active ? "page" : undefined}
         className={
           (P
-            ? `flex w-full shrink-0 items-center gap-3 rounded-[10px] text-left ${small ? "h-[34px] px-4 text-[14px]" : "px-3.5 py-[9px] text-[15px]"} leading-[18px] ${r.active ? "site-active bg-select font-semibold text-ginger" : "font-medium text-soft hover:bg-select/60"}`
-            : `flex w-full items-center gap-3 rounded-[9px] px-2.5 py-[7px] text-left text-[15px] leading-[18px] ${r.active ? "site-active bg-select text-ink" : "text-ink hover:bg-raise"}`) + (r.add ? " pr-10" : "")
+            ? `flex w-full shrink-0 items-center gap-3 rounded-[10px] text-left ${small ? "row-side px-4 row-text-14" : "px-3.5 row-y-9 row-text-15"} leading-[18px] ${r.active ? "site-active bg-select font-semibold text-ginger" : "font-medium text-soft hover:bg-select/60"}`
+            : `flex w-full items-center gap-3 rounded-[9px] px-2.5 row-y-7 text-left row-text-15 leading-[18px] ${r.active ? "site-active bg-select text-ink" : "text-ink hover:bg-raise"}`) + (r.add ? " pr-10" : "")
         }
       >
         <r.Icon size={P && small ? 16 : 18} strokeWidth={P && !small ? 1.9 : 2} className={`shrink-0 ${P ? "" : "text-ink/95"}`} />

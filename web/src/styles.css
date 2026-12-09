@@ -242,6 +242,39 @@
   color: #60a5fa;
 }
 
+/* Density (Nat 2026-12-09, like Gmail's Default / Comfortable / Compact): one switch for how tight the LIST ROWS sit:
+   the sidebar's menu and history, the session lists, Rooms, Workspaces, Data, Proof, the herdr board, Members, Audit.
+   Headings, chat messages and forms keep their size. Each look sets its own row height; density scales it. Set on
+   <html data-density> from Settings > This browser (localStorage purrbot-density); no attribute means Default. */
+:root {
+  --dense: 1;
+  --dense-text: 0px;
+  --side-row: 34px;
+}
+[data-skin="purple"] {
+  --side-row: 32px;
+}
+[data-density="comfortable"] {
+  --dense: 0.85;
+  --dense-text: -0.5px;
+}
+[data-density="compact"] {
+  --dense: 0.72;
+  --dense-text: -1px;
+}
+/* a sidebar row: the look's height, scaled */
+@utility row-side {
+  height: calc(var(--side-row) * var(--dense));
+}
+/* a list row's padding above and below: row-y-11 is 11px at Default */
+@utility row-y-* {
+  padding-block: calc(--value(number) * 1px * var(--dense));
+}
+/* a list row's text size: row-text-14.5 is 14.5px at Default, 1px smaller at Compact */
+@utility row-text-* {
+  font-size: calc(--value(number) * 1px + var(--dense-text));
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-side: var(--side);

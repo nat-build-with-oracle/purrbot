@@ -2,6 +2,7 @@
 // bar along the bottom.
 import { ArrowUpRight, Check } from "lucide-react";
 import { Segmented } from "../ui";
+import { DensityPicker } from "./DensityPicker";
 import { shortPath } from "../util";
 import { SelectBox, cBox, CRow, CCard, type Sec, SECTIONS, KEYS } from "./parts";
 import { HiddenSessions } from "./HiddenSessions";
@@ -95,6 +96,9 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
         </CRow>
         <CRow label="Theme">
           <Segmented {...theme} />
+        </CRow>
+        <CRow label="Density" note="How tight the lists sit: the sidebar, sessions, rooms and the other lists. Used at once." wide>
+          <DensityPicker />
         </CRow>
         <CRow label="Debug">
           <label className="flex items-center gap-2 text-[14px] leading-[18px]">

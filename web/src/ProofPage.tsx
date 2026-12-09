@@ -165,7 +165,7 @@ export function ProofPage() {
           {!!rows?.length && (
             <div className="flex flex-col overflow-hidden rounded-[14px] border border-raise">
               {rows.map((p) => (
-                <a key={`${p.session}:${p.at}`} href={`#/s/${p.session}`} className="flex items-start gap-3 border-b border-line px-4 py-3 last:border-b-0 hover:bg-raise/40">
+                <a key={`${p.session}:${p.at}`} href={`#/s/${p.session}`} className="flex items-start gap-3 border-b border-line px-4 row-y-12 last:border-b-0 hover:bg-raise/40">
                   <BotAvatar of={p.cwd} size={30} />
                   <div className="flex min-w-0 grow flex-col gap-[5px]">
                     <div className="flex flex-wrap items-center gap-1.5">

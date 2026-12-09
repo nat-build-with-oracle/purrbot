@@ -171,9 +171,9 @@ export function SiteSessionRow({ s, agent, last }: { s: SessionInfo; agent?: Her
   const common = { href: `#/s/${s.sessionId}`, onContextMenu: (e: React.MouseEvent) => menu.open(e, actions.forSession(s)), title: s.cwd ?? undefined };
 
   return (
-    <a {...common} className="flex items-center gap-3 border-t border-line px-1 py-[11px] hover:bg-raise/40">
+    <a {...common} className="flex items-center gap-3 border-t border-line px-1 row-y-11 hover:bg-raise/40">
       <BotAvatar of={s.cwd ?? ""} size={22} />
-      <span className="min-w-0 shrink truncate text-[14.5px] leading-[18px]">{titleOf(s)}</span>
+      <span className="min-w-0 shrink truncate row-text-14.5 leading-[18px]">{titleOf(s)}</span>
       <span className="min-w-0 shrink-[2] truncate text-[13px] leading-4 text-faint">
         {folder}
         {branch && ` · ${branch}`}

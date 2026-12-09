@@ -268,7 +268,7 @@ export function AlsoHere({ session, memberDirs, onAdd }: { session: string | nul
           const name = a.cwd.split("/").filter(Boolean).pop() ?? a.cwd;
           const worktree = /\/wt\/|worktree/.test(a.cwd);
           return (
-            <div key={`${machine}:${a.pane}`} className={`flex items-center gap-3 px-4 py-2.5 ${i ? "border-t border-line" : ""}`}>
+            <div key={`${machine}:${a.pane}`} className={`flex items-center gap-3 px-4 row-y-10 ${i ? "border-t border-line" : ""}`}>
               <BotAvatar of={a.cwd} size={26} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[14px] font-medium">{name}{worktree && <span className="ml-2 text-[11.5px] font-normal text-faint">worktree</span>}</p>

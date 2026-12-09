@@ -113,8 +113,8 @@ export function BotSessions({ title, note, sessions, prefs, onPin, action }: {
     const common = { href: `#/s/${s.sessionId}`, onContextMenu: (e: React.MouseEvent) => menu.open(e, actions.forSession(s)), title: `${titleOf(s)}\n${s.cwd ?? ""}` };
     const pin = <PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />;
     return (
-      <a key={s.sessionId} {...common} className="group flex items-center gap-3 border-t border-line px-0.5 py-[11px] hover:bg-raise/40">
-        <span className="min-w-0 flex-1 truncate text-[14.5px] leading-[18px]">{titleOf(s)}</span>
+      <a key={s.sessionId} {...common} className="group flex items-center gap-3 border-t border-line px-0.5 row-y-11 hover:bg-raise/40">
+        <span className="min-w-0 flex-1 truncate row-text-14.5 leading-[18px]">{titleOf(s)}</span>
         {pin}
         <span className="shrink-0 text-[13px] leading-4 text-faint tabular">{agoSpaced(s.lastModified)}</span>
       </a>
@@ -129,7 +129,7 @@ export function BotSessions({ title, note, sessions, prefs, onPin, action }: {
       </div>
       {rows}
       {more && (
-        <button type="button" onClick={() => setAll(!all)} className="border-t border-line px-0.5 py-[11px] text-left text-[14.5px] leading-[18px] text-faint hover:text-ink">
+        <button type="button" onClick={() => setAll(!all)} className="border-t border-line px-0.5 row-y-11 text-left row-text-14.5 leading-[18px] text-faint hover:text-ink">
           {all ? "Show fewer" : `Show all ${sessions.length} sessions`}
         </button>
       )}
