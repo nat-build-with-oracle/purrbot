@@ -6,6 +6,7 @@ import { AwakenAgain } from "../AwakenAgain";
 import { shortPath } from "../util";
 import { apiUrl } from "../host";
 import { PURPLE, BotBlock } from "./siteParts";
+import { t } from "../i18n";
 
 // The soul, a few lines until asked for all of it (Purple: Show all; the Claude look: a click on the text, and Edit
 // opens Bot settings)
@@ -20,11 +21,11 @@ export function SoulBlock({ soul, onEdit }: { soul: string; onEdit: () => void }
   const flip = () => long && setOpen(!open);
   return (
     <BotBlock
-      title="Soul"
+      title={t("Soul")}
       className="gap-2.5"
       action={
-        <button type="button" onClick={onEdit} title="Change it in Bot settings" className="text-[13px] leading-4 text-mute hover:text-ink">
-          Edit
+        <button type="button" onClick={onEdit} title={t("Change it in Bot settings")} className="text-[13px] leading-4 text-mute hover:text-ink">
+          {t("Edit")}
         </button>
       }
     >
@@ -33,14 +34,14 @@ export function SoulBlock({ soul, onEdit }: { soul: string; onEdit: () => void }
         role={long ? "button" : undefined}
         tabIndex={long ? 0 : undefined}
         aria-expanded={long ? open : undefined}
-        title={long ? (open ? "Show less" : "Show all") : undefined}
+        title={long ? (open ? t("Show less") : t("Show all")) : undefined}
         onClick={flip}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), flip())}
         className={`text-[13.5px] leading-[21px] whitespace-pre-wrap text-soft ${open ? "" : "line-clamp-4"}`}
       >
         {soul}
       </p>
-      <p className="text-[12.5px] leading-4 text-faint">Added to Claude Code's system prompt on every turn</p>
+      <p className="text-[12.5px] leading-4 text-faint">{t("Added to Claude Code's system prompt on every turn")}</p>
     </BotBlock>
   );
 }
@@ -53,7 +54,7 @@ export function AwakenBlock(props: React.ComponentProps<typeof AwakenAgain>) {
         <AwakenAgain {...props} />
       </div>
       <p className={`text-[12.5px] leading-[18px] ${PURPLE ? "text-soft" : "text-faint"}`}>
-        Reads its soul, asks what changed, adds a Growth section and rebuilds its brain. Nothing is rewritten.
+        {t("Reads its soul, asks what changed, adds a Growth section and rebuilds its brain. Nothing is rewritten.")}
       </p>
     </BotBlock>
   );
@@ -79,10 +80,12 @@ export function TeamFileBlock({ ws, mark }: { ws: Workspace; mark: string }) {
       .catch(() => setD("failed"));
   }, [ws.id, mark]);
   const charter = ws.source.type === "charter";
-  const source = charter ? "team charter" : ws.source.type === "openbot" ? "OpenBot import" : "team file";
+  const source = charter ? t("team charter") : ws.source.type === "openbot" ? t("OpenBot import") : t("team file");
   const f = d && d !== "failed" ? d.files[sel] : undefined;
   const ext = f?.path.match(/\.(ya?ml|json|toml|md|txt)$/i)?.[1].toLowerCase().replace("yml", "yaml");
-  const meta = f ? (f.download ? `${f.kind} file · ${sizeOf(f.size)}` : `${ext ?? "text"} file · ${sizeOf(new Blob([f.text ?? ""]).size)}`) : "";
+  const meta = f
+    ? t("@kind file · @size", { "@kind": f.download ? f.kind ?? "" : ext ?? t("text"), "@size": sizeOf(f.download ? f.size : new Blob([f.text ?? ""]).size) })
+    : "";
   const action = f?.download ? (
     <a
       href={apiUrl(f.download)}
@@ -93,7 +96,7 @@ export function TeamFileBlock({ ws, mark }: { ws: Workspace; mark: string }) {
           : "flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg bg-ginger-fill px-[11px] text-[13px] leading-4 font-medium text-ginger-ink hover:bg-ginger-hover"
       }
     >
-      <Download size={PURPLE ? 14 : 13} strokeWidth={PURPLE ? 2 : 1.8} /> Download
+      <Download size={PURPLE ? 14 : 13} strokeWidth={PURPLE ? 2 : 1.8} /> {t("Download")}
     </a>
   ) : (
     f && (
@@ -107,22 +110,22 @@ export function TeamFileBlock({ ws, mark }: { ws: Workspace; mark: string }) {
             : "flex h-[30px] shrink-0 items-center rounded-lg border border-select px-[11px] text-[13px] leading-4 hover:bg-raise"
         }
       >
-        {text ? "Hide" : "View"}
+        {text ? t("Hide") : t("View")}
       </button>
     )
   );
   const body =
     d === "failed" ? (
-      <p className="text-[12.5px] leading-[18px] text-faint">Could not read the team file: it is not where the workspace says it is.</p>
+      <p className="text-[12.5px] leading-[18px] text-faint">{t("Could not read the team file: it is not where the workspace says it is.")}</p>
     ) : !d ? (
-      <p className="text-[12.5px] leading-[18px] text-faint">Reading the team file…</p>
+      <p className="text-[12.5px] leading-[18px] text-faint">{t("Reading the team file…")}</p>
     ) : (
       <>
         {d.files.length > 1 && (
           <select
             value={sel}
             onChange={(e) => (setSel(Number(e.target.value)), setText(false))}
-            aria-label="Team file"
+            aria-label={t("Team file")}
             className={`w-full bg-field font-mono text-[12px] text-soft outline-none ${PURPLE ? "rounded-xl border border-[#dcddeb] px-3 py-2 dark:border-line" : "h-8 rounded-lg border border-select px-2.5"}`}
           >
             {d.files.map((x, i) => (
@@ -149,20 +152,20 @@ export function TeamFileBlock({ ws, mark }: { ws: Workspace; mark: string }) {
         {f && !f.download && text && <pre className="max-h-[320px] overflow-auto rounded-xl border border-line bg-code px-3.5 py-3 font-mono text-[12px] leading-[1.55] text-soft">{f.text}</pre>}
         <p className={`text-[12.5px] leading-[18px] ${PURPLE ? "text-soft" : "text-faint"}`}>
           {f?.download
-            ? "A zip is not text, so it is never printed here. YAML and JSON files open as text."
+            ? t("A zip is not text, so it is never printed here. YAML and JSON files open as text.")
             : charter
-              ? `Read-only, as it is in the charter repo ${shortPath(d.repo)}${d.head ? ` · ${d.head}` : ""}.`
-              : "Read-only, as it is in the team file."}
+              ? t("Read-only, as it is in the charter repo @repo.", { "@repo": shortPath(d.repo) + (d.head ? ` · ${d.head}` : "") })
+              : t("Read-only, as it is in the team file.")}
         </p>
       </>
     );
   return (
     <BotBlock
-      title="Team file"
+      title={t("Team file")}
       note={source}
       action={
         <button type="button" onClick={() => setHide(!hide)} aria-expanded={!hide} className="text-[13px] leading-4 text-mute hover:text-ink">
-          {hide ? "Show" : "Hide"}
+          {hide ? t("Show") : t("Hide")}
         </button>
       }
     >

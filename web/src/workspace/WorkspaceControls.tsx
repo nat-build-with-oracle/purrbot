@@ -6,6 +6,7 @@ import { shortPath } from "../util";
 import { NEW_FRAME } from "../look";
 import { useWorkspace } from "./context";
 import { PURPLE, SITE_MAIN } from "./siteParts";
+import { t } from "../i18n";
 
 // Workspaces page: switch, import a team (team file or team charter), delete.
 // A workspace made by hand: a name, then bots added from this computer (right-click an oracle) or with New bot.
@@ -16,16 +17,16 @@ export function NewWorkspaceButton() {
     <button
       type="button"
       onClick={async () => {
-        const name = await menu.ask("New workspace", "");
+        const name = await menu.ask(t("New workspace"), "");
         if (!name) return;
         const r = await fetch("/api/workspaces/new", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
         const w = await r.json();
-        if (!r.ok) return alert(w.error ?? `HTTP ${r.status}`);
+        if (!r.ok) return alert(w.error ?? t("HTTP @status", { "@status": r.status }));
         switchTo(w.id);
       }}
       className={NEW_FRAME ? SITE_MAIN : "mt-2 flex shrink-0 items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink hover:bg-ginger-hover"}
     >
-      <Plus size={!NEW_FRAME ? 16 : PURPLE ? 15 : 14} strokeWidth={!NEW_FRAME ? 2.4 : PURPLE ? 2.6 : 2.1} /> New workspace
+      <Plus size={!NEW_FRAME ? 16 : PURPLE ? 15 : 14} strokeWidth={!NEW_FRAME ? 2.4 : PURPLE ? 2.6 : 2.1} /> {t("New workspace")}
     </button>
   );
 }
@@ -35,16 +36,16 @@ export function NewWorkspaceButton() {
 export const IMPORT_KINDS = [
   {
     type: "openbot",
-    name: "OpenBot import",
-    short: "a .zip or openbot-import.json",
-    full: "the file we made for OpenBot: agents with instructions, channels with a lead",
+    name: t("OpenBot import"),
+    short: t("a .zip or openbot-import.json"),
+    full: t("the file we made for OpenBot: agents with instructions, channels with a lead"),
   },
-  { type: "fleet", name: "Team file", short: "a fleet YAML file", full: "bots with soul, model and folder in one YAML file" },
+  { type: "fleet", name: t("Team file"), short: t("a fleet YAML file"), full: t("bots with soul, model and folder in one YAML file") },
   {
     type: "charter",
-    name: "Team charter repo",
-    short: "a folder with a team charter in it",
-    full: "a repo with teams/<team>.yaml and oracles/<name>/config.yaml; each bot runs in its real body",
+    name: t("Team charter repo"),
+    short: t("a folder with a team charter in it"),
+    full: t("a repo with teams/<team>.yaml and oracles/<name>/config.yaml; each bot runs in its real body"),
   },
 ] as const;
 
@@ -78,7 +79,7 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
   const [result, setResult] = useState<string | null>(null);
   const run = async () => {
     const r = await fetch("/api/reset", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(what) }).then((x) => x.json());
-    setResult(r.backup ? `Moved ${r.moved.join(", ")} to ${shortPath(r.backup)}` : "Nothing to reset.");
+    setResult(r.backup ? t("Moved @what to @where", { "@what": r.moved.join(", "), "@where": shortPath(r.backup) }) : t("Nothing to reset."));
     setSure(false);
     onDone();
   };
@@ -92,9 +93,9 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
     </label>
   );
   const boxes = [
-    box("workspaces", "Imported workspaces", "~/.config/purrbot/workspaces", true),
-    box("prefs", "Settings", "pins, tokens, models, arguments and icons kept on this computer", false),
-    box("uploads", "Attached files", "~/.cache/purrbot/uploads", true),
+    box("workspaces", t("Imported workspaces"), "~/.config/purrbot/workspaces", true),
+    box("prefs", t("Settings"), t("pins, tokens, models, arguments and icons kept on this computer"), false),
+    box("uploads", t("Attached files"), "~/.cache/purrbot/uploads", true),
   ];
   const buttons = sure ? (
     <div className="flex shrink-0 items-center gap-2">
@@ -103,7 +104,7 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
         onClick={() => setSure(false)}
         className={PURPLE ? "rounded-[22px] px-3 py-[7px] text-[13px] leading-4 font-semibold text-soft hover:bg-select" : "flex h-[34px] items-center rounded-[9px] px-3 text-[14px] leading-[18px] text-mute hover:bg-raise hover:text-ink"}
       >
-        Cancel
+        {t("Cancel")}
       </button>
       <button
         type="button"
@@ -114,7 +115,7 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
             : "flex h-[34px] items-center rounded-[9px] bg-danger px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:opacity-90"
         }
       >
-        Yes, reset
+        {t("Yes, reset")}
       </button>
     </div>
   ) : (
@@ -128,18 +129,18 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
           : "flex h-[34px] shrink-0 items-center rounded-[9px] border border-danger/20 px-3.5 text-[14px] leading-[18px] font-medium text-danger hover:bg-danger/10 disabled:opacity-35"
       }
     >
-      Reset…
+      {t("Reset…")}
     </button>
   );
   const done = result && <p className="text-[12.5px] leading-[18px] text-soft">{result}</p>;
   return (
     <section className="flex min-w-0 flex-[1_1_346px] flex-col gap-3.5 rounded-[14px] border border-raise px-5 py-[18px]">
       <div className="flex flex-col gap-[3px]">
-        <h3 className="text-[15px] leading-5 font-semibold">Reset purrbot</h3>
-        <p className="text-[13px] leading-[17px] text-mute">Start fresh on this machine.</p>
+        <h3 className="text-[15px] leading-5 font-semibold">{t("Reset purrbot")}</h3>
+        <p className="text-[13px] leading-[17px] text-mute">{t("Start fresh on this machine.")}</p>
       </div>
       <div className="flex flex-col gap-[11px]">{boxes}</div>
-      <p className="text-[13px] leading-[19px] text-mute">Files move to a backups folder. Nothing is deleted. Claude Code sessions, bot folders and repos are not touched.</p>
+      <p className="text-[13px] leading-[19px] text-mute">{t("Files move to a backups folder. Nothing is deleted. Claude Code sessions, bot folders and repos are not touched.")}</p>
       {done}
       <div className="mt-auto flex justify-end">{buttons}</div>
     </section>

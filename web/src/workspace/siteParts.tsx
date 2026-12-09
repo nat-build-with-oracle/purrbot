@@ -10,6 +10,7 @@ import { PinButton } from "../ui";
 import { ago } from "../util";
 import { GithubLink, useGithub } from "../github";
 import { LOOK } from "../look";
+import { t } from "../i18n";
 
 // ---- The newer looks (Paper designs, Nat 2026-12-06: bot page, team home, Workspaces). Classic keeps its markup above.
 // The Claude look (Build with Oracle too) puts a bot's soul, brain and team file in a panel on the right; Purple puts
@@ -33,7 +34,7 @@ export const SITE_MAIN = PURPLE
 export function NewChatLink({ href }: { href: string }) {
   return (
     <a href={href} className={SITE_MAIN}>
-      <Plus size={PURPLE ? 16 : 14} strokeWidth={PURPLE ? 2.6 : 2.1} /> New chat
+      <Plus size={PURPLE ? 16 : 14} strokeWidth={PURPLE ? 2.6 : 2.1} /> {t("New chat")}
     </a>
   );
 }
@@ -42,21 +43,21 @@ export function NewChatLink({ href }: { href: string }) {
 export function LeadBadge() {
   return PURPLE ? (
     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-select px-[9px] py-[3px] text-[12px] leading-[15px] font-semibold">
-      <Crown size={12} className="text-ginger" /> Lead
+      <Crown size={12} className="text-ginger" /> {t("Lead")}
     </span>
   ) : (
     <span className="inline-flex shrink-0 items-center gap-[5px] rounded-md bg-code px-2 py-0.5 text-[12px] leading-4 text-ink/90">
-      <Crown size={12} strokeWidth={1.7} className="text-[#b7791f] dark:text-[#f0b35a]" /> Lead
+      <Crown size={12} strokeWidth={1.7} className="text-[#b7791f] dark:text-[#f0b35a]" /> {t("Lead")}
     </span>
   );
 }
 
 // a team bot's state from its herdr panes, in the Bots page's words (lib.ts botState)
 export function liveState(live: HerdrAgent[], last: number): { tone: "need" | "work" | "idle" | "rest"; label: string } {
-  if (live.some((a) => a.status === "blocked")) return { tone: "need", label: "needs you" };
-  if (live.some((a) => a.status === "working")) return { tone: "work", label: "working" };
-  if (live.length) return { tone: "idle", label: "live, idle" };
-  return { tone: "rest", label: last ? `last ${ago(last)}` : "no sessions yet" };
+  if (live.some((a) => a.status === "blocked")) return { tone: "need", label: t("needs you") };
+  if (live.some((a) => a.status === "working")) return { tone: "work", label: t("working") };
+  if (live.length) return { tone: "idle", label: t("live, idle") };
+  return { tone: "rest", label: last ? t("last @ago", { "@ago": ago(last) }) : t("no sessions yet") };
 }
 
 // The head of a bot page: who it is and where it lives, then its buttons (the Claude look: a way back above, the
@@ -111,7 +112,7 @@ export function BotSessions({ title, note, sessions, prefs, onPin, action }: {
   const more = sessions.length > 5;
   const rows = (all ? sessions : sessions.slice(0, 5)).map((s) => {
     const common = { href: `#/s/${s.sessionId}`, onContextMenu: (e: React.MouseEvent) => menu.open(e, actions.forSession(s)), title: `${titleOf(s)}\n${s.cwd ?? ""}` };
-    const pin = <PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label="session" onClick={() => onPin("pinnedSessions", s.sessionId)} />;
+    const pin = <PinButton on={prefs.pinnedSessions.includes(s.sessionId)} label={t("session")} onClick={() => onPin("pinnedSessions", s.sessionId)} />;
     return (
       <a key={s.sessionId} {...common} className="group flex items-center gap-3 border-t border-line px-0.5 row-y-11 hover:bg-raise/40">
         <span className="min-w-0 flex-1 truncate row-text-14.5 leading-[18px]">{titleOf(s)}</span>
@@ -130,7 +131,7 @@ export function BotSessions({ title, note, sessions, prefs, onPin, action }: {
       {rows}
       {more && (
         <button type="button" onClick={() => setAll(!all)} className="border-t border-line px-0.5 row-y-11 text-left row-text-14.5 leading-[18px] text-faint hover:text-ink">
-          {all ? "Show fewer" : `Show all ${sessions.length} sessions`}
+          {all ? t("Show fewer") : t("Show all @n sessions", { "@n": sessions.length })}
         </button>
       )}
     </section>

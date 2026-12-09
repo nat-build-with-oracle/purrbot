@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { showHerdr, type WsBot } from "../api";
 import { type Live } from "./shared";
+import { t } from "../i18n";
 
 // the commands that open this team in herdr: `herdr --session <s>` here, `herdr --remote <ssh host> --session <s>` for
 // members on another machine (host from herdr's saved machine list). A local one opens a WezTerm window in one click.
@@ -9,7 +10,7 @@ export function useHerdrCommands(rows: WsBot[], live: Record<string, Live>) {
   const [hosts, setHosts] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState<string | null>(null);
   const [note, setNote] = useState<Record<string, string>>({});
-  const say = (c: string, t: string) => (setNote((n) => ({ ...n, [c]: t })), setTimeout(() => setNote((n) => { const m = { ...n }; delete m[c]; return m; }), 3000));
+  const say = (c: string, note: string) => (setNote((n) => ({ ...n, [c]: note })), setTimeout(() => setNote((n) => { const m = { ...n }; delete m[c]; return m; }), 3000));
   // "herdr --session X" -> X; a "--remote" command is not local
   const local = (c: string) => c.match(/^herdr --session (\S+)$/)?.[1];
   useEffect(() => {
@@ -36,7 +37,7 @@ export function useHerdrCommands(rows: WsBot[], live: Record<string, Live>) {
     note,
     copied,
     local,
-    open: (c: string) => void showHerdr(local(c)!).then((r) => say(c, r.how === "failed" ? "could not open WezTerm" : r.how === "opened" ? "window opened ✓" : "window raised ✓")).catch(() => say(c, "could not open WezTerm")),
+    open: (c: string) => void showHerdr(local(c)!).then((r) => say(c, r.how === "failed" ? t("could not open WezTerm") : r.how === "opened" ? t("window opened ✓") : t("window raised ✓"))).catch(() => say(c, t("could not open WezTerm"))),
     copy: (c: string) => void navigator.clipboard.writeText(c).then(() => (setCopied(c), setTimeout(() => setCopied(null), 1500))),
   };
 }
@@ -46,7 +47,7 @@ export function useHerdrCommands(rows: WsBot[], live: Record<string, Live>) {
 export function HerdrCommands({ rows, live }: { rows: WsBot[]; live: Record<string, Live> }) {
   const { cmds, note, copied, local, open, copy } = useHerdrCommands(rows, live);
   if (!cmds.length)
-    return <p className="mt-3 text-[12.5px] text-faint">No herdr session in this team file: add <span className="font-mono">session: &lt;name&gt;</span> to it, then Open puts members there.</p>;
+    return <p className="mt-3 text-[12.5px] text-faint">{t("No herdr session in this team file: add")} <span className="font-mono">{t("session: <name>")}</span> {t("to it, then Open puts members there.")}</p>;
   return (
     <div className="mt-3 flex flex-wrap gap-2">
       {cmds.map((c) => (
@@ -56,7 +57,7 @@ export function HerdrCommands({ rows, live }: { rows: WsBot[]; live: Record<stri
             <button
               type="button"
               onClick={() => open(c)}
-              title="Open this team's herdr session in a WezTerm window on this computer"
+              title={t("Open this team's herdr session in a WezTerm window on this computer")}
               className="px-3 py-1.5 hover:text-ink"
             >
               {note[c] ?? `↗ ${c}`}
@@ -67,10 +68,10 @@ export function HerdrCommands({ rows, live }: { rows: WsBot[]; live: Record<stri
           <button
             type="button"
             onClick={() => copy(c)}
-            title="Copy the command to paste in a terminal yourself"
+            title={t("Copy the command to paste in a terminal yourself")}
             className="border-l border-line px-2.5 py-1.5 hover:text-ink"
           >
-            {copied === c ? "copied ✓" : "copy"}
+            {copied === c ? t("copied ✓") : t("copy")}
           </button>
         </span>
       ))}

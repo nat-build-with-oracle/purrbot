@@ -4,6 +4,7 @@ import { useState } from "react";
 import { showHerdr, type HerdrAgent } from "../api";
 import { useWhere } from "../ui";
 import { SERIF } from "./siteParts";
+import { t } from "../i18n";
 
 // A bot's live herdr pane(s): where it runs (herdr session › workspace › pane), what it's doing, one click to chat or watch,
 // and the command to attach from a terminal.
@@ -29,9 +30,13 @@ export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: 
         const cmd = `herdr --session ${hs}`;
         const w = where[a.cwd ?? ""];
         // the checkout and the herdr workspace (the Classic card's chips) on hover
-        const tip = `herdr session ${hs} · workspace ${a.workspace ?? "?"} · pane ${a.pane}${w ? `\n${w.git === false ? "no git" : `⎇ ${w.branch ?? "?"} · wt ${w.worktree ?? "main"}`}` : ""}`;
+        const tip = `${t("herdr session @session · workspace @workspace · pane @pane", {
+          "@session": hs,
+          "@workspace": a.workspace ?? "?",
+          "@pane": a.pane,
+        })}${w ? `\n${w.git === false ? t("no git") : `⎇ ${w.branch ?? "?"} · ${t("wt @worktree", { "@worktree": w.worktree ?? "main" })}`}` : ""}`;
         const said = opened[a.pane];
-        const note = said === "failed" ? "could not open WezTerm" : said === "opened" ? "window opened" : said ? "window raised" : "";
+        const note = said === "failed" ? t("could not open WezTerm") : said === "opened" ? t("window opened") : said ? t("window raised") : "";
         const title = s?.summary || s?.firstPrompt || a.title || a.sessionId.slice(0, 8);
         const dot = (
           <span className={`relative flex shrink-0 size-[7px]`}>
@@ -39,16 +44,16 @@ export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: 
             <span className={`relative inline-flex size-full rounded-full bg-[#2f8a4c] dark:bg-[#5fc48a]`} />
           </span>
         );
-        const openTitle = "Open this herdr session in a WezTerm window on this computer (raises it if one is already open)";
-        const watchTitle = `Watch herdr pane ${a.pane} live here (the same pane, nothing restarts)`;
+        const openTitle = t("Open this herdr session in a WezTerm window on this computer (raises it if one is already open)");
+        const watchTitle = t("Watch herdr pane @pane live here (the same pane, nothing restarts)", { "@pane": a.pane });
         return (
           <div key={a.pane + a.sessionId} className="flex flex-col gap-3 rounded-[14px] border border-[#5fc48a59] bg-[#5fc48a0a] px-[18px] py-4">
             <div className="flex min-w-0 items-center gap-2">
               {dot}
-              <span className="shrink-0 text-[13px] leading-4 font-medium text-[#2f8a4c] dark:text-[#5fc48a]">Live now · {a.status}</span>
+              <span className="shrink-0 text-[13px] leading-4 font-medium text-[#2f8a4c] dark:text-[#5fc48a]">{t("Live now")} · {a.status}</span>
               <span className="min-w-2 flex-1" />
               <span className="truncate font-mono text-[11.5px] leading-[15px] text-faint" title={tip}>
-                herdr {hs} · pane {a.pane} · session {a.sessionId.slice(0, 8)}
+                {t("herdr")} {hs} · {t("pane")} {a.pane} · {t("session")} {a.sessionId.slice(0, 8)}
               </span>
             </div>
             <a href={`#/s/${a.sessionId}`} className={`${SERIF} text-[17.5px] leading-[26px] hover:underline`}>
@@ -56,17 +61,17 @@ export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: 
             </a>
             <div className="flex flex-wrap items-center gap-2">
               <a href={`#/s/${a.sessionId}`} className="flex h-8 items-center rounded-lg bg-ginger-fill px-[13px] text-[13.5px] leading-4 font-medium text-ginger-ink hover:bg-ginger-hover">
-                Chat
+                {t("Chat")}
               </a>
               <a href={`#/s/${a.sessionId}?view=terminal`} title={watchTitle} className="flex h-8 items-center gap-1.5 rounded-lg border border-select px-3 text-[13.5px] leading-4 hover:bg-raise">
-                <SquareTerminal size={14} strokeWidth={1.7} className="text-ink/85" /> Watch
+                <SquareTerminal size={14} strokeWidth={1.7} className="text-ink/85" /> {t("Watch")}
               </a>
               <span className="min-w-2 flex-1" />
               <span className="flex h-8 items-center rounded-lg bg-raise font-mono text-[12px] leading-4 text-ink/90">
                 <button type="button" onClick={() => void open(a.pane, hs)} title={openTitle} className={`h-full pl-2.5 hover:text-ink ${said === "failed" ? "text-danger" : ""}`}>
                   {note || cmd}
                 </button>
-                <button type="button" onClick={() => void copy(cmd)} aria-label="Copy the command" title="Copy the command to paste in a terminal yourself" className="grid h-full place-items-center pr-2.5 pl-2 text-mute hover:text-ink">
+                <button type="button" onClick={() => void copy(cmd)} aria-label={t("Copy the command")} title={t("Copy the command to paste in a terminal yourself")} className="grid h-full place-items-center pr-2.5 pl-2 text-mute hover:text-ink">
                   {copied === cmd ? <Check size={14} /> : <Copy size={14} strokeWidth={1.7} />}
                 </button>
               </span>

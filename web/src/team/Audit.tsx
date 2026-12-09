@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { type WsBot } from "../api";
 import { LOOK } from "../look";
+import { t } from "../i18n";
 
 // the audit log (Nat 2026-11-29: "we should have audit log all actions"): who did what, newest first
 export type AuditRow = { at: string; who: string; from?: string | null; action: string; status?: number; ms?: number; machine?: string };
@@ -11,8 +12,8 @@ export function useAudit(on = true) {
     if (!on) return;
     const load = () => fetch("/api/audit?limit=30").then((r) => (r.ok ? r.json() : [])).then(setRows).catch(() => {});
     load();
-    const t = setInterval(load, 10000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 10000);
+    return () => clearInterval(timer);
   }, [on]);
   return rows;
 }
@@ -21,7 +22,7 @@ export function AuditList() {
   if (!rows.length) return null;
   return (
     <div className="mt-8">
-      <p className="mb-2 text-[13px] font-semibold text-soft">Recent actions (audit log)</p>
+      <p className="mb-2 text-[13px] font-semibold text-soft">{t("Recent actions (audit log)")}</p>
       <div className="overflow-hidden rounded-xl border border-line font-mono text-[11.5px]">
         {rows.map((r, i) => (
           <div key={i} className={`flex gap-3 px-3 row-y-6 ${i ? "border-t border-line" : ""} ${(r.status ?? 200) >= 400 ? "text-[#c4600e]" : "text-soft"}`}>
@@ -60,20 +61,20 @@ export function AuditView({ bots }: { bots: WsBot[] }) {
           </span>
           <span className={`min-w-0 flex-1 truncate font-mono text-[11.5px] leading-[15px] ${failed ? "text-danger" : "text-ink"}`}>
             {actionLabel(r.action, bots)}
-            {failed ? " · failed" : ""}
+            {failed ? ` · ${t("failed")}` : ""}
           </span>
           <span className={`max-w-[40%] shrink-0 truncate text-[12px] leading-[15px] ${P ? "text-soft" : "text-mute"}`}>{r.who}</span>
         </div>
       );
     })
   ) : (
-    <p className="px-4 py-2 text-[12.5px] leading-4 text-faint">Nothing done here yet.</p>
+    <p className="px-4 py-2 text-[12.5px] leading-4 text-faint">{t("Nothing done here yet.")}</p>
   );
   return (
     <div className="overflow-hidden rounded-[14px] border border-line bg-card">
       <div className="flex items-center border-b border-line px-4 py-2.5">
-        <p className="flex-1 text-[14px] leading-[18px] font-medium">Recent actions</p>
-        <p className="text-[12px] leading-4 text-faint">audit log</p>
+        <p className="flex-1 text-[14px] leading-[18px] font-medium">{t("Recent actions")}</p>
+        <p className="text-[12px] leading-4 text-faint">{t("audit log")}</p>
       </div>
       <div className="max-h-[360px] overflow-y-auto py-1.5">{list}</div>
     </div>

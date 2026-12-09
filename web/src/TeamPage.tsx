@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useWorkspace } from "./workspace";
 import { type Live, type Prefill } from "./team/shared";
 import { SiteTeam } from "./team/SiteTeam";
+import { t } from "./i18n";
 
 export { CharterFiles } from "./team/Charter";
 
@@ -28,8 +29,8 @@ export function TeamPage() {
   }, [wsId, ws]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
   }, [load]);
   const act = async (what: string, path: string) => {
     setBusy(what);
@@ -59,6 +60,6 @@ export function TeamPage() {
   };
 
   if (!ws || wsId === "local")
-    return <NeedsWorkspace title="Team works on a workspace" what="Team shows a workspace's bots, who is awake, and wakes or sleeps them." />;
+    return <NeedsWorkspace title={t("Team works on a workspace")} what={t("Team shows a workspace's bots, who is awake, and wakes or sleeps them.")} />;
   return <SiteTeam ws={ws} wsId={wsId} live={live} busy={busy} note={note} act={act} chat={chat} load={load} prefill={prefill} setPrefill={setPrefill} onAdded={(n) => (setNote(n), reloadWs())} />;
 }
