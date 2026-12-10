@@ -1962,6 +1962,24 @@ if (cmd === "doctor") {
       })();
   const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await purr.stop(sessionId)) })));
   out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? P.green("stopped") : P.dim("nothing running")}`)) : none(`nothing running for ${pos[1]}`)));
+} else if (cmd === "agents") {
+  const r = await purr.agents.list({ minutes: flags.minutes ? Number(flags.minutes) : undefined, stalledMin: flags.stalled ? Number(flags.stalled) : undefined, staleHours: flags.stale ? Number(flags.stale) : undefined, sdk: !flags["no-sdk"] });
+  const rows = flags.flagged ? r.rows.filter((x) => x.flag) : r.rows;
+  out({ ...r, rows }, () => {
+    const count = (k: (x: (typeof rows)[number]) => string) => Object.entries(rows.reduce<Record<string, number>>((m, x) => ((m[k(x)] = (m[k(x)] ?? 0) + 1), m), {}));
+    const flagged = count((x) => x.flag).filter(([k]) => k);
+    console.log(`${rows.length} agents · ${count((x) => x.status).map(([k, v]) => `${k} ${v}`).join(" · ")} · ${flagged.length ? "flagged: " + flagged.map(([k, v]) => `${k} ${v}`).join(", ") : "nothing flagged"}${r.daemon ? "" : " · no claude daemon running"}`);
+    const thr = Object.entries(r.throwaway);
+    if (thr.length) console.log(P.dim(`plus throwaway headless turns (temp or probe folders): ${thr.map(([k, v]) => `${k} ${v}`).join(", ")}`));
+    const age = (m: number | null) => (m === null ? "-" : m < 90 ? `${Math.round(m)}m` : m < 2880 ? `${(m / 60).toFixed(1)}h` : `${Math.round(m / 1440)}d`);
+    const where = (x: (typeof rows)[number]) => (x.kind === "pane" ? `${x.hsession} ${x.pane}` : x.kind === "background" ? "background" : "no pane");
+    const short = (c?: string) => (c ?? "").replace(/^\/opt\/Code\/github\.com\//, "").replace(homedir(), "~");
+    if (rows.length)
+      printTable(
+        rows.map((x) => [x.flag, x.status + (x.programmatic ? "·sdk" : ""), age(x.ageMin), where(x), (x.name ?? "") + (x.agent !== "claude" ? ` [${x.agent}]` : ""), x.sessionId.slice(0, 8), x.title ?? "", short(x.cwd)]),
+        { head: ["flag", "status", "age", "where", "name", "session", "title", "folder"], flex: 6 },
+      );
+  });
 } else if (cmd === "online") {
   // online (Nat 2026-12-10: "ตอนนี้มี session ไหนออนไลน์ใน herdr บ้าง? purrbot มันไม่เห็นรู้เลย"): every agent open in
   // herdr, in every running herdr session, idle ones too (active shows only what wrote in the last minutes), then the

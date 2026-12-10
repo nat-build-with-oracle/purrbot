@@ -36,6 +36,7 @@ import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
 import { createRoom, createTask, dataMap, exportData, importData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, taskStats, updateRoom, updateTask, type BotTurn } from "./rooms";
+import { listAgents } from "./agents";
 import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
@@ -1168,6 +1169,11 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const out: Record<string, ReturnType<typeof gitWhere>> = {};
         for (const c of url.searchParams.getAll("cwd").slice(0, 200)) if (c.startsWith("/")) out[c] = gitWhere(c);
         return json(out);
+      }
+      // every agent on this machine, whatever holds it: herdr panes of any kind, background sessions, headless turns
+      if (url.pathname === "/api/agents") {
+        const n = (k: string) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
+        return json(await traced("listAgents()", {}, () => listAgents({ minutes: n("minutes"), stalledMin: n("stalledMin"), staleHours: n("staleHours"), sdk: url.searchParams.get("sdk") !== "0" })));
       }
       // ?fresh=1 looks past the 3 s cache: talk decides on it, and a pane closed a moment ago must not be typed into (#84)
       if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents(url.searchParams.get("fresh") === "1")));

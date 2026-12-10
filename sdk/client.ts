@@ -303,6 +303,15 @@ export class Purr {
     move: (req: T.HerdrMoveRequest, o?: CallOptions) => this.post<T.HerdrMoveResult>("/api/herdr/move", req, o),
   };
 
+  // ── agents ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  readonly agents = {
+    /** every agent on this machine: herdr panes of any kind (claude, omp, codex), Claude Code background sessions and
+     * headless turns, each flagged STALLED / BLOCKED / GHOST / WAITING / DEADREC / stale. sdk:false skips the titles */
+    list: (q: T.AgentsQuery = {}, o?: CallOptions) =>
+      this.get<T.AgentsResponse>(`/api/agents${qs({ minutes: q.minutes, stalledMin: q.stalledMin, staleHours: q.staleHours, sdk: q.sdk === false ? 0 : undefined })}`, o),
+  };
+
   // ── sessions ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly sessions = {

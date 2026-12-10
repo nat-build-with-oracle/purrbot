@@ -147,6 +147,24 @@ export const COMMANDS: Command[] = [
     examples: ["purrbot peek neo", `purrbot peek ${ID} --since 13:05`, "purrbot peek ./my-repo --follow"],
   },
   {
+    name: "agents",
+    group: "Chat & sessions",
+    summary: "every agent on this machine as one table: herdr panes, background sessions, headless turns, flagged",
+    usage: ["agents [--minutes 15] [--stalled 10] [--stale 12] [--flagged] [--no-sdk] [--json]"],
+    flags: {
+      minutes: f("number", "headless turns: written in the last N minutes (default 15)", "<n>"),
+      stalled: f("number", "working, but no transcript write for N minutes = STALLED (default 10)", "<n>"),
+      stale: f("number", "idle longer than N hours = stale (default 12)", "<n>"),
+      flagged: f("bool", "only flagged rows"),
+      "no-sdk": f("bool", "skip the titles (Agent SDK)"),
+    },
+    notes: [
+      "Sources: every running herdr session (any agent kind: claude, omp, codex), Claude Code background sessions (claude agents), and headless transcripts no pane holds. online shows the newest line of herdr's Claude panes; agents is the complete list.",
+      "Flags: STALLED = working, transcript not moving · BLOCKED = waiting on a permission · GHOST = a restored pane with no shell · WAITING = claude at its first-run prompt · DEADREC = a background record nothing hosts (no claude daemon) · stale = idle past --stale.",
+    ],
+    examples: ["purrbot agents", "purrbot agents --flagged", "purrbot agents --json"],
+  },
+  {
     name: "online",
     group: "Chat & sessions",
     summary: "every agent open in herdr (idle too), how it runs, its newest line",
