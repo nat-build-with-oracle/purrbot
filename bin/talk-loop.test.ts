@@ -271,3 +271,55 @@ test("#68: a server from before the fix (no /api/proof/started): a subfolder sta
   expect(r.code, r.err).toBe(0);
   expect(JSON.parse(r.out).how).toBe("new session");
 }, 60_000);
+
+// 2026-12-10, dustboy-ble: the reader stepped back 200 KB into Thai text and landed inside a letter. Its offset, counted
+// from the decoded text, ran 2-4 bytes into the next line, which was our own message: that line never parsed, and
+// talk --wait waited out its minutes with the answer already written.
+test("talk --wait: a 200 KB step back that lands inside a Thai letter still finds our message and the answer", async () => {
+  mkdirSync(dirname(transcript), { recursive: true });
+  const thai = "ภาษาไทยสามไบต์ต่อตัว".repeat(800); // 3 bytes a letter
+  let body = "";
+  for (let pad = 0; ; pad++) {
+    if (pad > 2) throw new Error("no padding put the step back inside a letter");
+    body = Array.from({ length: 14 }, () => JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: thai }] } }) + "\n").join("");
+    body += JSON.stringify({ type: "system", pad: "x".repeat(pad) }) + "\n";
+    const b = Buffer.from(body)[Buffer.byteLength(body) - 200_000];
+    if (b >= 0x80 && b < 0xc0) break;
+  }
+  writeFileSync(transcript, body);
+  // the pane takes a few seconds to write our message: the reader has looked once by then
+  const send = (text: string) => {
+    setTimeout(() => {
+      appendFileSync(transcript, JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n");
+      appendFileSync(transcript, JSON.stringify({ type: "assistant", message: { model: "test-model", role: "assistant", content: [{ type: "text", text: "Word: mango" }] } }) + "\n");
+    }, 3000);
+    return Response.json({ sent: true, to: "herdr w1:p1" });
+  };
+  const r = await purr(["talk", real, "hi", "--wait", "--minutes", "0.5"], { panes: () => [pane()], send });
+  expect(r.code, r.err).toBe(0);
+  expect(r.out.trim().split("\n").at(-1)).toBe("Word: mango");
+}, 60_000);
+
+// 2026-12-10, pigment: herdr named the session the pane started with, but the pane had moved on to another (a fork),
+// and our message and its answer went to that transcript. talk --wait read the silent one to the end.
+test("talk --wait: the answer comes from the transcript our message landed in, not only the one herdr names", async () => {
+  const moved = "80e01ad2-0000-4000-8000-0000000000f0";
+  const movedFile = join(dirname(transcript), `${moved}.jsonl`);
+  const send = (text: string) => {
+    mkdirSync(dirname(transcript), { recursive: true });
+    writeFileSync(transcript, ""); // the session herdr names: there, and silent
+    appendFileSync(movedFile, JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n");
+    appendFileSync(movedFile, JSON.stringify({ type: "assistant", message: { model: "test-model", role: "assistant", content: [{ type: "text", text: "Word: plum" }] } }) + "\n");
+    return Response.json({ sent: true, to: "herdr w1:p1" });
+  };
+  const r = await purr(["talk", real, "hi", "--wait", "--minutes", "0.5"], { panes: () => [pane()], send });
+  expect(r.code, r.err).toBe(0);
+  expect(r.out.trim().split("\n").at(-1)).toBe("Word: plum");
+  expect(r.err).toContain(`answered in session ${moved} (herdr still names ${session} for talkloop-demo w1:p1)`);
+
+  rmSync(join(home, ".claude"), { recursive: true, force: true });
+  const j = await purr(["talk", real, "hi", "--wait", "--json", "--minutes", "0.5"], { panes: () => [pane()], send });
+  expect(j.code, j.err).toBe(0);
+  const o = JSON.parse(j.out);
+  expect([o.session, o.herdrSession, o.reply]).toEqual([moved, session, "Word: plum"]);
+}, 90_000);
