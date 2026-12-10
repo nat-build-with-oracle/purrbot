@@ -468,9 +468,10 @@ function inFolder(cwd: string, remote = false): (p?: string) => boolean {
 // talk: find the agent open in herdr in this folder; idle -> type the message into its pane and say where it went.
 // none open, or busy without --wait -> null, and the caller asks ad hoc.
 type LiveSent = { mode: "live"; sent: boolean; herdr: string; pane: string; session: string; status: string; replyTo: string | null; where: Where; at: number };
-async function talkLive(cwd: string, text: string, askWhere: boolean, name: string): Promise<LiveSent | null> {
-  const ours = inFolder(cwd);
-  const here = (await liveAgents(true)).filter((a) => ours(a.cwd));
+async function talkLive(cwd: string, text: string, askWhere: boolean, name: string, only?: string): Promise<LiveSent | null> {
+  // only: talk --session <id> names one of several panes in this folder (two agents in one checkout, 2026-12-10)
+  const ours = (x: { cwd?: string; sessionId?: string }) => inFolder(cwd)(x.cwd) && (!only || x.sessionId === only);
+  const here = (await liveAgents(true)).filter(ours);
   if (!here.length) {
     note(`· no agent open in herdr in ${cwd}: asking ad hoc\n`);
     return null;
@@ -481,13 +482,15 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
     note(`· ${here.map((x) => `${x.hsession} ${x.pane}`).join(", ")} busy: waiting until idle (up to ${flags.minutes ?? 10} min)\n`);
     while (!a && Date.now() < until) {
       await Bun.sleep(5000);
-      a = (await liveAgents()).filter((x) => ours(x.cwd)).find((x) => IDLE.has(x.status));
+      a = (await liveAgents()).filter(ours).find((x) => IDLE.has(x.status));
     }
   }
   if (!a) {
     note(`· busy in herdr ${here.map((x) => `${x.hsession} ${x.pane} (${x.status})`).join(", ")}: asking ad hoc instead (--wait to wait for it)\n`);
     return null;
   }
+  const others = here.filter((x) => x !== a);
+  if (others.length) note(`· also open in this folder: ${others.map((x) => `${x.hsession} ${x.pane} (session ${x.sessionId})`).join(", ")}: --session <id> picks one\n`);
   // the reply address: my herdr pane (maw hey style), else a purrbot turn; with neither, the answer stays in its pane
   // only a pane with an agent in it can take "herdr agent prompt": a plain shell pane (a script, a human's terminal)
   // would get the answer typed in as a command (proof run 2026-12-05, wQR:p3), so it is no reply address
@@ -701,7 +704,7 @@ async function pickSession(t: Target): Promise<Pick> {
   }
   if (sessionId) {
     const live = (await open()).find((a) => a.sessionId === sessionId);
-    if (live) die(`session ${sessionId} is open in herdr ${live.hsession ?? "default"} ${live.pane}: two writers would split it. Use: purrbot hey ${t.ref} "..." (types into the pane), or ask without --resume`);
+    if (live) die(`session ${sessionId} is open in herdr ${live.hsession ?? "default"} ${live.pane}: two writers would split it. Use: purrbot talk ${t.ref} "..." --session ${sessionId} (types into that pane), or ask without --resume`);
   }
   return { sessionId, how };
 }
@@ -1300,8 +1303,10 @@ if (cmd === "doctor") {
   const t = await target(pos[1]);
   // --live (purrbot talk): a session already open in herdr in this folder hears it in its own pane (maw hey), not a
   // second session beside it
-  if (flags.live && !flags.new && !flags.session && !flags.resume && !t.remote) {
-    const sent = await talkLive(t.cwd, text, t.askWhere, t.name);
+  // --session <id> of a session open in a pane here: that pane, not the folder's first (two panes in one folder)
+  const paneSession = typeof flags.session === "string" && flags.live && !t.remote ? (await liveAgents(true)).find((a) => a.sessionId === flags.session && inFolder(t.cwd)(a.cwd))?.sessionId : undefined;
+  if (flags.live && !flags.new && (!flags.session || paneSession) && !flags.resume && !t.remote) {
+    const sent = await talkLive(t.cwd, text, t.askWhere, t.name, paneSession);
     if (sent) {
       // --wait: also wait for the answer, read from that session's transcript (the Discord bridge does the same), so a
       // script or a pane without a reply address still gets it on stdout
