@@ -431,7 +431,7 @@ function inFolder(cwd: string, remote = false): (p?: string) => boolean {
 }
 // talk: find the agent open in herdr in this folder; idle -> type the message into its pane and say where it went.
 // none open, or busy without --wait -> null, and the caller asks ad hoc.
-type LiveSent = { mode: "live"; sent: boolean; herdr: string; pane: string; session: string; status: string; replyTo: string | null; where: Where };
+type LiveSent = { mode: "live"; sent: boolean; herdr: string; pane: string; session: string; status: string; replyTo: string | null; where: Where; at: number };
 async function talkLive(cwd: string, text: string, askWhere: boolean, name: string): Promise<LiveSent | null> {
   const ours = inFolder(cwd);
   const here = (await liveAgents(true)).filter((a) => ours(a.cwd));
@@ -463,11 +463,12 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
     : "";
   const where = askWhere ? WHERE_ASK.replace("End your reply", "End your answer") : "";
   const w = whereOf(cwd);
-  const res: LiveSent = { mode: "live", sent: false, herdr: a.hsession, pane: a.pane, session: a.sessionId, status: a.status, replyTo: me ?? null, where: w };
+  const res: LiveSent = { mode: "live", sent: false, herdr: a.hsession, pane: a.pane, session: a.sessionId, status: a.status, replyTo: me ?? null, where: w, at: Date.now() };
   if (flags.dry) {
     note(`· plan: open + ${a.status} in herdr ${a.hsession} ${a.pane} (session ${a.sessionId}) -> would type into that pane; reply address ${me ?? "none"}\n· dry run: nothing sent\n`);
     return res;
   }
+  res.at = Date.now(); // liveAnswer takes our own line only from here on: an older copy of the same words is not it
   const r = await soft<{ sent?: boolean; to?: string; error?: string }>((p) => p.sessions.send(a.sessionId, `[from ${from}] ${text}${back}${where}`));
   // the pane closed between the look and the send (the server looks again, fresh, and finds no writer): nothing was
   // typed anywhere, so the turn goes ad hoc and resumes that session, like a talk to a closed pane (#84)
@@ -488,12 +489,13 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
 // apiError: the last thing written is Claude Code's own error line (isApiErrorMessage: "Not logged in · Please run /login",
 // a rate limit it gave up on), not an answer (#83)
 type LiveApiError = { error: string; status?: number };
-async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (name: string) => void): Promise<{ text: string; ms: number; apiError: LiveApiError | null }> {
-  const file = claudeFile(cwd, live.session);
-  const { statSync, openSync, readSync, closeSync } = await import("node:fs");
-  const size = () => (existsSync(file) ? statSync(file).size : 0);
-  // talkLive sent already: the offset is a moment late, so step back to our own user line (it starts with "[from ")
-  let off = Math.max(0, size() - 200_000);
+async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (name: string) => void): Promise<{ text: string; ms: number; apiError: LiveApiError | null; session: string }> {
+  const { FolderTails } = await import("./cli/transcript-tail");
+  // talkLive sent already: each transcript steps back 200 KB so our own user line (it starts with "[from ") is in its
+  // first read. The session herdr names is read, and so is any other transcript of the folder written since the send:
+  // herdr can name a session the pane moved on from (pigment 2026-12-10). Reading is in bytes (LineTail, dustboy-ble).
+  const tails = new FolderTails(claudeDir(cwd), claudeFile(cwd, live.session), live.at - 2000);
+  let file: string | null = null; // the transcript our message landed in
   const t0 = Date.now();
   const until = t0 + Number(flags.minutes ?? 10) * 60_000;
   let text = "";
@@ -504,49 +506,44 @@ async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (
   const seenTools = new Set<string>();
   while (Date.now() < until) {
     await Bun.sleep(2000);
-    const end = size();
-    let lines: string[] = [];
-    if (end > off) {
-      const fd = openSync(file, "r");
-      const buf = Buffer.alloc(end - off);
-      readSync(fd, buf, 0, buf.length, off);
-      closeSync(fd);
-      const chunk = buf.toString("utf8");
-      const cut = chunk.lastIndexOf("\n");
-      if (cut >= 0) (lines = chunk.slice(0, cut).split("\n")), (off += Buffer.byteLength(chunk.slice(0, cut + 1)));
-    }
-    for (const l of lines) {
-      let e: any;
-      try {
-        e = JSON.parse(l);
-      } catch {
-        continue;
-      }
-      const content = e?.message?.content;
-      // our own message (it carries the Discord message id): from here on, what the agent writes is the answer
-      const has = (x: unknown) => String(x ?? "").includes(marker);
-      if (e.type === "user" && (typeof content === "string" ? has(content) : Array.isArray(content) && content.some((b: any) => b.type === "text" && has(b.text)))) {
-        (started = true), (text = ""), (apiError = null), (locked = false);
-        continue;
-      }
-      if (!started) continue;
-      // the turn ended: the Stop hook ran (an attachment with hookEvent "Stop", then system stop_hook_summary). What
-      // the agent writes after that is a new turn the hook asked for, not the answer. Without this, the design-check
-      // Stop hook in transcriber-oracle (2026-12-05) replaced the real answer with its findings report.
-      if (text && ((e.type === "system" && e.subtype === "stop_hook_summary") || (e.type === "attachment" && e.attachment?.hookEvent === "Stop"))) {
-        locked = true;
-        continue;
-      }
-      // likewise a later user line that is not a tool result (a queued message) starts a new turn
-      if (e.type === "user") {
-        const toolResult = Array.isArray(content) && content.some((b: any) => b.type === "tool_result");
-        if (!toolResult && text) locked = true;
-        continue;
-      }
-      if (locked || e.type !== "assistant" || !Array.isArray(content)) continue;
-      for (const b of content) {
-        if (b.type === "tool_use" && !seenTools.has(b.id)) seenTools.add(b.id), onTool(b.name);
-        if (b.type === "text" && b.text?.trim()) (text = b.text.trim()), (apiError = e.isApiErrorMessage === true ? { error: String(e.error ?? "api_error"), status: typeof e.apiErrorStatus === "number" ? e.apiErrorStatus : undefined } : null);
+    for (const { file: f, lines } of tails.read()) {
+      if (file && f !== file) continue;
+      for (const l of lines) {
+        let e: any;
+        try {
+          e = JSON.parse(l);
+        } catch {
+          continue;
+        }
+        const content = e?.message?.content;
+        // our own message (it carries the Discord message id): from here on, what the agent writes is the answer
+        const has = (x: unknown) => String(x ?? "").includes(marker);
+        // written after the send: an older copy of the same words further back is not ours (no timestamp: taken)
+        const ours = !(Date.parse(e.timestamp) < live.at - 5000);
+        if (e.type === "user" && ours && (typeof content === "string" ? has(content) : Array.isArray(content) && content.some((b: any) => b.type === "text" && has(b.text)))) {
+          if (!file) (file = f), tails.keep(f);
+          (started = true), (text = ""), (apiError = null), (locked = false);
+          continue;
+        }
+        if (!started || f !== file) continue;
+        // the turn ended: the Stop hook ran (an attachment with hookEvent "Stop", then system stop_hook_summary). What
+        // the agent writes after that is a new turn the hook asked for, not the answer. Without this, the design-check
+        // Stop hook in transcriber-oracle (2026-12-05) replaced the real answer with its findings report.
+        if (text && ((e.type === "system" && e.subtype === "stop_hook_summary") || (e.type === "attachment" && e.attachment?.hookEvent === "Stop"))) {
+          locked = true;
+          continue;
+        }
+        // likewise a later user line that is not a tool result (a queued message) starts a new turn
+        if (e.type === "user") {
+          const toolResult = Array.isArray(content) && content.some((b: any) => b.type === "tool_result");
+          if (!toolResult && text) locked = true;
+          continue;
+        }
+        if (locked || e.type !== "assistant" || !Array.isArray(content)) continue;
+        for (const b of content) {
+          if (b.type === "tool_use" && !seenTools.has(b.id)) seenTools.add(b.id), onTool(b.name);
+          if (b.type === "text" && b.text?.trim()) (text = b.text.trim()), (apiError = e.isApiErrorMessage === true ? { error: String(e.error ?? "api_error"), status: typeof e.apiErrorStatus === "number" ? e.apiErrorStatus : undefined } : null);
+        }
       }
     }
     if (locked) break; // answered; the agent went on into another turn (a hook), no need to wait for it
@@ -557,7 +554,8 @@ async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (
       if (++quiet >= 2) break;
     } else quiet = 0;
   }
-  return { text, ms: Date.now() - t0, apiError };
+  // the session that answered: the file our message landed in, else the one herdr named
+  return { text, ms: Date.now() - t0, apiError, session: file ? file.split("/").pop()!.replace(/\.jsonl$/, "") : live.session };
 }
 
 // the channel spool shared with the laris discord plugin's relay mode (mcp/channel.ts reads it): one JSON file per
@@ -590,7 +588,7 @@ async function waitRelayOut(cwd: string, id: string, ms: number): Promise<boolea
 const WHERE_ASK =
   "\n\n---\nEnd your reply with one line, measured by running commands, never guessed:\n" +
   "WHERE machine=<hostname -s> folder=<pwd> worktree=<git rev-parse --show-toplevel, or 'main checkout' when it is the main one> " +
-  "branch=<git branch --show-current> session=<your Claude Code session id: $PURRBOT_SESSION if set, else the newest .jsonl name in ~/.claude/projects/<this folder's real path, as pwd -P prints it, with / as ->/, without .jsonl>";
+  "branch=<git branch --show-current> session=<your Claude Code session id: $PURRBOT_SESSION if set, else the newest .jsonl name in ~/.claude/projects/<this folder's real path, as pwd -P prints it, with every character that is not a letter or a digit as ->/, without .jsonl>";
 
 // the WHERE line the AI wrote (machine=.. folder=.. worktree=main checkout ..): values may hold spaces
 function parseWhere(text: string): Record<string, string> | null {
@@ -1276,6 +1274,8 @@ if (cmd === "doctor") {
         note(`· waiting for the answer in ${sent.herdr} ${sent.pane} (up to ${flags.minutes ?? 10} min)\n`);
         answer = await liveAnswer(t.cwd, sent, text.slice(0, 80), (tool) => flags.tools && note(`· ${tool}\n`));
         const fail = answer.apiError;
+        // the pane moved on to another session since herdr looked (a fork, /clear): say which one answered
+        if (answer.session !== sent.session) note(`· answered in session ${answer.session} (herdr still names ${sent.session} for ${sent.herdr} ${sent.pane})\n`);
         // Claude Code's error line is no answer: stderr and exit 3, as ask does for a turn that gave up (#83)
         if (fail && !asJson) {
           console.error(`purrbot: the turn in ${sent.herdr} ${sent.pane} failed (${fail.error}${fail.status ? ` ${fail.status}` : ""}): ${answer.text}`);
@@ -1283,7 +1283,7 @@ if (cmd === "doctor") {
         } else if (!asJson) console.log(answer.text || `(no answer written in ${Math.round(answer.ms / 1000)} s)`);
       }
       const fail = answer?.apiError;
-      if (asJson) console.log(JSON.stringify({ ok: !fail, ...sent, reply: answer?.text, ...(fail ? { subtype: "error_api", error: `${fail.error}${fail.status ? ` ${fail.status}` : ""}: ${answer!.text}` } : {}), ms: answer?.ms, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
+      if (asJson) console.log(JSON.stringify({ ok: !fail, ...sent, ...(answer && answer.session !== sent.session ? { session: answer.session, herdrSession: sent.session } : {}), reply: answer?.text, ...(fail ? { subtype: "error_api", error: `${fail.error}${fail.status ? ` ${fail.status}` : ""}: ${answer!.text}` } : {}), ms: answer?.ms, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
       process.exit(fail ? 3 : answer && !answer.text ? 1 : 0);
     }
   }
@@ -1740,7 +1740,7 @@ if (cmd === "doctor") {
         out = a.apiError
           ? `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but its turn failed: ${a.text})`
           : a.text || `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
-        session = live.session;
+        session = a.session; // the session that answered, which herdr may not have caught up with
         // one chat, one memory (Nat 2026-12-06): the chat now follows the pane's session, so a later one-time wake
         // (the pane closed) resumes the session that saw these turns, not the chat's older wake session
         if (!flags.stateless) remember(chat, live.session);
