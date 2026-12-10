@@ -1,0 +1,202 @@
+// The talk loop's four CLI fixes, run end to end: the real purrbot against a stand-in for the server.
+// - #85: a folder asked for through a link (macOS /tmp is /private/tmp) finds the pane open in its real path
+// - #84: a pane that closed between the look and the send: talk asks ad hoc and resumes that session, exit 0
+// - #83: an answer that is Claude Code's own error line ("Not logged in · Please run /login") is a failure, exit 3
+// - #86: one oracle listed twice in maw's registry (its org in two cases) is found, not "matches 2 oracles"
+// The stand-in listens on a free loopback port and the child's PURRBOT_URL names it, so a live server is never called.
+// The child's HOME, purrbot folders and PATH are under a temp folder: no transcript, pane, registry or setting of this
+// machine is read or written.
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+const root = join(import.meta.dir, "..");
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "purr-talkloop-")));
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const real = join(tmp, "demo-oracle");
+const link = join(tmp, "link-to-demo");
+mkdirSync(real);
+symlinkSync(real, link);
+const home = join(tmp, "home");
+mkdirSync(home);
+beforeEach(() => rmSync(join(home, ".claude"), { recursive: true, force: true }));
+const session = "80e01ad2-0000-4000-8000-000000000001";
+// Claude Code files a session under its folder's real path, every non-alphanumeric character as "-"
+const transcript = join(home, ".claude", "projects", real.replace(/[^a-zA-Z0-9]/g, "-"), `${session}.jsonl`);
+const pane = (status = "idle") => ({ sessionId: session, pane: "w1:p1", hsession: "talkloop-demo", status, cwd: real, workspace: "demo-oracle" });
+
+type Stand = {
+  panes: () => ReturnType<typeof pane>[];
+  send?: (text: string) => Response;
+  sessions?: { sessionId: string; cwd: string; lastModified: number }[];
+};
+type Run = { code: number; out: string; err: string; seen: string[] };
+
+async function purr(args: string[], s: Stand, path?: string): Promise<Run> {
+  const seen: string[] = [];
+  const server = Bun.serve({
+    hostname: "localhost",
+    port: 0,
+    fetch: async (req) => {
+      const u = new URL(req.url);
+      seen.push(`${req.method} ${u.pathname}${u.search}`);
+      if (u.pathname === "/api/herdr") return Response.json(s.panes());
+      if (u.pathname === "/api/sessions") return Response.json(s.sessions ?? []);
+      if (u.pathname === `/api/sessions/${session}/send`) {
+        const b = (await req.json()) as { text: string };
+        return s.send ? s.send(b.text) : Response.json({ sent: true, to: "herdr w1:p1" });
+      }
+      if (u.pathname === "/api/proof") return Response.json([]);
+      if (u.pathname === "/api/turn") {
+        const b = (await req.json()) as { sessionId?: string };
+        const events = [
+          { type: "init", sessionId: b.sessionId ?? session, model: "test-model", claudeCode: "0.0.0", cwd: real },
+          { type: "delta", text: "kiwi" },
+          { type: "result", subtype: "success", sessionId: b.sessionId ?? session, ms: 5, turns: 1 },
+        ];
+        return new Response(events.map((e) => JSON.stringify(e) + "\n").join(""), { headers: { "content-type": "application/x-ndjson" } });
+      }
+      return Response.json({ error: `the stand-in has no ${req.method} ${u.pathname}` }, { status: 404 });
+    },
+  });
+  const cliConfig = join(home, "cli.json");
+  writeFileSync(cliConfig, JSON.stringify({ talk: {} }));
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    HOME: home,
+    PURRBOT_URL: server.url.origin,
+    PURRBOT_DATA_DIR: join(home, "data"),
+    PURRBOT_HOME: join(home, "purrbot"),
+    PURRBOT_CLI_CONFIG: cliConfig,
+    NO_COLOR: "1",
+    ...(path ? { PATH: path } : {}),
+  };
+  delete env.CLAUDE_CONFIG_DIR;
+  for (const k of Object.keys(env)) if (k.startsWith("HERDR_")) delete env[k]; // the child is no herdr pane of ours
+  const p = Bun.spawn([process.execPath, join(root, "bin", "purrbot.ts"), ...args], { cwd: root, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const kill = setTimeout(() => p.kill(), 40_000);
+  const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  clearTimeout(kill);
+  server.stop(true);
+  return { code, out, err, seen };
+}
+
+test("#85: talk through a link finds the pane open in the folder's real path, with a fresh look at herdr", async () => {
+  const r = await purr(["talk", link, "hi", "--dry", "--json"], { panes: () => [pane()] });
+  expect(r.code, r.err).toBe(0);
+  const o = JSON.parse(r.out);
+  expect(o.mode).toBe("live");
+  expect(o.pane).toBe("w1:p1");
+  expect(o.session).toBe(session);
+  expect(r.err).not.toContain("no agent open");
+  expect(r.seen[0]).toBe("GET /api/herdr?fresh=1"); // the decision is not taken from the server's 3 s cache
+}, 60_000);
+
+test("#85: with no pane, talk through a link resumes the folder's newest session, not a new one", async () => {
+  const r = await purr(["talk", link, "hi", "--dry", "--json"], { panes: () => [], sessions: [{ sessionId: session, cwd: real, lastModified: Date.now() }] });
+  expect(r.code, r.err).toBe(0);
+  const o = JSON.parse(r.out);
+  expect(o.mode).toBe("adhoc");
+  expect(o.how).toBe("resume newest session in folder");
+  expect(o.session).toBe(session);
+}, 60_000);
+
+test("#84: the pane closed before the send: talk says so, asks ad hoc and resumes that session", async () => {
+  const stand = (): Stand => {
+    let closed = false;
+    return {
+      panes: () => (closed ? [] : [pane()]),
+      // the server looks again, fresh, finds no writer, and refuses: nothing was typed anywhere
+      send: () => ((closed = true), Response.json({ error: "not live" }, { status: 409 })),
+      sessions: [{ sessionId: session, cwd: real, lastModified: Date.now() }],
+    };
+  };
+  const r = await purr(["talk", real, "hi", "--json"], stand());
+  expect(r.code, r.err).toBe(0);
+  const o = JSON.parse(r.out);
+  expect(o.mode).toBe("adhoc");
+  expect(o.session).toBe(session);
+  expect(o.how).toBe("resume newest session in folder");
+  expect(o.reply).toBe("kiwi");
+  // the text mode says what happened (notes are not printed with --json)
+  const t = await purr(["talk", real, "hi"], stand());
+  expect(t.code, t.err).toBe(0);
+  expect(t.out).toBe("kiwi");
+  expect(t.err).toContain("w1:p1 closed before the message went in: asking ad hoc instead");
+  expect(t.err).not.toContain("purrbot: not live");
+}, 60_000);
+
+test("#83: an answer that is Claude Code's own error line is a failure: exit 3, stderr, ok false", async () => {
+  const send = (text: string) => {
+    // what the pane's Claude Code writes when it has no login: our message, then its synthetic error line
+    mkdirSync(dirname(transcript), { recursive: true });
+    appendFileSync(transcript, JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n");
+    appendFileSync(
+      transcript,
+      JSON.stringify({ type: "assistant", isApiErrorMessage: true, error: "authentication_failed", message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "Not logged in · Please run /login" }] } }) + "\n",
+    );
+    return Response.json({ sent: true, to: "herdr w1:p1" });
+  };
+  const text = await purr(["talk", real, "hi", "--wait"], { panes: () => [pane()], send });
+  expect(text.code, text.err).toBe(3);
+  expect(text.out).not.toContain("Not logged in"); // the error line is no answer: it goes to stderr
+  expect(text.err).toContain("failed (authentication_failed): Not logged in · Please run /login");
+  expect(text.err).toContain("has no login");
+
+  rmSync(join(home, ".claude"), { recursive: true, force: true });
+  const json = await purr(["talk", real, "hi", "--wait", "--json"], { panes: () => [pane()], send });
+  expect(json.code, json.err).toBe(3);
+  const o = JSON.parse(json.out);
+  expect(o.ok).toBe(false);
+  expect(o.subtype).toBe("error_api");
+  expect(o.error).toBe("authentication_failed: Not logged in · Please run /login");
+}, 60_000);
+
+test("#83: a real answer still exits 0 and prints it", async () => {
+  const send = (text: string) => {
+    mkdirSync(dirname(transcript), { recursive: true });
+    appendFileSync(transcript, JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n");
+    appendFileSync(transcript, JSON.stringify({ type: "assistant", message: { model: "test-model", role: "assistant", content: [{ type: "text", text: "Word: kiwi" }] } }) + "\n");
+    return Response.json({ sent: true, to: "herdr w1:p1" });
+  };
+  const r = await purr(["talk", real, "hi", "--wait"], { panes: () => [pane()], send });
+  expect(r.code, r.err).toBe(0);
+  expect(r.out.trim().split("\n").at(-1)).toBe("Word: kiwi");
+}, 60_000);
+
+test("#86: an oracle listed twice in maw's registry, its org in two cases, is found by name", async () => {
+  // a stand-in maw: purrbot loads the registry reader and resolver next to the maw binary (maw-cli's mod.*.ts), so
+  // these two files are what it runs. The fleet row (capital org, no checkout) comes first, as on the machine it was seen.
+  const bin = join(tmp, "maw-bin");
+  const acme = join(tmp, "acmeproject", "acme-erp-oracle");
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(acme, { recursive: true });
+  writeFileSync(join(bin, "maw"), "#!/bin/sh\nexit 1\n");
+  chmodSync(join(bin, "maw"), 0o755);
+  writeFileSync(
+    join(bin, "mod.readOracleRegistry.ts"),
+    `export function readOracleRegistry() {
+  return [
+    { name: "acme-erp", org: "Acmeproject", repo: "acme-erp-oracle", localPath: "" },
+    { name: "acme-erp", org: "acmeproject", repo: "acme-erp-oracle", localPath: ${JSON.stringify(acme)} },
+  ];
+}
+`,
+  );
+  writeFileSync(
+    join(bin, "mod.resolveOracle.ts"),
+    `export function resolveOracle(all, target) {
+  const hit = all.filter((o) => o.name === target);
+  if (hit.length > 1) return { kind: "ambiguous", candidates: hit };
+  return hit.length ? { kind: "found", oracle: hit[0], how: "name" } : { kind: "none" };
+}
+`,
+  );
+  const r = await purr(["locate", "acme-erp", "--json"], { panes: () => [] }, `${bin}:/usr/bin:/bin`);
+  expect(r.code, r.err).toBe(0);
+  const o = JSON.parse(r.out);
+  expect(o.cwd).toBe(acme);
+  expect(o.oracle.org).toBe("acmeproject");
+  expect(r.err).not.toContain("matches 2 oracles");
+}, 60_000);
