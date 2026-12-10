@@ -154,13 +154,18 @@ export class Purr {
     const raw = body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
     if (body !== undefined) headers["content-type"] = raw ? "application/octet-stream" : "application/json";
     if (this.options.token) headers.authorization = `Bearer ${this.options.token}`;
+    // timeout false: Bun cuts a fetch that gets no data for 360 s by default, and a turn can be quiet longer (a tool
+    // waiting for approval, a long build): the CLI died with "TimeoutError" while the turn ran on (issue #78). Only
+    // this client's own `timeout` ends a call. Other runtimes ignore the key
+    const init: RequestInit & { timeout?: boolean } = {
+      method,
+      headers: Object.keys(headers).length ? headers : undefined,
+      body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body),
+      signal,
+      timeout: false,
+    };
     try {
-      const res = await (this.options.fetch ?? fetch)(this.url + path, {
-        method,
-        headers: Object.keys(headers).length ? headers : undefined,
-        body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body),
-        signal,
-      });
+      const res = await (this.options.fetch ?? fetch)(this.url + path, init);
       return { res, timer, ms };
     } catch (cause) {
       throw this.fail(this.wayError(cause, method, path, "request", o, timer, ms));

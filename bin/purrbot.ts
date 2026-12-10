@@ -913,6 +913,11 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       if (print === "text" && !trace) note(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
     } else if (e.type === "recall") {
       if (print === "text") note(`· remembered ${e.hits.length} notes\n`);
+    } else if (e.type === "approval" && (print === "text" || print === "chat")) {
+      // a tool waits for a person: say so, or the turn looks frozen (issue #78)
+      note(`· waiting for approval (${e.tool ?? "tool"}): Allow or Deny in purrbot, or ask again with --skip\n`);
+    } else if (e.type === "approval_done" && (print === "text" || print === "chat")) {
+      note(`· ${e.allow ? "allowed" : "denied"}\n`);
     } else if (e.type === "delta") {
       streamed += e.text;
       if (print === "text" || print === "chat") process.stdout.write(e.text);

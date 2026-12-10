@@ -116,6 +116,13 @@ describe("calls", () => {
     expect(last()).toMatchObject({ type: "application/octet-stream", body: "hello", path: "/api/upload?name=a.txt&type=text%2Fplain" });
   });
 
+  test("no hidden idle cut: every fetch goes with Bun's 360 s timeout off (issue #78)", async () => {
+    let init: (RequestInit & { timeout?: boolean }) | undefined;
+    const spy = ((u: string, i: RequestInit) => ((init = i), fetch(u, i))) as unknown as typeof fetch;
+    await new Purr({ url, fetch: spy }).info();
+    expect(init?.timeout).toBe(false);
+  });
+
   test("a token goes as Authorization: Bearer, extra headers too", async () => {
     await new Purr({ url, token: "t0k" }).info();
     expect(last().auth).toBe("Bearer t0k");
