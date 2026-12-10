@@ -22,7 +22,7 @@ import { listWithoutProbes } from "./probe-sessions";
 import { fillCwd } from "./session-cwd";
 import { claudeFile, recordSession, subNote, turnHome } from "./session-home";
 import { ghqRepos, warmRepos } from "./repos";
-import { closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
+import { approvalHook, closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { configFile, readConfig, writeConfig } from "./config";
@@ -540,7 +540,7 @@ async function turn(
     q = warmTurn(w, { type: "user", message: { role: "user", content: (attachments.length ? contentFor(prompt, attachments) : prompt) as never }, parent_tool_use_id: null });
   } else
     q = traced("sdk.query()", { resume: body.sessionId ?? null, model: model ?? "(default)", attachments: attachments.length }, () =>
-      query({ prompt: input as never, options: { ...(baseOptions as never as object), abortController: abort, canUseTool: canUse, stderr: onStderr } as never }),
+      query({ prompt: input as never, options: { ...(baseOptions as never as object), abortController: abort, ...approvalHook(permissionMode, canUse), stderr: onStderr } as never }),
     );
 
   let id = body.sessionId ?? null;
