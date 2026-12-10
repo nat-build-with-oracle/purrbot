@@ -836,7 +836,7 @@ async function wakeSession(id: string, o: { hsession?: string; show?: boolean; p
   releaseWarm(id, "woken in herdr");
   try {
     const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-    const cmd = `${paneAuthPrefix(info.cwd)}${CLAUDE ?? "claude"} --resume ${id}${paneModel(info.cwd, id)}${skip}`;
+    const cmd = `${paneAuthPrefix(info.cwd, null, { serverFallback: true })}${CLAUDE ?? "claude"} --resume ${id}${paneModel(info.cwd, id)}${skip}`;
     // its own pane again when herdr restored it after a restart (still in its folder, nothing running in it)
     const own = o.pane && hs === (o.hsession ?? hs) ? herdrPaneIn(hs, o.pane) : null;
     const free = own && own.cwd === info.cwd && !herdrAgents(true).some((a) => a.pane === o.pane && a.hsession === hs) && !herdrWaiting().some((a) => a.pane === o.pane && a.hsession === hs);
@@ -1243,7 +1243,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const hs = b.hsession ?? near?.hsession ?? running[0];
           if (!hs) return json({ error: "no herdr session is running" }, 409);
           const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, info.cwd, `${spaceLabel(info.cwd)} fork`, `${paneAuthPrefix(info.cwd)}${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`);
+          const ran = runInHerdr(hs, info.cwd, `${spaceLabel(info.cwd)} fork`, `${paneAuthPrefix(info.cwd, null, { serverFallback: true })}${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`);
           if (b.show !== false) showInWezterm(hs, ran.workspace);
           dlog("session.fork-herdr", fh[1], { to: r.sessionId, ...ran });
           return json({ sessionId: r.sessionId, ...ran });

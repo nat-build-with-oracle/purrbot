@@ -37,11 +37,12 @@ export function herdrEnv(): Record<string, string> {
   return env;
 }
 
-const STORE = process.env.PASSWORD_STORE_DIR || join(homedir(), ".password-store");
+// read at each call: a test (or a box) that sets PASSWORD_STORE_DIR later still gets its own store
+const store = () => process.env.PASSWORD_STORE_DIR || join(homedir(), ".password-store");
 const NAME = /^[\w.-]{1,64}$/;
 
 export function tokenNames(): string[] {
-  const dir = join(STORE, "claude");
+  const dir = join(store(), "claude");
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => f.endsWith(".gpg"))
@@ -165,6 +166,18 @@ export function authOptions(cwd: string | null) {
   };
 }
 
+// purrbot's own Claude token as an auth choice ("token:<name>"), for a folder that brings no login of its own; undefined
+// when purrbot does not run on a named token from pass (a gateway, a key without a name), or the folder has a login
+function serverToken(cwd: string): Auth | undefined {
+  const name = process.env.CLAUDE_TOKEN_NAME;
+  if (!name || !NAME.test(name) || !process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_BASE_URL) return undefined;
+  // the pane reads claude/token-<name> (paneAuthPrefix's keyGuard): only that entry will do
+  if (!existsSync(join(store(), "claude", `token-${name}.gpg`))) return undefined;
+  const d = direnvFor(cwd);
+  if (["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"].some((k) => typeof d.vars[k] === "string")) return undefined;
+  return `token:${name}`;
+}
+
 // this machine's short name, as shown to people (⌘J headers, the herdr picker, team files). PURRBOT_MACHINE overrides
 // it (a demo instance shows "demo-mac" instead of the real host name).
 export function machineName(): string {
@@ -177,8 +190,13 @@ export function machineName(): string {
 // typed into the pane's scrollback (the same rule as the charter start). "" = the pane's own shell login.
 // memberToken: the token a team charter names for this member (claude_token: t2). The charter starts the code
 // with its token (Nat's design, step 5), so it wins over the folder's choice and the default.
-export function paneAuthPrefix(cwd: string, memberToken?: string | null): string {
-  const auth = (memberToken ? `token:${memberToken}` : undefined) ?? (readPrefs() as { auth?: Record<string, string> }).auth?.[cwd] ?? readConfig().defaultAuth ?? "";
+// serverFallback (a session woken or forked into a pane): with nothing chosen for the folder, no default in Settings and
+// no Claude login in the folder's .envrc, the pane runs on the account purrbot itself runs on, by its token's name. That
+// is the account a headless turn in this folder uses ("server" auth), so the session continues on the same login in a
+// pane as without one. Before, the pane had whatever login the herdr server had, and a herdr session purrbot started
+// has none (ensureHerdrSession strips it): the summoned pane answered "Not logged in · Please run /login" (#83).
+export function paneAuthPrefix(cwd: string, memberToken?: string | null, o: { serverFallback?: boolean } = {}): string {
+  const auth = (memberToken ? `token:${memberToken}` : undefined) ?? (readPrefs() as { auth?: Record<string, string> }).auth?.[cwd] ?? readConfig().defaultAuth ?? (o.serverFallback ? serverToken(cwd) : undefined) ?? "";
   const q = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
   // read the key in the pane's own shell; if pass gives nothing, say so and do not start claude with an empty token
   const keyGuard = (ref: string) => `_PB_KEY="$(pass show ${q(ref)} | head -1)"; [ -n "$_PB_KEY" ] || { echo "purrbot: could not read ${ref.replace(/[^\w/.-]/g, "")} from pass"; false; } && `;
