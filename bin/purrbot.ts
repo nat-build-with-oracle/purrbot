@@ -1273,9 +1273,9 @@ if (cmd === "doctor") {
       if (flags.wait && sent.sent && !flags.dry) {
         note(`· waiting for the answer in ${sent.herdr} ${sent.pane} (up to ${flags.minutes ?? 10} min)\n`);
         answer = await liveAnswer(t.cwd, sent, text.slice(0, 80), (tool) => note(`· ${tool}\n`));
+        const fail = answer.apiError;
         // the pane moved on to another session since herdr looked (a fork, /clear): say which one answered
         if (answer.session !== sent.session) note(`· answered in session ${answer.session} (herdr still names ${sent.session} for ${sent.herdr} ${sent.pane})\n`);
-        const fail = answer.apiError;
         // Claude Code's error line is no answer: stderr and exit 3, as ask does for a turn that gave up (#83)
         if (fail && !asJson) {
           console.error(`purrbot: the turn in ${sent.herdr} ${sent.pane} failed (${fail.error}${fail.status ? ` ${fail.status}` : ""}): ${answer.text}`);
