@@ -65,7 +65,50 @@ writeFileSync(
 );
 Bun.spawnSync(["ln", "-s", join(mawcli, "cli.ts"), join(mawBin, "maw")]);
 
-async function dry(ref: string, cmd: "ask" | "locate" = "ask", withMaw = false, extra: string[] = []): Promise<{ code: number; out: string; err: string }> {
+// a stand-in maw-cli with the oracle-lookup SDK (maw-cli #75): sdk.ts beside cli.ts. Its locate() holds the rules, so
+// purrbot must pass its answer through untouched. With no prefer passed it uses maw's own saved orgs, here "other"; the
+// prefer purrbot passed is echoed in the answer's org so a test can see it. "acme" stays two rows (a case duplicate the
+// real SDK folds) to prove purrbot no longer folds them itself. The mod files sit beside it for the version test.
+function sdkStandIn(version: number): string {
+  const dir = join(tmp, `maw-cli-sdk${version}`);
+  const binDir = join(tmp, `maw-bin-sdk${version}`);
+  mkdirSync(dir);
+  mkdirSync(binDir);
+  writeFileSync(join(dir, "cli.ts"), "#!/usr/bin/env bun\nprocess.exit(9);\n");
+  chmodSync(join(dir, "cli.ts"), 0o755);
+  const rows = [...registry, { name: "acme", org: "Acme", repo: "acme-oracle", localPath: "" }, { name: "acme", org: "acme", repo: "acme-oracle", localPath: people }];
+  writeFileSync(
+    join(dir, "sdk.ts"),
+    `export const SDK_VERSION = ${version};
+const rows = ${JSON.stringify(rows)};
+export function locate(name, opts = {}) {
+  const prefer = opts.prefer ?? ["other"];
+  const w = name.toLowerCase();
+  const tiers = [["name", (x) => x.name === w], ["slug", (x) => (x.org + "/" + x.repo).toLowerCase() === w]];
+  for (const [how, f] of tiers) {
+    const m = rows.filter(f);
+    if (!m.length) continue;
+    if (m.length === 1) return { kind: "found", oracle: m[0], how };
+    for (const want of prefer) {
+      const kept = m.filter((x) => x.org.toLowerCase() === want.toLowerCase());
+      if (kept.length === 1) return { kind: "found", oracle: kept[0], how, org: kept[0].org, passedOver: m.filter((x) => x !== kept[0]) };
+      if (kept.length) return { kind: "ambiguous", candidates: kept, how, org: kept[0].org };
+    }
+    return { kind: "ambiguous", candidates: m, how };
+  }
+  return { kind: "none" };
+}
+`,
+  );
+  writeFileSync(join(dir, "mod.readOracleRegistry.ts"), readFileSync(join(mawcli, "mod.readOracleRegistry.ts")));
+  writeFileSync(join(dir, "mod.resolveOracle.ts"), readFileSync(join(mawcli, "mod.resolveOracle.ts")));
+  Bun.spawnSync(["ln", "-s", join(dir, "cli.ts"), join(binDir, "maw")]);
+  return binDir;
+}
+const sdkBin = sdkStandIn(1);
+const futureSdkBin = sdkStandIn(99);
+
+async function dry(ref: string, cmd: "ask" | "locate" = "ask", withMaw: boolean | string = false, extra: string[] = []): Promise<{ code: number; out: string; err: string }> {
   const server = Bun.serve({
     hostname: "localhost",
     port: 0,
@@ -78,7 +121,7 @@ async function dry(ref: string, cmd: "ask" | "locate" = "ask", withMaw = false, 
   });
   const env: Record<string, string | undefined> = {
     HOME: home,
-    PATH: withMaw ? `${mawBin}:${PATH}` : PATH,
+    PATH: withMaw ? `${typeof withMaw === "string" ? withMaw : mawBin}:${PATH}` : PATH,
     PURRBOT_URL: server.url.origin,
     PURRBOT_DATA_DIR: join(home, "data"),
     PURRBOT_HOME: join(home, "purrbot"),
@@ -181,3 +224,46 @@ test("locate --prefer: the saved org wins a name in several orgs, other orgs are
   expect(bad.code).not.toBe(0);
   expect(bad.err).toContain("--prefer takes GitHub orgs");
 }, 120_000);
+
+// maw-cli #75: the SDK beside cli.ts is used when its SDK_VERSION is one purrbot speaks; its answer is purrbot's answer.
+test("maw-cli's SDK: found, passed over, and ambiguous come from its locate(); cli.json prefer is passed to it", async () => {
+  const cli = join(home, "cli.json");
+  rmSync(cli, { force: true });
+  const name = await dry("people", "locate", sdkBin);
+  expect(name.code, name.err).toBe(0);
+  expect(name.out).toBe(`people\tlaris-co/people-oracle\t${people}\tmaw-cli locate, by name\n`);
+
+  // nothing saved in purrbot: maw's own saved orgs decide (the stand-in's "other")
+  const mawDefault = await dry("pulse", "locate", sdkBin);
+  expect(mawDefault.code, mawDefault.err).toBe(0);
+  expect(mawDefault.out).toContain("maw-cli locate, by name: other first, not laris-co/pulse-oracle");
+
+  // purrbot's saved orgs are passed as locate(name, { prefer })
+  expect((await dry("", "locate", sdkBin, ["--prefer", "laris-co"])).code).toBe(0);
+  const one = await dry("pulse", "locate", sdkBin);
+  expect(one.out).toBe(`pulse\tlaris-co/pulse-oracle\t${people}\tmaw-cli locate, by name: laris-co first, not other/pulse-oracle\n`);
+  expect((await dry("pulse", "ask", sdkBin)).err).toContain(`-> ${people}`);
+  const two = await dry("volt", "locate", sdkBin);
+  expect(two.code).not.toBe(0);
+  expect(two.err).toContain("'volt' matches 2 oracles in laris-co");
+  expect(two.err).not.toContain("Soul-Brews-Studio");
+
+  // purrbot's own copy of the one-row-per-repo rule is not applied on top of the SDK
+  const acme = await dry("acme", "locate", sdkBin);
+  expect(acme.code).not.toBe(0);
+  expect(acme.err).toContain("'acme' matches 2 oracles");
+
+  // the explicit owner check still applies to the SDK's answer
+  const other = await dry("nat-build-with-oracle/people-oracle", "locate", sdkBin);
+  expect(other.code).not.toBe(0);
+  expect(other.err).toContain("is not on this machine (laris-co/people-oracle has that name, another owner)");
+  rmSync(cli, { force: true });
+}, 120_000);
+
+test("an SDK_VERSION purrbot does not speak: the mod files beside it are used, with purrbot's rules", async () => {
+  rmSync(join(home, "cli.json"), { force: true });
+  const amb = await dry("pulse", "locate", futureSdkBin);
+  expect(amb.code).not.toBe(0);
+  expect(amb.err).toContain("'pulse' matches 2 oracles:"); // the stand-in SDK would have picked "other"
+  expect((await dry("people", "locate", futureSdkBin)).out).toContain("maw-cli locate, by name");
+}, 60_000);

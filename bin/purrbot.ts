@@ -284,33 +284,53 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
 
 // maw's registry of oracles. null when maw is missing or the name is unknown; dies on an ambiguous name
 // (maw lists the full names to pick from) or when the oracle has no checkout on this machine.
-// The maw on PATH is maw-cli's Bun CLI (…/maw-cli/src/js/src/cli.ts): its registry reader and resolver are plain modules
-// (node:fs only), so they are loaded here and run in process, the same code `maw locate` runs, with no process per
-// lookup. A maw that is not that (a compiled host, an older maw) is run as `maw locate --json`.
+// The maw on PATH is maw-cli's Bun CLI (…/maw-cli/src/js/src/cli.ts). Beside cli.ts it ships sdk.ts (maw-cli #75): the
+// oracle-lookup SDK `maw locate` itself runs, plain node:fs code loaded here and run in process, with no process per
+// lookup. It holds the rules too (one row per org/repo, preferred orgs), so purrbot and `maw locate` give one answer.
+// A maw-cli from before the SDK: its two mod.*.ts files, with purrbot's copies of those rules on top. A maw that is
+// neither (a compiled host, an older maw) is run as `maw locate --json`.
 type MawOracle = { name: string; org: string; repo: string; localPath: string };
-type MawResolution = { kind: "found"; oracle: MawOracle; how: string } | { kind: "none" } | { kind: "ambiguous"; candidates: MawOracle[] };
-type MawLib = { read: () => MawOracle[]; resolve: (o: MawOracle[], target: string) => MawResolution; dir: string };
+type MawResolution = { kind: "found"; oracle: MawOracle; how: string; org?: string; passedOver?: MawOracle[] } | { kind: "none" } | { kind: "ambiguous"; candidates: MawOracle[]; org?: string };
+type MawLib =
+  | { sdk: true; locate: (name: string, opts?: { prefer?: readonly string[] }) => MawResolution; dir: string }
+  | { sdk: false; read: () => MawOracle[]; resolve: (o: MawOracle[], target: string) => MawResolution; dir: string };
+// the SDK_VERSION this purrbot speaks; a maw-cli whose SDK moved past it is used through its mod files or a spawn
+const MAW_SDK_VERSION = 1;
 let mawLib: MawLib | null | undefined;
 async function loadMawCli(bin = Bun.which("maw")): Promise<MawLib | null> {
   if (mawLib !== undefined) return mawLib;
   mawLib = null;
   if (!bin) return null;
+  let dir: string;
   try {
-    const dir = dirname(realpathSync(bin));
+    dir = dirname(realpathSync(bin));
+  } catch {
+    return null;
+  }
+  try {
+    const sdk = join(dir, "sdk.ts");
+    if (existsSync(sdk)) {
+      const m = await import(sdk);
+      if (m.SDK_VERSION === MAW_SDK_VERSION && typeof m.locate === "function") return (mawLib = { sdk: true, locate: m.locate, dir });
+    }
+  } catch {
+    /* a broken sdk.ts: try the mod files */
+  }
+  try {
     const reg = join(dir, "mod.readOracleRegistry.ts");
     const res = join(dir, "mod.resolveOracle.ts");
     if (!existsSync(reg) || !existsSync(res)) return null;
     const [a, b] = await Promise.all([import(reg), import(res)]);
-    if (typeof a.readOracleRegistry === "function" && typeof b.resolveOracle === "function") mawLib = { read: a.readOracleRegistry, resolve: b.resolveOracle, dir };
+    if (typeof a.readOracleRegistry === "function" && typeof b.resolveOracle === "function") mawLib = { sdk: false, read: a.readOracleRegistry, resolve: b.resolveOracle, dir };
   } catch {
     mawLib = null;
   }
   return mawLib;
 }
-// one oracle listed twice because its org was written in two cases: the disk scan finds the clone under one ("acmeproject"),
-// and `maw bud` wrote the fleet file with the org as typed ("Acmeproject", with no checkout of its own). GitHub and the
-// Mac's disk ignore case, so both rows are one repo; keep the one with a checkout. Every name lookup of that oracle died
-// as "matches 2 oracles" (#86; maw-core-plugin keys its registry by the exact case).
+// (maw-cli before its SDK only; the SDK does this itself.) One oracle listed twice because its org was written in two
+// cases: the disk scan finds the clone under one ("acmeproject"), and `maw bud` wrote the fleet file with the org as typed
+// ("Acmeproject", with no checkout of its own). GitHub and the Mac's disk ignore case, so both rows are one repo; keep the
+// one with a checkout. Every name lookup of that oracle died as "matches 2 oracles" (#86).
 function oneRowPerRepo(all: MawOracle[]): MawOracle[] {
   const keep = new Map<string, number>();
   const out: MawOracle[] = [];
@@ -322,31 +342,40 @@ function oneRowPerRepo(all: MawOracle[]): MawOracle[] {
   }
   return out;
 }
+// The name through maw-cli in process: the SDK's answer, or (before the SDK) its resolver plus purrbot's rules.
+// The orgs saved with `purrbot locate --prefer` (cli.json) are passed to the SDK; none saved there: maw's own
+// (`maw locate --prefer`, maw.config.json locatePrefer) apply.
+function mawResolve(lib: MawLib, ref: string): MawResolution {
+  const prefer = cfg().prefer;
+  if (lib.sdk) return lib.locate(ref, prefer ? { prefer } : {});
+  const r = lib.resolve(oneRowPerRepo(lib.read()), ref);
+  if (r.kind !== "ambiguous") return r;
+  // the orgs saved with `locate --prefer` win; only the first of them that has a match is offered (bin/cli/prefer-org.ts)
+  const { kept, org, dropped } = preferOrgs(r.candidates, prefer ?? []);
+  if (kept.length > 1) return { kind: "ambiguous", candidates: kept, org };
+  const k = kept[0];
+  const how = k.name.toLowerCase() === ref.toLowerCase() ? "name" : k.name.toLowerCase().startsWith(ref.toLowerCase()) ? "prefix" : "substring";
+  return { kind: "found", oracle: k, how, org, passedOver: dropped };
+}
 async function mawLocate(ref: string): Promise<Oracle | null> {
   if (!Bun.which("maw") || /^[.~\/]/.test(ref)) return null;
   let o: Oracle;
   const lib = await loadMawCli();
   if (lib) {
-    let all: MawOracle[];
+    let r: MawResolution;
     try {
-      all = oneRowPerRepo(lib.read());
+      r = mawResolve(lib, ref);
     } catch {
       return null;
     }
-    const r = lib.resolve(all, ref);
     if (r.kind === "none") return null;
     if (r.kind === "ambiguous") {
-      // the orgs saved with `locate --prefer` win; only the first of them that has a match is offered (bin/cli/prefer-org.ts)
-      const { kept, org, dropped } = preferOrgs(r.candidates, cfg().prefer ?? []);
-      if (kept.length > 1) {
-        const shown = kept.slice(0, 10);
-        const w = Math.max(...shown.map((c) => c.name.length));
-        die(`'${ref}' matches ${kept.length} oracles${org ? ` in ${org}` : ""}:\n${shown.map((c) => `    ${c.name.padEnd(w)}  purrbot locate ${c.org}/${c.repo}`).join("\n")}${kept.length > 10 ? `\n    … ${kept.length - 10} more` : ""}`);
-      }
-      const k = kept[0];
-      const how = k.name.toLowerCase() === ref.toLowerCase() ? "name" : k.name.toLowerCase().startsWith(ref.toLowerCase()) ? "prefix" : "substring";
-      o = { name: k.name, org: k.org, repo: k.repo, local_path: k.localPath, via: `maw-cli locate, by ${how}: ${org} first, not ${dropped.map((d) => `${d.org}/${d.repo}`).join(", ")}` };
-    } else o = { name: r.oracle.name, org: r.oracle.org, repo: r.oracle.repo, local_path: r.oracle.localPath, via: `maw-cli locate, by ${r.how}` };
+      const shown = r.candidates.slice(0, 10);
+      const w = Math.max(...shown.map((c) => c.name.length));
+      die(`'${ref}' matches ${r.candidates.length} oracles${r.org ? ` in ${r.org}` : ""}:\n${shown.map((c) => `    ${c.name.padEnd(w)}  purrbot locate ${c.org}/${c.repo}`).join("\n")}${r.candidates.length > 10 ? `\n    … ${r.candidates.length - 10} more` : ""}`);
+    }
+    const passed = r.passedOver?.length ? `: ${r.org} first, not ${r.passedOver.map((d) => `${d.org}/${d.repo}`).join(", ")}` : "";
+    o = { name: r.oracle.name, org: r.oracle.org, repo: r.oracle.repo, local_path: r.oracle.localPath, via: `maw-cli locate, by ${r.how}${passed}` };
   } else {
     const r = Bun.spawnSync(["maw", "locate", ref, "--json", "--no-remote"], { stdout: "pipe", stderr: "pipe", timeout: 8000 });
     const err = (r.stderr.toString() + r.stdout.toString()).trim();
