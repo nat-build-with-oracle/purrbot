@@ -123,12 +123,13 @@ export const COMMANDS: Command[] = [
     name: "locate",
     group: "Chat & sessions",
     summary: "where ask would go for a name: folder, oracle, how it was found (nothing is sent)",
-    usage: ["locate <bot|folder|oracle>"],
-    flags: {},
+    usage: ["locate <bot|folder|oracle>", "locate --prefer <org,...|none> [<name>]"],
+    flags: { prefer: f("value", "save the orgs that win when a name matches oracles in several orgs, in order (none clears)", "<org,...>") },
     notes: [
       "Found the way ask finds it: a workspace bot, a folder, maw-cli's oracle registry (loaded in process), a herdr pane, then the ghq tree. owner/repo must match the folder's git remote and its ghq path, or it is not found. Output: name, owner/repo, folder, how; --json for scripts.",
+      "A name that matches oracles in several orgs is listed to pick from, unless orgs were saved with --prefer (in cli.json): then the first of them that has a match is the only org used, and the other orgs' matches are not offered. One match left is the answer; several are listed. maw-cli's own locate does not know the list.",
     ],
-    examples: ["purrbot locate people", "purrbot locate laris-co/people-oracle --json"],
+    examples: ["purrbot locate people", "purrbot locate laris-co/people-oracle --json", "purrbot locate --prefer laris-co odin"],
   },
   {
     name: "peek",

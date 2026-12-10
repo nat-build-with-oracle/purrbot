@@ -3,7 +3,7 @@
 // real CLI with --dry (nothing is sent) against a stand-in server, with a PATH that has a fake `ghq` listing repos made
 // here and no `maw`, so neither this machine's ghq tree nor its maw registry is read. HOME is a temp folder.
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -28,6 +28,7 @@ function repo(path: string, remote?: string | null) {
 const people = repo("laris-co/people-oracle");
 const moved = repo("old-org/moved-oracle", "new-org/moved-oracle"); // path says old-org, remote says new-org
 const local = repo("solo/local-oracle", null); // no remote: judged by its path
+const sbsVolt = repo("Soul-Brews-Studio/volt-oracle"); // the --prefer tests: the one "volt" outside laris-co
 
 // PATH: a fake ghq, plus git and bun; no maw (a second PATH adds a fake maw-cli, below)
 const bin = join(tmp, "bin");
@@ -48,6 +49,10 @@ const registry = [
   { name: "people", org: "laris-co", repo: "people-oracle", localPath: people },
   { name: "pulse", org: "laris-co", repo: "pulse-oracle", localPath: people },
   { name: "pulse", org: "other", repo: "pulse-oracle", localPath: people },
+  // three "volt": two in laris-co, one elsewhere (the --prefer tests)
+  { name: "volt", org: "laris-co", repo: "volt-oracle", localPath: people },
+  { name: "volt", org: "laris-co", repo: "volt", localPath: people },
+  { name: "volt", org: "Soul-Brews-Studio", repo: "volt-oracle", localPath: sbsVolt },
 ];
 writeFileSync(join(mawcli, "mod.readOracleRegistry.ts"), `export function readOracleRegistry() { return ${JSON.stringify(registry)}; }\n`);
 writeFileSync(
@@ -60,7 +65,7 @@ writeFileSync(
 );
 Bun.spawnSync(["ln", "-s", join(mawcli, "cli.ts"), join(mawBin, "maw")]);
 
-async function dry(ref: string, cmd: "ask" | "locate" = "ask", withMaw = false): Promise<{ code: number; out: string; err: string }> {
+async function dry(ref: string, cmd: "ask" | "locate" = "ask", withMaw = false, extra: string[] = []): Promise<{ code: number; out: string; err: string }> {
   const server = Bun.serve({
     hostname: "localhost",
     port: 0,
@@ -80,7 +85,7 @@ async function dry(ref: string, cmd: "ask" | "locate" = "ask", withMaw = false):
     PURRBOT_CLI_CONFIG: join(home, "cli.json"),
     NO_COLOR: "1",
   };
-  const p = Bun.spawn([process.execPath, join(root, "bin", "purrbot.ts"), ...(cmd === "ask" ? ["ask", ref, "hi", "--dry"] : ["locate", ref])], { cwd: tmp, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([process.execPath, join(root, "bin", "purrbot.ts"), ...(cmd === "ask" ? ["ask", ref, "hi", "--dry"] : ["locate", ref].filter(Boolean)), ...extra], { cwd: tmp, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const kill = setTimeout(() => p.kill(), 30_000);
   const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
   clearTimeout(kill);
@@ -139,3 +144,40 @@ test("ask and locate agree on where a name goes", async () => {
   expect(a.err).toContain(`-> ${people}`);
   expect((await dry("people", "locate", true)).out).toContain(`\t${people}\t`);
 }, 60_000);
+
+// Nat 2026-12-10: "eliminate ... Soul-Brews-Studio/odin-oracle ... use only from laris-co". The orgs saved with
+// `locate --prefer` win when a name is in several orgs; the other orgs' matches are not offered.
+test("locate --prefer: the saved org wins a name in several orgs, other orgs are not offered, none clears it", async () => {
+  const cli = join(home, "cli.json");
+  rmSync(cli, { force: true });
+  const set = await dry("", "locate", true, ["--prefer", "laris-co"]);
+  expect(set.code, set.err).toBe(0);
+  expect(JSON.parse(readFileSync(cli, "utf8")).prefer).toEqual(["laris-co"]);
+  expect(set.err).toContain("prefer: laris-co first");
+
+  const one = await dry("pulse", "locate", true); // laris-co has one pulse: the answer, and what was passed over
+  expect(one.code, one.err).toBe(0);
+  expect(one.out).toBe(`pulse\tlaris-co/pulse-oracle\t${people}\tmaw-cli locate, by name: laris-co first, not other/pulse-oracle\n`);
+  expect((await dry("pulse", "ask", true)).err).toContain(`-> ${people}`); // ask goes the same way
+
+  const two = await dry("volt", "locate", true); // laris-co has two: listed, and only those two
+  expect(two.code).not.toBe(0);
+  expect(two.err).toContain("'volt' matches 2 oracles in laris-co");
+  expect(two.err).toContain("purrbot locate laris-co/volt-oracle");
+  expect(two.err).toContain("purrbot locate laris-co/volt\n");
+  expect(two.err).not.toContain("Soul-Brews-Studio");
+  expect((await dry("Soul-Brews-Studio/volt-oracle", "locate", true)).out).toContain("maw-cli locate, by slug"); // still reachable by its full name
+
+  const order = await dry("pulse", "locate", true, ["--prefer", "nobody,other"]); // in order: the first org that has a match
+  expect(order.out).toContain("other/pulse-oracle");
+  expect(order.out).toContain("other first, not laris-co/pulse-oracle");
+
+  const off = await dry("", "locate", true, ["--prefer", "none"]);
+  expect(off.code, off.err).toBe(0);
+  expect(JSON.parse(readFileSync(cli, "utf8")).prefer).toBeUndefined();
+  expect((await dry("pulse", "locate", true)).err).toContain("'pulse' matches 2 oracles:");
+
+  const bad = await dry("", "locate", true, ["--prefer", "laris co"]);
+  expect(bad.code).not.toBe(0);
+  expect(bad.err).toContain("--prefer takes GitHub orgs");
+}, 120_000);
