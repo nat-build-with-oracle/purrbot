@@ -36,6 +36,13 @@ class MsgQueue implements AsyncIterable<SDKUserMessage> {
 }
 
 type CanUse = NonNullable<Options["canUseTool"]>;
+
+/**
+ * canUseTool only where it can be called. In bypassPermissions every tool call passes before the callback is consulted,
+ * and the SDK says so on every query it starts with one (CLAUDE_SDK_CAN_USE_TOOL_SHADOWED): a warning line per turn
+ * in the server's pane (m5, 2026-12-10). Nothing changes for the turn: the callback was never called there.
+ */
+export const approvalHook = <T>(permissionMode: unknown, canUseTool: T): { canUseTool?: T } => (permissionMode === "bypassPermissions" ? {} : { canUseTool });
 export type Warm = {
   key: string; // what the process was started with (folder, model, permission, auth, prompt append...)
   session: string | null; // known after the first init
@@ -79,7 +86,7 @@ export function openWarm(key: string, options: Options): Warm {
     options: {
       ...options,
       abortController: abort,
-      canUseTool: (name, inp, opts) => (w.hooks.canUseTool ? w.hooks.canUseTool(name, inp, opts) : Promise.resolve({ behavior: "allow" as const, updatedInput: inp })),
+      ...approvalHook<CanUse>(options.permissionMode, (name, inp, opts) => (w.hooks.canUseTool ? w.hooks.canUseTool(name, inp, opts) : Promise.resolve({ behavior: "allow" as const, updatedInput: inp }))),
       stderr: (s) => w.hooks.stderr?.(s),
     },
   });
