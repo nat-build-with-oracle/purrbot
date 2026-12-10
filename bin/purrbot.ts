@@ -923,7 +923,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       if (print === "text" || print === "chat") process.stdout.write(e.text);
     } else if (e.type === "assistant") {
       for (const b of e.blocks) {
-        if (b.type === "tool_use" && print === "text" && !trace) note(`\n${toolLine(b.name, b.input)}\n`);
+        if (b.type === "tool_use" && print === "text" && !trace && flags.tools) note(`\n${toolLine(b.name, b.input)}\n`);
         if (b.type === "tool_use" && print === "chat" && !trace) process.stdout.write(`${streamed && !streamed.endsWith("\n") ? "\n" : ""}${P.dim(toolLine(b.name, b.input))}\n`), (streamed += "\n");
         // a message that never streamed (an API error such as a usage limit arrives whole): keep and print it
         if (b.type === "text" && b.text) {
@@ -1274,7 +1274,7 @@ if (cmd === "doctor") {
       let answer: Awaited<ReturnType<typeof liveAnswer>> | undefined;
       if (flags.wait && sent.sent && !flags.dry) {
         note(`· waiting for the answer in ${sent.herdr} ${sent.pane} (up to ${flags.minutes ?? 10} min)\n`);
-        answer = await liveAnswer(t.cwd, sent, text.slice(0, 80), (tool) => note(`· ${tool}\n`));
+        answer = await liveAnswer(t.cwd, sent, text.slice(0, 80), (tool) => flags.tools && note(`· ${tool}\n`));
         const fail = answer.apiError;
         // Claude Code's error line is no answer: stderr and exit 3, as ask does for a turn that gave up (#83)
         if (fail && !asJson) {
