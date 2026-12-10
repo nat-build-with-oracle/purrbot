@@ -37,11 +37,12 @@ export function herdrEnv(): Record<string, string> {
   return env;
 }
 
-const STORE = process.env.PASSWORD_STORE_DIR || join(homedir(), ".password-store");
+// read at each call: a test (or a box) that sets PASSWORD_STORE_DIR later still gets its own store
+const store = () => process.env.PASSWORD_STORE_DIR || join(homedir(), ".password-store");
 const NAME = /^[\w.-]{1,64}$/;
 
 export function tokenNames(): string[] {
-  const dir = join(STORE, "claude");
+  const dir = join(store(), "claude");
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => f.endsWith(".gpg"))
@@ -165,6 +166,24 @@ export function authOptions(cwd: string | null) {
   };
 }
 
+// purrbot's own Claude token as an auth choice ("token:<name>"), for a folder that brings no login of its own. undefined
+// unless a headless "server" turn really runs on that token: no gateway, API key or bearer token in purrbot's env (each
+// would be used instead of it), and claude/token-<name> in pass holds that very token (the env may have it from
+// elsewhere). Also undefined when the folder's .envrc has a login, a gateway or a token name of its own: its choice stays.
+function serverToken(cwd: string): Auth | undefined {
+  const name = process.env.CLAUDE_TOKEN_NAME;
+  const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  if (!name || !NAME.test(name) || !token || ["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].some((k) => process.env[k])) return undefined;
+  // the pane reads claude/token-<name> (keyGuard): only that entry will do
+  if (!existsSync(join(store(), "claude", `token-${name}.gpg`))) return undefined;
+  const d = direnvFor(cwd);
+  if (["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_TOKEN_NAME", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"].some((k) => typeof d.vars[k] === "string")) return undefined;
+  // the same entry the pane will read, compared here and never printed; a pass that cannot answer in 10 s means no
+  const r = Bun.spawnSync(["pass", "show", `claude/token-${name}`], { env: { ...process.env }, stdout: "pipe", stderr: "pipe", timeout: 10_000 });
+  if (r.exitCode !== 0 || r.stdout.toString().split("\n")[0].trim() !== token) return undefined;
+  return `token:${name}`;
+}
+
 // this machine's short name, as shown to people (⌘J headers, the herdr picker, team files). PURRBOT_MACHINE overrides
 // it (a demo instance shows "demo-mac" instead of the real host name).
 export function machineName(): string {
@@ -178,7 +197,30 @@ export function machineName(): string {
 // memberToken: the token a team charter names for this member (claude_token: t2). The charter starts the code
 // with its token (Nat's design, step 5), so it wins over the folder's choice and the default.
 export function paneAuthPrefix(cwd: string, memberToken?: string | null): string {
-  const auth = (memberToken ? `token:${memberToken}` : undefined) ?? (readPrefs() as { auth?: Record<string, string> }).auth?.[cwd] ?? readConfig().defaultAuth ?? "";
+  return authPrefix((memberToken ? `token:${memberToken}` : undefined) ?? chosenAuth(cwd) ?? "");
+}
+
+// the folder's own choice (prefs.auth), else Settings' default; undefined when neither names one
+function chosenAuth(cwd: string): string | undefined {
+  return (readPrefs() as { auth?: Record<string, string> }).auth?.[cwd] ?? readConfig().defaultAuth ?? undefined;
+}
+
+// A session woken or forked into a pane (#83): the command that resumes it, with its login. The folder's choice, or
+// Settings' default, as any pane of the folder gets it. With none (or "server"), and no login in the folder's .envrc,
+// the pane runs on the token purrbot itself runs on, by name: the account a headless turn in this folder uses, so the
+// session continues on the same login. Only where purrbot took the login away: ensureHerdrSession strips it from every
+// herdr server it starts and marks the server with PURRBOT_HERDR, which its panes inherit. The pane decides, in its own
+// shell: a herdr session someone else started, or a pane that has a login in its env, runs the command unchanged.
+// Before, a summoned pane in purrbot's herdr session answered "Not logged in · Please run /login".
+export function paneResume(cwd: string, cmd: string): string {
+  const chosen = chosenAuth(cwd);
+  if (chosen !== undefined && chosen !== "server") return `${authPrefix(chosen)}${cmd}`;
+  const fb = serverToken(cwd);
+  if (!fb) return cmd;
+  return `if [ -n "\${PURRBOT_HERDR:-}" ] && [ -z "\${CLAUDE_CODE_OAUTH_TOKEN:-}\${ANTHROPIC_API_KEY:-}\${ANTHROPIC_AUTH_TOKEN:-}" ]; then ${authPrefix(fb)}${cmd}; else ${cmd}; fi`;
+}
+
+function authPrefix(auth: string): string {
   const q = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
   // read the key in the pane's own shell; if pass gives nothing, say so and do not start claude with an empty token
   const keyGuard = (ref: string) => `_PB_KEY="$(pass show ${q(ref)} | head -1)"; [ -n "$_PB_KEY" ] || { echo "purrbot: could not read ${ref.replace(/[^\w/.-]/g, "")} from pass"; false; } && `;

@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dataDir } from "../datadir";
 import { pairQrText, servedBase } from "../pair";
-import { claudeDir, claudeFile, turnFile } from "../session-home";
+import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../session-home";
 import { parseArgs } from "./cli/args";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
@@ -273,7 +273,7 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   if (oracle) {
     // maw's checkout has nothing open, but a herdr workspace with that name runs the oracle in another folder: use it
     const all = await api<LiveAgent[]>("/api/herdr").catch(() => [] as LiveAgent[]);
-    if (!all.some((a) => a.cwd === oracle.local_path)) {
+    if (!all.some((a) => inFolder(oracle.local_path)(a.cwd))) {
       const byLabel = await liveByLabel(ref);
       const dirs = [...new Set(byLabel.map((a) => a.cwd!))].filter((d) => !slug || isSlug(d, slug));
       const a = byLabel.find((x) => x.cwd === dirs[0]);
@@ -315,6 +315,21 @@ async function loadMawCli(bin = Bun.which("maw")): Promise<MawLib | null> {
   }
   return mawLib;
 }
+// one oracle listed twice because its org was written in two cases: the disk scan finds the clone under one ("acmeproject"),
+// and `maw bud` wrote the fleet file with the org as typed ("Acmeproject", with no checkout of its own). GitHub and the
+// Mac's disk ignore case, so both rows are one repo; keep the one with a checkout. Every name lookup of that oracle died
+// as "matches 2 oracles" (#86; maw-core-plugin keys its registry by the exact case).
+function oneRowPerRepo(all: MawOracle[]): MawOracle[] {
+  const keep = new Map<string, number>();
+  const out: MawOracle[] = [];
+  for (const o of all) {
+    const k = `${o.org}/${o.repo}`.toLowerCase();
+    const at = keep.get(k);
+    if (at === undefined) keep.set(k, out.push(o) - 1);
+    else if (!out[at].localPath && o.localPath) out[at] = o;
+  }
+  return out;
+}
 async function mawLocate(ref: string): Promise<Oracle | null> {
   if (!Bun.which("maw") || /^[.~\/]/.test(ref)) return null;
   let o: Oracle;
@@ -322,7 +337,7 @@ async function mawLocate(ref: string): Promise<Oracle | null> {
   if (lib) {
     let all: MawOracle[];
     try {
-      all = lib.read();
+      all = oneRowPerRepo(lib.read());
     } catch {
       return null;
     }
@@ -404,11 +419,32 @@ const base0 = (bot?: { machine?: string }) => bot?.machine ?? "local";
 
 type LiveAgent = { sessionId: string; pane: string; hsession: string; status: string; cwd?: string; title?: string; name?: string; workspace?: string };
 const IDLE = new Set(["idle", "done"]);
+// the agents open in herdr. fresh: past the server's 3 s cache, for a decision: a pane closed a moment ago is still in the
+// cache, and talk planned "open + idle", typed into the closed pane and died on "not live" (#84). An older server
+// ignores ?fresh=1 and answers from its cache, as before.
+const liveAgents = (fresh = false) => api<LiveAgent[]>(fresh ? "/api/herdr?fresh=1" : "/api/herdr");
+// a folder as asked, or its real path: herdr and Claude Code report the real one (on macOS /tmp is /private/tmp), so
+// talk asked through the link never matched its open pane or its sessions (#85). The target stays the folder as asked
+// (#51). A folder on another machine is not resolved here.
+// the repo root a subfolder's sessions start at (session-home.ts turnHome), or null: not in git, or the root itself
+function subRoot(cwd: string): string | null {
+  const root = gitRoot(cwd);
+  return root && root !== cwd && root !== realCwd(cwd) ? root : null;
+}
+function inFolder(cwd: string, remote = false): (p?: string) => boolean {
+  let real = cwd;
+  if (!remote)
+    try {
+      real = realpathSync(cwd);
+    } catch {}
+  return (p?: string) => p === cwd || p === real;
+}
 // talk: find the agent open in herdr in this folder; idle -> type the message into its pane and say where it went.
 // none open, or busy without --wait -> null, and the caller asks ad hoc.
 type LiveSent = { mode: "live"; sent: boolean; herdr: string; pane: string; session: string; status: string; replyTo: string | null; where: Where };
 async function talkLive(cwd: string, text: string, askWhere: boolean, name: string): Promise<LiveSent | null> {
-  const here = (await api<LiveAgent[]>("/api/herdr")).filter((a) => a.cwd === cwd);
+  const ours = inFolder(cwd);
+  const here = (await liveAgents(true)).filter((a) => ours(a.cwd));
   if (!here.length) {
     note(`· no agent open in herdr in ${cwd}: asking ad hoc\n`);
     return null;
@@ -419,7 +455,7 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
     note(`· ${here.map((x) => `${x.hsession} ${x.pane}`).join(", ")} busy: waiting until idle (up to ${flags.minutes ?? 10} min)\n`);
     while (!a && Date.now() < until) {
       await Bun.sleep(5000);
-      a = (await api<LiveAgent[]>("/api/herdr")).filter((x) => x.cwd === cwd).find((x) => IDLE.has(x.status));
+      a = (await liveAgents()).filter((x) => ours(x.cwd)).find((x) => IDLE.has(x.status));
     }
   }
   if (!a) {
@@ -442,7 +478,14 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
     note(`· plan: open + ${a.status} in herdr ${a.hsession} ${a.pane} (session ${a.sessionId}) -> would type into that pane; reply address ${me ?? "none"}\n· dry run: nothing sent\n`);
     return res;
   }
-  const r = await api<{ sent?: boolean; to?: string }>(`/api/sessions/${a.sessionId}/send`, { text: `[from ${from}] ${text}${back}${where}` });
+  const r = await soft<{ sent?: boolean; to?: string; error?: string }>(`/api/sessions/${a.sessionId}/send`, { text: `[from ${from}] ${text}${back}${where}` });
+  // the pane closed between the look and the send (the server looks again, fresh, and finds no writer): nothing was
+  // typed anywhere, so the turn goes ad hoc and resumes that session, like a talk to a closed pane (#84)
+  if (r.error === "not live") {
+    note(`· ${a.hsession} ${a.pane} closed before the message went in: asking ad hoc instead\n`);
+    return null;
+  }
+  if (r.error) die(r.error);
   res.sent = r.sent !== false;
   if (!asJson) console.log(`sent into ${a.hsession} ${a.pane} (${r.to ?? "herdr"}) · ${me ? `the answer comes back into pane ${me}` : "no reply address: read it with herdr pane read " + a.pane}`);
   note(`· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} herdr=${a.hsession} pane=${a.pane} session=${a.sessionId}\n`);
@@ -452,7 +495,10 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
 // the answer of a live herdr session to what talkLive just typed in: read from its transcript (the jsonl grows as it
 // works), done when the pane is idle again and the last thing written is assistant text. Tool calls are reported on
 // the way. Up to --minutes (default 10).
-async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (name: string) => void): Promise<{ text: string; ms: number }> {
+// apiError: the last thing written is Claude Code's own error line (isApiErrorMessage: "Not logged in · Please run /login",
+// a rate limit it gave up on), not an answer (#83)
+type LiveApiError = { error: string; status?: number };
+async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (name: string) => void): Promise<{ text: string; ms: number; apiError: LiveApiError | null }> {
   const file = claudeFile(cwd, live.session);
   const { statSync, openSync, readSync, closeSync } = await import("node:fs");
   const size = () => (existsSync(file) ? statSync(file).size : 0);
@@ -461,6 +507,7 @@ async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (
   const t0 = Date.now();
   const until = t0 + Number(flags.minutes ?? 10) * 60_000;
   let text = "";
+  let apiError: LiveApiError | null = null;
   let started = false;
   let locked = false; // the answer is final: what came after it belongs to another turn
   let quiet = 0;
@@ -489,7 +536,7 @@ async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (
       // our own message (it carries the Discord message id): from here on, what the agent writes is the answer
       const has = (x: unknown) => String(x ?? "").includes(marker);
       if (e.type === "user" && (typeof content === "string" ? has(content) : Array.isArray(content) && content.some((b: any) => b.type === "text" && has(b.text)))) {
-        (started = true), (text = ""), (locked = false);
+        (started = true), (text = ""), (apiError = null), (locked = false);
         continue;
       }
       if (!started) continue;
@@ -509,7 +556,7 @@ async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (
       if (locked || e.type !== "assistant" || !Array.isArray(content)) continue;
       for (const b of content) {
         if (b.type === "tool_use" && !seenTools.has(b.id)) seenTools.add(b.id), onTool(b.name);
-        if (b.type === "text" && b.text?.trim()) text = b.text.trim();
+        if (b.type === "text" && b.text?.trim()) (text = b.text.trim()), (apiError = e.isApiErrorMessage === true ? { error: String(e.error ?? "api_error"), status: typeof e.apiErrorStatus === "number" ? e.apiErrorStatus : undefined } : null);
       }
     }
     if (locked) break; // answered; the agent went on into another turn (a hook), no need to wait for it
@@ -520,7 +567,7 @@ async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (
       if (++quiet >= 2) break;
     } else quiet = 0;
   }
-  return { text, ms: Date.now() - t0 };
+  return { text, ms: Date.now() - t0, apiError };
 }
 
 // the channel spool shared with the laris discord plugin's relay mode (mcp/channel.ts reads it): one JSON file per
@@ -582,27 +629,45 @@ async function target(ref: string): Promise<Target> {
 type Pick = { sessionId?: string; how: string };
 async function pickSession(t: Target): Promise<Pick> {
   const { cwd, bot } = t;
+  const ours = inFolder(cwd, Boolean(bot?.machine));
+  // one fresh look at herdr for every decision here: a pane closed a moment ago must not refuse its own session or start
+  // a new one beside it (#84)
+  let panes: LiveAgent[] | undefined;
+  const open = async () => (panes ??= await liveAgents(true));
+  // a subfolder of a repo: since #53 its new sessions start at the repo's root (session-home.ts), so they are filed and
+  // listed under the root. This folder's own are the root's sessions whose turns were asked for it: the server's proof
+  // rows name the asked folder (#68). A sibling subfolder's sessions, and the root's own, are not taken.
+  const root = bot?.machine ? null : subRoot(cwd);
+  const mine = async <T extends { sessionId: string; cwd?: string }>(all: T[]): Promise<T[]> => {
+    if (!root) return all.filter((x) => ours(x.cwd));
+    const atRoot = inFolder(root);
+    // a server from before #68 answers 404 here, and it never wrote the asked folder down either: then there are none
+    const r = await soft<{ sessions?: string[]; error?: string }>(`/api/proof/started?dir=${encodeURIComponent(realCwd(cwd))}`);
+    const started = new Set(r.sessions ?? []);
+    return all.filter((x) => ours(x.cwd) || (atRoot(x.cwd) && started.has(x.sessionId)));
+  };
   // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
   let sessionId = typeof flags.session === "string" ? flags.session : undefined;
   let how = sessionId ? "resume (--session)" : "new session";
   if (flags.resume && !sessionId) {
     const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
-    sessionId = all.filter((x) => x.cwd === cwd).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
+    sessionId = (await mine(all)).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
     if (!sessionId) die(`no session yet in ${cwd}: drop --resume to start one`);
     how = "resume newest (--resume)";
   }
   // talk/chat continue the session used last time in this folder (one conversation, warm in the pool), unless --new
   if (flags.live && !sessionId && !flags.new && !flags.fresh) {
     const last = cfg().talk?.[`${base0(bot)}|${cwd}`];
-    const file = last && claudeFile(cwd, last);
-    const open = last ? (await api<LiveAgent[]>("/api/herdr")).find((a) => a.sessionId === last) : undefined;
-    if (last && open) note(`· last talk session ${last.slice(0, 8)} is open in herdr ${open.hsession ?? "default"} ${open.pane} now: starting a new one\n`);
-    else if (last && (bot?.machine || (file && existsSync(file)))) (sessionId = last), (how = "continue talk session"), note(`· continuing session ${last} (--new for a fresh one)\n`);
+    // its transcript: under this folder, or under the repo's root where a subfolder's session runs (#68)
+    const file = last && [claudeFile(cwd, last), ...(root ? [claudeFile(root, last)] : [])].find((f) => existsSync(f));
+    const inPane = last ? (await open()).find((a) => a.sessionId === last) : undefined;
+    if (last && inPane) note(`· last talk session ${last.slice(0, 8)} is open in herdr ${inPane.hsession ?? "default"} ${inPane.pane} now: starting a new one\n`);
+    else if (last && (bot?.machine || file)) (sessionId = last), (how = "continue talk session"), note(`· continuing session ${last} (--new for a fresh one)\n`);
     // nothing remembered: resolve the folder's newest session and resume it (not one a herdr pane is writing)
     if (!sessionId && !bot?.machine) {
-      const live = new Set((await api<LiveAgent[]>("/api/herdr")).map((a) => a.sessionId));
+      const live = new Set((await open()).map((a) => a.sessionId));
       const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
-      const newest = all.filter((x) => x.cwd === cwd && !live.has(x.sessionId)).sort((a, b) => b.lastModified - a.lastModified)[0];
+      const newest = (await mine(all)).filter((x) => !live.has(x.sessionId)).sort((a, b) => b.lastModified - a.lastModified)[0];
       if (newest) {
         sessionId = newest.sessionId;
         how = "resume newest session in folder";
@@ -611,7 +676,7 @@ async function pickSession(t: Target): Promise<Pick> {
     }
   }
   if (sessionId) {
-    const live = (await api<LiveAgent[]>("/api/herdr")).find((a) => a.sessionId === sessionId);
+    const live = (await open()).find((a) => a.sessionId === sessionId);
     if (live) die(`session ${sessionId} is open in herdr ${live.hsession ?? "default"} ${live.pane}: two writers would split it. Use: purrbot hey ${t.ref} "..." (types into the pane), or ask without --resume`);
   }
   return { sessionId, how };
@@ -1219,14 +1284,20 @@ if (cmd === "doctor") {
     if (sent) {
       // --wait: also wait for the answer, read from that session's transcript (the Discord bridge does the same), so a
       // script or a pane without a reply address still gets it on stdout
-      let answer: { text: string; ms: number } | undefined;
+      let answer: Awaited<ReturnType<typeof liveAnswer>> | undefined;
       if (flags.wait && sent.sent && !flags.dry) {
         note(`· waiting for the answer in ${sent.herdr} ${sent.pane} (up to ${flags.minutes ?? 10} min)\n`);
         answer = await liveAnswer(t.cwd, sent, text.slice(0, 80), (tool) => note(`· ${tool}\n`));
-        if (!asJson) console.log(answer.text || `(no answer written in ${Math.round(answer.ms / 1000)} s)`);
+        const fail = answer.apiError;
+        // Claude Code's error line is no answer: stderr and exit 3, as ask does for a turn that gave up (#83)
+        if (fail && !asJson) {
+          console.error(`purrbot: the turn in ${sent.herdr} ${sent.pane} failed (${fail.error}${fail.status ? ` ${fail.status}` : ""}): ${answer.text}`);
+          if (fail.error === "authentication_failed") console.error(PE.dim("  that pane's Claude Code has no login: give the folder one (its .envrc, or an auth choice in purrbot), then open the pane again"));
+        } else if (!asJson) console.log(answer.text || `(no answer written in ${Math.round(answer.ms / 1000)} s)`);
       }
-      if (asJson) console.log(JSON.stringify({ ok: true, ...sent, reply: answer?.text, ms: answer?.ms, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
-      process.exit(answer && !answer.text ? 1 : 0);
+      const fail = answer?.apiError;
+      if (asJson) console.log(JSON.stringify({ ok: !fail, ...sent, reply: answer?.text, ...(fail ? { subtype: "error_api", error: `${fail.error}${fail.status ? ` ${fail.status}` : ""}: ${answer!.text}` } : {}), ms: answer?.ms, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
+      process.exit(fail ? 3 : answer && !answer.text ? 1 : 0);
     }
   }
   const r = await turn(t, text, await pickSession(t), asJson ? "none" : flags.ndjson ? "events" : "text");
@@ -1679,7 +1750,9 @@ if (cmd === "doctor") {
         how = `live in herdr ${live.herdr} ${live.pane}`;
         steps.push(`live ${live.herdr} ${live.pane}`), void show();
         const a = await liveAnswer(t.cwd, live, `message ${m.id}]`, (tool) => (steps.push(tool), void show()));
-        out = a.text || `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
+        out = a.apiError
+          ? `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but its turn failed: ${a.text})`
+          : a.text || `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
         session = live.session;
         // one chat, one memory (Nat 2026-12-06): the chat now follows the pane's session, so a later one-time wake
         // (the pane closed) resumes the session that saw these turns, not the chat's older wake session

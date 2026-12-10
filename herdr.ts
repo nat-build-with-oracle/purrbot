@@ -36,6 +36,9 @@ export function ensureHerdrSession(name: string): boolean {
   // on that one account instead of the token its charter names (the charter start reads that key with pass, in the pane)
   const env = herdrEnv();
   for (const k of ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_TOKEN_NAME"]) delete env[k];
+  // the mark of a herdr server whose login purrbot took away: a session woken or forked into one of its panes gets
+  // purrbot's own token back (paneResume, #83), and nowhere else
+  env.PURRBOT_HERDR = "1";
   // detached: its own process group, so a Ctrl-C or restart of purrbot does not take the team's panes down with it
   // (2026-11-29: restarting purrbot in its pane stopped governor-sim and every member in it)
   const p = Bun.spawn(["herdr", ...herdrArgs(name), "server"], { env, detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
@@ -199,6 +202,17 @@ export function autoTrust(hs: string, pane: string) {
     if (tries < 10) setTimeout(look, 2000);
   };
   setTimeout(look, 1500);
+}
+
+// The name of a herdr space opened for a session (Summon, Wake, Fork): its folder, as people and maw call it
+// ("pigment-oracle"). It was the session's title, and a session never renamed carries the title Claude wrote from its
+// first prompt: pigment's session, begun by another oracle's message, came back as "Lawyer Oracle Discord avatar", and
+// `maw hey pigment` found no agent until the space was renamed by hand (issue #82). A session in a subfolder of a repo
+// takes the repo's name: the git top-level of its folder.
+export function spaceLabel(cwd: string): string {
+  const r = Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--show-toplevel"], { stdout: "pipe", stderr: "ignore", timeout: 3000 });
+  const top = r.exitCode === 0 ? r.stdout.toString().trim() : "";
+  return (top || cwd).replace(/\/+$/, "").split("/").pop() || "session";
 }
 
 export function runInHerdr(hs: string, cwd: string, label: string, command: string) {
