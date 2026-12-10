@@ -3,6 +3,7 @@
 // - #84: a pane that closed between the look and the send: talk asks ad hoc and resumes that session, exit 0
 // - #83: an answer that is Claude Code's own error line ("Not logged in · Please run /login") is a failure, exit 3
 // - #86: one oracle listed twice in maw's registry (its org in two cases) is found, not "matches 2 oracles"
+// - #68: a subfolder of a repo continues its own session, which runs (and is listed) at the repo's root
 // The stand-in listens on a free loopback port and the child's PURRBOT_URL names it, so a live server is never called.
 // The child's HOME, purrbot folders and PATH are under a temp folder: no transcript, pane, registry or setting of this
 // machine is read or written.
@@ -30,6 +31,10 @@ type Stand = {
   panes: () => ReturnType<typeof pane>[];
   send?: (text: string) => Response;
   sessions?: { sessionId: string; cwd: string; lastModified: number }[];
+  /** the server's proof rows: which session a turn ran in and, for a subfolder's turn, the folder it was asked for */
+  proofs?: { session: string; cwd: string; asked?: string }[];
+  /** talk's memory in the CLI config: "<machine>|<folder>" -> the session talk used last there */
+  talk?: Record<string, string>;
 };
 type Run = { code: number; out: string; err: string; seen: string[] };
 
@@ -47,7 +52,7 @@ async function purr(args: string[], s: Stand, path?: string): Promise<Run> {
         const b = (await req.json()) as { text: string };
         return s.send ? s.send(b.text) : Response.json({ sent: true, to: "herdr w1:p1" });
       }
-      if (u.pathname === "/api/proof") return Response.json([]);
+      if (u.pathname === "/api/proof") return Response.json(s.proofs ?? []);
       if (u.pathname === "/api/turn") {
         const b = (await req.json()) as { sessionId?: string };
         const events = [
@@ -61,7 +66,7 @@ async function purr(args: string[], s: Stand, path?: string): Promise<Run> {
     },
   });
   const cliConfig = join(home, "cli.json");
-  writeFileSync(cliConfig, JSON.stringify({ talk: {} }));
+  writeFileSync(cliConfig, JSON.stringify({ talk: s.talk ?? {} }));
   const env: Record<string, string | undefined> = {
     ...process.env,
     HOME: home,
@@ -199,4 +204,65 @@ test("#86: an oracle listed twice in maw's registry, its org in two cases, is fo
   expect(o.cwd).toBe(acme);
   expect(o.oracle.org).toBe("acmeproject");
   expect(r.err).not.toContain("matches 2 oracles");
+}, 60_000);
+
+// #68: since #53 a new session asked for a subfolder starts at the repo's root, so its transcript and its row in the
+// session list sit with the root's. The server's proof row for each of its turns names the folder it was asked for.
+const repo = join(tmp, "sub-oracle");
+const sub = join(repo, "docs");
+mkdirSync(sub, { recursive: true });
+mkdirSync(join(repo, "other"));
+expect(Bun.spawnSync(["git", "init", "-q", repo]).exitCode).toBe(0);
+const subSession = "68000000-0000-4000-8000-000000000001"; // started from docs/
+const rootSession = "68000000-0000-4000-8000-000000000002"; // the root's own
+const otherSession = "68000000-0000-4000-8000-000000000003"; // started from other/
+const now = Date.now();
+const atRoot = {
+  sessions: [
+    { sessionId: subSession, cwd: repo, lastModified: now - 3000 },
+    { sessionId: rootSession, cwd: repo, lastModified: now - 2000 },
+    { sessionId: otherSession, cwd: repo, lastModified: now - 1000 },
+  ],
+  proofs: [
+    { session: otherSession, cwd: repo, asked: join(repo, "other") },
+    { session: rootSession, cwd: repo },
+    { session: subSession, cwd: repo, asked: sub },
+  ],
+};
+
+test("#68: talk on a subfolder continues the session it used last, whose transcript is under the repo's root", async () => {
+  const file = join(home, ".claude", "projects", repo.replace(/[^a-zA-Z0-9]/g, "-"), `${subSession}.jsonl`);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ type: "user", cwd: repo, message: { role: "user", content: "hi" } }) + "\n");
+  const r = await purr(["talk", sub, "hi", "--dry", "--json"], { panes: () => [], talk: { [`local|${sub}`]: subSession } });
+  expect(r.code, r.err).toBe(0);
+  const o = JSON.parse(r.out);
+  expect(o.how).toBe("continue talk session");
+  expect(o.session).toBe(subSession);
+}, 60_000);
+
+test("#68: with nothing remembered, talk on a subfolder resumes that folder's newest session, not the root's or a sibling's", async () => {
+  const r = await purr(["talk", sub, "hi", "--dry", "--json"], { panes: () => [], ...atRoot });
+  expect(r.code, r.err).toBe(0);
+  const o = JSON.parse(r.out);
+  expect(o.how).toBe("resume newest session in folder");
+  expect(o.session).toBe(subSession);
+}, 60_000);
+
+test("#68: ask --resume on a subfolder finds the session started from it", async () => {
+  const r = await purr(["ask", sub, "hi", "--resume", "--dry", "--json"], { panes: () => [], ...atRoot });
+  expect(r.code, r.err).toBe(0);
+  const o = JSON.parse(r.out);
+  expect(o.how).toBe("resume newest (--resume)");
+  expect(o.session).toBe(subSession);
+}, 60_000);
+
+test("#68: a sibling subfolder's session is never taken: ask --resume still says there is none", async () => {
+  const r = await purr(["ask", sub, "hi", "--resume", "--dry", "--json"], {
+    panes: () => [],
+    sessions: [{ sessionId: otherSession, cwd: repo, lastModified: now }],
+    proofs: [{ session: otherSession, cwd: repo, asked: join(repo, "other") }],
+  });
+  expect(r.code).toBe(1);
+  expect(r.err).toContain(`no session yet in ${sub}`);
 }, 60_000);

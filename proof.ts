@@ -84,7 +84,9 @@ import { appendFileSync, existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { dataDir } from "./datadir";
 const proofLog = () => dataDir("proof-log.jsonl");
-export function logProof(p: ReturnType<typeof turnProof> & { session: string; cwd: string }) {
+// asked: the folder the turn was asked for, when it is not where it ran (a subfolder of a repo starts at the repo root,
+// session-home.ts): `talk <repo>/sub` finds the sessions that folder started among the root's (#68)
+export function logProof(p: ReturnType<typeof turnProof> & { session: string; cwd: string; asked?: string }) {
   try {
     appendFileSync(proofLog(), JSON.stringify({ at: Date.now(), ...p }) + "\n");
   } catch {}

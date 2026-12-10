@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dataDir } from "../datadir";
 import { pairQrText, servedBase } from "../pair";
-import { claudeDir, claudeFile, turnFile } from "../session-home";
+import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../session-home";
 import { parseArgs } from "./cli/args";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
@@ -426,6 +426,11 @@ const liveAgents = (fresh = false) => api<LiveAgent[]>(fresh ? "/api/herdr?fresh
 // a folder as asked, or its real path: herdr and Claude Code report the real one (on macOS /tmp is /private/tmp), so
 // talk asked through the link never matched its open pane or its sessions (#85). The target stays the folder as asked
 // (#51). A folder on another machine is not resolved here.
+// the repo root a subfolder's sessions start at (session-home.ts turnHome), or null: not in git, or the root itself
+function subRoot(cwd: string): string | null {
+  const root = gitRoot(cwd);
+  return root && root !== cwd && root !== realCwd(cwd) ? root : null;
+}
 function inFolder(cwd: string, remote = false): (p?: string) => boolean {
   let real = cwd;
   if (!remote)
@@ -629,27 +634,40 @@ async function pickSession(t: Target): Promise<Pick> {
   // a new one beside it (#84)
   let panes: LiveAgent[] | undefined;
   const open = async () => (panes ??= await liveAgents(true));
+  // a subfolder of a repo: since #53 its new sessions start at the repo's root (session-home.ts), so they are filed and
+  // listed under the root. This folder's own are the root's sessions whose turns were asked for it: the server's proof
+  // rows name the asked folder (#68). A sibling subfolder's sessions, and the root's own, are not taken.
+  const root = bot?.machine ? null : subRoot(cwd);
+  const mine = async <T extends { sessionId: string; cwd?: string }>(all: T[]): Promise<T[]> => {
+    if (!root) return all.filter((x) => ours(x.cwd));
+    const atRoot = inFolder(root);
+    const here = realCwd(cwd);
+    const proofs = await api<{ session?: string; asked?: string }[]>("/api/proof?limit=5000");
+    const asked = new Set(proofs.filter((r) => r.session && r.asked && realCwd(r.asked) === here).map((r) => r.session!));
+    return all.filter((x) => ours(x.cwd) || (atRoot(x.cwd) && asked.has(x.sessionId)));
+  };
   // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
   let sessionId = typeof flags.session === "string" ? flags.session : undefined;
   let how = sessionId ? "resume (--session)" : "new session";
   if (flags.resume && !sessionId) {
     const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
-    sessionId = all.filter((x) => ours(x.cwd)).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
+    sessionId = (await mine(all)).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
     if (!sessionId) die(`no session yet in ${cwd}: drop --resume to start one`);
     how = "resume newest (--resume)";
   }
   // talk/chat continue the session used last time in this folder (one conversation, warm in the pool), unless --new
   if (flags.live && !sessionId && !flags.new && !flags.fresh) {
     const last = cfg().talk?.[`${base0(bot)}|${cwd}`];
-    const file = last && claudeFile(cwd, last);
+    // its transcript: under this folder, or under the repo's root where a subfolder's session runs (#68)
+    const file = last && [claudeFile(cwd, last), ...(root ? [claudeFile(root, last)] : [])].find((f) => existsSync(f));
     const inPane = last ? (await open()).find((a) => a.sessionId === last) : undefined;
     if (last && inPane) note(`· last talk session ${last.slice(0, 8)} is open in herdr ${inPane.hsession ?? "default"} ${inPane.pane} now: starting a new one\n`);
-    else if (last && (bot?.machine || (file && existsSync(file)))) (sessionId = last), (how = "continue talk session"), note(`· continuing session ${last} (--new for a fresh one)\n`);
+    else if (last && (bot?.machine || file)) (sessionId = last), (how = "continue talk session"), note(`· continuing session ${last} (--new for a fresh one)\n`);
     // nothing remembered: resolve the folder's newest session and resume it (not one a herdr pane is writing)
     if (!sessionId && !bot?.machine) {
       const live = new Set((await open()).map((a) => a.sessionId));
       const all = await api<{ sessionId: string; cwd?: string; lastModified: number }[]>("/api/sessions?limit=500");
-      const newest = all.filter((x) => ours(x.cwd) && !live.has(x.sessionId)).sort((a, b) => b.lastModified - a.lastModified)[0];
+      const newest = (await mine(all)).filter((x) => !live.has(x.sessionId)).sort((a, b) => b.lastModified - a.lastModified)[0];
       if (newest) {
         sessionId = newest.sessionId;
         how = "resume newest session in folder";

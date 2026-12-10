@@ -575,7 +575,7 @@ async function turn(
             {
               const pr = turnProof({ engine, env, session: m.session_id, turn: turnId, model: m.model, claude: m.claude_code_version, auth: parseAuth(body.auth) });
               dlog("turn.proof", m.session_id, pr);
-              logProof({ ...pr, session: m.session_id, cwd });
+              logProof({ ...pr, session: m.session_id, cwd, ...(home.sub ? { asked } : {}) });
             }
             if (recall?.hits.length) saveRecall(m.session_id, typeof body.prompt === "string" ? body.prompt : "", recall);
           } else if (m.type === "stream_event") {
