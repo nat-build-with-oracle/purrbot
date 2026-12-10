@@ -385,6 +385,23 @@ export const COMMANDS: Command[] = [
     usage: ["release <session-id>"],
     examples: [`purrbot release ${ID}`],
   },
+  {
+    name: "skeletons",
+    group: "Wake & sleep",
+    summary: "herdr spaces left with no agent (after sleep): what runs in them; --close closes them",
+    usage: ["skeletons [<space>...] [--close] [--session <herdr session> | --all]"],
+    flags: {
+      close: f("bool", "close them: what runs in their panes stops (shells, dev servers, tunnels); folders and worktrees stay"),
+      session: f("value", "only this herdr session (default: the one this pane is in, else every running one)", "<name>"),
+      all: f("bool", "every running herdr session"),
+    },
+    notes: [
+      "A skeleton is a herdr space where no pane runs an agent: sleep closed the agent's pane, and a shell, a dev server or a tunnel is still open in it. Each is listed with what its panes run and the ports they listen on.",
+      "Name spaces (the sidebar label, a unique start of it, or the workspace id) to close only those. Refused: a space with an agent in it, the space this command runs in, and one that runs the purrbot server.",
+      "herdr is asked again right before closing: a space an agent opened in since the list stays. A worktree's space closes before its repo's main space; a main space whose worktree spaces stay open is skipped.",
+    ],
+    examples: ["purrbot skeletons", "purrbot skeletons --close", "purrbot skeletons sandbox tui-demo --close", "purrbot skeletons --all --json"],
+  },
 
   // ── Machines & peers
   {

@@ -1868,6 +1868,51 @@ if (cmd === "doctor") {
   if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) usage(`"${id}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
   const r = (cmd === "summon" ? await purr.sessions.summon(id, { show: !!flags.show, hsession: typeof flags.hsession === "string" ? flags.hsession : undefined }) : await purr.sessions.release(id)) as Record<string, string>;
   out(r, () => console.log(cmd === "summon" ? `${r.summoned === "already" ? "already open" : "opened"} in herdr ${r.hsession} ${r.pane}` : r.released === "closed" ? `closed herdr ${r.hsession} ${r.pane}` : (r.note ?? r.released)));
+} else if (cmd === "skeletons") {
+  // skeletons (Nat 2026-12-10: "can you make a cli to close these skeletons?"): the herdr spaces sleep left with no
+  // agent, each pane with what it runs; --close closes them (bin/cli/skeletons.ts). herdr on this machine, no server.
+  const sk = await import("./cli/skeletons");
+  if (!Bun.which("herdr")) die("herdr is not installed on this machine");
+  const run: import("./cli/skeletons").HerdrRun = (hs, args) => {
+    const r = Bun.spawnSync(["herdr", ...(hs && hs !== "default" ? ["--session", hs] : []), ...args], { stdout: "pipe", stderr: "pipe", timeout: 8000 });
+    return { ok: r.exitCode === 0, out: r.stdout.toString(), err: r.stderr.toString() };
+  };
+  const inPane = process.env.HERDR_SESSION || undefined;
+  const hsessions = typeof flags.session === "string" ? [flags.session] : inPane && !flags.all ? [inPane] : sk.herdrSessions(run);
+  if (!hsessions.length) die("no herdr session is running on this machine");
+  const found = sk.listSkeletons(hsessions, run, { hsession: inPane, workspace: process.env.HERDR_WORKSPACE_ID }, sk.listeningPorts);
+  const { chosen, problems } = sk.pick(pos.slice(1), found);
+  if (problems.length) die(problems.join("\n"), "purrbot skeletons lists the spaces with no agent");
+  const where = hsessions.length === 1 ? `herdr session ${hsessions[0]}` : `herdr sessions ${hsessions.join(", ")}`;
+  const ports = (p: { ports: number[] }) => (p.ports.length ? P.cyan(` :${p.ports.join(" :")}`) : "");
+  if (!flags.close) {
+    const shown = pos.length > 1 ? chosen : found.skeletons;
+    out({ ok: true, hsessions, skeletons: shown, errors: found.errors }, () => {
+      for (const e of found.errors) console.error(PE.dim(`${e}`));
+      if (!shown.length) return none(`no space without an agent in ${where}`);
+      console.log(`${where}: ${shown.length} space${shown.length === 1 ? "" : "s"} with no agent left\n`);
+      for (const s of shown) {
+        const open = s.worktrees.filter((w) => !found.skeletons.some((k) => k.hsession === s.hsession && k.id === w.id));
+        const after = s.worktrees.length ? (open.length ? P.yellow(`  · stays: its worktree spaces ${open.map((w) => w.label).join(", ")} have agents`) : P.dim(`  · closes after its worktree space${s.worktrees.length === 1 ? "" : "s"} ${s.worktrees.map((w) => w.label).join(", ")}`)) : "";
+        const n = s.panes.length;
+        console.log(`  ${P.bold(s.label)}  ${P.dim(`${hsessions.length > 1 ? `${s.hsession} ` : ""}${s.id} · ${n} pane${n === 1 ? "" : "s"}`)}${s.keep ? P.yellow(`  · stays open: ${s.keep}`) : ""}${after}`);
+        for (const p of s.panes) console.log(`      ${P.dim(p.pane.padEnd(8))} ${p.idle ? P.dim(p.runs) : p.runs}${ports(p)}`);
+      }
+      const can = shown.filter((s) => !s.keep).length;
+      if (can) console.log(P.dim(`\nclose ${pos.length > 1 ? "them" : "all"}: purrbot skeletons ${pos.slice(1).join(" ")}${pos.length > 1 ? " " : ""}--close${pos.length > 1 ? "" : "  ·  some: purrbot skeletons <space>... --close"}\nclosing stops what runs in them (servers, tunnels); folders and worktrees stay`));
+    });
+  } else {
+    if (!chosen.length) die(`nothing to close in ${where}`, found.skeletons.length ? "every space with no agent there stays open (see purrbot skeletons)" : undefined);
+    const rs = sk.closeSkeletons(chosen, run);
+    const ok = rs.every((r) => r.result === "closed");
+    out({ ok, hsessions, closed: rs }, () => {
+      for (const r of rs) {
+        const mark = r.result === "closed" ? P.green("closed ") : r.result === "skipped" ? P.yellow("skipped") : P.red("failed ");
+        console.log(`${mark}  ${r.label} ${P.dim(`(${r.id})`)}${r.why ? `: ${r.why}` : ""}${r.result === "closed" && r.stopped.length ? P.dim(`  stopped ${r.stopped.join(" · ")}`) : ""}`);
+      }
+    });
+    if (!ok) process.exitCode = 1;
+  }
 } else if (cmd === "stop") {
   if (!pos[1]) usage("stop needs a session id or a bot");
   // a session id, or a bot: every turn running in that bot's folder (maw stop <oracle>)
