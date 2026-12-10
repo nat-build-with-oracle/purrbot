@@ -90,7 +90,7 @@ async function api<T = unknown>(path: string, body?: unknown, method?: string, b
 }
 
 async function* ndjson(path: string, body: unknown, base = BASE, signal?: AbortSignal) {
-  // timeout false: Bun cuts a fetch at about 5 min by default, and a turn can be quiet longer than that (a tool waiting
+  // timeout false: by default Bun cuts a fetch that gets no data for 360 s, and a turn can be quiet longer (a tool waiting
   // for approval, a long build): the CLI died with "TimeoutError" while the turn ran on (issue #78)
   const r = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal, timeout: false }).catch(() => null);
   if (!r && signal?.aborted) return;
