@@ -22,6 +22,7 @@ import { Purr, PurrError } from "../sdk";
 import type { KeepView, LiveAgent, ProofRow, Sleep, TurnRequest, Workspace, WorkspaceBot as WsBot } from "../sdk";
 import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../session-home";
 import { parseArgs } from "./cli/args";
+import { parsePrefer, preferOrgs } from "./cli/prefer-org";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
 import { ago, closest, colorEnabled, fit, humanBytes, paint, table } from "./cli/format";
@@ -29,7 +30,7 @@ import { commandJson, helpJson, named, PROG, renderCommand, renderOverview, usag
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
 const CFG = process.env.PURRBOT_CLI_CONFIG || dataDir("cli.json");
-const cfg = (): { workspace?: string; talk?: Record<string, string> } => {
+const cfg = (): { workspace?: string; talk?: Record<string, string>; prefer?: string[] } => {
   try {
     return JSON.parse(readFileSync(CFG, "utf8"));
   } catch {
@@ -333,13 +334,19 @@ async function mawLocate(ref: string): Promise<Oracle | null> {
       return null;
     }
     const r = lib.resolve(all, ref);
-    if (r.kind === "ambiguous") {
-      const shown = r.candidates.slice(0, 10);
-      const w = Math.max(...shown.map((c) => c.name.length));
-      die(`'${ref}' matches ${r.candidates.length} oracles:\n${shown.map((c) => `    ${c.name.padEnd(w)}  purrbot locate ${c.org}/${c.repo}`).join("\n")}${r.candidates.length > 10 ? `\n    … ${r.candidates.length - 10} more` : ""}`);
-    }
     if (r.kind === "none") return null;
-    o = { name: r.oracle.name, org: r.oracle.org, repo: r.oracle.repo, local_path: r.oracle.localPath, via: `maw-cli locate, by ${r.how}` };
+    if (r.kind === "ambiguous") {
+      // the orgs saved with `locate --prefer` win; only the first of them that has a match is offered (bin/cli/prefer-org.ts)
+      const { kept, org, dropped } = preferOrgs(r.candidates, cfg().prefer ?? []);
+      if (kept.length > 1) {
+        const shown = kept.slice(0, 10);
+        const w = Math.max(...shown.map((c) => c.name.length));
+        die(`'${ref}' matches ${kept.length} oracles${org ? ` in ${org}` : ""}:\n${shown.map((c) => `    ${c.name.padEnd(w)}  purrbot locate ${c.org}/${c.repo}`).join("\n")}${kept.length > 10 ? `\n    … ${kept.length - 10} more` : ""}`);
+      }
+      const k = kept[0];
+      const how = k.name.toLowerCase() === ref.toLowerCase() ? "name" : k.name.toLowerCase().startsWith(ref.toLowerCase()) ? "prefix" : "substring";
+      o = { name: k.name, org: k.org, repo: k.repo, local_path: k.localPath, via: `maw-cli locate, by ${how}: ${org} first, not ${dropped.map((d) => `${d.org}/${d.repo}`).join(", ")}` };
+    } else o = { name: r.oracle.name, org: r.oracle.org, repo: r.oracle.repo, local_path: r.oracle.localPath, via: `maw-cli locate, by ${r.how}` };
   } else {
     const r = Bun.spawnSync(["maw", "locate", ref, "--json", "--no-remote"], { stdout: "pipe", stderr: "pipe", timeout: 8000 });
     const err = (r.stderr.toString() + r.stdout.toString()).trim();
@@ -2168,6 +2175,15 @@ if (cmd === "doctor") {
   // the way ask finds it (workspace bot, folder, maw-cli's registry, herdr panes, the ghq tree, the owner/remote check).
   // Nothing is sent.
   const ref = pos[1];
+  if (flags.prefer !== undefined) {
+    // --prefer saves the orgs that win when a name is in several (cli.json), then locates the name if one was given
+    const prefer = parsePrefer(String(flags.prefer));
+    if (!prefer) usage(`--prefer takes GitHub orgs, comma separated, or none: ${flags.prefer}`);
+    const { prefer: _old, ...rest } = cfg();
+    saveCfg(prefer.length ? { ...rest, prefer } : rest);
+    console.error(prefer.length ? `prefer: ${prefer.join(", ")} first when a name matches oracles in several orgs (${CFG})` : `prefer: none, every match is listed again (${CFG})`);
+    if (!ref) process.exit(0);
+  }
   if (!ref) usage("locate needs a bot, a folder or an oracle");
   const { cwd, bot, ws, oracle } = await resolveBot(ref);
   const how = bot ? `workspace bot ${bot.name} (${ws?.id})` : oracle ? (oracle.via ?? "maw locate") : "folder";
