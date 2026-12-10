@@ -8,8 +8,12 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { dirname } from "path";
 import { timingSafeEqual, randomBytes } from "crypto";
-import { renderSVG, renderUnicodeCompact } from "uqr";
+import type * as Uqr from "uqr";
 import { dataDir } from "./datadir";
+
+// the QR library loads when a code is drawn, not when this file is imported: the CLI imports pair.ts for servedBase, and
+// a checkout with no node_modules (maw purr, installed with maw plugin install) runs every command but pair's QR
+const uqr = (): typeof Uqr => require("uqr");
 
 export function pairToken(renew = false): string {
   const file = dataDir("pair-token");
@@ -42,8 +46,8 @@ export const pairLink = (port: number, renew = false) => {
   return base ? `${base}/?pair=${pairToken(renew)}` : null;
 };
 // the QR code: an SVG for the page (dark modules on white, a quiet border so any camera finds it), text for a terminal
-export const pairQrSvg = (link: string) => renderSVG(link, { ecc: "M", border: 2, pixelSize: 8, whiteColor: "#ffffff", blackColor: "#1d1b2e" });
-export const pairQrText = (link: string) => renderUnicodeCompact(link, { ecc: "M", border: 2 });
+export const pairQrSvg = (link: string) => uqr().renderSVG(link, { ecc: "M", border: 2, pixelSize: 8, whiteColor: "#ffffff", blackColor: "#1d1b2e" });
+export const pairQrText = (link: string) => uqr().renderUnicodeCompact(link, { ecc: "M", border: 2 });
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 

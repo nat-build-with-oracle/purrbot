@@ -1,7 +1,22 @@
 # purrbot API and CLI
 
 The server listens on `http://127.0.0.1:4747` (loopback only). The `purrbot` command (`bin/purrbot.ts`,
-linked as `~/.local/bin/purrbot`) wraps the same API; `PURRBOT_URL` points it elsewhere.
+linked as `~/.local/bin/purrbot`) wraps the same API; `PURRBOT_URL` points it elsewhere. `maw purr` is the same CLI as a
+maw plugin (`maw/README.md`).
+
+## SDK (sdk/)
+
+Programs call this API through the purr SDK, and the CLI and `maw purr` call it through nothing else:
+
+```ts
+import { Purr } from "./sdk"; // "purrbot/sdk" from a package that depends on this repo
+const purr = new Purr(); // PURRBOT_URL, else http://127.0.0.1:4747
+for await (const e of purr.turn({ prompt: "hi", cwd: "/path/to/repo" })) if (e.type === "delta") process.stdout.write(e.text);
+```
+
+A typed method for every route in the HTTP table below, turns and brain builds as NDJSON async iterators, the debug log
+as Server-Sent Events, and one error type, `PurrError` (`http` with the server's own words, `unreachable`, `timeout`,
+`aborted`). `sdk/README.md` lists the calls; `sdk/types.ts` has every request and answer.
 
 ## CLI
 

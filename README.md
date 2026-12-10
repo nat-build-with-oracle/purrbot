@@ -35,6 +35,10 @@ purrbot ask ./repo "what changed today?" --dry
 
 `--json` gives machine output; exits are 0 ok, 1 error, 2 usage, 3 a turn that gave up on an API error (`ask`). The CLI section of `docs/api.md` has the rest.
 
+`maw purr` is the same CLI as a maw plugin (`maw plugin install nat-build-with-oracle/purrbot`; `maw/README.md`). Both
+reach the server only through the purr SDK (`sdk/`), a typed client of the HTTP API that any program can use
+(`sdk/README.md`).
+
 ## Plugins
 
 Extra pieces run beside purrbot, each in its own process, on and off in Settings → Plugins or with `purrbot plugins`:

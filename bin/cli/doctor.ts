@@ -1,9 +1,10 @@
-// purrbot doctor: is everything a purrbot CLI needs there? Every check only reads: GETs to the server (info, keep,
-// data, workspace, herdr, peers), `--version` of the local tools, `tailscale serve status`, and the CLI's own config
-// file. gatherFacts() does the I/O; evaluate() and renderDoctor() are pure (bin/cli/cli.test.ts).
+// purrbot doctor: is everything a purrbot CLI needs there? Every check only reads: GETs to the server through the purr
+// SDK (info, keep, data, workspace, herdr, peers), `--version` of the local tools, `tailscale serve status`, and the
+// CLI's own config file. gatherFacts() does the I/O; evaluate() and renderDoctor() are pure (bin/cli/cli.test.ts).
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
+import { Purr, PurrError } from "../../sdk";
 import { humanBytes, padEnd, type Paint } from "./format";
 
 export type ServerInfo = {
@@ -143,17 +144,20 @@ export function renderDoctor(checks: Check[], p: Paint, url: string): string {
 
 // ── the I/O: everything here only reads
 
-async function getJson<T>(url: string, ms: number): Promise<Probe<T>> {
+// one read through the purr SDK, with a timeout: a failure is a value here, never thrown
+async function probe<T>(call: (o: { timeout: number }) => Promise<unknown>, ms: number): Promise<Probe<T>> {
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(ms) });
-    const body = (await r.json().catch(() => null)) as { error?: string } | null;
-    if (r.ok) return { ok: true, value: body as T };
-    const error = body?.error ?? `HTTP ${r.status}`;
-    return { ok: false, missing: r.status === 404 && error === "not found", error };
+    const value = await call({ timeout: ms });
+    // a 200 that is not JSON (the SDK hands back its text): another program answers at that address
+    if (typeof value === "string") return { ok: false, missing: false, error: "not a purrbot answer (not JSON)" };
+    return { ok: true, value: value as T };
   } catch (e) {
-    const err = e as Error & { code?: string };
-    const msg = `${err.code ?? ""} ${err.message}`;
-    const error = err.name === "TimeoutError" ? `no answer in ${ms / 1000} s` : /ECONNREFUSED/.test(msg) ? "connection refused" : /ENOTFOUND|EAI_AGAIN/.test(msg) ? "no such host" : err.message;
+    if (!(e instanceof PurrError)) return { ok: false, missing: false, error: (e as Error).message };
+    if (e.kind === "http") return { ok: false, missing: e.missingRoute, error: e.error };
+    if (e.kind === "timeout") return { ok: false, missing: false, error: `no answer in ${ms / 1000} s` };
+    const err = e.cause as Error & { code?: string };
+    const msg = `${err?.code ?? ""} ${err?.message ?? e.error}`;
+    const error = /ECONNREFUSED/.test(msg) ? "connection refused" : /ENOTFOUND|EAI_AGAIN/.test(msg) ? "no such host" : (err?.message ?? e.error);
     return { ok: false, missing: false, error };
   }
 }
@@ -201,8 +205,9 @@ export async function gatherFacts(o: {
     }
   }
   const tools = Promise.all([tool("claude"), tool("herdr"), tool("maw"), tool("tailscale", ["version"])]);
+  const purr = new Purr({ url: o.url });
   const t0 = performance.now();
-  const info = await getJson<ServerInfo>(`${o.url}/api/info`, 4000);
+  const info = await probe<ServerInfo>((c) => purr.info(c), 4000);
   const ms = Math.round(performance.now() - t0);
   const facts: DoctorFacts = {
     cli: { version: o.cliVersion, bun: Bun.version, path: o.cliPath },
@@ -216,11 +221,11 @@ export async function gatherFacts(o: {
   };
   if (info.ok) {
     const [keep, data, ws, herdrPanes, peers] = await Promise.all([
-      getJson<unknown>(`${o.url}/api/keep`, 4000),
-      getJson<{ what: string; path: string; files: number; bytes: number }[]>(`${o.url}/api/data`, 6000),
-      o.workspace === "local" ? Promise.resolve(undefined) : getJson<{ name: string; bots: unknown[] }>(`${o.url}/api/workspaces/${encodeURIComponent(o.workspace)}`, 4000),
-      getJson<unknown[]>(`${o.url}/api/herdr`, 8000),
-      getJson<{ tailnet: { online: number; peers: Peer[] } | null }>(`${o.url}/api/peers`, 10000),
+      probe<unknown>((c) => purr.sessions.keeps(c), 4000),
+      probe<{ what: string; path: string; files: number; bytes: number }[]>((c) => purr.data(c), 6000),
+      o.workspace === "local" ? Promise.resolve(undefined) : probe<{ name: string; bots: unknown[] }>((c) => purr.workspaces.get(o.workspace, c), 4000),
+      probe<unknown[]>((c) => purr.herdr.agents({}, c), 8000),
+      probe<{ tailnet: { online: number; peers: Peer[] } | null }>((c) => purr.peers(c), 10000),
     ]);
     Object.assign(facts, { keep, data, herdrPanes, peers });
     facts.workspace.probe = ws;
