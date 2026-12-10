@@ -7,7 +7,7 @@
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { githubUrls } from "./github";
-import { logProof, readProofs, runProof, turnProof } from "./proof";
+import { logProof, readProofs, runProof, sessionsStartedFor, turnProof } from "./proof";
 import { isRemote, pairGate, pairLink, pairQrSvg, pairToken } from "./pair";
 import { loadRecall, saveRecall } from "./brain";
 import { machines, paneText, peerMachines, peerPaneText } from "./machines";
@@ -28,7 +28,7 @@ import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPen
 import { configFile, readConfig, writeConfig } from "./config";
 import { dataDir } from "./datadir";
 import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
-import { authOptions, envFor, herdrEnv, machineName, paneAuthPrefix, parseAuth } from "./env";
+import { authOptions, envFor, herdrEnv, machineName, paneAuthPrefix, paneResume, parseAuth } from "./env";
 import { pluginAction, PluginError, pluginDirs, pluginViews, setPlugin, startPlugins } from "./plugin-manager";
 import { botKeyOf } from "./web/src/bots";
 import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
@@ -836,7 +836,7 @@ async function wakeSession(id: string, o: { hsession?: string; show?: boolean; p
   releaseWarm(id, "woken in herdr");
   try {
     const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-    const cmd = `${paneAuthPrefix(info.cwd, null, { serverFallback: true })}${CLAUDE ?? "claude"} --resume ${id}${paneModel(info.cwd, id)}${skip}`;
+    const cmd = paneResume(info.cwd, `${CLAUDE ?? "claude"} --resume ${id}${paneModel(info.cwd, id)}${skip}`);
     // its own pane again when herdr restored it after a restart (still in its folder, nothing running in it)
     const own = o.pane && hs === (o.hsession ?? hs) ? herdrPaneIn(hs, o.pane) : null;
     const free = own && own.cwd === info.cwd && !herdrAgents(true).some((a) => a.pane === o.pane && a.hsession === hs) && !herdrWaiting().some((a) => a.pane === o.pane && a.hsession === hs);
@@ -1243,7 +1243,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const hs = b.hsession ?? near?.hsession ?? running[0];
           if (!hs) return json({ error: "no herdr session is running" }, 409);
           const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, info.cwd, `${spaceLabel(info.cwd)} fork`, `${paneAuthPrefix(info.cwd, null, { serverFallback: true })}${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`);
+          const ran = runInHerdr(hs, info.cwd, `${spaceLabel(info.cwd)} fork`, paneResume(info.cwd, `${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`));
           if (b.show !== false) showInWezterm(hs, ran.workspace);
           dlog("session.fork-herdr", fh[1], { to: r.sessionId, ...ran });
           return json({ sessionId: r.sessionId, ...ran });
@@ -1404,6 +1404,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json({ kind: "turn", engine: p?.engineName ?? p?.engine ?? null, dest: p?.dest ?? null, model: p?.model ?? null, creds: p?.creds ?? [], ctx, at: p?.at ?? null });
       }
       if (url.pathname === "/api/proof" && req.method === "GET") return json(readProofs(Number(url.searchParams.get("limit") ?? 200)));
+      // the sessions started for a subfolder, which ran at its repo's root (#68): the CLI's talk and --resume pick
+      if (url.pathname === "/api/proof/started" && req.method === "GET") return json({ sessions: sessionsStartedFor(url.searchParams.get("dir") ?? "") });
       if (url.pathname === "/api/proof/run" && req.method === "POST") {
         const b = (await req.json().catch(() => ({}))) as { token?: string };
         const token = typeof b.token === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(b.token) ? b.token : undefined;

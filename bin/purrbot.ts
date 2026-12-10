@@ -273,7 +273,7 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   if (oracle) {
     // maw's checkout has nothing open, but a herdr workspace with that name runs the oracle in another folder: use it
     const all = await api<LiveAgent[]>("/api/herdr").catch(() => [] as LiveAgent[]);
-    if (!all.some((a) => a.cwd === oracle.local_path)) {
+    if (!all.some((a) => inFolder(oracle.local_path)(a.cwd))) {
       const byLabel = await liveByLabel(ref);
       const dirs = [...new Set(byLabel.map((a) => a.cwd!))].filter((d) => !slug || isSlug(d, slug));
       const a = byLabel.find((x) => x.cwd === dirs[0]);
@@ -641,10 +641,10 @@ async function pickSession(t: Target): Promise<Pick> {
   const mine = async <T extends { sessionId: string; cwd?: string }>(all: T[]): Promise<T[]> => {
     if (!root) return all.filter((x) => ours(x.cwd));
     const atRoot = inFolder(root);
-    const here = realCwd(cwd);
-    const proofs = await api<{ session?: string; asked?: string }[]>("/api/proof?limit=5000");
-    const asked = new Set(proofs.filter((r) => r.session && r.asked && realCwd(r.asked) === here).map((r) => r.session!));
-    return all.filter((x) => ours(x.cwd) || (atRoot(x.cwd) && asked.has(x.sessionId)));
+    // a server from before #68 answers 404 here, and it never wrote the asked folder down either: then there are none
+    const r = await soft<{ sessions?: string[]; error?: string }>(`/api/proof/started?dir=${encodeURIComponent(realCwd(cwd))}`);
+    const started = new Set(r.sessions ?? []);
+    return all.filter((x) => ours(x.cwd) || (atRoot(x.cwd) && started.has(x.sessionId)));
   };
   // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
   let sessionId = typeof flags.session === "string" ? flags.session : undefined;

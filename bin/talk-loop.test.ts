@@ -31,8 +31,9 @@ type Stand = {
   panes: () => ReturnType<typeof pane>[];
   send?: (text: string) => Response;
   sessions?: { sessionId: string; cwd: string; lastModified: number }[];
-  /** the server's proof rows: which session a turn ran in and, for a subfolder's turn, the folder it was asked for */
-  proofs?: { session: string; cwd: string; asked?: string }[];
+  /** the server's answer to "which sessions were started for this folder" (/api/proof/started); null = a server from
+   * before #68, which has no such route */
+  started?: Record<string, string[]> | null;
   /** talk's memory in the CLI config: "<machine>|<folder>" -> the session talk used last there */
   talk?: Record<string, string>;
 };
@@ -52,7 +53,8 @@ async function purr(args: string[], s: Stand, path?: string): Promise<Run> {
         const b = (await req.json()) as { text: string };
         return s.send ? s.send(b.text) : Response.json({ sent: true, to: "herdr w1:p1" });
       }
-      if (u.pathname === "/api/proof") return Response.json(s.proofs ?? []);
+      if (u.pathname === "/api/proof") return Response.json([]);
+      if (u.pathname === "/api/proof/started" && s.started !== null) return Response.json({ sessions: s.started?.[u.searchParams.get("dir") ?? ""] ?? [] });
       if (u.pathname === "/api/turn") {
         const b = (await req.json()) as { sessionId?: string };
         const events = [
@@ -132,15 +134,16 @@ test("#84: the pane closed before the send: talk says so, asks ad hoc and resume
   expect(t.err).not.toContain("purrbot: not live");
 }, 60_000);
 
+// The line Claude Code wrote into a real transcript when it had no login (copied from one on m5, 2026-12-10; its ids,
+// time, folder and session replaced). liveAnswer must know it by the fields Claude Code really writes.
+const NOT_LOGGED_IN = {"parentUuid":"00000000-0000-4000-8000-0000000000aa","isSidechain":false,"type":"assistant","uuid":"00000000-0000-4000-8000-0000000000bb","timestamp":"2026-12-10T08:02:00.000Z","message":{"id":"00000000-0000-4000-8000-0000000000cc","container":null,"model":"<synthetic>","role":"assistant","stop_details":null,"stop_reason":"stop_sequence","stop_sequence":"","type":"message","usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":null,"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":null,"iterations":null,"speed":null},"content":[{"type":"text","text":"Not logged in · Please run /login"}],"context_management":null},"error":"authentication_failed","isApiErrorMessage":true,"userType":"external","entrypoint":"cli","cwd":"CWD","sessionId":"SESSION","version":"2.1.143","gitBranch":"main"};
+
 test("#83: an answer that is Claude Code's own error line is a failure: exit 3, stderr, ok false", async () => {
   const send = (text: string) => {
     // what the pane's Claude Code writes when it has no login: our message, then its synthetic error line
     mkdirSync(dirname(transcript), { recursive: true });
     appendFileSync(transcript, JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n");
-    appendFileSync(
-      transcript,
-      JSON.stringify({ type: "assistant", isApiErrorMessage: true, error: "authentication_failed", message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "Not logged in · Please run /login" }] } }) + "\n",
-    );
+    appendFileSync(transcript, JSON.stringify({ ...NOT_LOGGED_IN, cwd: real, sessionId: session }) + "\n");
     return Response.json({ sent: true, to: "herdr w1:p1" });
   };
   const text = await purr(["talk", real, "hi", "--wait"], { panes: () => [pane()], send });
@@ -223,11 +226,7 @@ const atRoot = {
     { sessionId: rootSession, cwd: repo, lastModified: now - 2000 },
     { sessionId: otherSession, cwd: repo, lastModified: now - 1000 },
   ],
-  proofs: [
-    { session: otherSession, cwd: repo, asked: join(repo, "other") },
-    { session: rootSession, cwd: repo },
-    { session: subSession, cwd: repo, asked: sub },
-  ],
+  started: { [sub]: [subSession], [join(repo, "other")]: [otherSession] },
 };
 
 test("#68: talk on a subfolder continues the session it used last, whose transcript is under the repo's root", async () => {
@@ -261,8 +260,14 @@ test("#68: a sibling subfolder's session is never taken: ask --resume still says
   const r = await purr(["ask", sub, "hi", "--resume", "--dry", "--json"], {
     panes: () => [],
     sessions: [{ sessionId: otherSession, cwd: repo, lastModified: now }],
-    proofs: [{ session: otherSession, cwd: repo, asked: join(repo, "other") }],
+    started: { [join(repo, "other")]: [otherSession] },
   });
   expect(r.code).toBe(1);
   expect(r.err).toContain(`no session yet in ${sub}`);
+}, 60_000);
+
+test("#68: a server from before the fix (no /api/proof/started): a subfolder starts a new session, as it did", async () => {
+  const r = await purr(["talk", sub, "hi", "--dry", "--json"], { panes: () => [], sessions: atRoot.sessions, started: null });
+  expect(r.code, r.err).toBe(0);
+  expect(JSON.parse(r.out).how).toBe("new session");
 }, 60_000);

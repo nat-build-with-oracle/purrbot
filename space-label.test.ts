@@ -25,3 +25,16 @@ test("a folder outside git, or one that is gone: its own name", () => {
   expect(spaceLabel(`${plain}/`)).toBe("talkloop-demo-oracle");
   expect(spaceLabel(join(tmp, "not-there"))).toBe("not-there");
 });
+
+test("a linked worktree: its own folder's name, as /herdr-wt names a worktree's space (<slug>-<oracle>-<date>)", () => {
+  const repo = join(tmp, "wt-oracle");
+  mkdirSync(repo);
+  expect(Bun.spawnSync(["git", "init", "-q", repo]).exitCode).toBe(0);
+  const git = (...a: string[]) =>
+    Bun.spawnSync(["git", "-C", repo, "-c", "user.email=test@example.invalid", "-c", "user.name=test", "-c", "core.hooksPath=/dev/null", ...a]).exitCode;
+  expect(git("commit", "-q", "--allow-empty", "-m", "first")).toBe(0);
+  const wt = join(repo, "wt", "fix-wt-oracle-10dec");
+  expect(git("worktree", "add", "-q", wt)).toBe(0);
+  expect(spaceLabel(wt)).toBe("fix-wt-oracle-10dec");
+  expect(spaceLabel(repo)).toBe("wt-oracle");
+});

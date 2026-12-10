@@ -83,6 +83,7 @@ export function turnProof(o: { engine: string; env: Record<string, string>; sess
 import { appendFileSync, existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { dataDir } from "./datadir";
+import { realCwd } from "./session-home";
 const proofLog = () => dataDir("proof-log.jsonl");
 // asked: the folder the turn was asked for, when it is not where it ran (a subfolder of a repo starts at the repo root,
 // session-home.ts): `talk <repo>/sub` finds the sessions that folder started among the root's (#68)
@@ -91,6 +92,26 @@ export function logProof(p: ReturnType<typeof turnProof> & { session: string; cw
     appendFileSync(proofLog(), JSON.stringify({ at: Date.now(), ...p }) + "\n");
   } catch {}
 }
+// The sessions started for a folder they did not run in (#68): a subfolder's new session runs at the repo root
+// (session-home.ts), and its proof rows name the folder it was asked for. A session belongs to the folder its FIRST
+// turn was asked for, so a root session resumed once from a subfolder stays the root's. The whole log is read (as
+// readProofs does), so an old session is not lost behind a row limit.
+export function sessionsStartedFor(dir: string): string[] {
+  if (!dir || !existsSync(proofLog())) return [];
+  const want = realCwd(dir);
+  const first = new Map<string, string | null>();
+  for (const l of readFileSync(proofLog(), "utf8").split("\n")) {
+    if (!l) continue;
+    try {
+      const r = JSON.parse(l) as { session?: unknown; asked?: unknown };
+      if (typeof r.session === "string" && !first.has(r.session)) first.set(r.session, typeof r.asked === "string" ? r.asked : null);
+    } catch {}
+  }
+  const real = new Map<string, string>(); // a few distinct folders, each resolved once
+  const is = (a: string) => (real.has(a) ? real.get(a)! : real.set(a, realCwd(a)).get(a)!) === want;
+  return [...first].filter(([, a]) => a !== null && is(a)).map(([s]) => s);
+}
+
 export function readProofs(limit = 200) {
   if (!existsSync(proofLog())) return [];
   const lines = readFileSync(proofLog(), "utf8").trim().split("\n").filter(Boolean);
