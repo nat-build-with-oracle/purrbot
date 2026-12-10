@@ -90,7 +90,9 @@ async function api<T = unknown>(path: string, body?: unknown, method?: string, b
 }
 
 async function* ndjson(path: string, body: unknown, base = BASE, signal?: AbortSignal) {
-  const r = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }).catch(() => null);
+  // timeout false: by default Bun cuts a fetch that gets no data for 360 s, and a turn can be quiet longer (a tool waiting
+  // for approval, a long build): the CLI died with "TimeoutError" while the turn ran on (issue #78)
+  const r = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal, timeout: false }).catch(() => null);
   if (!r && signal?.aborted) return;
   if (!r) die(`no purrbot server answers at ${base}`, serverHint(base));
   if (!r.ok || !r.body) failed(r.status, ((await r.json().catch(() => ({}))) as { error?: string }).error, "POST", path, base);
@@ -931,6 +933,11 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       if (print === "text" && !trace) note(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
     } else if (e.type === "recall") {
       if (print === "text") note(`· remembered ${e.hits.length} notes\n`);
+    } else if (e.type === "approval" && (print === "text" || print === "chat")) {
+      // a tool waits for a person: say so, or the turn looks frozen (issue #78)
+      note(`· waiting for approval (${e.tool ?? "tool"}): Allow or Deny in purrbot, or ask again with --skip\n`);
+    } else if (e.type === "approval_done" && (print === "text" || print === "chat")) {
+      note(`· ${e.allow ? "allowed" : "denied"}\n`);
     } else if (e.type === "delta") {
       streamed += e.text;
       if (print === "text" || print === "chat") process.stdout.write(e.text);

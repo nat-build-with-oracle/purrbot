@@ -34,7 +34,7 @@ const file = (f: string) => (mkdirSync(dirname(f), { recursive: true }), writeFi
  * that name (its init message reports it, unless report is false). server: the folder the server ran in, as its proof log
  * names it (default: the folder the CLI asked for, a member's own folder; null: no proof for this session).
  */
-type Turn = { ran: string; report?: boolean; server?: string | null; member?: boolean; tools?: { name: string; input: Record<string, unknown> }[] };
+type Turn = { ran: string; report?: boolean; server?: string | null; member?: boolean; tools?: { name: string; input: Record<string, unknown> }[]; approval?: boolean };
 type Run = { code: number; out: string; err: string; turns: number };
 
 async function purr(args: string[], t: Turn, talkedBefore = false): Promise<Run> {
@@ -53,6 +53,7 @@ async function purr(args: string[], t: Turn, talkedBefore = false): Promise<Run>
       const events = [
         { type: "init", sessionId: session, model: "test-model", claudeCode: "0.0.0", ...(t.report === false ? {} : { cwd: t.ran }) },
         ...(t.tools ?? []).map((x, i) => ({ type: "assistant", blocks: [{ type: "tool_use", id: `tu${i}`, name: x.name, input: x.input }] })),
+        ...(t.approval ? [{ type: "approval", id: "ap1", tool: "Bash", input: { command: "ls" } }, { type: "approval_done", id: "ap1", allow: false }] : []),
         { type: "delta", text: "ok" },
         { type: "result", subtype: "success", sessionId: session, ms: 5, turns: 1 },
       ];
@@ -159,4 +160,13 @@ test("default ask: each tool line carries a short hint of its input", async () =
   expect(r.err).toContain("· mcp__relic5__relic_search  พี่ปาน ว่าง\n");
   expect(r.err).toContain(`· Bash  ${long.slice(0, 80)}…\n`); // cut to 80 characters
   expect(r.err).toContain("· ToolSearch\n"); // nothing to show: the name alone
+}, 60_000);
+
+// issue #78: a tool waiting for a person looked like a frozen turn, and Bun's 360 s idle fetch cut then killed the CLI
+test("default ask: a tool waiting for approval is said, and so is the answer", async () => {
+  const r = await purr(["ask", real, "hi"], { ran: real, tools: [{ name: "Bash", input: { command: "ls" } }], approval: true });
+  expect(r.code, r.err).toBe(0);
+  expect(r.err).toContain("· Bash  ls\n");
+  expect(r.err).toContain("· waiting for approval (Bash): Allow or Deny in purrbot, or ask again with --skip\n");
+  expect(r.err).toContain("· denied\n");
 }, 60_000);
