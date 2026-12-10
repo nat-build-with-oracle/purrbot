@@ -162,7 +162,7 @@ test("default ask: each tool line carries a short hint of its input", async () =
   expect(r.err).toContain("· ToolSearch\n"); // nothing to show: the name alone
 }, 60_000);
 
-// issue #78: a tool waiting for a person looked like a frozen turn, and Bun's 5-minute fetch cut then killed the CLI
+// issue #78: a tool waiting for a person looked like a frozen turn, and Bun's 360 s idle fetch cut then killed the CLI
 test("default ask: a tool waiting for approval is said, and so is the answer", async () => {
   const r = await purr(["ask", real, "hi"], { ran: real, tools: [{ name: "Bash", input: { command: "ls" } }], approval: true });
   expect(r.code, r.err).toBe(0);
