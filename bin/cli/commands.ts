@@ -48,6 +48,7 @@ const RUN: FlagSpec = {
   ask: f("bool", "permission: Ask me (every tool asks)"),
 };
 const LOOK: FlagSpec = {
+  tools: f("bool", "show each tool call as it runs: its name and a short hint of its input (hidden by default)"),
   trace: f("bool", "under the hood as it happens: thinking, each tool with input and result, timing, cost"),
   debug: f("optional", "--trace plus the server's own log of the turn (--debug raw: every line whole)", undefined, { values: ["raw"] }),
 };

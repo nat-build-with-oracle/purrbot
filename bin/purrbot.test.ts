@@ -145,10 +145,11 @@ test("peek finds the session through the link", async () => {
   expect(existsSync(o.file)).toBe(true);
 }, 60_000);
 
-// issue #74: the default output named each tool call and nothing else, so what the bot searched or ran was not seen
-test("default ask: each tool line carries a short hint of its input", async () => {
+// issue #74: the tool lines named each tool call and nothing else, so what the bot searched or ran was not seen.
+// Since then they are hidden by default (only the answer), and --tools shows them
+test("ask --tools: each tool line carries a short hint of its input", async () => {
   const long = "cat " + "x".repeat(200);
-  const r = await purr(["ask", real, "hi"], {
+  const r = await purr(["ask", real, "hi", "--tools"], {
     ran: real,
     tools: [
       { name: "mcp__relic5__relic_search", input: { query: "พี่ปาน ว่าง", limit: 15 } },
@@ -162,11 +163,18 @@ test("default ask: each tool line carries a short hint of its input", async () =
   expect(r.err).toContain("· ToolSearch\n"); // nothing to show: the name alone
 }, 60_000);
 
+test("default ask: no tool lines, only the answer", async () => {
+  const r = await purr(["ask", real, "hi"], { ran: real, tools: [{ name: "Bash", input: { command: "ls" } }] });
+  expect(r.code, r.err).toBe(0);
+  expect(r.err).not.toContain("· Bash");
+  expect(r.out).toContain("ok");
+}, 60_000);
+
 // issue #78: a tool waiting for a person looked like a frozen turn, and Bun's 360 s idle fetch cut then killed the CLI
 test("default ask: a tool waiting for approval is said, and so is the answer", async () => {
   const r = await purr(["ask", real, "hi"], { ran: real, tools: [{ name: "Bash", input: { command: "ls" } }], approval: true });
   expect(r.code, r.err).toBe(0);
-  expect(r.err).toContain("· Bash  ls\n");
+  expect(r.err).not.toContain("· Bash  ls\n"); // the tool line is hidden by default; the wait is still said
   expect(r.err).toContain("· waiting for approval (Bash): Allow or Deny in purrbot, or ask again with --skip\n");
   expect(r.err).toContain("· denied\n");
 }, 60_000);
