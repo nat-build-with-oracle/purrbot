@@ -201,6 +201,17 @@ export function autoTrust(hs: string, pane: string) {
   setTimeout(look, 1500);
 }
 
+// The name of a herdr space opened for a session (Summon, Wake, Fork): its folder, as people and maw call it
+// ("pigment-oracle"). It was the session's title, and a session never renamed carries the title Claude wrote from its
+// first prompt: pigment's session, begun by another oracle's message, came back as "Lawyer Oracle Discord avatar", and
+// `maw hey pigment` found no agent until the space was renamed by hand (issue #82). A session in a subfolder of a repo
+// takes the repo's name: the git top-level of its folder.
+export function spaceLabel(cwd: string): string {
+  const r = Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--show-toplevel"], { stdout: "pipe", stderr: "ignore", timeout: 3000 });
+  const top = r.exitCode === 0 ? r.stdout.toString().trim() : "";
+  return (top || cwd).replace(/\/+$/, "").split("/").pop() || "session";
+}
+
 export function runInHerdr(hs: string, cwd: string, label: string, command: string) {
   const made = herdrJson(hs, ["workspace", "create", "--cwd", cwd, "--label", label.slice(0, 60), "--no-focus"]);
   const pane = made.result?.root_pane?.pane_id as string | undefined;

@@ -36,7 +36,7 @@ import { cliTurn } from "./cli-claude";
 import { ompAcpTurn, ompWarm } from "./omp-acp";
 import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
 import { createRoom, createTask, dataMap, exportData, importData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, taskStats, updateRoom, updateTask, type BotTurn } from "./rooms";
-import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, runInPane, showInWezterm } from "./herdr";
+import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr";
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
@@ -840,7 +840,7 @@ async function wakeSession(id: string, o: { hsession?: string; show?: boolean; p
     // its own pane again when herdr restored it after a restart (still in its folder, nothing running in it)
     const own = o.pane && hs === (o.hsession ?? hs) ? herdrPaneIn(hs, o.pane) : null;
     const free = own && own.cwd === info.cwd && !herdrAgents(true).some((a) => a.pane === o.pane && a.hsession === hs) && !herdrWaiting().some((a) => a.pane === o.pane && a.hsession === hs);
-    const ran = free ? runInPane(hs, o.pane!, cmd) : runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "long run").slice(0, 40), cmd);
+    const ran = free ? runInPane(hs, o.pane!, cmd) : runInHerdr(hs, info.cwd, spaceLabel(info.cwd), cmd);
     summoned.set(id, { hsession: ran.hsession, pane: ran.pane, at: Date.now() });
     invalidateHerdrCache();
     // WezTerm only where there is one (a Mac at its desk); a box in Docker has none, and the pane is up either way
@@ -1169,7 +1169,8 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         for (const c of url.searchParams.getAll("cwd").slice(0, 200)) if (c.startsWith("/")) out[c] = gitWhere(c);
         return json(out);
       }
-      if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents()));
+      // ?fresh=1 looks past the 3 s cache: talk decides on it, and a pane closed a moment ago must not be typed into (#84)
+      if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents(url.searchParams.get("fresh") === "1")));
       // the herdr tab: the gang's layout in herdr, and "bring it to the front" (WezTerm attached, workspace focused)
       if (url.pathname === "/api/herdr/layout") {
         const sid = url.searchParams.get("session") ?? undefined;
@@ -1242,7 +1243,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
           const hs = b.hsession ?? near?.hsession ?? running[0];
           if (!hs) return json({ error: "no herdr session is running" }, 409);
           const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, info.cwd, (info.customTitle || info.summary || "fork").slice(0, 40), `${paneAuthPrefix(info.cwd)}${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`);
+          const ran = runInHerdr(hs, info.cwd, `${spaceLabel(info.cwd)} fork`, `${paneAuthPrefix(info.cwd)}${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`);
           if (b.show !== false) showInWezterm(hs, ran.workspace);
           dlog("session.fork-herdr", fh[1], { to: r.sessionId, ...ran });
           return json({ sessionId: r.sessionId, ...ran });
