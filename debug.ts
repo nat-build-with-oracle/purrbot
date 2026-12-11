@@ -112,6 +112,30 @@ export async function otelIngest(kind: "logs" | "metrics", req: Request) {
 const ctx = new AsyncLocalStorage<{ span: string; session: string | null }>();
 let spanSeq = 0;
 
+// The same span as traced(), opened by one hook and closed by another (the Elysia shell in http.ts): the rest of the
+// request runs inside it, so calls made by the route handler nest under it in the Debug panel.
+export function openSpan(name: string, info: Record<string, unknown>, session?: string | null) {
+  const parent = ctx.getStore();
+  const span = `s${++spanSeq}`;
+  const sid = session !== undefined ? session : (parent?.session ?? null);
+  const t0 = performance.now();
+  dlog("call", sid, { span, parent: parent?.span ?? null, name, phase: "start", info });
+  ctx.enterWith({ span, session: sid });
+  let done = false;
+  return (error?: unknown) => {
+    if (done) return;
+    done = true;
+    dlog("call", sid, {
+      span,
+      parent: parent?.span ?? null,
+      name,
+      phase: "end",
+      ms: Math.round((performance.now() - t0) * 10) / 10,
+      ...(error ? { error: String((error as Error)?.message ?? error) } : {}),
+    });
+  };
+}
+
 export function traced<T>(name: string, info: Record<string, unknown>, fn: () => T, session?: string | null): T {
   const parent = ctx.getStore();
   const span = `s${++spanSeq}`;
