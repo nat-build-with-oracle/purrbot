@@ -1,6 +1,7 @@
 // GitHub is the ground truth for a bot's folder (Nat 2026-11-29): every bot card, bot page and imported team file
 // shows where it lives on GitHub, read from the folder's own git remote by the server (/api/github).
 import { useEffect, useState } from "react";
+import { t } from "../lib/i18n";
 
 const known = new Map<string, string | null>();
 const waiting = new Map<string, ((u: string | null) => void)[]>();
@@ -57,9 +58,9 @@ export function GithubLink({ path, inCard, showMissing, className = "" }: { path
   const url = useGithub(path);
   if (url === null && showMissing)
     return (
-      <span title="This folder is not a git repository with a GitHub remote, so it exists only on this computer" className={`inline-flex min-w-0 items-center gap-1.5 text-faint opacity-70 ${className}`}>
+      <span title={t("This folder is not a git repository with a GitHub remote, so it exists only on this computer")} className={`inline-flex min-w-0 items-center gap-1.5 text-faint opacity-70 ${className}`}>
         <GithubMark size={13} />
-        <span className="truncate">local only · not on GitHub</span>
+        <span className="truncate">{t("local only · not on GitHub")}</span>
       </span>
     );
   if (!url) return null;

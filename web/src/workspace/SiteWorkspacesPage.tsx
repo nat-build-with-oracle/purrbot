@@ -211,7 +211,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       value={name}
       onChange={(e) => setName(e.target.value)}
       aria-label={t("Workspace name (optional)")}
-      placeholder={preview?.name ?? "Workspace name (optional)"}
+      placeholder={preview?.name ?? t("Workspace name (optional)")}
       className={`${field} w-full`}
     />
   );

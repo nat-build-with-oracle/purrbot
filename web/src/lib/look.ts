@@ -3,15 +3,16 @@
 // purrbot serves itself Classic. Settings > This browser > Look picks another; the choice is kept in this browser
 // (localStorage) and applied on a reload, because a look changes the frame (sidebar, top bar, cats), not only colours.
 import { SITE } from "./host";
+import { t } from "./i18n";
 import siameseBrand from "../assets/cats/brand.png";
 
 export type Look = "classic" | "purple" | "claude" | "oracle";
 
 export const LOOKS: { id: Look; name: string; note: string; site?: string; swatch: [string, string, string] }[] = [
-  { id: "classic", name: "Classic", note: "purrbot's own page: warm paper and ginger", site: "ginger", swatch: ["#ffffff", "#e8892b", "#1d1b19"] },
-  { id: "purple", name: "Purple", note: "cc-chat-ui's Pop colours and Avenir Next", site: "lilac", swatch: ["#f5f5fc", "#6842d8", "#25243b"] },
-  { id: "claude", name: "Claude look", note: "claude.ai's colours, serif headings, dark", site: "flame", swatch: ["#181818", "#e08b6c", "#ececec"] },
-  { id: "oracle", name: "Build with Oracle", note: "buildwithoracle.com: night navy, oracle green", swatch: ["#070a12", "#22c55e", "#60a5fa"] },
+  { id: "classic", name: t("Classic"), note: t("purrbot's own page: warm paper and ginger"), site: "ginger", swatch: ["#ffffff", "#e8892b", "#1d1b19"] },
+  { id: "purple", name: t("Purple"), note: t("cc-chat-ui's Pop colours and Avenir Next"), site: "lilac", swatch: ["#f5f5fc", "#6842d8", "#25243b"] },
+  { id: "claude", name: t("Claude look"), note: t("claude.ai's colours, serif headings, dark"), site: "flame", swatch: ["#181818", "#e08b6c", "#ececec"] },
+  { id: "oracle", name: "Build with Oracle", note: t("buildwithoracle.com: night navy, oracle green"), swatch: ["#070a12", "#22c55e", "#60a5fa"] },
 ];
 
 export const SITE_LOOK_DEFAULT: Look = SITE === "lilac" ? "purple" : SITE === "flame" ? "claude" : "classic";
@@ -45,9 +46,9 @@ export const BRAND = NEW_FRAME ? siameseBrand : "/purrbot.png";
 // reload: only CSS variables change.
 export type Density = "default" | "comfortable" | "compact";
 export const DENSITIES: { id: Density; name: string; note: string; lines: number }[] = [
-  { id: "default", name: "Default", note: "room to breathe", lines: 2 },
-  { id: "comfortable", name: "Comfortable", note: "a little tighter", lines: 3 },
-  { id: "compact", name: "Compact", note: "most rows on screen", lines: 4 },
+  { id: "default", name: t("Default"), note: t("room to breathe"), lines: 2 },
+  { id: "comfortable", name: t("Comfortable"), note: t("a little tighter"), lines: 3 },
+  { id: "compact", name: t("Compact"), note: t("most rows on screen"), lines: 4 },
 ];
 export function getDensity(): Density {
   const v = localStorage.getItem("purrbot-density");

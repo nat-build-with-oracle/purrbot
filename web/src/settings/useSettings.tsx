@@ -7,6 +7,7 @@ import { LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "../lib/look";
 import { hosted } from "../lib/host";
 import { type Info, type Sec } from "./parts";
 import { Providers } from "./Providers";
+import { t } from "../lib/i18n";
 
 export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
   const [cfg, setCfg] = useState<Config>({});
@@ -66,24 +67,24 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
   // the choices every look offers
   const engineOptions = (
     <>
-      <option value="pool">Warm pool · 5 min (Agent SDK)</option>
-      <option value="oneshot">One-shot · one process per turn</option>
-      <option value="cli">claude -p · the plain CLI per turn (default)</option>
-      <option value="omp">omp · oh-my-pi over ACP (approval cards, warm 5 min, its own sessions and models)</option>
+      <option value="pool">{t("Warm pool · 5 min (Agent SDK)")}</option>
+      <option value="oneshot">{t("One-shot · one process per turn")}</option>
+      <option value="cli">{t("claude -p · the plain CLI per turn (default)")}</option>
+      <option value="omp">{t("omp · oh-my-pi over ACP (approval cards, warm 5 min, its own sessions and models)")}</option>
     </>
   );
   // the newer looks' select is narrow: short names that fit closed (Classic keeps the long ones above)
   const engineOptionsShort = (
     <>
-      <option value="pool">Warm pool · 5 min</option>
-      <option value="oneshot">One-shot per turn</option>
-      <option value="cli">claude -p (default)</option>
+      <option value="pool">{t("Warm pool · 5 min")}</option>
+      <option value="oneshot">{t("One-shot per turn")}</option>
+      <option value="cli">{t("claude -p (default)")}</option>
       <option value="omp">omp · oh-my-pi</option>
     </>
   );
   const modelOptions = (
     <>
-      <option value="">Claude Code's own default</option>
+      <option value="">{t("Claude Code's own default")}</option>
       {models.filter((m) => m.value !== "default").map((m) => (
         <option key={m.value} value={m.value}>
           {m.displayName.toLowerCase() === m.value ? m.displayName : `${m.value} · ${m.displayName}`}
@@ -91,15 +92,15 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
       ))}
     </>
   );
-  const autoNote = "the folder's .envrc when it has Claude auth, else the server env";
+  const autoNote = t("the folder's .envrc when it has Claude auth, else the server env");
   const credOptions = (auto: string) => (
     <>
       <option value="">{auto}</option>
-      <option value="server">Server env{auth?.server.gateway ? ` (${auth.server.gateway})` : ""}</option>
-      <option value="folder">Folder .envrc</option>
-      {(auth?.tokens ?? []).map((t) => (
-        <option key={t} value={`token:${t}`}>
-          maw token {t}
+      <option value="server">{t("Server env")}{auth?.server.gateway ? ` (${auth.server.gateway})` : ""}</option>
+      <option value="folder">{t("Folder .envrc")}</option>
+      {(auth?.tokens ?? []).map((tk) => (
+        <option key={tk} value={`token:${tk}`}>
+          maw token {tk}
         </option>
       ))}
       {(cfg.providers ?? []).map((p) => (
@@ -111,18 +112,18 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
   );
   const providers = <Providers list={cfg.providers ?? []} onChange={(providers) => (setCfg({ ...cfg, providers }), setDone(false))} />;
   const kept = [
-    ["Server settings", info?.configFile ?? "~/.config/purrbot/config.json"],
-    ["Pins, tokens, models, arguments", "~/.config/purrbot/prefs.json"],
-    ["Imported workspaces", "~/.config/purrbot/workspaces/"],
-    ["Backups from Reset", "~/.config/purrbot/backups/"],
-    ["Attached files", "~/.cache/purrbot/uploads/"],
-    ["Bot icons in a repo", "<bot folder>/.purrbot/bot.json"],
-    ["Claude Code sessions (not purrbot's)", "~/.claude/projects/"],
+    [t("Server settings"), info?.configFile ?? "~/.config/purrbot/config.json"],
+    [t("Pins, tokens, models, arguments"), "~/.config/purrbot/prefs.json"],
+    [t("Imported workspaces"), "~/.config/purrbot/workspaces/"],
+    [t("Backups from Reset"), "~/.config/purrbot/backups/"],
+    [t("Attached files"), "~/.cache/purrbot/uploads/"],
+    [t("Bot icons in a repo"), t("<bot folder>/.purrbot/bot.json")],
+    [t("Claude Code sessions (not purrbot's)"), "~/.claude/projects/"],
   ];
   const server = (
     <>
       {info ? `${info.host}:${info.port}` : "…"}
-      {info?.gateway ? ` · model gateway ${info.gateway}` : " · Claude Code login on this computer"}
+      {info?.gateway ? ` · ${t("model gateway @g", { "@g": info.gateway })}` : ` · ${t("Claude Code login on this computer")}`}
     </>
   );
   // the look picker: each look a card with its three colours; a pick reloads the page
@@ -143,7 +144,7 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5 text-[13.5px] font-medium">
               {l.name}
-              {l.id === SITE_LOOK_DEFAULT && <span className="rounded bg-raise px-1 text-[10.5px] font-normal text-faint">default here</span>}
+              {l.id === SITE_LOOK_DEFAULT && <span className="rounded bg-raise px-1 text-[10.5px] font-normal text-faint">{t("default here")}</span>}
             </span>
             <span className="block truncate text-[12px] text-faint">{l.note}</span>
           </span>
@@ -168,9 +169,9 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
   );
   const sites = !hosted && !!info?.sites?.length;
 
-  const theme = { label: "Theme", value: dark ? "dark" : "light", onChange: (v: string) => setDark(v === "dark"), options: [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }] };
-  const sidebar = { label: "Sidebar grouping", value: grouping, onChange: setGrouping, options: [{ value: "bots", label: "Bots" }, { value: "folders", label: "Folders" }, { value: "sessions", label: "Sessions" }] };
-  const notSaved = `${changes} change${changes === 1 ? "" : "s"} not saved`;
+  const theme = { label: t("Theme"), value: dark ? "dark" : "light", onChange: (v: string) => setDark(v === "dark"), options: [{ value: "light", label: t("Light") }, { value: "dark", label: t("Dark") }] };
+  const sidebar = { label: t("Sidebar grouping"), value: grouping, onChange: setGrouping, options: [{ value: "bots", label: t("Bots") }, { value: "folders", label: t("Folders") }, { value: "sessions", label: t("Sessions") }] };
+  const notSaved = changes === 1 ? t("@n change not saved", { "@n": changes }) : t("@n changes not saved", { "@n": changes });
   return { dark, setDark, cfg, setCfg, saved, setSaved, info, setInfo, auth, setAuth, models, setModels, error, setError, done, setDone, grouping, setGrouping, debugOpen, setDebugOpen, claudeDebug, setClaudeDebug, section, setSection, open, setOpen, toggle, dirty, changed, changes, set, save, engineOptions, engineOptionsShort, modelOptions, autoNote, credOptions, providers, kept, server, lookCards, siteLinks, sites, theme, sidebar, notSaved };
 }
 export type SettingsState = ReturnType<typeof useSettings>;

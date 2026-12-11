@@ -3,6 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { type Config } from "../lib/api";
 import { LOOK } from "../lib/look";
+import { t } from "../lib/i18n";
 
 export type Info = { claude: string; claudeVersion: string | null; gateway: string | null; host: string; port: number; configFile?: string; sites?: string[]; machine?: string };
 
@@ -32,7 +33,7 @@ export function CRow({ label, note, dot = false, wide = false, children }: { lab
       <div className="flex shrink-0 flex-col gap-[3px] @min-[540px]:w-[270px]">
         <p className="flex items-center gap-[7px] text-[14px] leading-[18px] font-medium">
           {label}
-          {dot && <span title="Changed, not saved yet" className="size-1.5 shrink-0 rounded-full bg-[#f0b35a]" />}
+          {dot && <span title={t("Changed, not saved yet")} className="size-1.5 shrink-0 rounded-full bg-[#f0b35a]" />}
         </p>
         {note && <p className="text-[12.5px] leading-[17px] text-faint">{note}</p>}
       </div>
@@ -45,13 +46,13 @@ export const CCard = ({ children }: { children: React.ReactNode }) => <div class
 // the Claude look's sections, in the list on the left
 export type Sec = "claude" | "providers" | "plugins" | "import" | "browser" | "kept" | "hidden";
 export const SECTIONS: { id: Sec; label: string; note: string }[] = [
-  { id: "claude", label: "Claude Code", note: "Used by every chat and terminal on this computer." },
-  { id: "providers", label: "Providers", note: "Model services Claude Code can talk to instead of Claude." },
-  { id: "plugins", label: "Plugins", note: "Extra pieces purrbot runs beside itself, each on its own, on and off at once." },
-  { id: "import", label: "Import defaults", note: "Where Import a team and Import from a team charter look first." },
-  { id: "browser", label: "This browser", note: "Kept in this browser and used at once: nothing to save." },
-  { id: "kept", label: "Where things are kept", note: "Plain files on this computer." },
-  { id: "hidden", label: "Hidden sessions", note: "Sessions you hid from purrbot. They stay in Claude Code." },
+  { id: "claude", label: t("Claude Code"), note: t("Used by every chat and terminal on this computer.") },
+  { id: "providers", label: t("Providers"), note: t("Model services Claude Code can talk to instead of Claude.") },
+  { id: "plugins", label: t("Plugins"), note: t("Extra pieces purrbot runs beside itself, each on its own, on and off at once.") },
+  { id: "import", label: t("Import defaults"), note: t("Where Import a team and Import from a team charter look first.") },
+  { id: "browser", label: t("This browser"), note: t("Kept in this browser and used at once: nothing to save.") },
+  { id: "kept", label: t("Where things are kept"), note: t("Plain files on this computer.") },
+  { id: "hidden", label: t("Hidden sessions"), note: t("Sessions you hid from purrbot. They stay in Claude Code.") },
 ];
 // which settings each section holds (its row in the list gets a dot while one of them is not saved)
 export const KEYS: Partial<Record<Sec, (keyof Config)[]>> = {

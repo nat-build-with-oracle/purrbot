@@ -2,6 +2,7 @@
 import { Bug, ChevronRight, Pause, Play, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiUrl } from "../lib/host";
+import { t } from "../lib/i18n";
 
 type Ev = { seq: number; t: number; session: string | null; kind: string; data: unknown };
 
@@ -155,31 +156,31 @@ export function DebugPanel({
     <aside className="flex w-[400px] shrink-0 flex-col border-l border-line bg-bg">
       <div className="flex h-[60px] shrink-0 items-center gap-2 border-b border-line px-4">
         <Bug size={16} className="text-ginger" />
-        <span className="font-semibold">Debug</span>
-        <span className={`size-2 rounded-full ${live ? "bg-[#4cae6a]" : "bg-danger"}`} title={live ? "streaming" : "disconnected"} />
-        <span className="truncate text-[12px] text-faint">{sessionId ? `session ${sessionId.slice(0, 8)}` : "everything"}</span>
+        <span className="font-semibold">{t("Debug")}</span>
+        <span className={`size-2 rounded-full ${live ? "bg-[#4cae6a]" : "bg-danger"}`} title={live ? t("streaming") : t("disconnected")} />
+        <span className="truncate text-[12px] text-faint">{sessionId ? t("session @id", { "@id": sessionId.slice(0, 8) }) : t("everything")}</span>
         <span className="ml-auto flex items-center gap-1">
-          <IconBtn label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>
+          <IconBtn label={paused ? t("Resume") : t("Pause")} onClick={() => setPaused(!paused)}>
             {paused ? <Play size={14} /> : <Pause size={14} />}
           </IconBtn>
-          <IconBtn label="Clear" onClick={() => setEvents([])}>
+          <IconBtn label={t("Clear")} onClick={() => setEvents([])}>
             <Trash2 size={14} />
           </IconBtn>
-          <IconBtn label="Close debug" onClick={onClose}>
+          <IconBtn label={t("Close debug")} onClick={onClose}>
             <X size={15} />
           </IconBtn>
         </span>
       </div>
       <ProofCard events={events} />
       <div className="flex gap-1 border-b border-line px-4 pt-2">
-        {(["events", "calls"] as const).map((t) => (
+        {(["events", "calls"] as const).map((tb) => (
           <button
-            key={t}
+            key={tb}
             type="button"
-            onClick={() => setTab(t)}
-            className={`-mb-px border-b-2 px-2 pb-1.5 text-[12.5px] font-medium ${tab === t ? "border-ink text-ink" : "border-transparent text-faint hover:text-ink"}`}
+            onClick={() => setTab(tb)}
+            className={`-mb-px border-b-2 px-2 pb-1.5 text-[12.5px] font-medium ${tab === tb ? "border-ink text-ink" : "border-transparent text-faint hover:text-ink"}`}
           >
-            {t === "events" ? "Events" : "Calls"}
+            {tb === "events" ? t("Events") : t("Calls")}
           </button>
         ))}
       </div>
@@ -187,8 +188,8 @@ export function DebugPanel({
         <>
           <label className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px]">
             <input type="checkbox" checked={hideQuick} onChange={(e) => setHideQuick(e.target.checked)} className="accent-[#e8892b]" />
-            Hide calls under 1 ms
-            <span className="ml-auto text-faint">newest on top · click a call for its inputs</span>
+            {t("Hide calls under 1 ms")}
+            <span className="ml-auto text-faint">{t("newest on top · click a call for its inputs")}</span>
           </label>
           <div ref={box} className="min-h-0 flex-1 overflow-y-auto font-mono text-[11.5px]">
             {trees.slice(-150).reverse().map((sp) => (
@@ -196,20 +197,20 @@ export function DebugPanel({
                 <SpanRow sp={sp} depth={0} hideQuick={hideQuick} />
               </div>
             ))}
-            {!trees.length && <p className="p-4 font-sans text-[13px] text-faint">No calls yet.</p>}
+            {!trees.length && <p className="p-4 font-sans text-[13px] text-faint">{t("No calls yet.")}</p>}
           </div>
         </>
       ) : (
       <>
       <div className="space-y-2 border-b border-line px-4 py-2.5 text-[12.5px]">
-        <label className="flex items-center gap-2" title="Passes debug: true to query(); Claude Code's own debug log streams in as claude.stderr">
+        <label className="flex items-center gap-2" title={t("Passes debug: true to query(); Claude Code's own debug log streams in as claude.stderr")}>
           <input type="checkbox" checked={claudeDebug} onChange={(e) => onClaudeDebug(e.target.checked)} className="accent-[#e8892b]" />
           <span className="font-mono">claude --debug</span>
-          <span className="text-faint">on the next chat turn</span>
+          <span className="text-faint">{t("on the next chat turn")}</span>
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={hideDeltas} onChange={(e) => setHideDeltas(e.target.checked)} className="accent-[#e8892b]" />
-          Hide stream deltas
+          {t("Hide stream deltas")}
         </label>
         <div className="flex flex-wrap gap-1">
           {[null, ...GROUPS].map((g) => (
@@ -219,14 +220,14 @@ export function DebugPanel({
               onClick={() => setOnly(g)}
               className={`rounded-full px-2 py-0.5 text-[11.5px] font-medium ${only === g ? "bg-ink text-bg" : "bg-side text-soft hover:text-ink"}`}
             >
-              {g ?? "all"}
+              {g ?? t("all")}
             </button>
           ))}
         </div>
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search kinds and payloads"
+          placeholder={t("Search kinds and payloads")}
           className="w-full rounded-md border border-line bg-bg px-2 py-1 outline-none placeholder:text-faint"
         />
       </div>
@@ -255,14 +256,14 @@ export function DebugPanel({
         })}
         {!shown.length && (
           <p className="p-4 font-sans text-[13px] text-faint">
-            Nothing yet. Send a message or open the Terminal view; every step shows up here.
+            {t("Nothing yet. Send a message or open the Terminal view; every step shows up here.")}
           </p>
         )}
       </div>
       </>
       )}
       <p className="shrink-0 border-t border-line px-4 py-1.5 text-[11.5px] text-faint tabular">
-        {shown.length} shown · {events.length} kept · env values are never logged, only names
+        {t("@shown shown · @kept kept · env values are never logged, only names", { "@shown": shown.length, "@kept": events.length })}
       </p>
     </aside>
   );
@@ -284,23 +285,23 @@ function ProofCard({ events }: { events: Ev[] }) {
   return (
     <div className="border-b border-line bg-[color-mix(in_oklab,var(--ginger-fill)_6%,var(--bg))] px-4 py-3 text-[12.5px]">
       <div className="flex items-center gap-2">
-        <span className="font-semibold">Proof · last turn</span>
-        <a href="#/proof" className="ml-auto text-[12px] font-medium text-ginger hover:underline">Proof page →</a>
+        <span className="font-semibold">{t("Proof · last turn")}</span>
+        <a href="#/proof" className="ml-auto text-[12px] font-medium text-ginger hover:underline">{t("Proof page →")}</a>
       </div>
       {!d ? (
-        <p className="mt-1 text-faint">Send a message: the next turn shows what really ran here.</p>
+        <p className="mt-1 text-faint">{t("Send a message: the next turn shows what really ran here.")}</p>
       ) : (
         <dl className="mt-1.5 grid grid-cols-[76px_1fr] gap-x-2 gap-y-0.5">
-          <dt className="text-faint">engine</dt>
-          <dd className="font-semibold">{d.engineName}{d.process ? (d.viaP ? " · has -p" : d.sdkStdio ? " · SDK stdio, no -p" : "") : ""}</dd>
-          <dt className="text-faint">goes to</dt>
+          <dt className="text-faint">{t("engine")}</dt>
+          <dd className="font-semibold">{d.engineName}{d.process ? (d.viaP ? ` · ${t("has -p")}` : d.sdkStdio ? ` · ${t("SDK stdio, no -p")}` : "") : ""}</dd>
+          <dt className="text-faint">{t("goes to")}</dt>
           <dd>{d.dest}</dd>
-          <dt className="text-faint">credential</dt>
-          <dd>{d.creds.join(", ") || "none in env"}</dd>
-          <dt className="text-faint">model</dt>
+          <dt className="text-faint">{t("credential")}</dt>
+          <dd>{d.creds.join(", ") || t("none in env")}</dd>
+          <dt className="text-faint">{t("model")}</dt>
           <dd className="font-semibold">{d.model ?? "?"}</dd>
-          <dt className="text-faint">process</dt>
-          <dd className="truncate font-mono text-[11px] text-soft" title={d.process ?? ""}>{d.process ?? "not found"}</dd>
+          <dt className="text-faint">{t("process")}</dt>
+          <dd className="truncate font-mono text-[11px] text-soft" title={d.process ?? ""}>{d.process ?? t("not found")}</dd>
         </dl>
       )}
     </div>

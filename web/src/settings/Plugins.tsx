@@ -8,8 +8,9 @@ import { DOT, TONE } from "../lib/lib";
 import { LOOK } from "../lib/look";
 import { copyText } from "../lib/util";
 import { input } from "./parts";
+import { t } from "../lib/i18n";
 
-const WORD = { on: "On", starting: "Starting", error: "Needs a look", off: "Off" } as const;
+const WORD = { on: t("On"), starting: t("Starting"), error: t("Needs a look"), off: t("Off") } as const;
 const DOTS = { on: DOT.idle, starting: DOT.work, error: DOT.need, off: DOT.rest } as const;
 const TONES = { on: TONE.idle, starting: TONE.work, error: TONE.need, off: TONE.rest } as const;
 
@@ -21,7 +22,7 @@ export function usePlugins() {
     () =>
       getPlugins()
         .then((l) => (setLib(l), setError(null)))
-        .catch((e: Error) => setError(e.message === "not found" ? "This server has no plugin library yet: restart it on the new version." : e.message)),
+        .catch((e: Error) => setError(e.message === "not found" ? t("This server has no plugin library yet: restart it on the new version.") : e.message)),
     [],
   );
   const busy = lib?.plugins.some((p) => p.status.state === "starting" || (p.on && p.status.state === "off")) ?? false;
@@ -36,11 +37,11 @@ export function usePlugins() {
 export function PluginList() {
   const { lib, error, load } = usePlugins();
   if (error) return <p className="py-4 text-[13px] text-soft">{error}</p>;
-  if (!lib) return <p className="py-4 text-[13px] text-faint">Looking for plugins…</p>;
+  if (!lib) return <p className="py-4 text-[13px] text-faint">{t("Looking for plugins…")}</p>;
   if (!lib.plugins.length)
     return (
       <p className="py-4 text-[13px] text-soft">
-        No plugins found. A plugin is a folder with a plugin.json, in <span className="font-mono text-[12px]">{lib.dirs.join(" or ")}</span>.
+        {t("No plugins found. A plugin is a folder with a plugin.json, in")} <span className="font-mono text-[12px]">{lib.dirs.join(t(" or "))}</span>.
       </p>
     );
   return (
@@ -118,7 +119,7 @@ function PluginRow({ p, reload }: { p: PluginInfo; reload: () => Promise<void> }
   };
   // the switch saves what was typed too, so settings and "on" can be one click
   const toggle = () => run("switch", () => setPlugin(p.id, { on: !p.on, ...(dirty ? { settings: draft } : {}) }));
-  const save = () => run("save", async () => (await setPlugin(p.id, { settings: draft }), tell(true, p.on ? "Saved: restarted with the new settings" : "Saved")));
+  const save = () => run("save", async () => (await setPlugin(p.id, { settings: draft }), tell(true, p.on ? t("Saved: restarted with the new settings") : t("Saved"))));
   const act = (id: string) => run(id, async () => {
     const r = await runPluginAction(p.id, id);
     tell(r.ok, r.message);
@@ -142,7 +143,7 @@ function PluginRow({ p, reload }: { p: PluginInfo; reload: () => Promise<void> }
           </span>
           {line && <span className={`mt-0.5 block text-[12.5px] ${state === "error" ? TONE.need : "text-faint"} ${open ? "" : "line-clamp-2"}`}>{line}</span>}
         </button>
-        <Switch on={p.on} busy={busy === "switch"} label={`Turn ${p.name} ${p.on ? "off" : "on"}`} onClick={toggle} />
+        <Switch on={p.on} busy={busy === "switch"} label={p.on ? t("Turn @name off", { "@name": p.name }) : t("Turn @name on", { "@name": p.name })} onClick={toggle} />
       </div>
 
       {link && p.on && (
@@ -150,8 +151,8 @@ function PluginRow({ p, reload }: { p: PluginInfo; reload: () => Promise<void> }
           <a href={link} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate font-mono text-[12.5px] hover:underline">
             {link}
           </a>
-          <CopyButton text={link} label="Copy the address" />
-          <a href={link} target="_blank" rel="noopener noreferrer" aria-label="Open the address" title="Open the address" className="grid size-7 shrink-0 place-items-center rounded-md text-soft hover:bg-raise hover:text-ink">
+          <CopyButton text={link} label={t("Copy the address")} />
+          <a href={link} target="_blank" rel="noopener noreferrer" aria-label={t("Open the address")} title={t("Open the address")} className="grid size-7 shrink-0 place-items-center rounded-md text-soft hover:bg-raise hover:text-ink">
             <ExternalLink size={14} />
           </a>
         </div>
@@ -172,7 +173,7 @@ function PluginRow({ p, reload }: { p: PluginInfo; reload: () => Promise<void> }
                     {f.label}
                     {f.type === "pass" && (
                       <span className="flex items-center gap-1 text-[11.5px] font-normal text-faint">
-                        <KeyRound size={11} /> a pass entry's name
+                        <KeyRound size={11} /> {t("a pass entry's name")}
                       </span>
                     )}
                   </span>
@@ -191,10 +192,10 @@ function PluginRow({ p, reload }: { p: PluginInfo; reload: () => Promise<void> }
               {dirty && (
                 <div className="flex items-center gap-2">
                   <button type="button" disabled={busy === "save"} onClick={() => void save()} className="rounded-full bg-ink px-4 py-1.5 text-[13px] font-medium text-bg disabled:opacity-50">
-                    {busy === "save" ? "Saving…" : p.on ? "Save and restart" : "Save"}
+                    {busy === "save" ? t("Saving…") : p.on ? t("Save and restart") : t("Save")}
                   </button>
                   <button type="button" onClick={() => setDraft(p.settings)} className="rounded-full px-3 py-1.5 text-[13px] text-soft hover:bg-raise">
-                    Undo
+                    {t("Undo")}
                   </button>
                 </div>
               )}
@@ -215,7 +216,7 @@ function PluginRow({ p, reload }: { p: PluginInfo; reload: () => Promise<void> }
           {st.copy && (
             <div className="flex items-center gap-1 rounded-lg border border-line bg-bg py-1 pr-1 pl-3">
               <code className="min-w-0 flex-1 truncate font-mono text-[12px] text-soft">{st.copy}</code>
-              <CopyButton text={st.copy} label="Copy the command" />
+              <CopyButton text={st.copy} label={t("Copy the command")} />
             </div>
           )}
 
@@ -225,7 +226,7 @@ function PluginRow({ p, reload }: { p: PluginInfo; reload: () => Promise<void> }
                 <button
                   key={a.id}
                   type="button"
-                  title={usable(a.id) ? a.note : p.on ? "Not available right now" : `Turn ${p.name} on first`}
+                  title={usable(a.id) ? a.note : p.on ? t("Not available right now") : t("Turn @name on first", { "@name": p.name })}
                   disabled={!usable(a.id) || busy === a.id}
                   onClick={() => void act(a.id)}
                   className="rounded-full border border-line px-3.5 py-1.5 text-[13px] font-medium hover:bg-raise disabled:opacity-40"
@@ -239,14 +240,14 @@ function PluginRow({ p, reload }: { p: PluginInfo; reload: () => Promise<void> }
 
           {p.log.length > 0 && (
             <details className="text-[12px]">
-              <summary className="cursor-pointer text-faint select-none hover:text-soft">Log · last {p.log.length} lines</summary>
+              <summary className="cursor-pointer text-faint select-none hover:text-soft">{t("Log · last @n lines", { "@n": p.log.length })}</summary>
               <pre className="mt-1.5 max-h-48 overflow-auto rounded-lg bg-raise/60 p-2.5 font-mono text-[11.5px] leading-[1.45] whitespace-pre-wrap text-soft">{p.log.slice(-30).join("\n")}</pre>
             </details>
           )}
           <p className="text-[11.5px] text-faint">
             {p.id}
-            {p.version ? ` ${p.version}` : ""} · {p.from === "library" ? "ships with purrbot" : p.from === "home" ? "installed in ~/.config/purrbot/plugins" : "not found"}
-            {p.since && p.on ? ` · running since ${new Date(p.since).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}
+            {p.version ? ` ${p.version}` : ""} · {p.from === "library" ? t("ships with purrbot") : p.from === "home" ? t("installed in @dir", { "@dir": "~/.config/purrbot/plugins" }) : t("not found")}
+            {p.since && p.on ? ` · ${t("running since @time", { "@time": new Date(p.since).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }) })}` : ""}
           </p>
         </div>
       )}

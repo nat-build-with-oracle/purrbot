@@ -75,7 +75,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
           trust();
         }
       }}
-      title={waiting ? "Click: answer Claude Code's 'trust this folder?' with Yes" : undefined}
+      title={waiting ? t("Click: answer Claude Code's 'trust this folder?' with Yes") : undefined}
       className={
         P
           ? `absolute top-2.5 right-2.5 flex items-center gap-[5px] rounded-full bg-card px-2 py-0.5 text-[11.5px] leading-[15px] font-semibold ${P_WORD[tone]} ${waiting ? "cursor-pointer hover:bg-[#fbf3ea] dark:hover:bg-raise" : ""}`

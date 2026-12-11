@@ -4,6 +4,7 @@ import { FitAddon, init, Terminal } from "ghostty-web";
 import { Power, RotateCcw, TerminalSquare } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { report } from "../lib/telemetry";
+import { t } from "../lib/i18n";
 import { wsUrl } from "../lib/host";
 import { LOOK, NEW_FRAME } from "../lib/look";
 
@@ -211,17 +212,17 @@ export function TerminalView({
             onClick={end}
             className={CLAUDE ? "flex items-center gap-1.5 rounded-lg border border-[#333] px-2.5 py-[5px] text-[13px] leading-4 text-[#d6d6d6] hover:bg-white/5" : "flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-[#d8d3cc] hover:bg-white/10"}
           >
-            <Power size={13} /> {pane ? "Detach" : "End"}
+            <Power size={13} /> {pane ? t("Detach") : t("End")}
           </button>
         )}
         {pane && status.s === "exited" && !takeover && (
           <button
             type="button"
             onClick={() => setTakeover(true)}
-            title="herdr gives the terminal to one viewer at a time; take it from the other one"
+            title={t("herdr gives the terminal to one viewer at a time; take it from the other one")}
             className={CLAUDE ? "rounded-lg border border-[#333] px-2.5 py-[5px] text-[13px] leading-4 text-[#f0b35a] hover:bg-white/5" : "rounded-md px-2 py-1 text-[12px] text-[#f3c48e] hover:bg-white/10"}
           >
-            Take over
+            {t("Take over")}
           </button>
         )}
         {status.s !== "live" && status.s !== "connecting" && (
@@ -230,7 +231,7 @@ export function TerminalView({
             onClick={() => setGeneration((g) => g + 1)}
             className={CLAUDE ? "flex items-center gap-1.5 rounded-lg bg-[#ededed] px-2.5 py-[5px] text-[13px] leading-4 font-medium text-black hover:bg-white" : "flex items-center gap-1.5 rounded-md bg-[#e8892b] px-2.5 py-1 text-[12px] font-medium text-[#1c1107] hover:bg-ginger-hover"}
           >
-            <RotateCcw size={13} /> {status.s === "takenover" ? "Take back" : "Reconnect"}
+            <RotateCcw size={13} /> {status.s === "takenover" ? t("Take back") : t("Reconnect")}
           </button>
         )}
       </span>
@@ -242,18 +243,18 @@ export function TerminalView({
         {ask && (
           <div className="absolute inset-0 grid place-items-center bg-[#121110]/70 backdrop-blur-[2px]">
             <div className="w-[min(440px,90%)] animate-[pop_160ms_ease-out] rounded-3xl border border-white/10 bg-[#1d1b19] p-6 text-[#e8e6e3] shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]">
-              <p className="text-[12px] font-semibold tracking-[0.04em] text-[#e8892b] uppercase">Claude Code asks</p>
-              <p className="mt-2 text-[18px] leading-snug font-semibold">Trust this folder?</p>
+              <p className="text-[12px] font-semibold tracking-[0.04em] text-[#e8892b] uppercase">{t("Claude Code asks")}</p>
+              <p className="mt-2 text-[18px] leading-snug font-semibold">{t("Trust this folder?")}</p>
               <p className="mt-2 font-mono text-[12px] break-all text-[#b9b4ad]">{ask.folder || cwd}</p>
               <p className="mt-3 text-[13px] leading-relaxed text-[#b9b4ad]">
-                First time the terminal opens here. Claude Code will be able to read, edit and run files in it. Chat sessions do not ask this.
+                {t("First time the terminal opens here. Claude Code will be able to read, edit and run files in it. Chat sessions do not ask this.")}
               </p>
               <div className="mt-5 flex justify-end gap-2">
                 <button type="button" onClick={() => answer(false)} className="rounded-full px-4 py-2 text-[13.5px] text-[#d8d3cc] hover:bg-white/10">
-                  No, exit
+                  {t("No, exit")}
                 </button>
                 <button type="button" autoFocus onClick={() => answer(true)} className="rounded-full bg-[#e8892b] px-4 py-2 text-[13.5px] font-semibold text-[#1c1107] hover:bg-ginger-hover">
-                  Yes, trust it
+                  {t("Yes, trust it")}
                 </button>
               </div>
             </div>
@@ -278,14 +279,14 @@ export function TerminalView({
 
 function StatusPill({ status }: { status: Status }) {
   const map: Record<Status["s"], [string, string]> = {
-    connecting: ["Connecting", "bg-white/10 text-[#d8d3cc]"],
-    live: ["Live", "bg-[#2f4a2a] text-[#a6e39a]"],
-    exited: ["Exited", "bg-white/10 text-[#d8d3cc]"],
-    takenover: ["Open in another tab", "bg-[#4a3520] text-[#f3c48e]"],
-    closed: ["Disconnected", "bg-[#4a2624] text-[#f5aaa3]"],
+    connecting: [t("Connecting"), "bg-white/10 text-[#d8d3cc]"],
+    live: [t("Live"), "bg-[#2f4a2a] text-[#a6e39a]"],
+    exited: [t("Exited"), "bg-white/10 text-[#d8d3cc]"],
+    takenover: [t("Open in another tab"), "bg-[#4a3520] text-[#f3c48e]"],
+    closed: [t("Disconnected"), "bg-[#4a2624] text-[#f5aaa3]"],
   };
   const [label, cls] = map[status.s];
-  const extra = status.s === "exited" ? ` · code ${status.code}` : status.s === "live" && status.fresh ? " · started" : "";
+  const extra = status.s === "exited" ? ` · ${t("code @n", { "@n": status.code })}` : status.s === "live" && status.fresh ? ` · ${t("started")}` : "";
   if (CLAUDE) {
     // c · 05: a soft pill with a small square dot; "started" (a new claude, not an attach) moves to the tooltip
     const tone = { connecting: "#9a9a9a", live: "#5fc48a", exited: "#9a9a9a", takenover: "#f0b35a", closed: "#f07a72" }[status.s];
