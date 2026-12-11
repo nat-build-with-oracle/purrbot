@@ -15,7 +15,7 @@ import { dirname } from "node:path";
 import { dataDir } from "../core/datadir";
 
 export type Origin = "human" | "agent";
-export type OriginEntry = { origin: Origin; via?: string; at: number; human?: number; agent?: number };
+export type OriginEntry = { origin: Origin; via?: string; at: number; human?: number; agent?: number; owner?: string };
 
 const file = () => dataDir("origins.json");
 // read once per file version (the sessions list asks for every row on each poll)
@@ -78,8 +78,26 @@ export function copyOrigin(from: string, to: string, by: Origin, via?: string | 
 }
 
 // the fields a session row carries (models/sessions.ts Session)
-export function originFields(id: string): { origin: Origin | "unknown"; humanAt?: number } {
+export function originFields(id: string): { origin: Origin | "unknown"; humanAt?: number; owner?: string } {
   const e = readOrigins()[id];
   if (!e) return { origin: "unknown" };
-  return { origin: e.origin, ...(e.human ? { humanAt: e.human } : {}) };
+  return { origin: e.origin, ...(e.human ? { humanAt: e.human } : {}), ...(e.owner ? { owner: e.owner } : {}) };
+}
+
+// The purrbot user a session belongs to (roles.ts): set by the first turn a signed-in person runs in a NEW session, and
+// never changed. A session with no owner (older, or started by an admin, this computer, the CLI) is the admins' only.
+export const ownerOf = (id: string): string | undefined => readOrigins()[id]?.owner;
+export function noteOwner(id: string, login: string) {
+  if (!/^[0-9a-f-]{36}$/.test(id) || !login) return;
+  const all = { ...readOrigins() };
+  const e = all[id] ?? { origin: "human" as Origin, at: Date.now() };
+  if (e.owner) return;
+  all[id] = { ...e, owner: login };
+  try {
+    const path = file();
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(`${path}.tmp`, JSON.stringify(all));
+    renameSync(`${path}.tmp`, path);
+    cache = null;
+  } catch {}
 }

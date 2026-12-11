@@ -25,6 +25,7 @@
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/source-serif-4": "^5.3.1",
     "@modelcontextprotocol/sdk": "^1.29.0",
+    "@simplewebauthn/server": "^14.2.0",
     "discord.js": "14",
     "dompurify": "^3.5.0",
     "elysia": "2.0.0-rc.9",

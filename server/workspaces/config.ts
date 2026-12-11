@@ -19,6 +19,9 @@ export type Config = {
   defaultPermission?: string; // "default" (ask) | "acceptEdits" | "bypassPermissions" (skip all) for folders with none set
   providers?: Provider[]; // model services chosen per turn as auth "provider:<id>" (Settings → Providers)
   engine?: "pool" | "oneshot" | "cli" | "omp"; // cli (default): plain `claude -p` per turn; pool: keep a session's claude warm 5 min after a turn; oneshot: one SDK process per turn
+  // the permission mode of every turn a person with role user runs (roles.ts); none = defaultPermission. Set in
+  // Settings > People (PUT /api/users/settings); a user's own permissionMode is ignored
+  userPermission?: "default" | "acceptEdits" | "bypassPermissions";
   plugins?: Record<string, PluginConfig>; // the plugin library (plugin-manager.ts), by plugin id: written by setPluginConfig only
 };
 
@@ -54,6 +57,9 @@ export function writeConfig(input: unknown): Config {
   // Settings' Save sends the whole page, which may hold plugin switches from before a toggle: plugins keep their own
   const plugins = readConfig().plugins;
   if (plugins) next.plugins = plugins;
+  // so is the users' permission mode (Settings > People), unless the body names it
+  const up = src.userPermission === undefined ? readConfig().userPermission : src.userPermission;
+  if (up === "default" || up === "acceptEdits" || up === "bypassPermissions") next.userPermission = up;
   return save(next);
 }
 
@@ -63,6 +69,18 @@ export function setPluginConfig(id: string, patch: PluginConfig): Config {
   const was = cur.plugins?.[id] ?? {};
   const one: PluginConfig = { on: patch.on ?? was.on ?? false, settings: patch.settings ?? was.settings ?? {} };
   return save({ ...cur, plugins: { ...cur.plugins, [id]: one } });
+}
+
+// the permission mode a user's turn runs with: Settings > People, else the server's default, else ask
+export const userPermission = (c = readConfig()) => {
+  const m = c.userPermission ?? c.defaultPermission;
+  return m === "acceptEdits" || m === "bypassPermissions" ? m : "default";
+};
+export function setUserPermission(mode: string | null): Config {
+  const cur = { ...readConfig() };
+  if (mode === "default" || mode === "acceptEdits" || mode === "bypassPermissions") cur.userPermission = mode;
+  else delete cur.userPermission;
+  return save(cur);
 }
 
 function save(next: Config): Config {

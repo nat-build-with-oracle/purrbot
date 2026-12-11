@@ -25,7 +25,10 @@ export function isAction(req: Request, url: URL) {
   return !["/api/debug/client", "/api/audit"].includes(url.pathname);
 }
 
-export function whoIs(req: Request, ip: string | undefined) {
+export function whoIs(req: Request, ip: string | undefined, person?: { login: string; role: string; how: string } | null) {
+  // a person identity.ts named (a signed-in user, an API token): by their login and role
+  if (person && (person.how === "session" || person.how === "token" || person.how === "tailnet"))
+    return { who: `${person.how === "tailnet" ? "tailnet" : "user"}:${person.login} (${person.role})`, from: req.headers.get("x-forwarded-for") ?? ip ?? null };
   const login = tailnetTrusted(req) ?? (req.headers.get("tailscale-user-login") || null);
   const proxied = Boolean(req.headers.get("x-forwarded-for") || [...req.headers.keys()].some((k) => k.toLowerCase().startsWith("tailscale-")));
   const paired = /purrbot_pair=/.test(req.headers.get("cookie") ?? "") || /^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "");

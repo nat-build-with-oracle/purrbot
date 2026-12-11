@@ -9,7 +9,9 @@ import { trace } from "elysia/trace";
 import type { Server } from "bun";
 import { audit, bodyOf, isAction, whoIs } from "./audit";
 import { dlog, openSpan, otelIngest } from "../core/debug";
-import { pairGate } from "./pair";
+import { identify } from "./identity";
+import { allowed, ruleFor } from "./roles";
+import type { Who } from "./users";
 
 // The hosted copies of this page (Nat 2026-12-06: ginger = Classic, lilac = Purple, flame = Claude look, each on its own subdomain,
 // pointed at a machine with ?host=). Exact origins only, never a wildcard: a page on one of these sites can drive this
@@ -120,6 +122,9 @@ type Meta =
       handleMs?: number;
     };
 const metas = new WeakMap<Request, Meta>();
+// who each request is (identity.ts), for the hooks and for any route that needs it (whoOf)
+const whos = new WeakMap<Request, Who | null>();
+export const whoOf = (req: Request): Who | null => whos.get(req) ?? null;
 
 // Request bodies are JSON whatever the content-type says (the web page, the CLI and curl all post JSON, not all of
 // them say so). Two named parsers keep the two ways the old router read a body:
@@ -214,8 +219,11 @@ export function shell(o: ShellOptions) {
           metas.set(req, { kind: "preflight" });
           return preflight(req, site);
         }
-        // a phone through tailscale serve must be paired (pair.ts); this computer itself is never asked
-        const gate = pairGate(req, url, ipOf(server, req));
+        // who is this (identity.ts): a signed-in person, a paired device, this computer, a tailnet login; or the page
+        // to show instead (sign in, waiting for approval, pair)
+        const door = identify(req, url, ipOf(server, req));
+        const gate = door.res;
+        if (!gate) whos.set(req, door.who);
         if (gate) {
           // pairing and refused actions are audited too (the gate answers before any route)
           if (url.searchParams.has("pair") || (isAction(req, url) && gate.status === 401))
@@ -240,9 +248,19 @@ export function shell(o: ShellOptions) {
           actBody: act ? await bodyOf(req) : null,
         });
       })
-      .onBeforeHandle("global", ({ request: req, status }) => {
+      .onBeforeHandle("global", (c) => {
+        const { request: req, status } = c;
         const m = metas.get(req);
         if (m?.kind !== "app") return;
+        // the role table (roles.ts): deny by default, then the route's own guard for a user (owner checks)
+        const who = whoOf(req);
+        const rule = ruleFor(req.method, (c as { route?: string }).route ?? "");
+        const no = allowed(who, rule);
+        if (no) return status(no.status, { error: no.error });
+        if (who && who.role !== "admin" && rule?.guard) {
+          const g = rule.guard({ who, params: (c.params ?? {}) as Record<string, string>, query: (c.query ?? {}) as Record<string, unknown>, body: c.body });
+          if (g) return status(g.status, { error: g.error });
+        }
         if (m.traceIt) m.endSpan = openSpan(`${req.method} ${m.url.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/, ":id")}`, { query: m.url.search.slice(0, 200) }, m.sid);
         // the API document stays with this machine: a hosted site's page may not read it (server/http/openapi.ts)
         if (m.site && (m.url.pathname === "/openapi" || m.url.pathname.startsWith("/openapi/")))
@@ -250,6 +268,16 @@ export function shell(o: ShellOptions) {
         if (m.url.pathname.startsWith("/api/") && !sameOrigin(req))
           // a value, not a Response: a Response here would add `Response` to every route's answer type (Eden, #107)
           return status(403, { error: "origin not allowed" });
+      })
+      // a user's lists carry only their own rows (roles.ts filters)
+      .onAfterHandle("global", (c) => {
+        const who = whoOf(c.request);
+        if (!who || who.role === "admin") return;
+        const rule = ruleFor(c.request.method, (c as { route?: string }).route ?? "");
+        if (!rule?.filter) return;
+        const v = (c as { responseValue?: unknown }).responseValue;
+        if (v instanceof Response || v === undefined) return;
+        return rule.filter(v, who, { who, params: (c.params ?? {}) as Record<string, string>, query: (c.query ?? {}) as Record<string, unknown>, body: c.body }) as never;
       })
       // a route that throws answers like the old router's catch-all
       .onError("global", ({ error, request }) => {
@@ -286,7 +314,7 @@ export function shell(o: ShellOptions) {
           if (code !== 101) header("server-timing", `app;dur=${ms.toFixed(1)}${m.handleMs !== undefined ? `, handle;dur=${m.handleMs.toFixed(1)}` : ""}`); // DevTools > Network > Timing
         }
         if (m.act)
-          audit({ ...whoIs(req, ipOf(server, req)), action: `${req.method} ${m.url.pathname}`, query: m.url.search.replace(/([?&]pair=)[^&]+/, "$1***").slice(0, 200) || undefined, body: m.actBody, status: code, ms: Math.round(performance.now() - m.t0), machine: o.machine });
+          audit({ ...whoIs(req, ipOf(server, req), whoOf(req)), action: `${req.method} ${m.url.pathname}`, query: m.url.search.replace(/([?&]pair=)[^&]+/, "$1***").slice(0, 200) || undefined, body: m.actBody, status: code, ms: Math.round(performance.now() - m.t0), machine: o.machine });
         if (!m.site) return res;
         if (res) return withCors(res, m.site);
         set.headers["access-control-allow-origin"] = m.site;

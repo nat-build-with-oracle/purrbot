@@ -29,8 +29,8 @@ async function typeOnly() {
 
   // reading a field the server does not return
   const { data } = await api.api.sessions.get({ query: { limit: 5 } });
-  // @ts-expect-error a session has no `owner`
-  data?.[0]?.owner;
+  // @ts-expect-error a session has no `ownerEmail`
+  data?.[0]?.ownerEmail;
   // ...while a field it does return is typed
   const s: Session | undefined = data?.[0];
   const title: string | undefined = s?.summary;

@@ -7,7 +7,10 @@
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { logProof, turnProof } from "./sessions/proof";
-import { noteOrigin, originFields, originOf } from "./sessions/origin";
+import { noteOrigin, noteOwner, originFields, originOf } from "./sessions/origin";
+import { whoOf } from "./http/http";
+import { memoryPrompt, remember, speakerLine } from "./sessions/bot-memory";
+import { deps as roleDeps, ruleFor, unclassified } from "./http/roles";
 import { loadRecall, saveRecall } from "./core/brain";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -50,6 +53,7 @@ import { debugRoutes } from "./routes/debug";
 import { orchestraRoutes } from "./routes/orchestra";
 import { staticRoutes } from "./routes/static";
 import { termRoutes } from "./routes/term";
+import { userRoutes } from "./routes/users";
 import { docs } from "./http/openapi";
 import { autoHead } from "elysia/auto-head";
 import { engineFor, engineOfSleep, herdrGeneration, keepOf, memberKey, startKeeper, type Sleep } from "./sessions/keep";
@@ -450,7 +454,11 @@ async function turn(req: Request, body: TurnRequest) {
         "Answers to what you send come back to this session as a new turn after your turn ends; do not wait or poll. Do not use `purrbot ask` for this.",
       ].join("\n")
     : "";
-  const append = [wsBot?.soul, recall ? recallPrompt(recall.hits) : "", hubNote, subNote(home, asked)].filter(Boolean).join("\n\n");
+  // one bot, many people (bot-memory.ts): who speaks now, and what the bot remembers from everyone's chats
+  const person = whoOf(req);
+  const speaker = person ? { login: person.login, name: person.user ? person.name : "the admin", role: person.role } : { login: "local", name: "the admin", role: "admin" };
+  const botMemory = wsBot && body.workspace ? [speakerLine(speaker.name, speaker.role), memoryPrompt(body.workspace, wsBot.id, speaker.login)].filter(Boolean).join("\n\n") : "";
+  const append = [wsBot?.soul, botMemory, recall ? recallPrompt(recall.hits) : "", hubNote, subNote(home, asked)].filter(Boolean).join("\n\n");
   const abort = new AbortController();
   const started = Date.now();
   const debugOn = Boolean(body.debug);
@@ -623,6 +631,8 @@ async function turn(req: Request, body: TurnRequest) {
               logProof({ ...pr, session: m.session_id, cwd, ...(home.sub ? { asked } : {}) });
             }
             noteOrigin(m.session_id, originOf(body.origin), body.via);
+            // a person's new chat is theirs (roles.ts): only they and the admins see it
+            if (!body.sessionId && whoOf(req)?.user) noteOwner(m.session_id, whoOf(req)!.login);
             if (recall?.hits.length) saveRecall(m.session_id, typeof body.prompt === "string" ? body.prompt : "", recall);
           } else if (m.type === "stream_event") {
             const e = m.event as {
@@ -640,6 +650,9 @@ async function turn(req: Request, body: TurnRequest) {
           } else if (m.type === "assistant" || m.type === "user") {
             send({ type: m.type, blocks: blocks(m.message) });
           } else if (m.type === "result") {
+            // the bot remembers this talk (bot-memory.ts): who, which session, what was asked and answered
+            if (wsBot && body.workspace && !(m as { is_error?: boolean }).is_error)
+              remember(body.workspace, wsBot.id, { ...speaker, session: m.session_id, asked: prompt, answered: String((m as { result?: unknown }).result ?? "") });
             // ~/.purrbot/projects/<repo>/: an omp transcript is linked there, and every engine's turn goes in its index
             try {
               recordSession({ engine, session: m.session_id, cwd, file: engine === "omp" ? ompSessionFile(m.session_id) : claudeFile(cwd, m.session_id), model: model ?? undefined, dest: env.ANTHROPIC_BASE_URL ? new URL(env.ANTHROPIC_BASE_URL).host : "claude" });
@@ -1084,6 +1097,7 @@ export const app = shell({ machine: HOST_NAME, websocket: termHandlers })
   .use(brainRoutes)
   .use(orchestraRoutes(purr))
   .use(chatRoutes(purr))
+  .use(userRoutes(purr))
   .use(debugRoutes)
   .use(termRoutes(purr))
   .use(staticRoutes(PUBLIC))
@@ -1093,6 +1107,28 @@ export type App = typeof app;
 // /openapi + /openapi/json (server/http/openapi.ts), added after App is taken: the plugin's own type is loose
 // (`Elysia<any, ...>`), and inside the chain it would turn every route type in App into `any`
 app.use(docs(VERSION));
+// what the role table's guards read from this server (roles.ts)
+roleDeps.approvalSession = (id) => approvals.get(id)?.session;
+roleDeps.turnSession = (t) => turnSession.get(t);
+roleDeps.bot = (ws, bot) => getWorkspace(ws)?.bots.find((b) => b.id === bot);
+// the role table as it applies to this app's routes (roles.ts): every route, its role and why; and the unclassified
+app.get("/api/roles", () => {
+  const routes = (app as unknown as { routes: { method: string; path: string }[] }).routes;
+  const keys = [...new Set(routes.filter((r) => r.method !== "HEAD").map((r) => `${r.method} ${r.path}`))].sort((a, b) => a.split(" ")[1].localeCompare(b.split(" ")[1]));
+  return {
+    routes: keys.map((k) => {
+      const [m, ...p] = k.split(" ");
+      const r = ruleFor(m, p.join(" "));
+      return { route: k, role: r?.role ?? "admin", why: r?.why ?? "not classified: admins only", guard: Boolean(r?.guard), filter: Boolean(r?.filter) };
+    }),
+    unclassified: unclassified(routes),
+  };
+});
+// a route nobody classified is admins only; say so at start, so it gets a row in roles.ts
+{
+  const left = unclassified((app as unknown as { routes: { method: string; path: string }[] }).routes);
+  if (left.length) console.warn(`purrbot: ${left.length} route(s) not in server/http/roles.ts (admins only until classified): ${left.join(", ")}`);
+}
 app.listen({ hostname: HOST, port: PORT });
 const server = app.server!;
 
