@@ -323,3 +323,18 @@ test("talk --wait: the answer comes from the transcript our message landed in, n
   const o = JSON.parse(j.out);
   expect([o.session, o.herdrSession, o.reply]).toEqual([moved, session, "Word: plum"]);
 }, 90_000);
+
+// 2026-12-10, sleep round 2: two agents open in one folder (nexus quiet-stone wE:p1 and wE:p2). talk by folder always
+// took the first idle one, and --session for the second died "two writers would split it". --session now names the pane.
+test("talk --session <id>: of two panes open in one folder, the one holding that session gets the message", async () => {
+  const second = "5ec0d000-0000-4000-8000-0000000000aa";
+  const two = () => [pane(), { ...pane(), sessionId: second, pane: "w1:p2" }];
+  const pick = await purr(["talk", real, "hi", "--session", second, "--dry"], { panes: two });
+  expect(pick.code, pick.err).toBe(0);
+  expect(pick.err).toContain(`open + idle in herdr talkloop-demo w1:p2 (session ${second}) -> would type into that pane`);
+  const first = await purr(["talk", real, "hi", "--dry"], { panes: two }); // no --session: the first, and the other is named
+  expect(first.err).toContain("talkloop-demo w1:p1");
+  expect(first.err).toContain(`also open in this folder: talkloop-demo w1:p2 (session ${second}): --session <id> picks one`);
+  const gone = await purr(["talk", real, "hi", "--session", second, "--dry"], { panes: () => [pane()] }); // not open: ad hoc resume, as before
+  expect(gone.err).not.toContain("would type into");
+}, 60_000);
