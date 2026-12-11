@@ -187,19 +187,39 @@ describe("a user's sessions", () => {
   test("the sandbox reads an allowlist: home, the ghq tree and temp closed, the bot's folder opened (review 1 #1, 2 #2, #7)", async () => {
     const { userTurnSettings } = await import("../../../server/engines/user-sandbox");
     const { homedir } = await import("node:os");
-    const st = JSON.parse(userTurnSettings("/srv/bots/alpha/.purrbot-users/mai", "/srv/bots/alpha"));
+    const { mkdtempSync, mkdirSync: mk, writeFileSync: wf } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const srv = join(mkdtempSync(join(tmpdir(), "purr-sbx-")), "alpha");
+    for (const f of [".envrc", ".git/config", ".env.production", "keys/a.pem", "ψ/x.md", "deep/a/b/service-account.json"]) {
+      mk(join(srv, f, ".."), { recursive: true });
+      wf(join(srv, f), "x");
+    }
+    const st = JSON.parse(userTurnSettings(join(srv, ".purrbot-users/mai"), srv));
+    for (const f of [".git", ".env.production", "keys/a.pem", "ψ", "deep/a/b/service-account.json"]) expect(st.sandbox.filesystem.denyRead).toContain(join(srv, f));
+    for (const root of ["/Users", "/opt", "/private/var", "/var"]) expect(st.sandbox.filesystem.denyRead).toContain(root);
+    expect(st.sandbox.filesystem.denyRead).not.toContain("/tmp");
+    expect(st.sandbox.filesystem.denyRead).not.toContain("/private/tmp");
     expect(st.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowedDomains: [], strictAllowlist: true, allowLocalBinding: false } });
-    expect(st.sandbox.filesystem.allowWrite).toEqual(["/srv/bots/alpha/.purrbot-users/mai"]);
+    expect(st.sandbox.filesystem.allowWrite).toContain(join(srv, ".purrbot-users/mai"));
     expect(st.sandbox.filesystem.denyRead).toContain(homedir());
-    expect(st.sandbox.filesystem.denyRead).toContain("/tmp");
-    expect(st.sandbox.filesystem.denyRead).toContain("/srv/bots/alpha/.envrc");
-    expect(st.sandbox.filesystem.allowRead).toContain("/srv/bots/alpha");
-    expect(st.sandbox.filesystem.denyWrite).toContain("/srv/bots/alpha/.purrbot-users/mai/CLAUDE.md");
+    expect(st.sandbox.filesystem.denyRead).toContain(join(srv, ".envrc"));
+    expect(st.sandbox.filesystem.allowRead).toContain(srv);
+    expect(st.sandbox.filesystem.denyWrite).toContain(join(srv, ".purrbot-users/mai/CLAUDE.md"));
     expect(st.permissions.deny).toContain("WebFetch");
     expect(st.permissions.deny).toContain("WebSearch");
-    expect(st.permissions.deny).toContain("Edit(**/.envrc)");
-    expect(st.permissions.deny.some((d: string) => /^Read\(\/\/.+\/\.claude\/\*\*\)$/.test(d))).toBe(true);
+    for (const tool of ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "Agent", "Task"]) expect(st.permissions.deny).toContain(tool);
     expect(st.disableAllHooks).toBe(true);
+  });
+  test("a user's turn has Bash and to-dos only, no slash commands, skills or other MCP servers (review 3 #1)", async () => {
+    const r = await turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "/sleipnir do things" });
+    // the "/" is text: a zero-width space in front
+    expect(r.body).toContain("heard: \u200b/sleipnir do things");
+    const { userTurnArgs } = await import("../../../server/engines/user-sandbox");
+    const a = userTurnArgs(join(s.dir, "bots", "alpha", ".purrbot-users", "mai"), join(s.dir, "bots", "alpha"));
+    expect(a.tools).toBe("Bash,TodoWrite");
+    expect(a["disable-slash-commands"]).toBeNull();
+    expect(a["strict-mcp-config"]).toBeNull();
+    expect(a["disallowed-tools"]).toContain("Skill");
   });
   test("a user's turn carries no server secret, its own HOME, and Claude Code's env scrub (review 2 #3)", async () => {
     const r = await turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "env?" });
@@ -401,7 +421,8 @@ describe("security review fixes", () => {
     const { userTurnSettings } = await import("../../../server/engines/user-sandbox");
     const bot = join(s.dir, "bots", "alpha");
     const st = JSON.parse(userTurnSettings(join(bot, ".purrbot-users", "ben"), bot));
-    expect(st.sandbox.filesystem.allowWrite.every((w: string) => w.includes("/.purrbot-users/ben"))).toBe(true);
+    // their own folder, and Claude Code's own Bash cwd folder (/tmp/claude-<uid>, whose other entries are closed)
+    expect(st.sandbox.filesystem.allowWrite.every((w: string) => w.includes("/.purrbot-users/ben") || /^\/(private\/)?tmp\/claude-\d+$/.test(w))).toBe(true);
     expect(st.sandbox.filesystem.denyRead.some((d: string) => d.endsWith("/.purrbot-users/mai"))).toBe(true);
     expect(await Bun.file(join(bot, ".purrbot-users", ".gitignore")).text()).toBe("*\n");
   });

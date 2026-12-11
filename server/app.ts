@@ -10,7 +10,7 @@ import { logProof, turnProof } from "./sessions/proof";
 import { noteOrigin, noteOwner, originFields, originOf } from "./sessions/origin";
 import { whoOf } from "./http/http";
 import { memoryPrompt, remember, speakerLine } from "./sessions/bot-memory";
-import { adminAnswers, userSandbox, userTurnEnv, userTurnSettings } from "./engines/user-sandbox";
+import { adminAnswers, USER_DENIED_TOOLS, USER_TOOLS, userSandbox, userTurnArgs, userTurnEnv } from "./engines/user-sandbox";
 import { userPermission } from "./workspaces/config";
 import { deps as roleDeps, ruleFor, unclassified } from "./http/roles";
 import { loadRecall, saveRecall } from "./core/brain";
@@ -444,7 +444,8 @@ async function turn(req: Request, body: TurnRequest) {
     ? fence?.on ? userPermission() : "default"
     : askedMode === "acceptEdits" ? "acceptEdits" : askedMode === "bypassPermissions" ? "bypassPermissions" : "default";
   if (userTurn) {
-    args.extraArgs = fence?.on ? { settings: userTurnSettings(cwd, wsBot?.cwd ?? cwd) } : {};
+    // (without a sandbox: the same tool limits, and every Bash asks an admin)
+    args.extraArgs = fence?.on ? userTurnArgs(cwd, wsBot?.cwd ?? cwd) : { tools: USER_TOOLS.join(","), "disallowed-tools": USER_DENIED_TOOLS.join(","), "disable-slash-commands": null, "strict-mcp-config": null };
     env = userTurnEnv(env, cwd);
     dlog("turn.user", body.sessionId ?? null, { who: person!.login, sandbox: fence, permissionMode });
   }

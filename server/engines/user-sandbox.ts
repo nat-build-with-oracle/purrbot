@@ -33,9 +33,17 @@ export function userSandbox(): { on: boolean; why: string } {
   return { on: false, why: `no sandbox on ${platform()}` };
 }
 
+// the only tools a user's turn has (--tools), and the ones denied outright besides
+export const USER_TOOLS = ["Bash", "TodoWrite"];
+export const USER_DENIED_TOOLS = ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "Skill", "Agent", "Task", "WebFetch", "WebSearch"];
+// the claude flags of a user's turn (with the sandbox): its settings, Bash and to-dos only, no skills or slash
+// commands, no MCP server but purrbot's own approval one
+export function userTurnArgs(scratch: string, bot: string): Record<string, string | null> {
+  return { settings: userTurnSettings(scratch, bot), tools: USER_TOOLS.join(","), "disallowed-tools": USER_DENIED_TOOLS.join(","), "disable-slash-commands": null, "strict-mcp-config": null };
+}
 // the tools a user may allow for themselves: planning and to-dos. Everything that reads outside their folder, runs,
 // writes or fetches is an admin's to allow (reading inside the turn's folder needs no ask at all)
-export const USER_ANSWERS = new Set(["TodoWrite", "ExitPlanMode", "Task"]);
+export const USER_ANSWERS = new Set(["TodoWrite", "ExitPlanMode"]);
 export const adminAnswers = (tool: string) => !USER_ANSWERS.has(tool);
 
 const real = (p: string) => {
@@ -100,19 +108,69 @@ function homeEntries(): string[] {
     }
   });
 }
+// The roots are closed as a whole (review 3 #2: a denylist always misses a folder: another account's transcripts,
+// decrypted keys in /opt/Downloads, a .envrc in /opt/tmp); the homes and their entries are listed too, so a toolchain
+// opened again inside a home can never widen to its parent
+const ROOTS = ["/Users", "/opt", "/Volumes", "/var", "/private/var", "/home", "/mnt", "/srv", "/root", "/media", "/Library/Keychains"];
+// /tmp is the one root closed entry by entry: Claude Code's Bash keeps its cwd file in /tmp/claude-<uid>/cwd-*
+// whatever CLAUDE_CODE_TMPDIR says, and a closed parent of it breaks every command (exit 1, review 3 #4; proven on
+// m5, claude 2.1.345). So everything in /tmp is closed but that folder, and in it everything but the cwd files
+// (other sessions' task output lives there).
+function tmpEntries(): string[] {
+  const own = `claude-${process.getuid?.() ?? ""}`;
+  const list = (d: string) => {
+    try {
+      return readdirSync(d);
+    } catch {
+      return [];
+    }
+  };
+  return ["/private/tmp"].flatMap((t) => [
+    ...list(t).filter((e) => e !== own).map((e) => join(t, e)),
+    ...list(join(t, own)).filter((e) => !e.startsWith("cwd-")).map((e) => join(t, own, e)),
+  ]).flatMap((p) => [p, p.replace(/^\/private\/tmp/, "/tmp")]);
+}
+const claudeTmp = () => (process.getuid ? [`/private/tmp/claude-${process.getuid()}`, `/tmp/claude-${process.getuid()}`] : []);
 export function closedFolders(): string[] {
   const g = ghqRoot();
-  return [...homes(), ...homeEntries(), g, "/Volumes", "/tmp", "/private/tmp", "/var/folders", "/private/var/folders", tmpdir(), dataDir(), process.env.CLAUDE_CONFIG_DIR, "/opt/Code"]
+  return [...ROOTS, ...tmpEntries(), ...homes(), ...homeEntries(), g, tmpdir(), dataDir(), process.env.CLAUDE_CONFIG_DIR]
     .filter((x): x is string => Boolean(x))
     .flatMap(both)
+    // a server started without $TMPDIR has tmpdir() = /tmp: never close /tmp as a whole (tmpEntries does it piece by piece)
+    .filter((x) => x !== "/tmp" && x !== "/private/tmp")
     .filter((x, i, a) => a.indexOf(x) === i);
+}
+// opened again for reading inside the closed roots: what a shell and its toolchains need
+function systemFolders(): string[] {
+  return ["/private/var/db/timezone", "/private/var/select", "/opt/homebrew", "/opt/local", "/usr/local", "/home/linuxbrew/.linuxbrew"].filter(existsSync);
 }
 // what is opened again for reading: the bot's folder, and the toolchains that live under home
 export function toolFolders(): string[] {
   return homes().flatMap((h) => [".bun", ".cargo/bin", ".rustup", ".local/bin", ".nvm", ".volta", ".pyenv", ".deno/bin", "go/bin", ".npm-global/bin"].map((p) => join(h, p))).filter(existsSync);
 }
 // still closed inside the bot's folder: its secrets
-const BOT_SECRETS = [".envrc", ".env", ".env.local", ".dev.vars", ".mcp.json", ".claude"];
+// review 3 #3: found by walking the bot's folder (fresh each turn, a few levels deep, node_modules skipped)
+const SECRET_NAME = /^(\.envrc|\.env(\..*)?|\.dev\.vars|\.mcp\.json|\.claude|\.git|\.npmrc|\.pypirc|\.netrc|\.ssh|\.aws|\.gnupg|ψ|.*\.(pem|key|p12|pfx|keystore|jks)|.*(service[-_]?account|credential|secret|token).*\.json|id_(rsa|ed25519|ecdsa)(\.pub)?)$/i;
+export function botSecrets(bot: string): string[] {
+  const out: string[] = [];
+  let seen = 0;
+  const walk = (dir: string, depth: number) => {
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (++seen > 50_000) return;
+      const p = join(dir, e.name);
+      if (SECRET_NAME.test(e.name)) out.push(p);
+      else if (e.isDirectory() && depth < 6 && e.name !== "node_modules" && e.name !== ".purrbot-users") walk(p, depth + 1);
+    }
+  };
+  walk(bot, 0);
+  return out;
+}
 // other people's scratch folders in the same bot
 function othersScratch(bot: string, scratch: string): string[] {
   const root = join(bot, ".purrbot-users");
@@ -127,7 +185,7 @@ function othersScratch(bot: string, scratch: string): string[] {
 export function userTurnSettings(scratch: string, bot: string = scratch): string {
   const rule = (p: string) => `/${p.replace(/\/+$/, "")}`; // a rule's absolute path starts with "//"
   const closed = closedFolders();
-  const botSecrets = both(bot).flatMap((b) => BOT_SECRETS.map((s) => join(b, s)));
+  const secrets = botSecrets(bot).flatMap(both);
   const scratchSecrets = both(scratch).flatMap((s) => [".claude", ".git", "CLAUDE.md", ".mcp.json", ".envrc", ".env"].map((x) => join(s, x)));
   const own = both(scratch);
   const out = JSON.stringify({
@@ -138,28 +196,21 @@ export function userTurnSettings(scratch: string, bot: string = scratch): string
       allowUnsandboxedCommands: false,
       network: { allowedDomains: [], strictAllowlist: true, allowLocalBinding: false, allowUnixSockets: [], allowAllUnixSockets: false },
       filesystem: {
-        allowWrite: own,
-        denyWrite: scratchSecrets,
-        denyRead: [...closed, ...botSecrets, ...othersScratch(bot, scratch).flatMap(both)],
-        allowRead: [...both(bot), ...own, ...(process.env.PURRBOT_SANDBOX_TOOLS === "0" ? [] : toolFolders())],
+        // + Claude Code's Bash cwd file (/tmp/claude-<uid>/cwd-*), never the other sessions' folders beside it
+        allowWrite: [...own, ...claudeTmp()],
+        denyWrite: [...scratchSecrets, ...tmpEntries().filter((p) => p.includes(`/claude-${process.getuid?.() ?? ""}/`))],
+        denyRead: [...closed, ...secrets, ...othersScratch(bot, scratch).flatMap(both)],
+        allowRead: [...both(bot), ...own, ...systemFolders(), ...toolFolders()],
       },
     },
     permissions: {
       // Bash runs without asking only because it runs in the sandbox above (no unsandboxed escape). With
       // CLAUDE_CODE_SUBPROCESS_ENV_SCRUB Claude Code ignores autoAllowBashIfSandboxed and wants this rule instead.
       allow: ["Bash"],
-      deny: [
-        "WebFetch",
-        "WebSearch",
-        ...[dataDir(), process.env.CLAUDE_CONFIG_DIR, ...homes().flatMap((h) => [join(h, ".claude"), join(h, ".claude.json"), join(h, ".ssh"), join(h, ".config"), join(h, ".zsh_history"), join(h, ".bash_history")])].filter((x): x is string => Boolean(x)).flatMap(both).flatMap((f) => [`Read(${rule(f)}/**)`, `Read(${rule(f)})`, `Edit(${rule(f)}/**)`]),
-        ...botSecrets.flatMap((f) => [`Read(${rule(f)})`, `Read(${rule(f)}/**)`]),
-        "Edit(**/.claude/**)",
-        "Edit(**/.git/**)",
-        "Edit(**/CLAUDE.md)",
-        "Edit(**/.mcp.json)",
-        "Edit(**/.envrc)",
-        "Edit(**/.env)",
-      ],
+      // review 3 #1: the file tools run in Claude Code's own process, outside the sandbox, and a skill's
+      // allowed-tools would grant them with no ask: a user's turn has none of them (userTurnArgs also leaves them out
+      // of --tools). Files are read and written only by Bash, inside the sandbox.
+      deny: [...USER_DENIED_TOOLS],
     },
     enableAllProjectMcpServers: false,
     disableAllHooks: true,
@@ -180,6 +231,8 @@ export function userTurnEnv(full: Record<string, string>, scratch: string): Reco
   env.CLAUDE_CONFIG_DIR = full.CLAUDE_CONFIG_DIR || join(full.HOME || homedir(), ".claude");
   env.HOME = join(scratch, ".home");
   env.TMPDIR = join(scratch, ".tmp");
+  // no CLAUDE_CODE_TMPDIR: Claude Code then allows writes under $CLAUDE_CODE_TMPDIR/claude-<uid>, while its Bash still
+  // writes its cwd file to /tmp/claude-<uid> and fails (review 3 #4; tmpEntries keeps that one folder open)
   env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1";
   return env;
 }

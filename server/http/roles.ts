@@ -51,6 +51,9 @@ const turnGuard: Guard = ({ who, body }) => {
     // the person's own folder inside the bot's: their writes never become the bot's files (review 2 #5)
     b.cwd = userScratch(bot.cwd, who.login);
   }
+  // a message that starts with "/" is text, never a slash command or skill (review 3 #1; claude also runs with
+  // --disable-slash-commands for users): a zero-width space in front keeps it as the person wrote it
+  if (typeof b.prompt === "string" && /^\s*\//.test(b.prompt)) b.prompt = `\u200b${b.prompt}`;
   // the credentials, flags, engine and debug of a turn are the admin's
   for (const k of ["auth", "args", "engine", "debug"]) delete b[k];
   // the mode is the admin's choice for all users (Settings > People), never the user's own
