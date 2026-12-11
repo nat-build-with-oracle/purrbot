@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Space, SpacePane } from "../../sdk";
-import { planFocus } from "./focus";
+import { planFocus, sleepLog } from "./focus";
 
 const pane = (o: Partial<SpacePane>): SpacePane => ({ pane: "w:p1", agent: "claude", status: "idle", sessionId: "s1", rssMb: 900, top: "claude", parts: [], pid: 1, agentMb: 400, cwd: "/r", ...o });
 const sp = (o: Partial<Space>): Space => ({ hsession: "laris-co", id: "w", label: "x", repo: "x", checkout: "/r", linked: false, root: "/r", number: 1, status: "idle", branch: "main", dirty: 0, panes: [], rssMb: 0, ...o });
@@ -44,4 +44,32 @@ test("planFocus: a space with a running dev server or loop stays open; labels un
     ["nonsense-matters-oracle-p1", false], // not the last of its space: closing would end phonebooth too
     ["phonebooth-oracle", true],
   ]);
+});
+
+test("planFocus lean: only agents idle long enough, bots stay online", () => {
+  const spaces = [
+    sp({ id: "wA", label: "a", panes: [pane({ pane: "wA:p1" })] }),
+    sp({ id: "wB", label: "b", panes: [pane({ pane: "wB:p1" })] }),
+    sp({ id: "wC", label: "c", panes: [pane({ pane: "wC:p1", parts: [{ what: "claude (agent, discord channel)", rssMb: 600, n: 1 }] })] }),
+    sp({ id: "wD", label: "d", panes: [pane({ pane: "wD:p1" })] }),
+  ];
+  const ages = new Map<string, number | null>([["laris-co wA:p1", 90], ["laris-co wB:p1", 12], ["laris-co wC:p1", 300]]);
+  const plan = planFocus(spaces, {}, [], { idleMin: 60, ages, noDiscord: true });
+  expect(plan.sleep.map((x) => x.label)).toEqual(["a"]);
+  expect(plan.skip.map((x) => x.why)).toEqual(["used 12 min ago (sleeps after 60)", "Discord bot: lean keeps bots online (--with-discord)", "used ? ago (sleeps after 60)"]);
+});
+
+test("sleepLog: per folder, how often slept and woken, asleep now", () => {
+  const c = (label: string, cwd: string, slept: string, woke?: string) => ({ label, cwd, slept, woke, day: slept.slice(0, 10), hsession: "laris-co" });
+  const rows = sleepLog([
+    c("viral", "/v", "2026-11-29T22:45"),
+    c("viral-oracle", "/v", "2026-12-11T14:20"),
+    c("soul", "/s", "2026-11-09T11:33", "2026-11-09T12:08"),
+  ]);
+  expect(rows.map((r) => [r.label, r.sleeps, r.wakes, r.asleep])).toEqual([
+    ["viral-oracle", 2, 0, true],
+    ["soul", 1, 1, false],
+  ]);
+  // a card nobody stamped, but an agent runs in that folder now: awake
+  expect(sleepLog([c("viral", "/v", "2026-11-29T22:45")], new Set(["/v"]))[0].asleep).toBe(false);
 });

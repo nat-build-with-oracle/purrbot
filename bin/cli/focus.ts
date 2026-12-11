@@ -7,11 +7,14 @@ import type { Space } from "../../sdk";
 export type FocusItem = { hsession: string; pane: string; space: string; label: string; closeSpace: boolean; discord: boolean; rssMb: number };
 export type FocusSkip = { hsession: string; pane: string; space: string; why: string };
 export type FocusPlan = { sleep: FocusItem[]; skip: FocusSkip[] };
+/** lean = focus that runs by itself: only agents idle for idleMin minutes (ages: "hsession pane" -> minutes since the
+ *  transcript was written), and with noDiscord the bots stay online. Focus by hand passes nothing: every idle agent. */
+export type FocusOpts = { idleMin?: number; ages?: Map<string, number | null>; noDiscord?: boolean };
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "agent";
 
 /** me: this pane (never put to sleep). keep: space labels, pane ids or herdr sessions that stay awake. Pure. */
-export function planFocus(spaces: Space[], me: { hsession?: string; pane?: string }, keep: string[] = []): FocusPlan {
+export function planFocus(spaces: Space[], me: { hsession?: string; pane?: string }, keep: string[] = [], opts: FocusOpts = {}): FocusPlan {
   const sleep: FocusItem[] = [];
   const skip: FocusSkip[] = [];
   const kept = (s: Space, pane: string) => keep.some((k) => k === s.label || k === pane || k === s.hsession || k === s.id);
@@ -26,6 +29,11 @@ export function planFocus(spaces: Space[], me: { hsession?: string; pane?: strin
       if (p.status !== "idle" && p.status !== "done") { skip.push({ ...at, why: `${p.status || "unknown"}: only idle or done agents sleep` }); continue; }
       if (!p.sessionId) { skip.push({ ...at, why: "no session id" }); continue; }
       const discord = p.parts.some((x) => x.what.includes("discord channel"));
+      if (discord && opts.noDiscord) { skip.push({ ...at, why: "Discord bot: lean keeps bots online (--with-discord)" }); continue; }
+      if (opts.idleMin) {
+        const age = opts.ages?.get(`${s.hsession} ${p.pane}`);
+        if (age == null || age < opts.idleMin) { skip.push({ ...at, why: `used ${age == null ? "?" : `${Math.round(age)} min`} ago (sleeps after ${opts.idleMin})` }); continue; }
+      }
       // named by the agent's own folder when it sits in another repo's space (phonebooth in nonsense-matters' space)
       const own = p.cwd && p.cwd !== s.checkout && !p.cwd.startsWith(`${s.checkout}/`) ? p.cwd.match(/github\.com\/[^/]+\/([^/]+)/)?.[1] : undefined;
       const label = own ? slug(own) : agents.length > 1 ? `${slug(s.label)}-${p.pane.split(":")[1]}` : slug(s.label);
@@ -49,4 +57,24 @@ export function planFocus(spaces: Space[], me: { hsession?: string; pane?: strin
     it.label = l;
   }
   return { sleep, skip };
+}
+
+/** one herdr-sleep card, as the log needs it (~/.local/state/herdr-sleep/<day>/<label>.json) */
+export type SleepCard = { label: string; day: string; slept: string; woke?: string; hsession: string; cwd: string };
+export type SleepLogRow = { cwd: string; label: string; sleeps: number; wakes: number; lastSlept: string; lastWoke?: string; asleep: boolean; hsession: string; day: string };
+
+/** who is put to sleep often and who is woken again, per folder (Nat 2026-12-11: "ใครเปิดเปิด ปิดปิดบ่อยๆ ... ถ้าโดนปิดบ่อย
+ *  ไม่ได้มีการใช้งาน ก็ไม่ได้เอามาทำใช่ป่ะ"). Slept often and never woken = not in use. Newest sleep first. Pure. */
+// awake: folders an agent runs in right now. An old card with no woke stamp is not proof of sleep: nexus-oracle and
+// laris-team were brought back by hand (herdr-bring, a plain claude --resume) and their November cards never knew.
+export function sleepLog(cards: SleepCard[], awake: Set<string> = new Set()): SleepLogRow[] {
+  const by = new Map<string, SleepCard[]>();
+  for (const c of cards) by.set(c.cwd || c.label, [...(by.get(c.cwd || c.label) ?? []), c]);
+  const rows = [...by].map(([cwd, cs]) => {
+    cs.sort((a, b) => a.slept.localeCompare(b.slept));
+    const last = cs[cs.length - 1];
+    const woke = cs.map((c) => c.woke).filter(Boolean).sort() as string[];
+    return { cwd, label: last.label, sleeps: cs.length, wakes: woke.length, lastSlept: last.slept, lastWoke: woke[woke.length - 1], asleep: !last.woke && !awake.has(cwd), hsession: last.hsession, day: last.day };
+  });
+  return rows.sort((a, b) => b.lastSlept.localeCompare(a.lastSlept));
 }
