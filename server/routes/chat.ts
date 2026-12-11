@@ -11,7 +11,7 @@ import { macros, UUID } from "./macros";
 import type { Purr } from "../app";
 
 export const chatRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/chat", prefix: "/api" })
+  new Elysia({ name: "purr/chat", prefix: "/api" , tags: ["Chat"] })
     .use(parsers)
     .use(macros)
     .decorate("purr", purr)

@@ -10,7 +10,7 @@ import type { Purr } from "../app";
 const NO_BOT = { error: "no such bot in that workspace" };
 
 export const orchestraRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/orchestra", prefix: "/api/orchestra" })
+  new Elysia({ name: "purr/orchestra", prefix: "/api/orchestra" , tags: ["Orchestra"] })
     .use(parsers)
     .use(macros)
     .decorate("purr", purr)

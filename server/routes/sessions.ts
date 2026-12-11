@@ -17,7 +17,7 @@ const OMP_NO_FORK = "an omp session: Fork and Run in herdr copy Claude Code tran
 const id = { match: { id: UUID } };
 
 export const sessionRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/sessions", prefix: "/api/sessions" })
+  new Elysia({ name: "purr/sessions", prefix: "/api/sessions" , tags: ["Sessions"] })
     .use(parsers)
     .use(macros)
     .decorate("purr", purr)

@@ -220,12 +220,16 @@ export function shell(o: ShellOptions) {
           actBody: act ? await bodyOf(req) : null,
         });
       })
-      .onBeforeHandle("global", ({ request: req }) => {
+      .onBeforeHandle("global", ({ request: req, status }) => {
         const m = metas.get(req);
         if (m?.kind !== "app") return;
         if (m.traceIt) m.endSpan = openSpan(`${req.method} ${m.url.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/, ":id")}`, { query: m.url.search.slice(0, 200) }, m.sid);
+        // the API document stays with this machine: a hosted site's page may not read it (server/http/openapi.ts)
+        if (m.site && (m.url.pathname === "/openapi" || m.url.pathname.startsWith("/openapi/")))
+          return status(403, { error: "origin not allowed" });
         if (m.url.pathname.startsWith("/api/") && !sameOrigin(req))
-          return new Response(JSON.stringify({ error: "origin not allowed" }), { status: 403, headers: { "content-type": "application/json" } });
+          // a value, not a Response: a Response here would add `Response` to every route's answer type (Eden, #107)
+          return status(403, { error: "origin not allowed" });
       })
       // a route that throws answers like the old router's catch-all
       .onError("global", ({ error, request }) => {

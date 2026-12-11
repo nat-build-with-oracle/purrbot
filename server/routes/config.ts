@@ -11,7 +11,7 @@ import { resetPurrbot } from "../workspaces/workspaces";
 import type { Purr } from "../app";
 
 export const configRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/config", prefix: "/api" })
+  new Elysia({ name: "purr/config", prefix: "/api" , tags: ["Config"] })
     .use(parsers)
     .decorate("purr", purr)
     .get("/config", () => readConfig())

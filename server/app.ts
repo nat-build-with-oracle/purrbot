@@ -47,6 +47,7 @@ import { debugRoutes } from "./routes/debug";
 import { orchestraRoutes } from "./routes/orchestra";
 import { staticRoutes } from "./routes/static";
 import { termRoutes } from "./routes/term";
+import { docs } from "./http/openapi";
 import { autoHead } from "elysia/auto-head";
 import { engineFor, engineOfSleep, herdrGeneration, keepOf, memberKey, startKeeper, type Sleep } from "./sessions/keep";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
@@ -1094,6 +1095,9 @@ export const app = shell({ machine: HOST_NAME, websocket: termHandlers })
   // HEAD answers like GET without the body (the old router read most paths for any method)
   .use(autoHead());
 export type App = typeof app;
+// /openapi + /openapi/json (server/http/openapi.ts), added after App is taken: the plugin's own type is loose
+// (`Elysia<any, ...>`), and inside the chain it would turn every route type in App into `any`
+app.use(docs(VERSION));
 app.listen({ hostname: HOST, port: PORT });
 const server = app.server!;
 

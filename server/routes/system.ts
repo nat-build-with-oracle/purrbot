@@ -18,7 +18,7 @@ const peerUrl = (machine: string) =>
   (process.env.PURRBOT_PEERS ?? "").split(",").map((x) => x.trim().replace(/\/$/, "")).find((u) => u && new URL(u).hostname.split(".")[0].toLowerCase() === machine);
 
 export const systemRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/system", prefix: "/api" })
+  new Elysia({ name: "purr/system", prefix: "/api" , tags: ["System"] })
     .use(parsers)
     .decorate("purr", purr)
     .get("/info", ({ purr }) => ({

@@ -16,7 +16,7 @@ const buildOf = (b: Build) => {
   return { name: b.name || folder.split("/").pop() || "bot", title: b.title, folder, model: b.model, team: ws?.name, mates: ws?.bots.filter((x) => x.cwd !== folder).slice(0, 12).map((x) => ({ name: x.name, title: x.title })) };
 };
 
-export const brainRoutes = new Elysia({ name: "purr/brain", prefix: "/api/brain" })
+export const brainRoutes = new Elysia({ name: "purr/brain", prefix: "/api/brain" , tags: ["Brain"] })
   .use(parsers)
   .get("", ({ query }) =>
     or(400, () => {

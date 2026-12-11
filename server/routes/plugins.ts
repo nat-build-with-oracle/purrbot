@@ -20,7 +20,7 @@ async function pluginCall<R>(fn: () => Promise<R>) {
 }
 
 export const pluginRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/plugins", prefix: "/api" })
+  new Elysia({ name: "purr/plugins", prefix: "/api" , tags: ["Plugins"] })
     .use(parsers)
     .use(macros)
     .decorate("purr", purr)
