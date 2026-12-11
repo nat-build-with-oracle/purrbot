@@ -8,7 +8,7 @@
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { githubUrls } from "./github";
 import { logProof, readProofs, runProof, sessionsStartedFor, turnProof } from "./proof";
-import { isRemote, pairGate, pairLink, pairQrSvg, pairToken } from "./pair";
+import { isRemote, pairLink, pairQrSvg, pairToken } from "./pair";
 import { loadRecall, saveRecall } from "./brain";
 import { machines, paneText, peerMachines, peerPaneText } from "./machines";
 import { tailnetPeers } from "./tailnet";
@@ -27,7 +27,7 @@ import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { configFile, readConfig, writeConfig } from "./config";
 import { dataDir } from "./datadir";
-import { debugStream, dlog, envNames, otelEnv, otelIngest, traced } from "./debug";
+import { debugStream, dlog, envNames, otelEnv, traced } from "./debug";
 import { authOptions, envFor, herdrEnv, machineName, paneAuthPrefix, paneResume, parseAuth } from "./env";
 import { pluginAction, PluginError, pluginDirs, pluginViews, setPlugin, startPlugins } from "./plugin-manager";
 import { botKeyOf } from "./web/src/bots";
@@ -42,7 +42,8 @@ import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, invalidat
 import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
 import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
-import { audit, bodyOf, isAction, readAudit, whoIs } from "./audit";
+import { audit, readAudit, whoIs } from "./audit";
+import { handlerStats, routeStats, sameOrigin, shell, SITES } from "./http";
 import { charterAddMember, type NewMember } from "./charter-write";
 import { engineFor, engineOfSleep, herdrGeneration, keepOf, memberKey, readKeep, setKeep, SLEEPS, startKeeper, type Keep, type Sleep } from "./keep";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
@@ -1025,62 +1026,6 @@ settleTasks();
 refreshClaude();
 poolLog((kind, session, data) => dlog(kind, session, data));
 
-// The hosted copies of this page (Nat 2026-12-06: ginger = Classic, lilac = Purple, flame = Claude look, each on its own subdomain,
-// pointed at a machine with ?host=). Exact origins only, never a wildcard: a page on one of these sites can drive this
-// purrbot like a page served by it. PURRBOT_SITES="" turns them all off.
-const SITES = new Set(
-  (process.env.PURRBOT_SITES ?? "https://ginger.buildwithoracle.com,https://lilac.buildwithoracle.com,https://flame.buildwithoracle.com")
-    .split(",")
-    .map((x) => x.trim().replace(/\/+$/, ""))
-    .filter(Boolean),
-);
-const siteOf = (req: Request) => {
-  const o = req.headers.get("origin");
-  return o && SITES.has(o) ? o : null;
-};
-// CORS for an allowed site: no cookies (credentials stay off), so pairing still decides by address / tailnet login
-function withCors(res: Response | undefined, site: string | null) {
-  if (!res || !site) return res; // a WebSocket upgrade answers with no Response
-  try {
-    res.headers.set("access-control-allow-origin", site);
-    res.headers.append("vary", "Origin");
-    return res;
-  } catch {
-    // immutable headers (a fetched or static Response): copy it
-    const h = new Headers(res.headers);
-    h.set("access-control-allow-origin", site);
-    h.append("vary", "Origin");
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
-  }
-}
-const preflight = (req: Request, site: string) =>
-  new Response(null, {
-    status: 204,
-    headers: {
-      "access-control-allow-origin": site,
-      "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-      "access-control-allow-headers": req.headers.get("access-control-request-headers") ?? "content-type",
-      // Chrome's Private Network Access / Local Network Access: a public site asking a loopback or tailnet address
-      "access-control-allow-private-network": "true",
-      "access-control-max-age": "600",
-      vary: "Origin",
-    },
-  });
-
-// Only pages served from this machine (or an allowed hosted site, above) may drive the API. A WebSocket has no CORS,
-// so without this any website open in the browser could type into the Claude Code terminal.
-function sameOrigin(req: Request) {
-  const origin = req.headers.get("origin");
-  if (!origin) return true; // curl and other non-browser clients
-  if (SITES.has(origin)) return true;
-  const o = new URL(origin);
-  if (o.hostname === "127.0.0.1" || o.hostname === "localhost") return true;
-  // the page's own address (a paired phone through tailscale serve: Origin = Host). Pairing (pair.ts) already
-  // decided this request may come in; this only refuses pages from OTHER sites (cross-site requests).
-  const own = [req.headers.get("host"), req.headers.get("x-forwarded-host")].filter(Boolean);
-  return own.includes(o.host);
-}
-
 // a session's folder never changes: remember it (listSessions over 3000 transcripts is the slow part)
 const cwdBySession = new Map<string, string>();
 async function cwdOfSession(id: string) {
@@ -1088,79 +1033,13 @@ async function cwdOfSession(id: string) {
   return cwdBySession.get(id);
 }
 
-const server = Bun.serve<TermSocketData>({
-  hostname: HOST,
-  port: PORT,
-  idleTimeout: 0,
-  websocket: termHandlers,
-  async fetch(req, srv) {
-    const url = new URL(req.url);
-    const site = siteOf(req);
-    if (site && req.method === "OPTIONS" && url.pathname.startsWith("/api/")) return preflight(req, site);
-    return withCors(await serve(req, srv, url), site);
-  },
-});
-
-// Time per route since start: ids become ":id" so one route is one row. GET /api/debug/routes lists them slowest
-// first (count, p50, p95, max, total ms): the baseline any server change is measured against.
-const routeTimes = new Map<string, number[]>();
-const ROUTE_SAMPLES = 500; // newest samples kept per route
-const routeKey = (method: string, path: string) =>
-  `${method} ${path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ":id").replace(/\/\d+(?=\/|$)/g, "/:n")}`;
-function routeTime(method: string, path: string, ms: number) {
-  const k = routeKey(method, path);
-  const xs = routeTimes.get(k) ?? [];
-  xs.push(ms);
-  if (xs.length > ROUTE_SAMPLES) xs.shift();
-  routeTimes.set(k, xs);
-}
-function routeStats() {
-  const q = (xs: number[], p: number) => xs[Math.min(xs.length - 1, Math.floor(p * xs.length))];
-  const r1 = (n: number) => Math.round(n * 10) / 10;
-  return [...routeTimes]
-    .map(([route, xs]) => {
-      const s = [...xs].sort((a, b) => a - b);
-      return { route, count: s.length, p50: r1(q(s, 0.5)), p95: r1(q(s, 0.95)), max: r1(s[s.length - 1]), totalMs: Math.round(s.reduce((a, b) => a + b, 0)) };
-    })
-    .sort((a, b) => b.p95 - a.p95);
-}
-
-async function serve(req: Request, srv: Server<TermSocketData>, url: URL): Promise<Response | undefined> {
-  {
-    // a phone through tailscale serve must be paired (pair.ts); this computer itself is never asked
-    const gate = pairGate(req, url, srv.requestIP(req)?.address);
-    if (gate) {
-      // pairing and refused actions are audited too (the gate answers before route())
-      if (url.searchParams.has("pair") || (isAction(req, url) && gate.status === 401))
-        audit({ ...whoIs(req, srv.requestIP(req)?.address), action: url.searchParams.has("pair") ? (gate.status === 302 ? "pair (accepted)" : "pair (refused)") : `${req.method} ${url.pathname} (refused: not paired)`, status: gate.status, machine: HOST_NAME });
-      return gate;
-    }
-    if (url.pathname.startsWith("/otel/v1/") && req.method === "POST")
-      return otelIngest(url.pathname.endsWith("/logs") ? "logs" : "metrics", req);
-    const t0 = performance.now();
-    const sid = url.pathname.match(/[0-9a-f]{8}-[0-9a-f-]{27}/)?.[0] ?? url.searchParams.get("session");
-    const traceIt = url.pathname.startsWith("/api/") && url.pathname !== "/api/debug" && url.pathname !== "/api/debug/client";
-    const act = isAction(req, url);
-    const actBody = act ? await bodyOf(req) : null;
-    const res = traceIt
-      ? await traced(`${req.method} ${url.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/, ":id")}`, { query: url.search.slice(0, 200) }, () => route(req, srv, url), sid)
-      : await route(req, srv, url);
-    // purrbot's own request telemetry (skip the debug stream itself and static files)
-    if (url.pathname.startsWith("/api/") && url.pathname !== "/api/debug" && url.pathname !== "/api/debug/client")
-      dlog("app.http", null, { method: req.method, path: url.pathname + (url.search.length < 200 ? url.search : ""), status: res?.status ?? 101, ms: Math.round(performance.now() - t0) });
-    if (traceIt) {
-      const ms = performance.now() - t0;
-      routeTime(req.method, url.pathname, ms);
-      try {
-        res?.headers.set("server-timing", `app;dur=${ms.toFixed(1)}`); // DevTools > Network > Timing
-      } catch {
-        /* a proxied response keeps its headers immutable */
-      }
-    }
-    if (act) audit({ ...whoIs(req, srv.requestIP(req)?.address), action: `${req.method} ${url.pathname}`, query: url.search.replace(/([?&]pair=)[^&]+/, "$1***").slice(0, 200) || undefined, body: actBody, status: res?.status ?? 101, ms: Math.round(performance.now() - t0), machine: HOST_NAME });
-    return res;
-  }
-}
+// The HTTP shell (http.ts): pair gate, CORS, same-origin, audit and timing as Elysia hooks. Routes not yet moved to
+// Elysia fall through to the old router, route() below. (onRequest also answers an allowed site's CORS preflight.)
+const app = shell({ machine: HOST_NAME, websocket: termHandlers })
+  .get("/api/debug/handlers", () => json(handlerStats()))
+  .all("/*", { parse: "none" }, ({ request, server }) => route(request, server as Server<TermSocketData>, new URL(request.url)))
+  .listen({ hostname: HOST, port: PORT });
+const server = app.server!;
 
 async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promise<Response | undefined> {
     {
