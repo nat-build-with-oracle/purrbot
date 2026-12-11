@@ -10,7 +10,7 @@ const ID = /^[\w-]+$/;
 const json400 = { parse: "strict400" } as const;
 
 export const roomRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/rooms", prefix: "/api" })
+  new Elysia({ name: "purr/rooms", prefix: "/api" , tags: ["Rooms"] })
     .use(parsers)
     .use(macros)
     .decorate("purr", purr)

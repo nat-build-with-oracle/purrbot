@@ -13,7 +13,7 @@ import type { Purr } from "../app";
 const repoOf = (cwd?: string) => cwd?.split("/").find((x) => x.endsWith("-oracle"));
 
 export const herdrRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/herdr", prefix: "/api" })
+  new Elysia({ name: "purr/herdr", prefix: "/api" , tags: ["Herdr"] })
     .use(parsers)
     .decorate("purr", purr)
     // every herdr space: its checkout/worktree and branch, its panes with their RAM, closed worktrees, RAM outside herdr

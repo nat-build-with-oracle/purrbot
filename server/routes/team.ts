@@ -27,7 +27,7 @@ const ACT = /^(wake|sleep)$/;
 const noWorkspace = { error: "no such workspace" };
 
 export const teamRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/team", prefix: "/api" })
+  new Elysia({ name: "purr/team", prefix: "/api" , tags: ["Team"] })
     .use(parsers)
     .use(macros)
     .decorate("purr", purr)

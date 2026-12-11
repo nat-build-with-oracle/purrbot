@@ -3,7 +3,7 @@ import { Elysia } from "elysia";
 import { debugStream, dlog } from "../core/debug";
 import { handlerStats, parsers, routeStats } from "../http/http";
 
-export const debugRoutes = new Elysia({ name: "purr/debug", prefix: "/api/debug" })
+export const debugRoutes = new Elysia({ name: "purr/debug", prefix: "/api/debug" , tags: ["Debug"] })
   .use(parsers)
   // replay what is kept for a session (or everything), then stream live; a closed client ends the stream
   .get("", ({ request, query }) => debugStream(request, query.session ?? null))

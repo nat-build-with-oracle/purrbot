@@ -4,7 +4,7 @@ import { Elysia } from "elysia";
 import type { Purr } from "../app";
 
 export const termRoutes = (purr: Purr) =>
-  new Elysia({ name: "purr/term" })
+  new Elysia({ name: "purr/term" , tags: ["Terminal"] })
     .decorate("purr", purr)
     .get("/api/term", ({ purr, request, server, status }) => {
       const data = purr.termData(new URL(request.url).searchParams);
