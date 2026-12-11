@@ -4,6 +4,7 @@ import { type SessionInfo, getHerdr, getWaitingInfo, getWorking } from "../lib/a
 import { botKeyOf } from "../lib/bots";
 import { botName, titleOf } from "../lib/lib";
 import { chime } from "../lib/chime";
+import { firstChime, onScreen } from "../lib/calm";
 import { loadNotes, saveNotes, type Note } from "../components/Notifications";
 import { plain } from "./helpers";
 import { type AppState } from "./useAppState";
@@ -29,7 +30,7 @@ export function useLiveStatus({ sessions, setHerdr }: { sessions: SessionInfo[] 
       const cwd = s?.cwd ?? w?.cwd ?? "";
       // a session too new for the list: its bot's name (and the tool it asks for), never a bare id
       const title = s ? titleOf(s) : cwd ? `${botName(botKeyOf(cwd).key)}${w?.tool ? ` · ${w.tool}` : ""}` : sid.slice(0, 8);
-      return { id: `${kind}:${sid}:${at}`, kind, sessionId: sid, title, cwd, at, read: false };
+      return { id: `${kind}:${sid}:${at}`, kind, sessionId: sid, title, cwd, at, read: kind === "done" || onScreen(sid) };
     });
     // a session too new for the page's list: ask the server for its folder and title, then rename the note
     for (const n of made)
@@ -52,8 +53,10 @@ export function useLiveStatus({ sessions, setHerdr }: { sessions: SessionInfo[] 
       saveNotes(next);
       return next;
     });
-    setToasts((t) => [...made, ...t].slice(0, 3));
-    for (const n of made) setTimeout(() => setToasts((t) => t.filter((x) => x.id !== n.id)), 8000);
+    const loud = made.filter((n) => n.kind === "waiting" && !n.read);
+    if (!loud.length) return;
+    setToasts((t) => [...loud, ...t].slice(0, 3));
+    for (const n of loud) setTimeout(() => setToasts((t) => t.filter((x) => x.id !== n.id)), 8000);
   }, []);
   const [toasts, setToasts] = useState<Note[]>([]);
   const waitInfo = useRef<{ session: string | null; cwd?: string; tool: string }[]>([]);
@@ -73,7 +76,10 @@ export function useLiveStatus({ sessions, setHerdr }: { sessions: SessionInfo[] 
         .then((w) => {
           const fresh = w.filter((x) => !heard.current.has(x));
           heard.current = new Set(w);
-          if (fresh.length) (chime(), addNotes(fresh, "waiting"));
+          if (fresh.length) {
+            if (fresh.some((x) => !onScreen(x) && firstChime(x))) chime();
+            addNotes(fresh, "waiting");
+          }
           setWaiting(w);
         })
         .catch(() => {})
