@@ -23,6 +23,7 @@ import type { KeepView, LiveAgent, ProofRow, Sleep, TurnRequest, Workspace, Work
 import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../session-home";
 import { parseArgs } from "./cli/args";
 import { sidebarLines } from "./cli/sidebar";
+import { planFocus } from "./cli/focus";
 import { parsePrefer, preferOrgs } from "./cli/prefer-org";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
@@ -2000,6 +2001,66 @@ if (cmd === "doctor") {
       { head: ["oracle", "repo / worktree", "where", "status", "kind", "pid", "agent RAM", "pane RAM", "MCP", "session", "title"], flex: 10 },
     );
   });
+} else if (cmd === "focus" || cmd === "unfocus") {
+  // focus mode (Nat 2026-12-11): every idle herdr agent on THIS machine goes to sleep through herdr-sleep (a card with
+  // its exact command, Discord flag included, and a 4-line bookmark), and comes back with `purrbot unfocus`.
+  // Without --go it only prints the plan. The record of each focus is in <data>/focus.json (newest last).
+  const rec = dataDir("focus.json");
+  const group = <T,>(xs: T[], k: (x: T) => string) => { const m = new Map<string, T[]>(); for (const x of xs) m.set(k(x), [...(m.get(k(x)) ?? []), x]); return m; };
+  type Rec = { at: string; day: string; items: { hsession: string; pane: string; space: string; label: string; slept: boolean }[]; woke?: string };
+  const recs: Rec[] = existsSync(rec) ? JSON.parse(readFileSync(rec, "utf8")) : [];
+  const hsTool = Bun.which("herdr-sleep") ?? join(homedir(), ".local/bin/herdr-sleep");
+  const runTool = async (args: string[]) => {
+    const p = Bun.spawn([hsTool, ...args], { stdout: "pipe", stderr: "pipe" });
+    const [o, e] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    await p.exited;
+    return (o + e).trim();
+  };
+  if (cmd === "unfocus" || flags.end) {
+    const last = [...recs].reverse().find((r) => !r.woke && r.items.some((i) => i.slept));
+    if (!last) { console.log("nothing to wake: no focus on record (purrbot focus --go starts one)"); process.exit(0); }
+    const bySess = group(last.items.filter((i) => i.slept), (i) => i.hsession);
+    console.log(`waking ${last.items.filter((i) => i.slept).length} agents put to sleep ${last.at} ...`);
+    const outs = await Promise.all([...bySess].map(([hs, items]) => runTool(["wake", ...items.map((i) => i.label), "--session", hs, "--day", last.day])));
+    for (const o of outs) console.log(o);
+    last.woke = new Date().toISOString();
+    writeFileSync(rec, JSON.stringify(recs, null, 2));
+    process.exit(0);
+  }
+  const keep = String(flags.keep ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const sp = await purr.spaces.list();
+  const plan = planFocus(sp.spaces, { hsession: process.env.HERDR_SESSION, pane: process.env.HERDR_PANE_ID }, keep);
+  const gb = (m: number) => (m >= 1024 ? `${(m / 1024).toFixed(1)} GB` : `${m} MB`);
+  out(plan, () => {
+    const d = plan.sleep.filter((x) => x.discord).length;
+    console.log(`${flags.go ? "putting to sleep" : "would put to sleep"}: ${plan.sleep.length} agents · frees about ${gb(plan.sleep.reduce((n, x) => n + x.rssMb, 0))}${d ? ` · ${d} Discord bots go offline until unfocus` : ""}`);
+    printTable(plan.sleep.map((x) => [x.hsession, x.pane, x.space, x.label, gb(x.rssMb), x.discord ? "discord" : "", x.closeSpace ? "close" : "keep (other panes run)"]), { head: ["session", "pane", "space", "card", "RAM", "", "space"], flex: 2 });
+    if (plan.skip.length) {
+      console.log(`\nstay awake: ${plan.skip.length}`);
+      printTable(plan.skip.map((x) => [x.hsession, x.pane, x.space, x.why]), { head: ["session", "pane", "space", "why"], flex: 3 });
+    }
+    if (!flags.go) console.log(`\nrun it: purrbot focus --go${keep.length ? ` --keep ${keep.join(",")}` : ""}   ·   back: purrbot unfocus`);
+  });
+  if (!flags.go || !plan.sleep.length) process.exit(0);
+  const day = new Date().toLocaleDateString("sv-SE"); // herdr-sleep files cards under the local date (date +%F)
+  const r: Rec = { at: new Date().toISOString(), day, items: plan.sleep.map((x) => ({ hsession: x.hsession, pane: x.pane, space: x.space, label: x.label, slept: false })) };
+  recs.push(r);
+  writeFileSync(rec, JSON.stringify(recs, null, 2));
+  // one herdr-sleep per herdr session (sessions run side by side): spaces that close first, then the ones kept open
+  const bySess = group(plan.sleep, (x) => x.hsession);
+  const extra = flags["no-bookmark"] ? ["--no-bookmark"] : [];
+  const outs = await Promise.all(
+    [...bySess].map(async ([hs, items]) => {
+      const close = items.filter((x) => x.closeSpace).map((x) => `${x.pane}=${x.label}`);
+      const keepOpen = items.filter((x) => !x.closeSpace).map((x) => `${x.pane}=${x.label}`);
+      return [close.length ? await runTool(["sleep", ...close, "--session", hs, ...extra]) : "", keepOpen.length ? await runTool(["sleep", ...keepOpen, "--session", hs, "--keep-space", ...extra]) : ""].filter(Boolean).join("\n");
+    }),
+  );
+  const text = outs.join("\n");
+  console.log(text);
+  for (const it of r.items) it.slept = new RegExp(`^${it.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: (slept|card written)`, "m").test(text) && !new RegExp(`^${it.label}: card written, but`, "m").test(text);
+  writeFileSync(rec, JSON.stringify(recs, null, 2));
+  console.log(`\n${r.items.filter((i) => i.slept).length} asleep · back any time: purrbot unfocus`);
 } else if (cmd === "spaces") {
   // spaces (Nat 2026-12-11: "ไม่ครบ ในแต่ละ workspace มี worktree ด้วยหรือเปล่า? list ด้วยว่าใครกิน RAM เท่าไหร่")
   const r = await purr.spaces.list();

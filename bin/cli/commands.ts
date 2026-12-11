@@ -165,6 +165,30 @@ export const COMMANDS: Command[] = [
     examples: ["purrbot agents", "purrbot agents --flagged", "purrbot agents --json"],
   },
   {
+    name: "focus",
+    group: "Wake & sleep",
+    summary: "focus mode: every idle agent on this machine goes to sleep (herdr-sleep cards), `purrbot unfocus` brings them back",
+    usage: ["focus [--keep <space,pane,session>] [--go] [--no-bookmark] [--json]", "focus --end"],
+    flags: {
+      go: f("bool", "do it (without --go: only the plan)"),
+      keep: f("value", "space labels, pane ids or herdr sessions that stay awake, comma separated", "<list>"),
+      "no-bookmark": f("bool", "skip asking each agent for its 4-line bookmark (faster)"),
+      end: f("bool", "same as purrbot unfocus"),
+    },
+    notes: [
+      "Each agent gets a herdr-sleep card (cwd, session id, its exact command incl. --channels, git state, bookmark) in ~/.local/state/herdr-sleep/<day>/. Working, blocked and non-claude agents and this pane stay awake. A space closes only when nothing else runs in it. Discord bots are offline while asleep.",
+    ],
+    examples: ["purrbot focus", "purrbot focus --go --keep purrbot,nsm", "purrbot unfocus"],
+  },
+  {
+    name: "unfocus",
+    group: "Wake & sleep",
+    summary: "end focus mode: wake every agent the last `purrbot focus --go` put to sleep, where it was",
+    usage: ["unfocus"],
+    flags: {},
+    examples: ["purrbot unfocus"],
+  },
+  {
     name: "who",
     group: "Chat & sessions",
     summary: "who is online: one row per agent, its oracle, repo / worktree, pane, status, process (pid), RAM, title",
