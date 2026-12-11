@@ -1967,6 +1967,38 @@ if (cmd === "doctor") {
       })();
   const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await purr.stop(sessionId)) })));
   out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? P.green("stopped") : P.dim("nothing running")}`)) : none(`nothing running for ${pos[1]}`)));
+} else if (cmd === "spaces") {
+  // spaces (Nat 2026-12-11: "ไม่ครบ ในแต่ละ workspace มี worktree ด้วยหรือเปล่า? list ด้วยว่าใครกิน RAM เท่าไหร่")
+  const r = await purr.spaces.list();
+  const spaces = typeof flags.session === "string" ? r.spaces.filter((s) => s.hsession === flags.session) : r.spaces;
+  out({ ...r, spaces }, () => {
+    const gb = (m: number) => (m >= 1024 ? `${(m / 1024).toFixed(1)} GB` : `${m} MB`);
+    const short = (c: string) => c.replace(/^\/opt\/Code\/github\.com\//, "").replace(homedir(), "~");
+    const inPanes = spaces.reduce((n, s) => n + s.rssMb, 0);
+    const outMb = r.outside.reduce((n, p) => n + p.rssMb, 0);
+    console.log(`${spaces.length} spaces · ${spaces.reduce((n, s) => n + s.panes.length, 0)} panes · ${spaces.reduce((n, s) => n + s.panes.filter((p) => p.agent).length, 0)} agents · RAM in panes ${gb(inPanes)} · outside herdr ${gb(outMb)} · machine ${gb(r.totalMb)}`);
+    for (const hs of [...new Set(spaces.map((s) => s.hsession))]) {
+      const mine = spaces.filter((s) => s.hsession === hs);
+      console.log(`\n${P.bold(hs)}  ${mine.length} spaces · ${gb(mine.reduce((n, s) => n + s.rssMb, 0))}`);
+      const rows: string[][] = [];
+      for (const s of mine) {
+        rows.push([s.id, s.label.length > 34 ? s.label.slice(0, 33) + "…" : s.label, s.linked ? "wt" : s.repo ? "main" : "-", s.branch + (s.dirty ? ` +${s.dirty}` : ""), "", "", "", gb(s.rssMb), short(s.checkout)]);
+        for (const p of [...s.panes].sort((a, b) => b.rssMb - a.rssMb))
+          rows.push(["", "  " + p.pane, "", "", p.agent ?? "shell", p.agent ? p.status : "", p.sessionId.slice(0, 8), gb(p.rssMb), p.top]);
+      }
+      printTable(rows, { head: ["space", "label / pane", "kind", "branch", "agent", "status", "session", "RAM", "folder / biggest process"], flex: 8 });
+    }
+    const closed = r.closed.filter((c) => !flags.session || spaces.some((s) => s.repo === c.repo));
+    if (closed.length) {
+      console.log(`\nclosed worktrees on disk (no open space): ${closed.length}`);
+      if (flags.closed) printTable(closed.map((c) => [c.repo, c.branch, short(c.path)]), { head: ["repo", "branch", "path"], flex: 2 });
+      else console.log("  " + Object.entries(closed.reduce<Record<string, number>>((m, c) => ((m[c.repo] = (m[c.repo] ?? 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(" · ") + P.dim("   (--closed lists them)"));
+    }
+    if (r.outside.length && !flags.session) {
+      console.log(`\noutside herdr (claude / bun / node over 50 MB): ${gb(outMb)}`);
+      printTable(r.outside.slice(0, 12).map((p) => [String(p.pid), gb(p.rssMb), p.cmd]), { head: ["pid", "RAM", "command"], flex: 2 });
+    }
+  });
 } else if (cmd === "agents" || cmd === "stale") {
   // stale (Nat 2026-12-11: "and purrbot stale"): the same list, only the agents that need a look: idle past --hours
   // (default 12), a working turn that stopped writing, a permission prompt, a pane with no shell, a dead background record

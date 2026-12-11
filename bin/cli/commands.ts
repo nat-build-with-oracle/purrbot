@@ -165,6 +165,20 @@ export const COMMANDS: Command[] = [
     examples: ["purrbot agents", "purrbot agents --flagged", "purrbot agents --json"],
   },
   {
+    name: "spaces",
+    group: "Chat & sessions",
+    summary: "every herdr space like the sidebar: worktree, branch, panes, RAM per pane; closed worktrees; RAM outside herdr",
+    usage: ["spaces [--session <herdr session>] [--closed] [--json]"],
+    flags: {
+      session: f("value", "only this herdr session", "<name>"),
+      closed: f("bool", "list every closed worktree (default: a count per repo)"),
+    },
+    notes: [
+      "Per space: main checkout or wt (linked worktree), branch, uncommitted files, and each pane: agent (claude, omp, codex) or shell, its status, its RAM (RSS of the pane's whole process tree), its biggest process. Then worktrees on disk that no open space shows, the claude/bun processes outside every pane (purrbot's warm pool, background sessions, headless turns), and the machine total.",
+    ],
+    examples: ["purrbot spaces", "purrbot spaces --session nsm", "purrbot spaces --closed"],
+  },
+  {
     name: "stale",
     group: "Chat & sessions",
     summary: "only the agents that need a look: idle past --hours, stalled, blocked, ghost panes, dead background records",

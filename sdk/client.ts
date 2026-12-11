@@ -312,6 +312,12 @@ export class Purr {
       this.get<T.AgentsResponse>(`/api/agents${qs({ minutes: q.minutes, stalledMin: q.stalledMin, staleHours: q.staleHours, sdk: q.sdk === false ? 0 : undefined })}`, o),
   };
 
+  readonly spaces = {
+    /** every herdr space: checkout (main or linked worktree), branch, uncommitted files, panes (agent or shell, status,
+     * RAM of the pane's process tree), plus closed worktrees on disk and the heavy processes no pane holds */
+    list: (o?: CallOptions) => this.get<T.SpacesResponse>("/api/spaces", o),
+  };
+
   // ── sessions ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly sessions = {
