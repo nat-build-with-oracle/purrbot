@@ -508,7 +508,7 @@ async function turn(
     ...(debugFile ? { debugFile } : {}),
   };
   // (the engine was picked above, before the model)
-  const warmKey = JSON.stringify({ cwd, model: model ?? "", permissionMode, auth: body.auth ?? "", append, extra: args.extraArgs, bot: wsBot?.id ?? "" });
+  const warmKey = JSON.stringify({ cwd, permissionMode, auth: body.auth ?? "", append, extra: args.extraArgs, bot: wsBot?.id ?? "" });
   let warm: Warm | null = null;
   let q: AsyncIterable<SDKMessage>;
   if (engine === "omp") {
@@ -533,9 +533,9 @@ async function turn(
     });
   } else if (engine === "pool") {
     const written = body.sessionId && existsSync(claudeFile(cwd, body.sessionId)) ? statSync(claudeFile(cwd, body.sessionId)).mtimeMs : null;
-    warm = takeWarm(body.sessionId, warmKey, written);
+    warm = takeWarm(body.sessionId, warmKey, written, model ?? "");
     const reused = Boolean(warm);
-    warm ??= openWarm(warmKey, baseOptions as never);
+    warm ??= openWarm(warmKey, baseOptions as never, model ?? "");
     warm.hooks = { canUseTool: canUse as never, stderr: onStderr };
     const w = warm;
     abort.signal.addEventListener("abort", () => void w.q.interrupt().catch(() => {})); // Stop interrupts the turn, the process stays
