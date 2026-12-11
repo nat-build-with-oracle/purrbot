@@ -33,9 +33,15 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
     getAuth("~").then(setAuth).catch(() => {});
     getModels("~", "server").then(setModels).catch(() => {});
   }, []);
-  useEffect(() => localStorage.setItem("purrbot-sidebar", grouping), [grouping]);
-  useEffect(() => localStorage.setItem("purrbot-debug", debugOpen ? "1" : "0"), [debugOpen]);
-  useEffect(() => localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0"), [claudeDebug]);
+  useEffect(() => {
+    localStorage.setItem("purrbot-sidebar", grouping);
+  }, [grouping]);
+  useEffect(() => {
+    localStorage.setItem("purrbot-debug", debugOpen ? "1" : "0");
+  }, [debugOpen]);
+  useEffect(() => {
+    localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0");
+  }, [claudeDebug]);
 
   const dirty = JSON.stringify(cfg) !== JSON.stringify(saved);
   const changed = (k: keyof Config) => JSON.stringify(cfg[k]) !== JSON.stringify(saved[k]);

@@ -103,7 +103,9 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
     const timer = setInterval(() => setTick(Date.now()), 5000);
     return () => clearInterval(timer);
   }, [demo]);
-  useEffect(() => localStorage.setItem("purrbot-office-view", view), [view]);
+  useEffect(() => {
+    localStorage.setItem("purrbot-office-view", view);
+  }, [view]);
   useEffect(() => {
     if (!note) return;
     const timer = setTimeout(() => setNote(null), 4000);

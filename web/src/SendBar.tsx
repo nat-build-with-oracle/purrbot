@@ -38,7 +38,9 @@ export function SendBar({ ws, bots, start, onClose }: { ws: string; bots: WsBot[
     setPick(0);
     getTree(ws, bot.id).then(setTree).catch((e) => setError((e as Error).message));
   }, [ws, bot?.id]);
-  useEffect(() => input.current?.focus(), [botIdx]);
+  useEffect(() => {
+    input.current?.focus();
+  }, [botIdx]);
 
   const worktrees = (tree?.nodes ?? []).filter((n) => !n.main);
   const targets: Target[] = [

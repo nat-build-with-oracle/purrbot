@@ -49,8 +49,12 @@ export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
   const [phase, setPhase] = useState<{ label: string; since: number } | null>(null);
   const [debugOpen, setDebugOpen] = useState(() => location.search.includes("debug") || localStorage.getItem("purrbot-debug") === "1");
   const [claudeDebug, setClaudeDebug] = useState(() => localStorage.getItem("purrbot-claude-debug") === "1");
-  useEffect(() => localStorage.setItem("purrbot-debug", debugOpen ? "1" : "0"), [debugOpen]);
-  useEffect(() => localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0"), [claudeDebug]);
+  useEffect(() => {
+    localStorage.setItem("purrbot-debug", debugOpen ? "1" : "0");
+  }, [debugOpen]);
+  useEffect(() => {
+    localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0");
+  }, [claudeDebug]);
   const abort = useRef<AbortController | null>(null);
   const turn = useRef<{ id: string; sessionId: string | null } | null>(null); // the turn this page started, for Stop
   const busyRef = useRef(false);

@@ -24,7 +24,9 @@ function AwakenRunner({ bot, lang, onState }: { bot: AwakenBot; lang: string | n
     started.current = true;
     void aw.run(bot, "again", "/", { lang, auto: true });
   }, []);
-  useEffect(() => onState({ log: aw.log, progress: aw.progress, awake: aw.awake, ask: aw.ask }), [aw.log, aw.progress, aw.awake, aw.ask]);
+  useEffect(() => {
+    onState({ log: aw.log, progress: aw.progress, awake: aw.awake, ask: aw.ask });
+  }, [aw.log, aw.progress, aw.awake, aw.ask]);
   return null;
 }
 
