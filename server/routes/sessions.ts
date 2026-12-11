@@ -10,6 +10,7 @@ import { commonModels } from "../models/common";
 import { HistoryMessage, Session, sessionModels, Writer } from "../models/sessions";
 import { ompSessionFile } from "../engines/omp";
 import { readProofs } from "../sessions/proof";
+import { copyOrigin, noteOrigin, originOf } from "../sessions/origin";
 import { botForPath, sessionTag } from "../workspaces/workspaces";
 import { parsers } from "../http/http";
 import { macros, UUID } from "./macros";
@@ -83,7 +84,11 @@ export const sessionRoutes = (purr: Purr) =>
     .post("/:id/send", {
       ...id,
       parse: "strict",
-      body: t.Object({ text: t.Optional(t.String({ description: "trimmed; empty -> 400", examples: ["run the tests again"] })) }),
+      body: t.Object({
+        text: t.Optional(t.String({ description: "trimmed; empty -> 400", examples: ["run the tests again"] })),
+        origin: t.Optional(t.String({ description: "human (a person, from the web or the iOS app) or agent; none or anything else: agent (origin.ts)", examples: ["human"] })),
+        via: t.Optional(t.String({ description: "the client, for the record", examples: ["web"] })),
+      }),
       response: { 200: "SessionSent", 400: "ErrorBody", 409: "ErrorBody", 502: "ErrorBody" },
       detail: { summary: "Type text into a live session", description: "For a session a Terminal view or a herdr pane runs: the text is typed there. 409 when nothing live holds it or a chat turn runs." },
     }, async ({ purr, params, body, status }) => {
@@ -91,6 +96,7 @@ export const sessionRoutes = (purr: Purr) =>
       if (!text) return status(400, { error: "empty" });
       const r = await traced("sendToLive()", { id: params.id }, () => purr.sendToLive(params.id, text));
       if (!r.ok) return r.status === 409 ? status(409, { error: r.error }) : status(502, { error: r.error });
+      noteOrigin(params.id, originOf(body.origin), body.via);
       return { sent: r.sent, to: r.to };
     })
     // Open in herdr: a session live in a herdr pane -> focus its workspace and open WezTerm attached to it
@@ -138,6 +144,8 @@ export const sessionRoutes = (purr: Purr) =>
         hsession: t.Optional(t.String({ description: "herdr session on this machine", examples: ["default"] })),
         target: t.Optional(t.String({ description: "<machine>:<herdr session>; another machine is refused (409)", examples: ["alpha:default"] })),
         show: t.Optional(t.Boolean({ description: "false = do not raise WezTerm" })),
+        origin: t.Optional(t.String({ description: "human (a person, from the web or the iOS app) or agent; none or anything else: agent (origin.ts)", examples: ["human"] })),
+        via: t.Optional(t.String({ description: "the client, for the record", examples: ["web"] })),
       }),
       response: { 200: "SessionForkedHerdr", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
       detail: { summary: "Fork a session into a new herdr workspace", description: "Copies the transcript to a new session id and starts it with claude --resume in a new herdr workspace, then shows it in WezTerm. The original stays here." },
@@ -156,6 +164,7 @@ export const sessionRoutes = (purr: Purr) =>
       try {
         const r = await forkSession(id, { dir: info.cwd, title: `${(info.customTitle || info.summary || "session").slice(0, 60)} (herdr)` });
         if (info.tag) await tagSession(r.sessionId, info.tag).catch(() => {});
+        copyOrigin(id, r.sessionId, originOf(b.origin), b.via);
         const running = herdrSessions();
         const repo = info.cwd.split("/").find((x) => x.endsWith("-oracle"));
         const near = herdrAgents(true).find((a) => a.cwd && repo && a.cwd.includes(repo));
@@ -176,7 +185,11 @@ export const sessionRoutes = (purr: Purr) =>
     .post("/:id/fork", {
       ...id,
       parse: "lenient",
-      body: t.Object({ title: t.Optional(t.String({ description: "the copy's title, at most 120 chars", examples: ["discord alpha"] })) }),
+      body: t.Object({
+        title: t.Optional(t.String({ description: "the copy's title, at most 120 chars", examples: ["discord alpha"] })),
+        origin: t.Optional(t.String({ description: "human (a person, from the web or the iOS app) or agent; none or anything else: agent (origin.ts)", examples: ["human"] })),
+        via: t.Optional(t.String({ description: "the client, for the record", examples: ["web"] })),
+      }),
       response: { 200: "SessionForked", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
       detail: { summary: "Fork a session", description: "Copies the transcript into a new session id that can continue here at once, even while the original has another writer. The copy keeps the original's workspace tag." },
     }, async ({ purr, params: { id }, body, status }) => {
@@ -189,6 +202,7 @@ export const sessionRoutes = (purr: Purr) =>
         // keep it in the same workspace / bot as the original
         if (info.tag) await tagSession(r.sessionId, info.tag).catch((e) => dlog("session.fork.tag-failed", r.sessionId, String(e)));
         dlog("session.fork", id, { to: r.sessionId, writer: purr.sessionWriter(id), tag: info.tag ?? null });
+        copyOrigin(id, r.sessionId, originOf(b.origin), b.via);
         return { sessionId: r.sessionId, cwd: info.cwd ?? null };
       } catch (e) {
         return status(500, { error: (e as Error).message });

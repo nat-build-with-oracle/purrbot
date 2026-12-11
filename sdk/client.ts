@@ -356,7 +356,8 @@ export class Purr {
    *  Stopping the iteration only leaves: the turn runs to its end on the server. stop() ends it.
    *  Plain fetch: the answer is NDJSON, one TurnEvent (the server's model) per line */
   turn(req: TurnRequest, o?: CallOptions): AsyncGenerator<TurnEvent> {
-    return this.stream<TurnEvent>("/api/turn", req, o);
+    // an SDK caller is an agent unless it says otherwise (server/sessions/origin.ts)
+    return this.stream<TurnEvent>("/api/turn", { origin: "agent", via: "sdk", ...req }, o);
   }
   /** stop the turn running in a session (a session id), or the turn with your turnId */
   stop(target: string | Body<Api["turn"]["stop"]["post"]>, o?: CallOptions) {
@@ -417,7 +418,8 @@ export class Purr {
     /** who writes it now: a purrbot chat turn, a terminal, a herdr pane, or nobody (null) */
     writer: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).writer.get(f)),
     /** type a message into the terminal or herdr pane that runs the session (maw hey). 409 "not live" when none does */
-    send: (id: string, text: string, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).send.post({ text }, f)),
+    send: (id: string, text: string, o?: CallOptions & { origin?: "human" | "agent" }) =>
+      this.call(o, (f) => this.api.sessions({ id }).send.post({ text, origin: o?.origin ?? "agent", via: "sdk" }, f)),
     /** how the session lives between messages */
     keepView: (id: string, q: Query<ReturnType<Api["sessions"]>["keep"]["get"]> = {}, o?: CallOptions) =>
       this.call(o, (f) => this.api.sessions({ id }).keep.get({ query: q, ...f })),

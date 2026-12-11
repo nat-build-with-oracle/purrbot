@@ -33,7 +33,7 @@ export function MobileTabs({ route, waiting, onMore }: { route: Route; waiting: 
           </a>
         );
       })}
-      <button type="button" aria-label={t("More: bots, team, rooms, tasks, workspaces, settings")} onClick={onMore} className="flex h-11 w-12 items-center justify-center rounded-full text-soft active:bg-raise">
+      <button type="button" aria-label={t("More: workspaces, settings")} onClick={onMore} className="flex h-11 w-12 items-center justify-center rounded-full text-soft active:bg-raise">
         <Menu size={22} strokeWidth={2} />
       </button>
     </nav>

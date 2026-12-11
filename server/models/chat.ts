@@ -30,6 +30,8 @@ export const TurnRequest = t.Object(
     permissionMode: optStr("default (ask) | acceptEdits | bypassPermissions; anything else is default. None: the folder's choice, then Settings", ["acceptEdits"]),
     turnId: optStr("the caller's id for the turn (first 64 chars), so Stop finds it before the session id exists", ["turn-demo-1"]),
     engine: optStr("cli | pool | oneshot | omp (anything else is pool). None: the session's, the folder's, Settings', cli", ["cli"]),
+    origin: optStr("who is typing: human (the web composer, the iOS app, a person on Discord) or agent (the CLI, the SDK, rooms, helpers). None or anything else: agent. Recorded per session (GET /api/sessions origin)", ["human"]),
+    via: optStr("the client, for the record ([a-z0-9:_-], up to 40)", ["web"]),
   },
   { description: "One chat turn: start a new session or resume one." },
 );

@@ -98,7 +98,7 @@ export const moveFromHerdr = (sessionIds: string[]) => ok(api.api.herdr.move.pos
 // File a session under its team bot (same id; the team workspace then lists it and uses the bot's soul/model/token)
 export const fileSession = (id: string) => ok(api.api.sessions({ id }).file.post({ workspace: currentWorkspace() }));
 // Fork a session: a copy with a new id that continues here, even when the original is locked elsewhere
-export const forkSessionApi = (id: string) => ok(api.api.sessions({ id }).fork.post({}));
+export const forkSessionApi = (id: string) => ok(api.api.sessions({ id }).fork.post({ origin: "human", via: "web" }));
 /** who is waiting and in which folder (the bell names a brand-new session by its bot, not its id) */
 export const getWaitingInfo = () => ok(api.api.approvals.get());
 export const getWaiting = () => getWaitingInfo().then((a) => [...new Set(a.map((x) => x.session).filter((x): x is string => Boolean(x)))]);
@@ -106,7 +106,7 @@ export const getWorking = () => ok(api.api.working.get());
 export const getHerdr = () => ok(api.api.herdr.get());
 
 export const getWriter = (id: string) => ok(api.api.sessions({ id }).writer.get()).then((x) => x.writer);
-export const sendToLive = (id: string, text: string) => ok(api.api.sessions({ id }).send.post({ text }));
+export const sendToLive = (id: string, text: string) => ok(api.api.sessions({ id }).send.post({ text, origin: "human", via: "web" }));
 
 // Stays fetch: the server reads the raw file as the body (with ?name=&type=); Eden would send a File as JSON or a form.
 export const upload = async (file: File): Promise<UploadedFile> => {
@@ -149,4 +149,4 @@ export const openInHerdr = (id: string) => ok(api.api.sessions({ id })["open-her
 export const summonToHerdr = (id: string) => ok(api.api.sessions({ id }).summon.post({}));
 export const getKeep = (id: string, cwd?: string | null) => ok(api.api.sessions({ id }).keep.get({ query: { cwd: cwd || undefined } }));
 export const setKeepApi = (id: string, b: { sleep: Sleep | null; quietMin?: number; cwd?: string | null }) => ok(api.api.sessions({ id }).keep.post(b));
-export const forkToHerdr = (id: string) => ok(api.api.sessions({ id })["fork-herdr"].post({}));
+export const forkToHerdr = (id: string) => ok(api.api.sessions({ id })["fork-herdr"].post({ origin: "human", via: "web" }));

@@ -50,7 +50,7 @@ export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: 
     setBusy(target.ref);
     setError(null);
     try {
-      const r = await fetch(`/api/sessions/${sessionId}/fork-herdr`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target: target.ref }) });
+      const r = await fetch(`/api/sessions/${sessionId}/fork-herdr`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target: target.ref, origin: "human", via: "web" }) });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? t("HTTP @status", { "@status": r.status }));
       setDone(

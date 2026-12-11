@@ -25,7 +25,7 @@ import {
 import type { Route } from "./lib";
 import { t } from "./i18n";
 
-export type NavId = "new" | "live" | "office" | "bots" | "newbot" | "team" | "rooms" | "tasks" | "workspaces" | "data" | "pair" | "settings" | "proof" | "plugins" | "today" | "chats";
+export type NavId = "home" | "new" | "live" | "office" | "bots" | "newbot" | "team" | "rooms" | "tasks" | "workspaces" | "data" | "pair" | "settings" | "proof" | "plugins" | "today" | "chats";
 
 export type NavItem = {
   label: string;
@@ -38,16 +38,20 @@ export type NavItem = {
 };
 
 export const NAV: Record<NavId, NavItem> = {
+  // Home (CalmHome on a desktop): what needs you and your own chats; Chats (#/chats) is the full list behind it
+  home: { label: t("Chats"), route: "/", Icon: MessageCircle, on: ["", "chats", "s"] },
   new: { label: t("New chat"), route: "/new", Icon: SquarePen, hint: "⇧⌘O", on: ["new"] },
-  live: { label: t("Live board"), short: t("Live"), route: "/herdr", Icon: Activity, on: ["herdr"] },
+  // Live: the Live board, the Office and Team are three views of one page (tabs, GROUPS below)
+  live: { label: t("Live"), route: "/herdr", Icon: Activity, on: ["herdr", "office", "team"] },
   office: { label: t("Office"), route: "/office", Icon: Building2, on: ["office"] },
   // its own route: on a phone #/ is Today, so the Bots page needs an address of its own (#/ still shows it on a desktop)
-  bots: { label: t("Bots"), route: "/bots", Icon: Bot, on: ["", "bots", "bot", "wbot"], add: "newbot" },
+  bots: { label: t("Bots"), route: "/bots", Icon: Bot, on: ["bots", "bot", "wbot", "newbot"] }, // New bot is the Bots page's own button
   newbot: { label: t("New bot"), route: "/newbot", Icon: BotMessageSquare, on: ["newbot"] },
   team: { label: t("Team"), route: "/team", Icon: Users, on: ["team"] },
   rooms: { label: t("Rooms"), route: "/rooms", Icon: MessagesSquare, on: ["rooms"] },
   tasks: { label: t("Tasks"), route: "/tasks", Icon: ListChecks, on: ["tasks"] },
-  workspaces: { label: t("Workspaces"), route: "/workspaces", Icon: Layers, on: ["workspaces"] },
+  // Rooms and Tasks belong to a team, so they are tabs of Workspaces
+  workspaces: { label: t("Workspaces"), route: "/workspaces", Icon: Layers, on: ["workspaces", "rooms", "tasks"] },
   data: { label: t("Your data"), route: "/data", Icon: HardDrive, on: ["data"] },
   pair: { label: t("Pair a phone"), route: "/pair", Icon: Smartphone, on: ["pair"] },
   settings: { label: t("Settings"), route: "/settings", Icon: Settings, hint: "⌘,", on: ["settings"] },
@@ -59,18 +63,34 @@ export const NAV: Record<NavId, NavItem> = {
   chats: { label: t("Chats"), route: "/chats", Icon: MessageCircle, on: ["chats", "s"] },
 };
 
-// Sidebars: the first group (big rows in Purple), then the rest. Pair a phone and Settings sit in their footers. New bot
-// is the "+" on the Bots row, not a row of its own: "Bots" over "New bot" read as two places (Nat's screenshot,
-// 2026-12-07), and the row pushed the session list further down.
-// Every look draws the same groups in the same order (Nat 2026-12-08: "make ux menu consistency of each theme"): the main
-// group with Search after New chat, a rule, then the rest. Only sizes and colours differ per look.
-export const SIDEBAR_MAIN: NavId[] = ["new", "live", "office"];
+// Sidebars (Nat 2026-12-11, "too much, too messy": 11 rows became 5): New chat and Search, then Chats, Live, Bots,
+// Workspaces; Settings sits in the footer. Pages that used to have a row of their own are tabs of the page they belong to
+// (GROUPS), and their old addresses still open them. Every look draws the same rows; only sizes and colours differ.
+export const SIDEBAR_MAIN: NavId[] = ["new"];
 // Search opens the command palette, so it has no page of its own; every sidebar shows it right after New chat
 export const SEARCH = { label: t("Search"), hint: "⌘K" } as const;
-export const SIDEBAR_REST: NavId[] = ["bots", "team", "rooms", "tasks", "workspaces", "data"];
-export const SIDEBAR_FOOTER: NavId[] = ["pair", "settings"];
+export const SIDEBAR_REST: NavId[] = ["home", "live", "bots", "workspaces"];
+export const SIDEBAR_FOOTER: NavId[] = ["settings"];
 // The phone's floating tab bar; More opens the sidebar with everything else.
-export const PHONE_TABS: NavId[] = ["today", "chats", "live", "office"];
+export const PHONE_TABS: NavId[] = ["today", "chats", "live", "bots"];
+// Pages shown as tabs of one page: the row that is current for all of them, and each tab's name
+export const GROUPS: { of: NavId; tabs: { id: NavId; label: string }[] }[] = [
+  { of: "live", tabs: [{ id: "live", label: t("Board") }, { id: "office", label: NAV.office.label }, { id: "team", label: NAV.team.label }] },
+  { of: "workspaces", tabs: [{ id: "workspaces", label: NAV.workspaces.label }, { id: "rooms", label: NAV.rooms.label }, { id: "tasks", label: NAV.tasks.label }] },
+  {
+    of: "settings",
+    tabs: [
+      { id: "settings", label: NAV.settings.label },
+      { id: "data", label: NAV.data.label },
+      { id: "plugins", label: NAV.plugins.label },
+      { id: "proof", label: NAV.proof.label },
+      { id: "pair", label: NAV.pair.label },
+    ],
+  },
+];
+// the group a page (its first hash segment) is a tab of, or undefined
+export const tabSegment = (id: NavId) => NAV[id].route.replace(/^\//, "").split(/[/?]/)[0];
+export const groupOf = (segment: string) => GROUPS.find((g) => g.tabs.some((x) => tabSegment(x.id) === segment));
 // The command palette's "Go to" group: every page a person may want by name.
 export const PALETTE: NavId[] = ["new", "chats", "live", "office", "bots", "newbot", "team", "rooms", "tasks", "workspaces", "data", "proof", "plugins", "pair", "settings"];
 
@@ -80,5 +100,5 @@ export const segmentOfHash = (hash: string): string => hash.replace(/^#\/?/, "")
 export const segmentOfRoute = (route: Route): string => (route.page === "home" ? "" : route.page === "session" ? "s" : route.page);
 export const isOn = (id: NavId, segment: string): boolean => NAV[id].on.includes(segment);
 // The footer's Settings button is current on Settings and on the pages Settings links to that have no row of their own
-// (Proof, Plugins). Your data has its own row, so it lights that row only.
-export const SETTINGS_ON = ["settings", "proof", "plugins"];
+// (Proof, Plugins, Your data, Pair a phone: its tabs).
+export const SETTINGS_ON = ["settings", "proof", "plugins", "data", "pair"];

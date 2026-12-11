@@ -106,7 +106,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
       };
       try {
         await runTurn(
-          { prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments, workspace: wsBot ? wsId : undefined, bot: wsBot?.id, turnId: turn.current.id, permissionMode: permission },
+          { prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments, workspace: wsBot ? wsId : undefined, bot: wsBot?.id, turnId: turn.current.id, permissionMode: permission, origin: "human", via: "web" },
           onEvent,
           ctrl.signal,
         );

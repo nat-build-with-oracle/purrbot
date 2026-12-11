@@ -121,7 +121,8 @@ final class PurrClient {
     func stop(_ sessionId: String) async { _ = try? await URLSession.shared.data(for: req("/api/turn/stop", method: "POST", body: ["sessionId": sessionId])) }
     /// a turn, streamed: every NDJSON line as it arrives
     func turn(prompt: String, cwd: String, sessionId: String?) -> AsyncThrowingStream<TurnEvent, Error> {
-        var body: [String: Any] = ["prompt": prompt, "cwd": cwd]
+        // a person typed it: purrbot files the session as the human's (server/sessions/origin.ts)
+        var body: [String: Any] = ["prompt": prompt, "cwd": cwd, "origin": "human", "via": "ios"]
         if let sessionId { body["sessionId"] = sessionId }
         let r = req("/api/turn", method: "POST", body: body)
         return AsyncThrowingStream { cont in
