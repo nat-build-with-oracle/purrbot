@@ -33,6 +33,8 @@ import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
 import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
 import { shell } from "./http/http";
+import { status } from "elysia";
+import type { TurnRequest } from "./models/chat";
 import { expandDir } from "./core/paths";
 import { sessionRoutes } from "./routes/sessions";
 import { herdrRoutes } from "./routes/herdr";
@@ -340,7 +342,7 @@ const turnAsk = new Map<string, { canUse: CanUseFn; signal: AbortSignal }>();
 
 // one id per turn, fixed before the turn starts (so it can go into the turn's env)
 const turnIds = new WeakMap<object, string>();
-function turnIdOf(body: { turnId?: string }) {
+function turnIdOf(body: { turnId?: string | null }) {
   let t = turnIds.get(body);
   if (!t) turnIds.set(body, (t = typeof body.turnId === "string" && body.turnId ? body.turnId.slice(0, 64) : crypto.randomUUID()));
   return t;
@@ -348,30 +350,15 @@ function turnIdOf(body: { turnId?: string }) {
 // turn id -> session id, once the turn has started (for replyTo: {turn})
 export const turnSession = new Map<string, string>();
 
-async function turn(
-  req: Request,
-  body: {
-    prompt?: string;
-    cwd?: string;
-    sessionId?: string;
-    model?: string;
-    auth?: string;
-    args?: string;
-    debug?: boolean;
-    attachments?: { path: string; mediaType: string }[];
-    workspace?: string;
-    bot?: string;
-    permissionMode?: string; // "default" (ask = deny for now) or "acceptEdits" (file edits inside cwd allowed)
-    turnId?: string; // the browser's id for this turn, so Stop can find it before the session id exists
-  },
-) {
+// the route (routes/chat.ts) validated the body against TurnRequest; early refusals are status() answers in its map
+async function turn(req: Request, body: TurnRequest) {
   const prompt = (body.prompt ?? "").trim();
-  if (!prompt) return json({ error: "empty prompt" }, 400);
+  if (!prompt) return status(400, { error: "empty prompt" });
   const asked = expandDir(body.cwd);
-  if (!existsSync(asked) || !statSync(asked).isDirectory()) return json({ error: `no such folder: ${asked}` }, 400);
+  if (!existsSync(asked) || !statSync(asked).isDirectory()) return status(400, { error: `no such folder: ${asked}` });
   // a new session asked for a folder inside a repo starts at the repo's root, so its transcript sits with the repo's
   // other sessions in ~/.claude/projects (session-home.ts); the model is told the folder it was asked for
-  const home = turnHome(asked, body.sessionId);
+  const home = turnHome(asked, body.sessionId ?? undefined);
   const cwd = home.cwd;
   if (home.sub) dlog("turn.home", body.sessionId ?? null, { asked, cwd });
 
@@ -389,7 +376,7 @@ async function turn(
     env = traced("envFor()", { cwd, auth: parseAuth(body.auth) }, () => envFor(cwd, parseAuth(body.auth)));
     args = traced("parseArgs()", { args: body.args ?? "" }, () => parseArgs(body.args));
   } catch (e) {
-    return json({ error: (e as Error).message }, 400);
+    return status(400, { error: (e as Error).message });
   }
   // a workspace bot brings its soul (appended to the system prompt) and its default model
   const wsBot = body.workspace && body.bot ? getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot) : undefined;
@@ -399,7 +386,7 @@ async function turn(
   // which engine: the turn's own (tests, hub) > an omp session stays omp > the session's Sleep choice > the folder's
   // (prefs.engine) > Settings. Picked before the model: omp chooses its own model.
   const cfgEngine =
-    (body as { engine?: string }).engine ??
+    body.engine ??
     (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
     engineFor(body.sessionId) ?? // the session's Sleep choice (keep.ts): ad hoc = claude -p, short = the warm pool
     engineOfSleep((wsBot ?? memberIn(cwd)?.bot)?.sleep) ?? // else its team file's sleep: for the member in this folder
@@ -427,7 +414,7 @@ async function turn(
   if (body.sessionId) {
     const w = traced("sessionWriter()", { id: body.sessionId }, () => sessionWriter(body.sessionId!));
     if (w) dlog("lock.refused", body.sessionId, { want: "chat turn", writer: w });
-    if (w) return json({ error: `this session is being written by ${w.by === "herdr" ? `herdr pane ${w.pane}` : w.by}`, writer: w }, 409);
+    if (w) return status(409, { error: `this session is being written by ${w.by === "herdr" ? `herdr pane ${w.pane}` : w.by}`, writer: w });
   }
   // ask: every call that needs permission becomes an approval card the human answers (canUseTool);
   // acceptEdits: file edits in the folder pass; bypassPermissions: everything passes (Skip all)
@@ -693,6 +680,7 @@ async function turn(
       detached = true; // not a Stop: the browser went away
     },
   });
+  // a stream (NDJSON, one TurnEvent per line), not one JSON value: stays a Response
   return new Response(stream, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
 }
 

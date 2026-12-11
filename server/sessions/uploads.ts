@@ -11,12 +11,13 @@ const IMAGE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 export type Attachment = { path: string; mediaType: string; name: string; size: number };
 
-export async function saveUpload(req: Request, url: URL): Promise<Attachment> {
+// q: the route's query (?name=&type=)
+export async function saveUpload(req: Request, q: { name?: string; type?: string }): Promise<Attachment> {
   const buf = new Uint8Array(await req.arrayBuffer());
   if (!buf.length) throw new Error("empty upload");
   if (buf.length > MAX) throw new Error("file over 20 MB");
-  const name = (url.searchParams.get("name") || "file").replace(/[^\w.-]+/g, "_").slice(-80);
-  const mediaType = (url.searchParams.get("type") || "application/octet-stream").slice(0, 100);
+  const name = (q.name || "file").replace(/[^\w.-]+/g, "_").slice(-80);
+  const mediaType = (q.type || "application/octet-stream").slice(0, 100);
   if (!existsSync(UPLOADS)) mkdirSync(UPLOADS, { recursive: true });
   const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
   const path = join(UPLOADS, `${stamp}-${Math.random().toString(36).slice(2, 7)}-${name}`);
