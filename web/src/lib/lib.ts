@@ -7,7 +7,7 @@ export type Route = { page: "home" } | { page: "bots" } | { page: "session"; id:
 
 export type View = "chat" | "terminal";
 
-export type Info = { gateway: string | null; terminals: { key: string; running: boolean }[]; machine?: string };
+export type { Info } from "../../../server/models/system";
 
 export const go = (hash: string) => {
   location.hash = hash;

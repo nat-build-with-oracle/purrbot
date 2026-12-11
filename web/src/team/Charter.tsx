@@ -9,7 +9,7 @@ import { MANUAL } from "./shared";
 import { t } from "../lib/i18n";
 
 // text, or (a team file that is not text, like an OpenBot import .zip) its kind, size and a download link
-export type CharterFile = { path: string; text?: string; kind?: string; size?: number; download?: string };
+export type CharterFile = import("../../../server/models/team").TeamCharter["files"][number];
 export const bytes = (n = 0) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 // The charter as it is (Nat 2026-11-29: "it should have team charter file display yaml?"): the team file and each

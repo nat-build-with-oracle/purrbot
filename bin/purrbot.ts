@@ -459,20 +459,20 @@ function subRoot(cwd: string): string | null {
   const root = gitRoot(cwd);
   return root && root !== cwd && root !== realCwd(cwd) ? root : null;
 }
-function inFolder(cwd: string, remote = false): (p?: string) => boolean {
+function inFolder(cwd: string, remote = false): (p?: string | null) => boolean {
   let real = cwd;
   if (!remote)
     try {
       real = realpathSync(cwd);
     } catch {}
-  return (p?: string) => p === cwd || p === real;
+  return (p?: string | null) => p === cwd || p === real;
 }
 // talk: find the agent open in herdr in this folder; idle -> type the message into its pane and say where it went.
 // none open, or busy without --wait -> null, and the caller asks ad hoc.
 type LiveSent = { mode: "live"; sent: boolean; herdr: string; pane: string; session: string; status: string; replyTo: string | null; where: Where; at: number };
 async function talkLive(cwd: string, text: string, askWhere: boolean, name: string, only?: string): Promise<LiveSent | null> {
   // only: talk --session <id> names one of several panes in this folder (two agents in one checkout, 2026-12-10)
-  const ours = (x: { cwd?: string; sessionId?: string }) => inFolder(cwd)(x.cwd) && (!only || x.sessionId === only);
+  const ours = (x: { cwd?: string | null; sessionId?: string }) => inFolder(cwd)(x.cwd) && (!only || x.sessionId === only);
   const here = (await liveAgents(true)).filter(ours);
   if (!here.length) {
     note(`· no agent open in herdr in ${cwd}: asking ad hoc\n`);
@@ -667,7 +667,7 @@ async function pickSession(t: Target): Promise<Pick> {
   // listed under the root. This folder's own are the root's sessions whose turns were asked for it: the server's proof
   // rows name the asked folder (#68). A sibling subfolder's sessions, and the root's own, are not taken.
   const root = bot?.machine ? null : subRoot(cwd);
-  const mine = async <T extends { sessionId: string; cwd?: string }>(all: T[]): Promise<T[]> => {
+  const mine = async <T extends { sessionId: string; cwd?: string | null }>(all: T[]): Promise<T[]> => {
     if (!root) return all.filter((x) => ours(x.cwd));
     const atRoot = inFolder(root);
     // a server from before #68 answers 404 here, and it never wrote the asked folder down either: then there are none
@@ -2250,7 +2250,7 @@ if (cmd === "doctor") {
     if (thr.length) console.log(P.dim(`plus throwaway headless turns (temp or probe folders): ${thr.map(([k, v]) => `${k} ${v}`).join(", ")}`));
     const age = (m: number | null) => (m === null ? "-" : m < 90 ? `${Math.round(m)}m` : m < 2880 ? `${(m / 60).toFixed(1)}h` : `${Math.round(m / 1440)}d`);
     const where = (x: (typeof rows)[number]) => (x.kind === "pane" ? `${x.hsession} ${x.pane}` : x.kind === "background" ? "background" : "no pane");
-    const short = (c?: string) => (c ?? "").replace(/^\/opt\/Code\/github\.com\//, "").replace(homedir(), "~");
+    const short = (c?: string | null) => (c ?? "").replace(/^\/opt\/Code\/github\.com\//, "").replace(homedir(), "~");
     if (rows.length)
       printTable(
         rows.map((x) => [x.flag, x.status + (x.programmatic ? "·sdk" : ""), age(x.ageMin), where(x), (x.name ?? "") + (x.agent !== "claude" ? ` [${x.agent}]` : ""), x.sessionId.slice(0, 8), x.title ?? "", short(x.cwd)]),
@@ -2265,7 +2265,7 @@ if (cmd === "doctor") {
   const proj = join(homedir(), ".claude", "projects");
   const mins = Number(flags.minutes ?? 15);
   const t0 = Date.now();
-  type Live = { sessionId: string; pane: string; hsession?: string; status: string; cwd?: string };
+  type Live = { sessionId: string; pane: string; hsession?: string; status: string; cwd?: string | null };
   const live: Live[] = await purr.herdr.agents();
   const working = new Set(await purr.working().catch(() => [] as string[]));
   let dirs: string[] | undefined; // read once, only when a transcript is not where its folder says
@@ -2291,7 +2291,7 @@ if (cmd === "doctor") {
     }
     return { ...base, session: id, cwd: where, ageSeconds: age, last };
   };
-  let rows: Row[] = live.map((a) => rowOf(a.sessionId, { how: "herdr", hsession: a.hsession ?? null, pane: a.pane, status: working.has(a.sessionId) && a.status !== "working" ? `${a.status}+turn` : a.status }, a.cwd));
+  let rows: Row[] = live.map((a) => rowOf(a.sessionId, { how: "herdr", hsession: a.hsession ?? null, pane: a.pane, status: working.has(a.sessionId) && a.status !== "working" ? `${a.status}+turn` : a.status }, a.cwd ?? undefined));
   const inHerdr = new Set(live.map((a) => a.sessionId));
   // outside herdr: a purrbot turn running now, and transcripts written in the last --minutes by no pane
   for (const id of working) if (!inHerdr.has(id)) rows.push(rowOf(id, { how: "purrbot turn", hsession: null, pane: null, status: "working" }));

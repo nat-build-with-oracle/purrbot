@@ -30,8 +30,8 @@ export const isLive = (s: DeskState) => s === "need" || s === "work" || s === "i
 export const passes = (s: DeskState, f: Filter) => f === "all" || (f === "live" ? isLive(s) : s === f);
 
 // what the app hands over (api.ts SessionInfo, HerdrAgent, WsBot; keep.ts Keep), only the fields used here
-export type SessionLike = { sessionId: string; cwd?: string; lastModified: number; createdAt?: number; customTitle?: string; summary?: string; firstPrompt?: string };
-export type AgentLike = { sessionId: string; pane: string; status: string; title?: string; cwd?: string };
+export type SessionLike = { sessionId: string; cwd?: string | null; lastModified: number; createdAt?: number; customTitle?: string; summary?: string; firstPrompt?: string };
+export type AgentLike = { sessionId: string; pane: string; status: string; title?: string; cwd?: string | null };
 export type KeepEntry = { sleep?: string; state?: string; cwd?: string };
 export type BotLike = { name: string; cwd: string; team?: string; chief?: boolean };
 export type RoomKey = { key: string; name: string };

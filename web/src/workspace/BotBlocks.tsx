@@ -60,7 +60,7 @@ export function AwakenBlock(props: React.ComponentProps<typeof AwakenAgain>) {
   );
 }
 
-type TeamFile = { path: string; text?: string; kind?: string; size?: number; download?: string };
+type TeamFile = import("../../../server/models/team").TeamCharter["files"][number];
 const sizeOf = (n = 0) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 // The team file this bot came from (the same read-only charter API as TeamPage's CharterFiles): an OpenBot .zip to

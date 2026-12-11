@@ -1,9 +1,15 @@
 // purr SDK: purrbot's HTTP API as typed calls (Nat 2026-12-10: "make purr.sdk then use in maw purr and purrbot cli").
 //
 // One client for every program that talks to a purrbot server: the purrbot CLI (bin/purrbot.ts), `maw purr`
-// (maw/purr.ts), scripts and other oracles. It has no dependencies (fetch, ReadableStream and TextDecoder: Bun, Node 18+,
-// a browser) and knows nothing about the machine it runs on: no files, no herdr, no maw. Finding which folder a name
-// means (maw locate, herdr panes, the ghq tree) is the CLI's job; this only carries calls to a server and back.
+// (maw/purr.ts), scripts and other oracles. Its one dependency is @elysia/eden (the Eden treaty client); otherwise it
+// uses what the runtime has (fetch, ReadableStream and TextDecoder: Bun, Node 18+, a browser) and knows nothing about
+// the machine it runs on: no files, no herdr, no maw. Finding which folder a name means (maw locate, herdr panes, the
+// ghq tree) is the CLI's job; this only carries calls to a server and back.
+//
+// Every request and answer type comes from the server itself (issue #110): the calls go through an Eden treaty over
+// `import type { App } from "../server/app"`, so a route's query, body and answer are its TypeBox schemas; the two
+// streams (a turn's NDJSON, the debug SSE) and the raw upload are plain fetch, typed with the server's own types.
+// Only `import type` reaches ../server: no server code runs in the SDK.
 //
 //   import { Purr } from "<purrbot>/sdk";
 //   const purr = new Purr();                                   // $PURRBOT_URL, else http://127.0.0.1:4747
@@ -13,7 +19,11 @@
 // A call that fails throws a PurrError: the server refused it (kind "http", with its status and its own words), no
 // server answered (kind "unreachable"), it took longer than the timeout (kind "timeout"), or the caller's signal stopped
 // it (kind "aborted"). `onError` sees every PurrError before it is thrown: the CLI ends there with its own message.
-import type * as T from "./types";
+import { treaty } from "@elysia/eden";
+import type { App } from "../server/app";
+import type { TurnEvent, TurnRequest, UploadedFile } from "../server/models/chat";
+import type { DebugEvent } from "../server/core/debug";
+import type { ProofRow } from "./types";
 
 export const DEFAULT_URL = "http://127.0.0.1:4747";
 export type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -72,6 +82,27 @@ export class PurrError extends Error {
   }
 }
 
+// ── the treaty and the types read off it ──────────────────────────────────────────────────────────────────────────
+
+const edenOf = (url: string, config: Parameters<typeof treaty>[1]) => treaty<App>(url, config);
+/** the server's /api routes as the treaty sees them */
+type Api = ReturnType<typeof edenOf>["api"];
+type Fn = (...a: never[]) => unknown;
+/** a body route's body */
+type Body<F extends Fn> = NonNullable<Parameters<F>[0]>;
+/** a GET route's query */
+type Query<F extends Fn> = NonNullable<NonNullable<Parameters<F>[0]> extends { query?: infer Q } ? Q : never>;
+/** a body route's query (the second argument) */
+type BodyQuery<F extends Fn> = NonNullable<NonNullable<Parameters<F>[1]> extends { query?: infer Q } ? Q : never>;
+// what a treaty call resolves to: the answer, or an error with its status and body (response undefined: the fetch
+// itself failed, and `value` is what the fetcher threw)
+type Answer<D> = { data: D; error: null } | { data: null; error: { status: unknown; value: unknown }; response?: Response };
+
+// one call in flight, found by the fetcher through its signal: the caller's options and the timer, then the method
+// and path the fetcher saw (for the PurrError)
+type Call = { o: CallOptions; timer?: AbortSignal; ms?: number; method: string; path: string };
+const calls = new WeakMap<AbortSignal, Call>();
+
 const env = (k: string): string | undefined => (typeof process !== "undefined" ? process.env?.[k] : undefined) || undefined;
 // a query string from the values that are set; every value encoded the same way (encodeURIComponent)
 const qs = (q: Record<string, string | number | boolean | undefined | null>): string => {
@@ -80,16 +111,22 @@ const qs = (q: Record<string, string | number | boolean | undefined | null>): st
     .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`);
   return parts.length ? `?${parts.join("&")}` : "";
 };
-const seg = encodeURIComponent;
 
 export class Purr {
   /** the server's address, without a trailing slash */
   readonly url: string;
   readonly options: Readonly<PurrOptions>;
+  private readonly api: Api;
 
   constructor(options: PurrOptions = {}) {
     this.options = options;
     this.url = (options.url ?? env("PURRBOT_URL") ?? DEFAULT_URL).replace(/\/+$/, "");
+    this.api = edenOf(this.url, {
+      fetcher: this.fetcher,
+      headers: options.headers,
+      // the API sends ISO dates as plain strings on purpose; keep them strings (the schemas say string)
+      parseDate: false,
+    }).api;
   }
 
   /** the same client with some options changed: another server (a peer's purrbot), no onError, a token */
@@ -99,7 +136,8 @@ export class Purr {
 
   // ── the core: one request, one NDJSON stream, one SSE stream ──────────────────────────────────────────────────────
 
-  /** one call: JSON in, JSON out (the answer's text when it is not JSON). Throws a PurrError when it fails */
+  /** one call to any path: JSON in, JSON out (the answer's text when it is not JSON). Throws a PurrError when it fails.
+   *  The typed methods below go through the treaty; this stays for a route they do not cover */
   async request<R = unknown>(method: Method, path: string, body?: unknown, o: CallOptions = {}): Promise<R> {
     const { res, timer, ms } = await this.open(method, path, body, o);
     let text: string;
@@ -143,33 +181,79 @@ export class Purr {
     }, "\n\n");
   }
 
-  // the fetch, with the caller's signal and the timeout joined; the timer goes on to whoever reads the answer, so a
-  // timeout while a stream is read is still a timeout
-  private async open(method: Method, path: string, body: unknown, o: CallOptions): Promise<{ res: Response; timer?: AbortSignal; ms?: number }> {
+  // the caller's signal and the timeout, joined
+  private signals(o: CallOptions) {
     const ms = o.timeout ?? this.options.timeout;
     const timer = ms ? AbortSignal.timeout(ms) : undefined;
     const signals = [o.signal, timer].filter((s): s is AbortSignal => Boolean(s));
+    return { ms, timer, signals };
+  }
+
+  // the init every fetch goes with. timeout false: Bun cuts a fetch that gets no data for 360 s by default, and a turn
+  // can be quiet longer (a tool waiting for approval, a long build): the CLI died with "TimeoutError" while the turn
+  // ran on (issue #78). Only this client's own `timeout` ends a call. Other runtimes ignore the key
+  private init(method: string, headers: Record<string, string>, body: BodyInit | undefined, signal: AbortSignal | undefined): RequestInit & { timeout?: boolean } {
+    if (this.options.token) headers.authorization = `Bearer ${this.options.token}`;
+    return { method, headers: Object.keys(headers).length ? headers : undefined, body, signal, timeout: false };
+  }
+
+  // the fetch, with the caller's signal and the timeout joined; the timer goes on to whoever reads the answer, so a
+  // timeout while a stream is read is still a timeout
+  private async open(method: Method, path: string, body: unknown, o: CallOptions): Promise<{ res: Response; timer?: AbortSignal; ms?: number }> {
+    const { ms, timer, signals } = this.signals(o);
     const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
     const headers: Record<string, string> = { ...this.options.headers };
     const raw = body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
     if (body !== undefined) headers["content-type"] = raw ? "application/octet-stream" : "application/json";
-    if (this.options.token) headers.authorization = `Bearer ${this.options.token}`;
-    // timeout false: Bun cuts a fetch that gets no data for 360 s by default, and a turn can be quiet longer (a tool
-    // waiting for approval, a long build): the CLI died with "TimeoutError" while the turn ran on (issue #78). Only
-    // this client's own `timeout` ends a call. Other runtimes ignore the key
-    const init: RequestInit & { timeout?: boolean } = {
-      method,
-      headers: Object.keys(headers).length ? headers : undefined,
-      body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body),
-      signal,
-      timeout: false,
-    };
+    const init = this.init(method, headers, body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body), signal);
     try {
       const res = await (this.options.fetch ?? fetch)(this.url + path, init);
       return { res, timer, ms };
     } catch (cause) {
       throw this.fail(this.wayError(cause, method, path, "request", o, timer, ms));
     }
+  }
+
+  // the treaty's fetch: the token, Bun's idle cut off, and a failed fetch as a PurrError (the treaty hands what this
+  // throws back as an error with no response, and call() throws it on). The call is found through its signal
+  private readonly fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const u = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+    const method = (init?.method ?? "GET").toUpperCase();
+    const at = init?.signal ? calls.get(init.signal) : undefined;
+    if (at) {
+      at.method = method;
+      at.path = u.pathname + u.search;
+    }
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
+    // the treaty marks a GET's options object as JSON; a GET has no body, so no content-type either
+    if (method === "GET" || method === "HEAD") delete headers["content-type"];
+    try {
+      return await (this.options.fetch ?? fetch)(String(input), { ...this.init(method, headers, init?.body ?? undefined, init?.signal ?? undefined) });
+    } catch (cause) {
+      throw this.fail(this.wayError(cause, method as Method, u.pathname + u.search, "request", at?.o ?? {}, at?.timer, at?.ms));
+    }
+  }) as typeof fetch;
+
+  // one treaty call: its own signal (the key the fetcher finds it by), the answer unwrapped, every failure a PurrError
+  private async call<D>(o: CallOptions | undefined, send: (opt: { fetch: { signal: AbortSignal } }) => Promise<Answer<D>>): Promise<D> {
+    const co = o ?? {};
+    const { ms, timer, signals } = this.signals(co);
+    const signal = AbortSignal.any([new AbortController().signal, ...signals]);
+    const at: Call = { o: co, timer, ms, method: "GET", path: "" };
+    calls.set(signal, at);
+    let r: Answer<D>;
+    try {
+      r = await send({ fetch: { signal } });
+    } catch (cause) {
+      // the answer came but reading it failed: a timeout or a stop while the body was read, or the way broke
+      throw this.fail(this.wayError(cause, at.method as Method, at.path, "stream", co, timer, ms));
+    }
+    if (r.error === null) return r.data;
+    // no response: the fetch itself failed, and the fetcher already made (and reported) the PurrError
+    if (!r.response) throw r.error.value;
+    const status = typeof r.error.status === "number" ? r.error.status : r.response.status;
+    throw this.fail({ kind: "http", status, error: errorOf(r.error.value, status), body: r.error.value, method: at.method, path: at.path });
   }
 
   // the answer's body, cut into records at `sep` (the last one may come without it), each turned into events
@@ -209,98 +293,95 @@ export class Purr {
     return e;
   }
 
-  private get<R>(path: string, o?: CallOptions) {
-    return this.request<R>("GET", path, undefined, o);
-  }
-  private post<R>(path: string, body: unknown = {}, o?: CallOptions) {
-    return this.request<R>("POST", path, body, o);
-  }
-
   // ── the server ────────────────────────────────────────────────────────────────────────────────────────────────
 
   /** what this server is: machine, version, its claude, its config file, gateway, terminals */
   info(o?: CallOptions) {
-    return this.get<T.ServerInfo>("/api/info", o);
+    return this.call(o, (f) => this.api.info.get(f));
   }
   /** the sessions a purrbot turn is writing now (this server, or another purrbot server on this machine) */
   working(o?: CallOptions) {
-    return this.get<T.WorkingSessions>("/api/working", o);
+    return this.call(o, (f) => this.api.working.get(f));
   }
   /** which purrbot runs a machine's bots: this one (local), or a peer from PURRBOT_PEERS (url null: none set for it) */
   peer(machine: string, o?: CallOptions) {
-    return this.get<T.PeerLookup>(`/api/peer${qs({ machine })}`, o);
+    return this.call(o, (f) => this.api.peer.get({ query: { machine }, ...f }));
   }
   /** the purrbots on the tailnet (null: no tailscale, or it is not running) */
   peers(o?: CallOptions) {
-    return this.get<T.PeersResponse>("/api/peers", o);
+    return this.call(o, (f) => this.api.peers.get(f));
   }
   /** every machine's herdr agents: this machine first, then the peers' */
   machines(o?: CallOptions) {
-    return this.get<T.MachinesResponse>("/api/machines", o);
+    return this.call(o, (f) => this.api.machines.get(f));
   }
   /** what each live session is doing: need (an approval or a blocked pane), work, idle */
   sessionStates(o?: CallOptions) {
-    return this.get<T.SessionState[]>("/api/session-states", o);
+    return this.call(o, (f) => this.api["session-states"].get(f));
   }
   /** the pairing token (renew: a new one, which unpairs every device) and the server's port. Only from this computer */
-  pair(req: T.PairTokenRequest = {}, o?: CallOptions) {
-    return this.post<T.PairTokenResult>("/api/pair", req, o);
+  pair(req: Body<Api["pair"]["post"]> = {}, o?: CallOptions) {
+    return this.call(o, (f) => this.api.pair.post(req, f));
   }
   /** the phone link and its QR code (an SVG); link null: the server is not on tailscale serve yet */
   pairLink(o?: CallOptions) {
-    return this.get<T.PairLinkResult>("/api/pair", o);
+    return this.call(o, (f) => this.api.pair.get(f));
   }
   /** where purrbot keeps its data: one row per kind, with files and bytes */
   data(o?: CallOptions) {
-    return this.get<T.DataMapEntry[]>("/api/data", o);
+    return this.call(o, (f) => this.api.data.get(f));
   }
   /** all of purrbot's own data in one object: workspaces, rooms, tasks */
   exportData(o?: CallOptions) {
-    return this.get<T.DataExport>("/api/data/export", o);
+    return this.call(o, (f) => this.api.data.export.get(f));
   }
-  /** what really ran for each turn (engine, endpoint, model, provider, the NAME of the key's pass entry), newest first */
-  proof(q: T.ProofQuery = {}, o?: CallOptions) {
-    return this.get<T.ProofRow[]>(`/api/proof${qs(q)}`, o);
+  /** what really ran for each turn (engine, endpoint, model, provider, the NAME of the key's pass entry), newest first.
+   *  The route's schema calls a row unknown (the log's shape grew over time); ProofRow is what the server writes */
+  async proof(q: Query<Api["proof"]["get"]> = {}, o?: CallOptions) {
+    return (await this.call(o, (f) => this.api.proof.get({ query: q, ...f }))) as ProofRow[];
   }
   /** the sessions whose first turn was asked for this folder while running at its repo root. An absolute path: no "~" */
   startedFor(dir: string, o?: CallOptions) {
-    return this.get<T.ProofStartedResult>(`/api/proof/started${qs({ dir })}`, o);
+    return this.call(o, (f) => this.api.proof.started.get({ query: { dir }, ...f }));
   }
-  /** stage a file for a turn: then pass { path, mediaType } in TurnRequest.attachments */
-  upload(file: Blob | ArrayBuffer | Uint8Array, q: T.UploadQuery = {}, o?: CallOptions) {
-    return this.request<T.UploadedFile>("POST", `/api/upload${qs(q)}`, file, o);
+  /** stage a file for a turn: then pass { path, mediaType } in TurnRequest.attachments. Plain fetch: the body is the
+   *  raw file (the route parses nothing), which the treaty would send as JSON */
+  upload(file: Blob | ArrayBuffer | Uint8Array, q: BodyQuery<Api["upload"]["post"]> = {}, o?: CallOptions) {
+    return this.request<UploadedFile>("POST", `/api/upload${qs(q)}`, file, o);
   }
 
   // ── turns ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
   /** one turn of a session: its events as they come (init, delta, assistant, user, approval, result, error, ...).
-   *  Stopping the iteration only leaves: the turn runs to its end on the server. stop() ends it */
-  turn(req: T.TurnRequest, o?: CallOptions): AsyncGenerator<T.TurnEvent> {
-    return this.stream<T.TurnEvent>("/api/turn", req, o);
+   *  Stopping the iteration only leaves: the turn runs to its end on the server. stop() ends it.
+   *  Plain fetch: the answer is NDJSON, one TurnEvent (the server's model) per line */
+  turn(req: TurnRequest, o?: CallOptions): AsyncGenerator<TurnEvent> {
+    return this.stream<TurnEvent>("/api/turn", req, o);
   }
   /** stop the turn running in a session (a session id), or the turn with your turnId */
-  stop(target: string | T.StopTurnRequest, o?: CallOptions) {
-    return this.post<T.StopTurnResult>("/api/turn/stop", typeof target === "string" ? { sessionId: target } : target, o);
+  stop(target: string | Body<Api["turn"]["stop"]["post"]>, o?: CallOptions) {
+    return this.call(o, (f) => this.api.turn.stop.post(typeof target === "string" ? { sessionId: target } : target, f));
   }
-  /** the server's log, live: one session's events and the server-wide ones (SDK messages, the proof, claude --debug) */
-  debug(session?: string, o?: CallOptions): AsyncGenerator<T.DebugEvent> {
-    return this.events<T.DebugEvent>(`/api/debug${qs({ session })}`, o);
+  /** the server's log, live: one session's events and the server-wide ones (SDK messages, the proof, claude --debug).
+   *  Plain fetch: Server-Sent Events, one `data: <DebugEvent>` frame each */
+  debug(session?: string, o?: CallOptions): AsyncGenerator<DebugEvent> {
+    return this.events<DebugEvent>(`/api/debug${qs({ session })}`, o);
   }
 
   readonly approvals = {
     /** tool calls waiting for Allow or Deny (denied after 15 min) */
-    list: (q: T.ApprovalsQuery = {}, o?: CallOptions) => this.get<T.PendingApproval[]>(`/api/approvals${qs(q)}`, o),
+    list: (q: Query<Api["approvals"]["get"]> = {}, o?: CallOptions) => this.call(o, (f) => this.api.approvals.get({ query: q, ...f })),
     /** answer one (always: allow this tool for the rest of the session) */
-    answer: (id: string, req: T.ApprovalAnswerRequest, o?: CallOptions) => this.post<T.ApprovalAnswerResult>(`/api/approvals/${seg(id)}`, req, o),
+    answer: (id: string, req: Body<ReturnType<Api["approvals"]>["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.approvals({ id }).post(req, f)),
   };
 
   // ── herdr ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly herdr = {
     /** the Claude Code agents open in herdr panes, every herdr session. fresh: past the server's 3 s cache */
-    agents: (q: { fresh?: boolean } = {}, o?: CallOptions) => this.get<T.LiveAgent[]>(`/api/herdr${qs({ fresh: q.fresh ? 1 : undefined })}`, o),
+    agents: (q: { fresh?: boolean } = {}, o?: CallOptions) => this.call(o, (f) => this.api.herdr.get({ query: { fresh: q.fresh ? "1" : undefined }, ...f })),
     /** close the sessions' idle panes so purrbot continues them, and file each under its team bot */
-    move: (req: T.HerdrMoveRequest, o?: CallOptions) => this.post<T.HerdrMoveResult>("/api/herdr/move", req, o),
+    move: (req: Body<Api["herdr"]["move"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.herdr.move.post(req, f)),
   };
 
   // ── agents ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -308,111 +389,117 @@ export class Purr {
   readonly agents = {
     /** every agent on this machine: herdr panes of any kind (claude, omp, codex), Claude Code background sessions and
      * headless turns, each flagged STALLED / BLOCKED / GHOST / WAITING / DEADREC / stale. sdk:false skips the titles */
-    list: (q: T.AgentsQuery = {}, o?: CallOptions) =>
-      this.get<T.AgentsResponse>(`/api/agents${qs({ minutes: q.minutes, stalledMin: q.stalledMin, staleHours: q.staleHours, sdk: q.sdk === false ? 0 : undefined })}`, o),
+    list: (q: Omit<Query<Api["agents"]["get"]>, "sdk"> & { sdk?: boolean } = {}, o?: CallOptions) =>
+      this.call(o, (f) =>
+        this.api.agents.get({ query: { minutes: q.minutes, stalledMin: q.stalledMin, staleHours: q.staleHours, sdk: q.sdk === false ? "0" : undefined }, ...f }),
+      ),
   };
 
   readonly spaces = {
     /** every herdr space: checkout (main or linked worktree), branch, uncommitted files, panes (agent or shell, status,
      * RAM of the pane's process tree), plus closed worktrees on disk and the heavy processes no pane holds */
-    list: (o?: CallOptions) => this.get<T.SpacesResponse>("/api/spaces", o),
+    list: (o?: CallOptions) => this.call(o, (f) => this.api.spaces.get(f)),
   };
 
   readonly pool = {
     /** let parked warm processes of these sessions go (purrbot unfocus calls it before `claude --resume` in herdr,
      * so the woken pane is the only process on its session); released: the ones that were parked */
-    release: (sessions: string[], o?: CallOptions) => this.post<{ released: string[] }>("/api/pool/release", { sessions }, o),
+    release: (sessions: string[], o?: CallOptions) => this.call(o, (f) => this.api.pool.release.post({ sessions }, f)),
   };
 
   // ── sessions ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly sessions = {
     /** Claude Code (and omp) sessions, newest first; dir: one folder's own list */
-    list: (q: T.SessionsQuery = {}, o?: CallOptions) => this.get<T.SessionInfo[]>(`/api/sessions${qs(q)}`, o),
+    list: (q: Query<Api["sessions"]["get"]> = {}, o?: CallOptions) => this.call(o, (f) => this.api.sessions.get({ query: q, ...f })),
     /** one session's messages, with the recalls saved for them */
-    history: (id: string, o?: CallOptions) => this.get<T.HistoryMessage[]>(`/api/sessions/${seg(id)}`, o),
+    history: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).get(f)),
     /** who writes it now: a purrbot chat turn, a terminal, a herdr pane, or nobody (null) */
-    writer: (id: string, o?: CallOptions) => this.get<T.SessionWriterResult>(`/api/sessions/${seg(id)}/writer`, o),
+    writer: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).writer.get(f)),
     /** type a message into the terminal or herdr pane that runs the session (maw hey). 409 "not live" when none does */
-    send: (id: string, text: string, o?: CallOptions) => this.post<T.SendToLiveResult>(`/api/sessions/${seg(id)}/send`, { text }, o),
+    send: (id: string, text: string, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).send.post({ text }, f)),
     /** how the session lives between messages */
-    keepView: (id: string, q: { cwd?: string } = {}, o?: CallOptions) => this.get<T.KeepView>(`/api/sessions/${seg(id)}/keep${qs(q)}`, o),
+    keepView: (id: string, q: Query<ReturnType<Api["sessions"]>["keep"]["get"]> = {}, o?: CallOptions) =>
+      this.call(o, (f) => this.api.sessions({ id }).keep.get({ query: q, ...f })),
     /** set it: adhoc, short, longrun (woken in herdr now), or null for its folder's default */
-    keep: (id: string, req: T.SetKeepRequest, o?: CallOptions) => this.post<T.KeepView>(`/api/sessions/${seg(id)}/keep`, req, o),
+    keep: (id: string, req: Body<ReturnType<Api["sessions"]>["keep"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).keep.post(req, f)),
     /** every saved Sleep choice, by session id (and "member:<ws>/<bot>" for team members) */
-    keeps: (o?: CallOptions) => this.get<T.KeepMap>("/api/keep", o),
+    keeps: (o?: CallOptions) => this.call(o, (f) => this.api.keep.get(f)),
     /** a copy of the session under a new id, with the same memory */
-    fork: (id: string, req: T.ForkRequest = {}, o?: CallOptions) => this.post<T.ForkResult>(`/api/sessions/${seg(id)}/fork`, req, o),
+    fork: (id: string, req: Body<ReturnType<Api["sessions"]>["fork"]["post"]> = {}, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).fork.post(req, f)),
     /** file the session under the team bot of the oracle in its path */
-    file: (id: string, req: T.FileSessionRequest = {}, o?: CallOptions) => this.post<T.FileSessionResult>(`/api/sessions/${seg(id)}/file`, req, o),
+    file: (id: string, req: Body<ReturnType<Api["sessions"]>["file"]["post"]> = {}, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).file.post(req, f)),
     /** the same session into a herdr pane (claude --resume), kept awake as a long run */
-    summon: (id: string, req: T.SummonRequest = {}, o?: CallOptions) => this.post<T.SummonResult>(`/api/sessions/${seg(id)}/summon`, req, o),
+    summon: (id: string, req: Body<ReturnType<Api["sessions"]>["summon"]["post"]> = {}, o?: CallOptions) =>
+      this.call(o, (f) => this.api.sessions({ id }).summon.post(req, f)),
     /** close the herdr pane that holds it (refused while it works); the session stays */
-    release: (id: string, o?: CallOptions) => this.post<T.ReleaseResult>(`/api/sessions/${seg(id)}/release`, {}, o),
+    release: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).release.post(undefined, f)),
   };
 
   // ── workspaces, rooms, tasks ──────────────────────────────────────────────────────────────────────────────────
 
   readonly workspaces = {
     /** "local" (this computer) first, then the team workspaces */
-    list: (o?: CallOptions) => this.get<T.WorkspaceList>("/api/workspaces", o),
+    list: (o?: CallOptions) => this.call(o, (f) => this.api.workspaces.get(f)),
     /** one team workspace with its bots ("local" is not stored: 404 "no such workspace") */
-    get: (id: string, o?: CallOptions) => this.get<T.Workspace>(`/api/workspaces/${seg(id)}`, o),
-    create: (name: string, o?: CallOptions) => this.post<T.Workspace>("/api/workspaces/new", { name } satisfies T.NewWorkspaceRequest, o),
+    get: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.workspaces({ ws: id }).get(f)),
+    create: (name: string, o?: CallOptions) => this.call(o, (f) => this.api.workspaces.new.post({ name }, f)),
     /** a folder of this computer as a new bot of the workspace */
-    add: (id: string, req: T.AddBotRequest, o?: CallOptions) => this.post<T.WorkspaceBot>(`/api/workspaces/${seg(id)}/add`, req, o),
+    add: (id: string, req: Body<ReturnType<Api["workspaces"]>["add"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.workspaces({ ws: id }).add.post(req, f)),
   };
 
   readonly rooms = {
     /** rooms with their last message, newest activity first; no workspace: every room */
-    list: (workspace?: string, o?: CallOptions) => this.get<T.RoomSummary[]>(`/api/rooms${qs({ workspace })}`, o),
-    get: (id: string, o?: CallOptions) => this.get<T.Room>(`/api/rooms/${seg(id)}`, o),
-    create: (req: T.NewRoomRequest, o?: CallOptions) => this.post<T.Room>("/api/rooms", req, o),
+    list: (workspace?: string, o?: CallOptions) => this.call(o, (f) => this.api.rooms.get({ query: { workspace }, ...f })),
+    get: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.rooms({ id }).get(f)),
+    create: (req: Body<Api["rooms"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.rooms.post(req, f)),
     /** say something in a room; its members answer later, in turn (rooms.get shows them) */
-    say: (id: string, req: T.PostRoomMessageRequest, o?: CallOptions) => this.post<T.RoomMessage>(`/api/rooms/${seg(id)}/messages`, req, o),
+    say: (id: string, req: Body<ReturnType<Api["rooms"]>["messages"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.rooms({ id }).messages.post(req, f)),
   };
 
   readonly tasks = {
-    list: (workspace?: string, o?: CallOptions) => this.get<T.Task[]>(`/api/tasks${qs({ workspace })}`, o),
+    list: (workspace?: string, o?: CallOptions) => this.call(o, (f) => this.api.tasks.get({ query: { workspace }, ...f })),
     /** give a bot a task (run: it starts now, in the background) */
-    create: (req: T.NewTaskRequest, o?: CallOptions) => this.post<T.Task>("/api/tasks", req, o),
+    create: (req: Body<Api["tasks"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.tasks.post(req, f)),
   };
 
   // ── plugins ───────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly plugins = {
     /** the plugin library: every plugin, on or off, its settings, status and log */
-    list: (o?: CallOptions) => this.get<T.PluginLibrary>("/api/plugin-library", o),
+    list: (o?: CallOptions) => this.call(o, (f) => this.api["plugin-library"].get(f)),
     /** turn a plugin on or off, or save its settings. settings REPLACES them all: keys left out are dropped */
-    update: (id: string, req: T.SetPluginRequest, o?: CallOptions) => this.request<T.PluginView>("PUT", `/api/plugin-library/${seg(id)}`, req, o),
+    update: (id: string, req: Body<ReturnType<Api["plugin-library"]>["put"]>, o?: CallOptions) => this.call(o, (f) => this.api["plugin-library"]({ id }).put(req, f)),
     /** press one of its buttons (plugin.json actions); the running plugin answers */
-    run: (id: string, action: string, o?: CallOptions) => this.post<T.PluginActionResult>(`/api/plugin-library/${seg(id)}/action/${seg(action)}`, {}, o),
+    run: (id: string, action: string, o?: CallOptions) => this.call(o, (f) => this.api["plugin-library"]({ id }).action({ action }).post(undefined, f)),
   };
 
   // ── brain ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly brain = {
     /** a folder's brain: built or not, on or off, notes changed since */
-    status: (cwd: string, o?: CallOptions) => this.get<T.BrainInfo>(`/api/brain${qs({ cwd })}`, o),
-    /** build a folder's brain: its log lines as they come, then done (or error) */
-    build: (req: T.BrainBuildRequest, o?: CallOptions): AsyncGenerator<T.BrainBuildEvent> => this.stream<T.BrainBuildEvent>("/api/brain/build?stream=1", req, o),
-    search: (req: T.BrainSearchRequest, o?: CallOptions) => this.post<T.BrainSearchResult>("/api/brain/search", req, o),
+    status: (cwd: string, o?: CallOptions) => this.call(o, (f) => this.api.brain.get({ query: { cwd }, ...f })),
+    /** build a folder's brain: its log lines as they come ({ type: "log", line }), then { type: "done", status } or
+     *  { type: "error", message }. Plain fetch: the answer is NDJSON, and the server has no schema for its lines */
+    build: (req: Body<Api["brain"]["build"]["post"]>, o?: CallOptions): AsyncGenerator<Record<string, unknown>> => this.stream("/api/brain/build?stream=1", req, o),
+    search: (req: Body<Api["brain"]["search"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.brain.search.post(req, f)),
   };
 
   // ── orchestra: a team bot's main session and its worktree sessions ────────────────────────────────────────────
 
   readonly orchestra = {
     /** a bot's checkouts (main, worktrees), their sessions, and the report a sync would hand to main */
-    tree: (ws: string, bot: string, o?: CallOptions) => this.get<T.OrchestraTree>(`/api/orchestra/tree${qs({ ws, bot })}`, o),
+    tree: (ws: string, bot: string, o?: CallOptions) => this.call(o, (f) => this.api.orchestra.tree.get({ query: { ws, bot }, ...f })),
     /** ask every worktree session of a bot for a report; it goes to main when all are in (or at the deadline) */
-    sync: (req: T.SyncRequest, o?: CallOptions) => this.post<T.SyncState>("/api/orchestra/sync", req, o),
-    syncState: (id: string, o?: CallOptions) => this.get<T.SyncState>(`/api/orchestra/sync/${seg(id)}`, o),
+    sync: (req: Body<Api["orchestra"]["sync"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.orchestra.sync.post(req, f)),
+    syncState: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.orchestra.sync({ id }).get(f)),
     /** a worktree session's answer to a sync */
-    report: (syncId: string, req: T.SyncReportRequest, o?: CallOptions) => this.post<T.SyncReportAck>(`/api/orchestra/sync/${seg(syncId)}/report`, req, o),
+    report: (syncId: string, req: Body<ReturnType<Api["orchestra"]["sync"]>["report"]["post"]>, o?: CallOptions) =>
+      this.call(o, (f) => this.api.orchestra.sync({ id: syncId }).report.post(req, f)),
     /** a text to a bot's sessions (main, one session, all); replyTo says where the answers go */
-    send: (req: T.OrchestraSendRequest, o?: CallOptions) => this.post<T.OrchestraSendResponse>("/api/orchestra/send", req, o),
+    send: (req: Body<Api["orchestra"]["send"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.orchestra.send.post(req, f)),
     /** an answer for a session, delivered as soon as it is free */
-    reply: (req: T.OrchestraReplyRequest, o?: CallOptions) => this.post<T.OrchestraReplyResult>("/api/orchestra/reply", req, o),
+    reply: (req: Body<Api["orchestra"]["reply"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.orchestra.reply.post(req, f)),
   };
 }
 

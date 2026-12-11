@@ -5,7 +5,7 @@ import { type Config } from "../lib/api";
 import { LOOK } from "../lib/look";
 import { t } from "../lib/i18n";
 
-export type Info = { claude: string; claudeVersion: string | null; gateway: string | null; host: string; port: number; configFile?: string; sites?: string[]; machine?: string };
+export type { Info } from "../../../server/models/system";
 
 export const input = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-[13.5px] outline-none focus:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]";
 

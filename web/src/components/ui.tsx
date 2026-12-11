@@ -373,7 +373,7 @@ export function WhereLine({ w, className = "", nowrap = false }: { w: Where; cla
 
 // branch + worktree for a set of folders, from the server (cached there 30 s)
 const whereMemo = new Map<string, Where>();
-export function useWhere(cwds: (string | undefined)[]) {
+export function useWhere(cwds: (string | null | undefined)[]) {
   const key = [...new Set(cwds.filter(Boolean) as string[])].sort().join("\n");
   const [m, setM] = useState<Record<string, Where>>(() => Object.fromEntries(key.split("\n").filter((c) => whereMemo.has(c)).map((c) => [c, whereMemo.get(c)!])));
   useEffect(() => {

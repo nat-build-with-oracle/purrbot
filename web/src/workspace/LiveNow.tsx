@@ -1,14 +1,14 @@
 // A bot's live herdr pane(s) as cards: where it runs, chat or watch, and the attach command.
 import { Check, Copy, SquareTerminal } from "lucide-react";
 import { useState } from "react";
-import { showHerdr, type HerdrAgent } from "../lib/api";
+import { showHerdr, type HerdrAgent, type SessionInfo } from "../lib/api";
 import { useWhere } from "../components/ui";
 import { SERIF } from "./siteParts";
 import { t } from "../lib/i18n";
 
 // A bot's live herdr pane(s): where it runs (herdr session › workspace › pane), what it's doing, one click to chat or watch,
 // and the command to attach from a terminal.
-export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: { sessionId: string; summary?: string; firstPrompt?: string }[] }) {
+export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: Pick<SessionInfo, "sessionId" | "summary" | "firstPrompt">[] }) {
   const [copied, setCopied] = useState("");
   const [opened, setOpened] = useState<Record<string, string>>({});
   const where = useWhere(agents.map((a) => a.cwd));

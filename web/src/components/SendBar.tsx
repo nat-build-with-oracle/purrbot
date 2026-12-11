@@ -20,7 +20,7 @@ export function SendBar({ ws, bots, start, onClose }: { ws: string; bots: WsBot[
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   // a send to "all" is a sync: follow it live (who answered, then the hand-off to main)
-  type SyncState = { id: string; main: string | null; reports: { session: string; branch: string | null; via: string; at: number | null }[]; delivered: null | { to?: string; error?: string } };
+  type SyncState = import("../../../server/models/orchestra").OrchestraSync;
   const [sync, setSync] = useState<SyncState | null>(null);
   useEffect(() => {
     if (!sync || sync.delivered) return;

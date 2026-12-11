@@ -22,7 +22,8 @@ export type BotKey = { key: string; name: string; kind: "oracle" | "folder" };
 export type Place = { repo: string; worktree: string | null };
 
 // Split a session folder into the repo it belongs to and the worktree inside it.
-export function placeOf(cwd = ""): Place {
+export function placeOf(where: string | null = ""): Place {
+  const cwd = where ?? ""; // the API sends null for a session with no folder
   const herdr = cwd.match(/^(.*\/\.herdr\/worktrees\/[^/]+)\/([^/]+)/);
   if (herdr) return { repo: herdr[1], worktree: herdr[2] };
   const wt = cwd.match(/^(.*?)\/(?:wt|\.claude\/worktrees)\/([^/]+)/);
@@ -40,7 +41,8 @@ export function prettyOracle(seg: string) {
     .join(" ");
 }
 
-export function botKeyOf(cwd = ""): BotKey {
+export function botKeyOf(where: string | null = ""): BotKey {
+  const cwd = where ?? "";
   const seg = oracleSegment(cwd);
   if (seg) return { key: `oracle:${seg}`, name: prettyOracle(seg), kind: "oracle" };
   const { repo } = placeOf(cwd);
@@ -69,7 +71,7 @@ export function groupByBot(list: SessionInfo[]): Group[] {
 }
 
 // The worktree a session ran in, for labels: "quiet-valley-49ed-…", or null at the repo root.
-export const worktreeOf = (cwd = "") => placeOf(cwd).worktree;
+export const worktreeOf = (cwd: string | null = "") => placeOf(cwd).worktree;
 
 // A folder made for a test or a demo: a temp dir, or purrbot's own demo bots. The Bots page folds these away; they
 // were a third of the Oracles grid on m5 (Demo Pane, Demo Quiet, hang probe ... beside the real oracles, 2026-12-07).

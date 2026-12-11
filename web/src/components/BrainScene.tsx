@@ -82,7 +82,7 @@ export function BrainScene({
   const [hits, setHits] = useState<{ where: string; score: number; text: string }[] | null>(null);
   const [searching, setSearching] = useState(false);
   // view mode: what the brain holds, played line by line like a scan
-  type Overview = { inputs?: string[]; model?: string; counts?: { points: number; rooms: number; links_unique: number; embed_rate?: number }; firstDay?: string; lastDay?: string; activeDays?: number; sameRoom?: number; randomSameRoom?: number; rooms?: [string, number][]; topics?: { label: string; keywords: string[]; chunks: number }[]; noise?: number; pending?: number; newest?: string };
+  type Overview = import("../../../server/models/brain").BrainOverview;
   const [ov, setOv] = useState<Overview | null>(null);
   const [shown, setShown] = useState(0);
   useEffect(() => {
@@ -114,7 +114,7 @@ export function BrainScene({
             </span>
           ),
         })),
-        ...(ov.counts ? [{ k: t("links"), v: `${t("@n by meaning", { "@n": ov.counts.links_unique })}${ov.sameRoom !== undefined ? ` · ${t("@p% inside one room (random @r%)", { "@p": Math.round(ov.sameRoom * 100), "@r": Math.round((ov.randomSameRoom ?? 0) * 100) })}` : ""}` }] : []),
+        ...(ov.counts ? [{ k: t("links"), v: `${t("@n by meaning", { "@n": ov.counts.links_unique ?? 0 })}${ov.sameRoom !== undefined ? ` · ${t("@p% inside one room (random @r%)", { "@p": Math.round((ov.sameRoom ?? 0) * 100), "@r": Math.round((ov.randomSameRoom ?? 0) * 100) })}` : ""}` }] : []),
         { k: t("pending"), v: ov.pending ? `${t("@n notes written since the build, not searchable yet", { "@n": ov.pending })}${ov.newest ? ` · ${t("newest @at", { "@at": ov.newest })}` : ""}` : t("0 · every note is in the brain") },
       ];
   useEffect(() => {
