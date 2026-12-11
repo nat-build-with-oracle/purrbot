@@ -31,6 +31,8 @@ import { ago, closest, colorEnabled, fit, humanBytes, paint, table } from "./cli
 import { commandJson, helpJson, named, PROG, renderCommand, renderOverview, usageLines } from "./cli/help";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
+// a server on another machine: folders named on the command line are on that machine, not this one
+const REMOTE = !/^(127\.|localhost$|\[?::1\]?$)/.test(new URL(BASE).hostname);
 const CFG = process.env.PURRBOT_CLI_CONFIG || dataDir("cli.json");
 const cfg = (): { workspace?: string; talk?: Record<string, string>; prefer?: string[] } => {
   try {
@@ -258,6 +260,12 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   const explicit = /^(\/|\.{1,2}(\/|$)|~(\/|$))/.test(ref);
   const p = resolve(ref.replace(/^~(?=\/|$)/, homedir()));
   if (explicit) {
+    // another machine's server (PURRBOT_URL, e.g. https://nsmbox.<tailnet>:4748): the folder is on THAT machine, so an
+    // absolute path goes as it is and its server says whether it exists. This machine's disk says nothing about it.
+    if (REMOTE) {
+      if (ref.startsWith("/")) return { cwd: ref };
+      die(`a folder on ${new URL(BASE).host} needs its full path there`, "e.g. /home/nat/Code/<org>/<repo>");
+    }
     if (existsSync(p)) return { cwd: p };
     die(`no such folder: ${p}`);
   }
