@@ -62,10 +62,7 @@ export type ApprovalAnswerRequest = In<Purr["approvals"]["answer"], 1>;
 export type ApprovalAnswerResult = Out<Purr["approvals"]["answer"]>;
 export type UploadQuery = In<Purr["upload"], 1>;
 export type ProofQuery = In<Purr["proof"]>;
-// GET /api/proof answers rows its schema calls unknown (the log's shape grew over time): a row is what the server
-// writes, logProof()'s argument plus its time (server/sessions/proof.ts)
-import type { logProof } from "../server/sessions/proof";
-export type ProofRow = { at: number } & Parameters<typeof logProof>[0];
+export type { ProofRow } from "../server/models/chat";
 export type ProofStartedResult = Out<Purr["startedFor"]>;
 // GET /api/debug is Server-Sent Events, outside the route's schema: each frame is the server's DebugEvent
 export type { DebugEvent } from "../server/core/debug";
@@ -86,7 +83,7 @@ export type SetPluginRequest = In<Purr["plugins"]["update"], 1>;
 export type PluginActionResult = Out<Purr["plugins"]["run"]>;
 
 // ── brain ──
-export type { BrainStatus, BrainInfo, BrainBuilt as BrainBuildResult, BrainSearch as BrainSearchResult, Recall as BrainHit } from "../server/models/brain";
+export type { BrainStatus, BrainInfo, BrainBuildEvent, BrainBuilt as BrainBuildResult, BrainSearch as BrainSearchResult, Recall as BrainHit } from "../server/models/brain";
 export type BrainBuildRequest = In<Purr["brain"]["build"]>;
 export type BrainSearchRequest = In<Purr["brain"]["search"]>;
 

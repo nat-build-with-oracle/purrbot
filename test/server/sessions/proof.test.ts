@@ -83,8 +83,8 @@ test("no key value reaches a proof record or proof-log.jsonl", () => {
     expect(JSON.stringify([one, two]).includes(key)).toBe(false);
   }
   // read back (GET /api/proof), newest first: one line a turn, each with its own provider and pass entry
-  const rows = readProofs().filter((r: { session: string }) => r.session === S1 || r.session === S2);
-  expect(rows.map((r: { provider: string; keyRef: string }) => [r.provider, r.keyRef])).toEqual([
+  const rows = readProofs().filter((r) => r.session === S1 || r.session === S2);
+  expect(rows.map((r) => [r.provider, r.keyRef])).toEqual([
     ["zai2", REF_2],
     ["zai", REF_1],
   ]);

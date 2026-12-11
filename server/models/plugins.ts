@@ -97,4 +97,6 @@ export const PluginMachine = t.Object(
   { description: "A machine this purrbot can see, with its herdr agents." },
 );
 
+export type PluginMachine = UnwrapSchema<typeof PluginMachine>;
+
 export const pluginModels = { PluginView, PluginLibrary, PluginActionResult, PluginInfo, PluginRun, PluginMachine };

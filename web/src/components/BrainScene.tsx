@@ -5,7 +5,7 @@
 // life and fades smoothly (no per-frame random flashing).
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { BrainStatus } from "../lib/api";
+import type { BrainBuildEvent, BrainStatus } from "../lib/api";
 import { type Graph, type Neuron, type Stage, STAGE_TEXT } from "../brain/brainTypes";
 import { drawBrain } from "../brain/drawBrain";
 import { t } from "../lib/i18n";
@@ -170,7 +170,7 @@ export function BrainScene({
           buf = parts.pop() ?? "";
           for (const p of parts) {
             if (!p.trim() || !alive) continue;
-            const e = JSON.parse(p) as { type: string; line?: string; status?: BrainStatus; message?: string };
+            const e = JSON.parse(p) as BrainBuildEvent;
             if (e.type === "log" && e.line) {
               const l = e.line;
               setLines((x) => [...x.slice(-60), l]);

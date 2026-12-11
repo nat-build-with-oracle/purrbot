@@ -127,4 +127,30 @@ export const UploadedFile = t.Object(
 );
 export type UploadedFile = UnwrapSchema<typeof UploadedFile>;
 
-export const chatModels = { Attachment, TurnRequest, TurnRejected, TurnEvent, TurnStopped, ApprovalPending, ApprovalAskAnswer, UploadedFile };
+// one row of ~/.config/purrbot/proof-log.jsonl (sessions/proof.ts logProof: turnProof() plus session, cwd, asked).
+// Names only, never a secret value. Every field but `at` is optional and extra keys pass through, because the log
+// keeps rows written by older versions (provider and keyRef came later, asked later still).
+const nstr = (o?: { description?: string; examples?: unknown[] }) => t.Optional(t.Nullable(t.String(o)));
+export const ProofRow = t.Object(
+  {
+    at: t.Number({ description: "ms since epoch", examples: [1765445400000] }),
+    engine: t.Optional(t.String({ description: "pool, oneshot, cli, omp ...", examples: ["pool"] })),
+    engineName: t.Optional(t.String({ examples: ["Claude Agent SDK · query() (warm pool)"] })),
+    process: nstr({ description: "the claude child's argv (no env), at most 220 chars; null when none was found", examples: ["claude --output-format stream-json --resume 11111111-2222-3333-4444-555555555555"] }),
+    viaP: t.Optional(t.Boolean({ description: "it ran as claude -p" })),
+    sdkStdio: t.Optional(t.Nullable(t.Boolean({ description: "the child takes permission prompts over stdio (Agent SDK)" }))),
+    dest: t.Optional(t.String({ description: "where its API calls went", examples: ["api.anthropic.com (Claude, default)"] })),
+    creds: t.Optional(t.Array(t.String(), { description: "credential NAMES it carried", examples: [["CLAUDE_CODE_OAUTH_TOKEN"]] })),
+    model: nstr({ description: "the model the backend answered with", examples: ["claude-sonnet-5-5"] }),
+    claudeCode: nstr({ description: "the Claude Code version", examples: ["3.1.0"] }),
+    provider: nstr({ description: "the Settings provider id it ran as; null for other credentials", examples: ["zai"] }),
+    keyRef: nstr({ description: "that provider's pass entry NAME", examples: ["providers/zai"] }),
+    session: t.Optional(t.String({ examples: ["11111111-2222-3333-4444-555555555555"] })),
+    cwd: t.Optional(t.String({ description: "where the turn ran", examples: ["/home/you/Code/demo-app"] })),
+    asked: t.Optional(t.String({ description: "the folder it was asked for, when not where it ran (#68)", examples: ["/home/you/Code/demo-app/web"] })),
+  },
+  { additionalProperties: true, description: "What one turn really ran: engine, process, destination, credential names, model." },
+);
+export type ProofRow = UnwrapSchema<typeof ProofRow>;
+
+export const chatModels = { Attachment, TurnRequest, TurnRejected, TurnEvent, TurnStopped, ApprovalPending, ApprovalAskAnswer, UploadedFile, ProofRow };

@@ -19,16 +19,6 @@ export function SendBar({ ws, bots, start, onClose }: { ws: string; bots: WsBot[
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
-  // a send to "all" is a sync: follow it live (who answered, then the hand-off to main)
-  type SyncState = import("../../../server/models/orchestra").OrchestraSync;
-  const [sync, setSync] = useState<SyncState | null>(null);
-  useEffect(() => {
-    if (!sync || sync.delivered) return;
-    const timer = setInterval(() => {
-      fetch(`/api/orchestra/sync/${sync.id}`).then((r) => r.json()).then((x: SyncState) => setSync(x)).catch(() => {});
-    }, 1500);
-    return () => clearInterval(timer);
-  }, [sync?.id, sync?.delivered]);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -56,10 +46,8 @@ export function SendBar({ ws, bots, start, onClose }: { ws: string; bots: WsBot[
     setSending(true);
     setError(null);
     try {
-      const r = (await sendOrchestra({ ws, bot: bot.id, to: cur.key, text: line })) as Awaited<ReturnType<typeof sendOrchestra>> & { sync?: string };
+      const r = await sendOrchestra({ ws, bot: bot.id, to: cur.key, text: line });
       setResult(r.sent);
-      if (r.sync) fetch(`/api/orchestra/sync/${r.sync}`).then((x) => x.json()).then(setSync).catch(() => {});
-      else setSync(null);
       setText("");
     } catch (e) {
       setError((e as Error).message);
@@ -128,31 +116,7 @@ export function SendBar({ ws, bots, start, onClose }: { ws: string; bots: WsBot[
             <Send size={16} />
           </button>
         </div>
-        {sync && (
-          <div className="border-t border-line px-4 py-2.5 text-[12.5px]">
-            <p className="mb-1 font-medium text-soft">{t("sync @id · @done/@total answered", { "@id": sync.id, "@done": sync.reports.filter((r) => r.at).length, "@total": sync.reports.length })}</p>
-            {sync.reports.map((r) => (
-              <p key={r.session} className="flex items-center gap-2 text-soft">
-                {r.at ? <span className="text-[#3fae5f]">✓</span> : <span className="size-2.5 animate-spin rounded-full border-[1.5px] border-ginger border-t-transparent" />}
-                <span className="truncate">{r.branch ?? r.session.slice(0, 8)}</span>
-              </p>
-            ))}
-            <p className="mt-1.5 flex items-center gap-2">
-              {sync.delivered ? (
-                "error" in sync.delivered && sync.delivered.error ? (
-                  <span className="text-danger">{t("not handed to main: @error", { "@error": sync.delivered.error })}</span>
-                ) : (
-                  <a href={`#/s/${sync.main}`} onClick={onClose} className="font-semibold text-ginger hover:underline">
-                    → {t("handed to main · open it to see the summary and next steps")}
-                  </a>
-                )
-              ) : (
-                <span className="text-faint">{t("waiting for every answer, then main gets them all")}</span>
-              )}
-            </p>
-          </div>
-        )}
-        {!sync && (result || error) && (
+        {(result || error) && (
           <div className="border-t border-line px-4 py-2.5 text-[12.5px]">
             {error && <p className="text-danger">{error}</p>}
             {result?.map((r) => (

@@ -9,7 +9,7 @@ import { readProofs, runProof, sessionsStartedFor } from "../sessions/proof";
 import { saveUpload } from "../sessions/uploads";
 import { macros, UUID } from "./macros";
 import { commonModels } from "../models/common";
-import { chatModels } from "../models/chat";
+import { chatModels, ProofRow } from "../models/chat";
 import type { Purr } from "../app";
 
 export const chatRoutes = (purr: Purr) =>
@@ -145,8 +145,7 @@ export const chatRoutes = (purr: Purr) =>
       "/proof",
       {
         query: t.Object({ limit: t.Optional(t.Number({ description: "newest rows to read (default 200)", examples: [50] })) }),
-        // rows are whatever proof-log.jsonl holds (its shape grew over time): free-form objects
-        response: { 200: t.Array(t.Unknown({ description: "one proof-log row: engine, process, dest, creds, model, session, cwd ..." })) },
+        response: { 200: t.Array(ProofRow) },
         detail: { summary: "Read the proof log", description: "Which engine, process, destination and credential names each turn really used, newest first. Read by the Proof page and the CLI." },
       },
       ({ query }) => readProofs(query.limit ?? 200),

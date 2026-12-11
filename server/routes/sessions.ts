@@ -285,7 +285,7 @@ export const sessionRoutes = (purr: Purr) =>
         const tail = (rules.length ? all.slice(rules.at(-1)! + 1) : all.slice(-6)).filter((l) => l.trim());
         return { kind: "pane", hsession: live.hsession, pane: live.pane, status: live.status, lines: tail.slice(0, 8) };
       }
-      const p = (readProofs(400) as { session?: string; cwd?: string; engine?: string; engineName?: string; dest?: string; model?: string; creds?: string[]; at?: number }[]).find((x) => x.session === id);
+      const p = readProofs(400).find((x) => x.session === id);
       const ctx = p?.cwd ? purr.lastContext(p.cwd, id) : null;
       return { kind: "turn", engine: p?.engineName ?? p?.engine ?? null, dest: p?.dest ?? null, model: p?.model ?? null, creds: p?.creds ?? [], ctx, at: p?.at ?? null };
     });
