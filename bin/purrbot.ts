@@ -1072,6 +1072,7 @@ const MAW_WAKE = "Wake up: read your soul (ψ/memory/resonance) and say in one l
 if (pos[0] === "hey") (pos[0] = "send"), (flags["no-reply"] ??= true);
 else if (pos[0] === "talk") (pos[0] = "ask"), (flags.live ??= true);
 else if (pos[0] === "wake" && pos[1] && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(pos[1])) (pos[0] = "ask"), pos.splice(2, pos.length - 2, typeof flags.prompt === "string" ? flags.prompt : pos.slice(2).join(" ") || MAW_WAKE);
+else if (pos[0] === "list") pos[0] = "who";
 else if (pos[0] === "serve") (pos[0] = "status"), process.stderr.write("purrbot is the server (bun server.ts); this is its status. maw's own: maw herdr serve\n");
 const cmd = pos[0] ?? "help";
 

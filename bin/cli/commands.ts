@@ -213,11 +213,12 @@ export const COMMANDS: Command[] = [
     group: "Chat & sessions",
     summary: "who is online: one row per agent, its oracle, repo / worktree, pane, status, process (pid), RAM, title",
     usage: ["who [--no-sdk] [--json]"],
+    aliases: ["list"],
     flags: { "no-sdk": f("bool", "skip the titles (Agent SDK)") },
     notes: [
       "Joins the server's spaces view (repo, worktree, branch, pane, pid, RAM of the agent process and of everything under its pane, MCP server count) with the agents view (titles, background and headless sessions). The oracle is the repo name without -oracle.",
     ],
-    examples: ["purrbot who", "purrbot who --json"],
+    examples: ["purrbot who", "purrbot list", "purrbot who --json"],
   },
   {
     name: "spaces",
@@ -635,7 +636,8 @@ export const COMMANDS: Command[] = [
   },
 ];
 
-const BY_NAME = new Map(COMMANDS.map((c) => [c.name, c]));
+// an alias finds its command too (purrbot list = who); a command's own name wins over another's alias (serve)
+const BY_NAME = new Map([...COMMANDS.flatMap((c) => (c.aliases ?? []).map((a) => [a, c] as const)), ...COMMANDS.map((c) => [c.name, c] as const)]);
 export const findCommand = (name: string | undefined): Command | undefined => (name ? BY_NAME.get(name) : undefined);
 export const commandNames = () => COMMANDS.map((c) => c.name);
 // the flags one command takes (null: no such command)

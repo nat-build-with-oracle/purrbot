@@ -127,6 +127,8 @@ describe("the command list", () => {
 
   test("findCommand and specFor", () => {
     expect(findCommand("talk")?.aliasOf).toBe("ask --live");
+    expect(findCommand("list")?.name).toBe("who"); // an alias finds its command
+    expect(findCommand("serve")?.name).toBe("serve"); // a command's own name wins over status's alias
     expect(specFor("nope")).toBeNull();
     expect(specFor("status")).toEqual({});
   });
