@@ -137,7 +137,7 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
   return (
     <div className="@container flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[944px] flex-col gap-[26px] px-8 pt-9 pb-12">
+        <div className="mx-auto flex max-w-[944px] flex-col sp-gap-26 px-8 pt-9 pb-12">
           <div className="flex flex-col gap-1.5">
             <h2 className="page-title text-[34px] leading-10">{t("Settings")}</h2>
             <p className="text-[14px] leading-[18px] text-mute">{t("How purrbot runs Claude Code on this computer, and what it starts with.")}</p>
@@ -173,7 +173,7 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
               ))}
             </nav>
             <div className="flex min-w-0 grow flex-col gap-3.5">
-              <div className="flex flex-col gap-[3px]">
+              <div className="flex flex-col sp-gap-3">
                 <h3 className="text-[16px] leading-5 font-semibold">{sec.label}</h3>
                 <p className="text-[13px] leading-[17px] text-mute">{sec.note}</p>
               </div>
@@ -193,7 +193,7 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
             {t("Save settings")}
           </button>
           {dirty && (
-            <span className="flex items-center gap-[7px] text-[13px] leading-4 text-mute">
+            <span className="flex items-center sp-gap-7 text-[13px] leading-4 text-mute">
               <span className="size-1.5 rounded-full bg-[#f0b35a]" />
               {notSaved}
             </span>

@@ -60,7 +60,7 @@ export function DataPage() {
   const local = !hosted || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(backend() || location.origin).hostname);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-12">
+      <div className="mx-auto flex max-w-[944px] flex-col sp-gap-22 px-8 pt-9 pb-12">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <a href="#/settings" className="w-fit text-[13px] leading-4 text-mute hover:text-ink">{t("← Settings")}</a>
@@ -78,7 +78,7 @@ export function DataPage() {
         <div className="flex flex-col overflow-hidden rounded-[14px] border border-raise">
           {(rows ?? []).map((r) => (
             <div key={r.path} className="flex items-center gap-3.5 border-b border-line px-4 row-y-13 last:border-b-0">
-              <div className="flex min-w-0 grow flex-col gap-[3px]">
+              <div className="flex min-w-0 grow flex-col sp-gap-3">
                 <p className="truncate text-[14.5px] leading-[18px] font-medium">{r.what}</p>
                 <code title={r.path} className="truncate font-mono text-[12px] leading-4 text-faint">
                   {shortPath(r.path)}
@@ -92,7 +92,7 @@ export function DataPage() {
               </button>
             </div>
           ))}
-          {!rows && <div className="px-4 py-[13px] text-[13px] leading-4 text-faint">{t("reading…")}</div>}
+          {!rows && <div className="px-4 sp-py-13 text-[13px] leading-4 text-faint">{t("reading…")}</div>}
         </div>
         <div className="flex flex-col gap-3.5">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -108,12 +108,12 @@ export function DataPage() {
           </div>
           {note &&
             (note.ok ? (
-              <p className="flex items-start gap-2.5 rounded-[10px] border border-[#cde6d6] bg-[#eaf5ee] px-3.5 py-[11px] text-[13px] leading-[18px] text-[#1d6b40] dark:border-[#2c3b31] dark:bg-[#1f2621] dark:text-[#cfe9d8]">
+              <p className="flex items-start gap-2.5 rounded-[10px] border border-[#cde6d6] bg-[#eaf5ee] px-3.5 sp-py-11 text-[13px] leading-[18px] text-[#1d6b40] dark:border-[#2c3b31] dark:bg-[#1f2621] dark:text-[#cfe9d8]">
                 <Check size={15} strokeWidth={2.4} className="mt-px shrink-0 text-[#2f9e62] dark:text-[#5fc48a]" />
                 {said.full(note.d)}
               </p>
             ) : (
-              <p className="rounded-[10px] border border-danger/30 bg-danger/10 px-3.5 py-[11px] text-[13px] leading-[18px] text-danger">{note.error}</p>
+              <p className="rounded-[10px] border border-danger/30 bg-danger/10 px-3.5 sp-py-11 text-[13px] leading-[18px] text-danger">{note.error}</p>
             ))}
           <p className="text-[12.5px] leading-[19px] text-faint">
             {t("API keys are never in these files. They stay in your password store. Import only adds what is missing: new rooms, new messages in a room you already have, new tasks. Nothing here is overwritten or deleted. Conversations are Claude Code's own JSONL files, readable by any tool.")}

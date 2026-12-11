@@ -25,11 +25,11 @@ export function SiteRooms({ rooms, roomId, bots, wsId, making, setMaking, load }
     const on = r.id === roomId;
     const Icon = r.members.length > 1 ? Users : MessageSquare;
     return (
-      <button key={r.id} type="button" onClick={() => go(`/rooms/${r.id}`)} aria-current={on || undefined} className={`flex w-full items-start gap-[11px] rounded-[10px] px-2.5 row-y-10 text-left ${on ? "bg-raise" : "hover:bg-raise/50"}`}>
+      <button key={r.id} type="button" onClick={() => go(`/rooms/${r.id}`)} aria-current={on || undefined} className={`flex w-full items-start sp-gap-11 rounded-[10px] px-2.5 row-y-10 text-left ${on ? "bg-raise" : "hover:bg-raise/50"}`}>
         <span className={`flex shrink-0 pt-px ${on ? "text-ink/90" : "text-soft"}`}>
           <Icon size={16} strokeWidth={1.5} />
         </span>
-        <span className="flex min-w-0 flex-col gap-[3px]">
+        <span className="flex min-w-0 flex-col sp-gap-3">
           <span className={`truncate row-text-14.5 leading-[18px] ${on ? "font-medium text-ink" : "text-ink/90"}`}>{r.name}</span>
           <span className={`line-clamp-2 text-[12.5px] leading-4 [overflow-wrap:anywhere] ${r.busy ? "text-[#2f8a4c] dark:text-[#5fc48a]" : "text-faint"}`}>{sub(r)}</span>
         </span>
@@ -49,7 +49,7 @@ export function SiteRooms({ rooms, roomId, bots, wsId, making, setMaking, load }
         <div className="flex items-center pt-1 pr-2 pb-3 pl-2.5">
           <h2 className="page-title text-[22px] leading-7">{t("Rooms")}</h2>
           <span className="grow" />
-          <button type="button" onClick={() => setMaking(true)} className="flex h-7 items-center gap-[5px] rounded-[7px] border border-select px-2.5 text-[13px] leading-4 hover:bg-raise">
+          <button type="button" onClick={() => setMaking(true)} className="flex h-7 items-center sp-gap-5 rounded-[7px] border border-select px-2.5 text-[13px] leading-4 hover:bg-raise">
             <Plus size={12} strokeWidth={1.8} /> {t("New")}
           </button>
         </div>

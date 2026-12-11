@@ -55,7 +55,7 @@ export function AuditView({ bots }: { bots: WsBot[] }) {
     rows.map((r, i) => {
       const failed = (r.status ?? 200) >= 400;
       return (
-        <div key={i} title={[r.action, r.status, r.machine, r.from].filter(Boolean).join(" · ")} className="flex items-center gap-2.5 px-4 py-[7px]">
+        <div key={i} title={[r.action, r.status, r.machine, r.from].filter(Boolean).join(" · ")} className="flex items-center gap-2.5 px-4 sp-py-7">
           <span className="w-[58px] shrink-0 font-mono text-[11.5px] leading-[15px] text-faint tabular">
             {new Date(r.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })}
           </span>

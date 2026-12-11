@@ -148,7 +148,7 @@ export function buildRooms(scene: THREE.Scene, onPick: (key: string) => void) {
     const el = document.createElement("button");
     el.type = "button";
     el.className =
-      "pointer-events-auto flex max-w-[240px] items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-card/90 py-[3px] pr-2.5 pl-2 text-[12px] leading-4 font-semibold text-ink shadow-[0_8px_22px_-12px_rgb(0_0_0/0.55)] backdrop-blur-sm transition-opacity duration-200 hover:border-ginger/60 focus-visible:border-ginger data-[focus=1]:border-ginger data-[tier=hide]:pointer-events-none data-[tier=hide]:opacity-0 data-[tier=name]:py-0.5 data-[tier=name]:text-[11px]";
+      "pointer-events-auto flex max-w-[240px] items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-card/90 sp-py-3 pr-2.5 pl-2 text-[12px] leading-4 font-semibold text-ink shadow-[0_8px_22px_-12px_rgb(0_0_0/0.55)] backdrop-blur-sm transition-opacity duration-200 hover:border-ginger/60 focus-visible:border-ginger data-[focus=1]:border-ginger data-[tier=hide]:pointer-events-none data-[tier=hide]:opacity-0 data-[tier=name]:py-0.5 data-[tier=name]:text-[11px]";
     const dot = document.createElement("span");
     dot.className = "size-2 shrink-0 rounded-full";
     const name = document.createElement("span");

@@ -62,7 +62,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
       aria-checked={st.on}
       onClick={toggle}
       title={st.on ? t("Recall on: purrbot looks up what this bot knows before each turn") : t("Recall off")}
-      className={`flex shrink-0 items-center rounded-full transition-colors ${P ? "h-[22px] w-10 px-[3px]" : "h-[18px] w-[30px] p-0.5"} ${st.on ? `justify-end ${P ? "bg-ginger" : "bg-[#5fc48a]"}` : "justify-start bg-raise"}`}
+      className={`flex shrink-0 items-center rounded-full transition-colors ${P ? "h-[22px] w-10 sp-px-3" : "h-[18px] w-[30px] p-0.5"} ${st.on ? `justify-end ${P ? "bg-ginger" : "bg-[#5fc48a]"}` : "justify-start bg-raise"}`}
     >
       <span className={`rounded-full bg-white shadow-sm ${P ? "size-4" : "size-3.5"}`} />
     </button>
@@ -70,7 +70,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
   const footnote = t("maw brain · EmbeddingGemma on this machine · nothing leaves it");
   if (!P)
     return (
-      <section className="flex flex-col gap-3 border-b border-line py-[18px] first:pt-0 last:border-b-0">
+      <section className="flex flex-col gap-3 border-b border-line sp-py-18 first:pt-0 last:border-b-0">
         {overlay}
         <div className="flex items-center gap-2.5">
           <h3 className="text-[14px] leading-[18px] font-medium" title={footnote}>
@@ -106,7 +106,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
       </section>
     );
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-line bg-card px-5 py-[18px]">
+    <section className="flex flex-col gap-3 rounded-2xl border border-line bg-card px-5 sp-py-18">
       {overlay}
       <div className="flex items-center gap-2.5">
         <BookCheck size={18} className="shrink-0 text-ginger" />
@@ -126,7 +126,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
       )}
       <div className="flex flex-wrap items-center gap-2">
         {here && (
-          <button type="button" onClick={() => setScene("view")} className="rounded-[22px] bg-ink px-[15px] py-2 text-[13px] leading-4 font-bold text-bg hover:opacity-85">
+          <button type="button" onClick={() => setScene("view")} className="rounded-[22px] bg-ink sp-px-15 py-2 text-[13px] leading-4 font-bold text-bg hover:opacity-85">
             {t("View brain")}
           </button>
         )}
@@ -134,7 +134,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
           type="button"
           onClick={build}
           disabled={busy || st?.here === false}
-          className="rounded-[22px] border border-[#dcddeb] bg-card px-3.5 py-[7px] text-[13px] leading-4 font-semibold hover:bg-select disabled:opacity-50 dark:border-line"
+          className="rounded-[22px] border border-[#dcddeb] bg-card px-3.5 sp-py-7 text-[13px] leading-4 font-semibold hover:bg-select disabled:opacity-50 dark:border-line"
         >
           {buildLabel}
         </button>

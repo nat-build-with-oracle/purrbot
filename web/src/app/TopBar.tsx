@@ -33,9 +33,9 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
     <header
       className={`@container flex shrink-0 ${
         LOOK === "purple"
-            ? "h-[72px] items-center pr-[22px] pl-[26px] max-sm:h-[60px] max-sm:pr-3 max-sm:pl-3.5"
+            ? "h-[72px] items-center sp-pr-22 sp-pl-26 max-sm:h-[60px] max-sm:pr-3 max-sm:pl-3.5"
             : LOOK === "claude"
-              ? "h-14 items-center pr-[18px] pl-[22px]"
+              ? "h-14 items-center sp-pr-18 sp-pl-22"
               : "h-[60px] items-center border-b border-line px-4"
       }`}
     >
@@ -56,7 +56,7 @@ export function TopBar({ route, view, onView, canTerminal, sideOpen, setSideOpen
       >
         <PanelLeft size={LOOK === "purple" ? 20 : 18} strokeWidth={1.8} />
       </button>
-      <div className={`flex w-full min-w-0 gap-3 ${LOOK === "purple" ? "items-center pl-[22px] max-sm:pl-2.5" : LOOK === "claude" ? "items-center pl-3" : "mx-auto max-w-[1100px] items-center pl-3"}`}>
+      <div className={`flex w-full min-w-0 gap-3 ${LOOK === "purple" ? "items-center sp-pl-22 max-sm:pl-2.5" : LOOK === "claude" ? "items-center pl-3" : "mx-auto max-w-[1100px] items-center pl-3"}`}>
           <BarTitle route={route} {...title} />
       <div className="ml-auto flex items-center gap-2">
         {chatPage && <ViewSwitch view={view} onChange={onView} canTerminal={canTerminal} />}

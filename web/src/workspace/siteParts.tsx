@@ -25,11 +25,11 @@ export const SERIF = LOOK === "claude" ? "font-['Source_Serif_4_Variable','Sukhu
 // Claude look's light fill
 export const siteBtn = (on = false) =>
   PURPLE
-    ? `flex shrink-0 items-center gap-2 rounded-[28px] border px-[18px] py-3.5 text-[15px] leading-[18px] font-semibold disabled:opacity-50 ${on ? "border-ink bg-ink text-bg" : "border-[#dcddeb] bg-card hover:bg-select dark:border-line"}`
-    : `flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] disabled:opacity-50 ${on ? "bg-raise" : "hover:bg-raise"}`;
+    ? `flex shrink-0 items-center gap-2 rounded-[28px] border sp-px-18 py-3.5 text-[15px] leading-[18px] font-semibold disabled:opacity-50 ${on ? "border-ink bg-ink text-bg" : "border-[#dcddeb] bg-card hover:bg-select dark:border-line"}`
+    : `flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] disabled:opacity-50 ${on ? "bg-raise" : "hover:bg-raise"}`;
 export const SITE_MAIN = PURPLE
-  ? "flex shrink-0 items-center gap-2 rounded-[28px] bg-[#d7f36a] px-[21px] py-[15px] text-[15px] leading-[18px] font-bold text-[#263409] hover:bg-[#cbe955]"
-  : "flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover";
+  ? "flex shrink-0 items-center gap-2 rounded-[28px] bg-[#d7f36a] sp-px-21 sp-py-15 text-[15px] leading-[18px] font-bold text-[#263409] hover:bg-[#cbe955]"
+  : "flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover";
 
 export function NewChatLink({ href }: { href: string }) {
   return (
@@ -42,11 +42,11 @@ export function NewChatLink({ href }: { href: string }) {
 // the team lead's mark beside its name: a quiet tag in the Claude look, a lilac pill in Purple
 export function LeadBadge() {
   return PURPLE ? (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-select px-[9px] py-[3px] text-[12px] leading-[15px] font-semibold">
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-select sp-px-9 sp-py-3 text-[12px] leading-[15px] font-semibold">
       <Crown size={12} className="text-ginger" /> {t("Lead")}
     </span>
   ) : (
-    <span className="inline-flex shrink-0 items-center gap-[5px] rounded-md bg-code px-2 py-0.5 text-[12px] leading-4 text-ink/90">
+    <span className="inline-flex shrink-0 items-center sp-gap-5 rounded-md bg-code px-2 py-0.5 text-[12px] leading-4 text-ink/90">
       <Crown size={12} strokeWidth={1.7} className="text-[#b7791f] dark:text-[#f0b35a]" /> {t("Lead")}
     </span>
   );
@@ -80,7 +80,7 @@ export function BotPageHead({ of, live = false, name, crumb, badges, line, mono,
       <a href={crumb.href} className="flex items-center gap-2 self-start text-[13.5px] leading-4 text-mute hover:text-ink">
         <ChevronLeft size={14} strokeWidth={1.8} /> {crumb.label}
       </a>
-      <div className="flex items-start gap-[18px]">
+      <div className="flex items-start sp-gap-18">
         <BotAvatar of={of} size={56} live={live} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -159,7 +159,7 @@ export function BotBlock({ title, note, action, grow = false, className = "gap-3
       </div>
     );
   return (
-    <section className={`flex flex-col ${className} ${PURPLE ? `rounded-2xl border border-line bg-card px-5 py-[18px] ${grow ? "flex-1" : ""}` : "border-b border-line py-[18px] first:pt-0 last:border-b-0"}`}>
+    <section className={`flex flex-col ${className} ${PURPLE ? `rounded-2xl border border-line bg-card px-5 sp-py-18 ${grow ? "flex-1" : ""}` : "border-b border-line sp-py-18 first:pt-0 last:border-b-0"}`}>
       {head}
       {children}
     </section>

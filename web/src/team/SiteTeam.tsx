@@ -63,7 +63,7 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
   const anyLocal = herdr.cmds.some(herdr.local);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-[924px] flex-col gap-[22px] px-8 pt-9 pb-16">
+      <div className="mx-auto flex w-full max-w-[924px] flex-col sp-gap-22 px-8 pt-9 pb-16">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <p className="text-[12px] leading-4 font-medium tracking-[0.06em] text-faint uppercase">{t("Team charter")}</p>
@@ -82,18 +82,18 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
           <button type="button" onClick={() => void load()} title={t("Refresh")} aria-label={t("Refresh")} className="grid size-9 shrink-0 place-items-center rounded-[9px] border border-select text-ink/90 hover:bg-raise">
             <RotateCw size={15} />
           </button>
-          <button type="button" disabled={!!busy} onClick={() => void act("sleep-all", "sleep-all")} className="flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] border border-select px-[13px] text-[14px] leading-[18px] hover:bg-raise disabled:opacity-50">
+          <button type="button" disabled={!!busy} onClick={() => void act("sleep-all", "sleep-all")} className="flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] border border-select sp-px-13 text-[14px] leading-[18px] hover:bg-raise disabled:opacity-50">
             <Moon size={14} className="text-ink/90" /> {busy === "sleep-all" ? t("Closing…") : t("Sleep all")}
           </button>
-          <button type="button" disabled={!!busy} onClick={() => void act("room-in", "room-in")} title={t("Show the awake members side by side in one herdr space (herdr-room); nothing restarts")} className="flex h-9 shrink-0 items-center rounded-[9px] border border-select px-[13px] text-[14px] leading-[18px] hover:bg-raise disabled:opacity-50">
+          <button type="button" disabled={!!busy} onClick={() => void act("room-in", "room-in")} title={t("Show the awake members side by side in one herdr space (herdr-room); nothing restarts")} className="flex h-9 shrink-0 items-center rounded-[9px] border border-select sp-px-13 text-[14px] leading-[18px] hover:bg-raise disabled:opacity-50">
             {busy === "room-in" ? t("Opening…") : t("Open as room")}
           </button>
           {hasSleep(ws.bots) && (
-            <button type="button" disabled={!!busy} onClick={() => void act("start", "start")} title={t("Wake the long-run members (the team file's sleep: longrun); ad hoc and short ones wake per message")} className="flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] border border-select px-[13px] text-[14px] leading-[18px] hover:bg-raise disabled:opacity-50">
+            <button type="button" disabled={!!busy} onClick={() => void act("start", "start")} title={t("Wake the long-run members (the team file's sleep: longrun); ad hoc and short ones wake per message")} className="flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] border border-select sp-px-13 text-[14px] leading-[18px] hover:bg-raise disabled:opacity-50">
               <Power size={14} className="text-ink/90" /> {busy === "start" ? t("Starting…") : t("Start team")}
             </button>
           )}
-          <button type="button" disabled={!!busy} onClick={() => void act("wake-all", "wake-all")} className="flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-50">
+          <button type="button" disabled={!!busy} onClick={() => void act("wake-all", "wake-all")} className="flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-50">
             <Sun size={14} /> {busy === "wake-all" ? t("Waking…") : t("Wake all")}
           </button>
         </div>
@@ -127,7 +127,7 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
         <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
           {cards}
           {charter && (
-            <button type="button" onClick={() => startAdd(null)} className="flex min-h-[150px] flex-col items-center justify-center gap-2.5 rounded-[14px] border border-dashed border-select px-[22px] py-5 text-center hover:bg-raise/40">
+            <button type="button" onClick={() => startAdd(null)} className="flex min-h-[150px] flex-col items-center justify-center gap-2.5 rounded-[14px] border border-dashed border-select sp-px-22 py-5 text-center hover:bg-raise/40">
               <span className="grid size-9 place-items-center rounded-full bg-code text-ink/90">
                 <Plus size={16} />
               </span>

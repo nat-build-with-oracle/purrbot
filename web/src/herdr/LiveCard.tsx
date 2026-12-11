@@ -57,12 +57,12 @@ export function LiveCard({ c, note, onPane, onCopy }: { c: Live; note: string; o
         <BotAvatar of={of} size={22} />
         <p className="flex min-w-0 text-[14.5px] leading-[18px] font-medium">{nameEl}</p>
         <span className="grow" />
-        <span className={`flex shrink-0 items-center gap-[5px] text-[12.5px] leading-4 ${WORD[tone]}`}>
+        <span className={`flex shrink-0 items-center sp-gap-5 text-[12.5px] leading-4 ${WORD[tone]}`}>
           <span className={`size-1.5 rounded-[3px] ${WORD_DOT[tone]}`} />
           {stateWord(a.status)}
         </span>
       </div>
-      <div className="flex min-w-0 flex-col gap-[3px] font-mono text-[11.5px] leading-4">
+      <div className="flex min-w-0 flex-col sp-gap-3 font-mono text-[11.5px] leading-4">
         <p title={a.cwd} className="truncate text-mute">
           {shortPath(a.cwd)}
         </p>

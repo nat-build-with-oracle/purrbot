@@ -205,7 +205,7 @@ export function SiteRoomView({
       placeholder={
         group ? t("Message the room · @at to ask one bot", { "@at": `@${members[0].name}` }) : t("Message @bot", { "@bot": members[0]?.name ?? "" })
       }
-      className={`max-h-[200px] min-w-0 resize-none bg-transparent text-ink outline-none placeholder:text-faint [field-sizing:content] ${P ? "text-[15px] leading-[22px]" : "flex-1 py-[5px] text-[16px] leading-5"}`}
+      className={`max-h-[200px] min-w-0 resize-none bg-transparent text-ink outline-none placeholder:text-faint [field-sizing:content] ${P ? "text-[15px] leading-[22px]" : "flex-1 sp-py-5 text-[16px] leading-5"}`}
     />
   );
   const can = Boolean(text.trim());
@@ -214,7 +214,7 @@ export function SiteRoomView({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-[22px]">
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line sp-px-22">
         <p className="max-w-[45%] shrink-0 truncate text-[16px] leading-5 font-medium">{room.name}</p>
         <span className="flex shrink-0 items-center">
           {members.map((b) => (
@@ -227,8 +227,8 @@ export function SiteRoomView({
         <span className="grow" />
         <span className="shrink-0 text-[12.5px] leading-4 text-faint">{how}</span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-[22px]">
-        <div className="mx-auto flex w-full max-w-[640px] flex-col gap-[22px]">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 sp-pt-22">
+        <div className="mx-auto flex w-full max-w-[640px] flex-col sp-gap-22">
           {items}
           {hello}
           {answering}
@@ -238,7 +238,7 @@ export function SiteRoomView({
       </div>
       <div className="flex shrink-0 flex-col items-center gap-2.5 px-6 pt-2.5 pb-4">
         {error && <p className="w-full max-w-[640px] text-[13px] leading-[18px] text-danger">{error}</p>}
-        <div className="flex w-full max-w-[640px] items-end gap-3 rounded-[18px] border border-select bg-raise py-[15px] pr-3 pl-[18px]">
+        <div className="flex w-full max-w-[640px] items-end gap-3 rounded-[18px] border border-select bg-raise sp-py-15 pr-3 sp-pl-18">
           {input}
           <button
             type="button"

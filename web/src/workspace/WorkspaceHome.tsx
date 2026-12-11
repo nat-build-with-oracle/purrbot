@@ -72,7 +72,7 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
   );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[904px] flex-col gap-[26px] px-8 pt-[52px] pb-16">
+      <div className="mx-auto flex max-w-[904px] flex-col sp-gap-26 px-8 sp-pt-52 pb-16">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <h2 className="page-title text-[34px] leading-10">{ws.name}</h2>
@@ -127,12 +127,12 @@ function WsSiteBotCard({ bot, team, sessions, onMenu }: { bot: WsBot; team: stri
     <a {...common} className="group flex min-w-0 flex-col gap-3.5 rounded-[14px] border border-line bg-card p-4 hover:bg-raise/50">
       <div className="flex items-center gap-3">
         <BotAvatar of={bot.cwd} size={34} />
-        <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
+        <div className="flex min-w-0 flex-1 flex-col sp-gap-3">
           <p className="truncate text-[15px] leading-[18px] font-medium">{bot.name}</p>
           <p className="truncate text-[13px] leading-4 text-faint">{state}</p>
         </div>
       </div>
-      <div className="flex flex-col gap-[5px]">
+      <div className="flex flex-col sp-gap-5">
         <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint">{where}</p>
         <p className="truncate text-[13px] leading-4 text-mute tabular">{stats}</p>
       </div>

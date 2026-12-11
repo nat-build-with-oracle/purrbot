@@ -275,6 +275,50 @@
   font-size: calc(--value(number) * 1px + var(--dense-text));
 }
 
+/* Spacing tokens for everything that is not a list row (#55): cards, headers, dialogs, form rows. sp-px-13 is
+   13px at Default, like px-[13px] was, and Density scales it more gently than a list row (forms and cards keep room
+   to breathe). A look can change --space too. The sp- prefix keeps the Tailwind name it replaces: sp-gap-7 was
+   gap-[7px], sp-pt-18 was pt-[18px]. */
+:root {
+  --space: 1;
+}
+[data-density="comfortable"] {
+  --space: 0.92;
+}
+[data-density="compact"] {
+  --space: 0.84;
+}
+@utility sp-p-* {
+  padding: calc(--value(number) * 1px * var(--space));
+}
+@utility sp-px-* {
+  padding-inline: calc(--value(number) * 1px * var(--space));
+}
+@utility sp-py-* {
+  padding-block: calc(--value(number) * 1px * var(--space));
+}
+@utility sp-pt-* {
+  padding-top: calc(--value(number) * 1px * var(--space));
+}
+@utility sp-pb-* {
+  padding-bottom: calc(--value(number) * 1px * var(--space));
+}
+@utility sp-pl-* {
+  padding-left: calc(--value(number) * 1px * var(--space));
+}
+@utility sp-pr-* {
+  padding-right: calc(--value(number) * 1px * var(--space));
+}
+@utility sp-mt-* {
+  margin-top: calc(--value(number) * 1px * var(--space));
+}
+@utility sp-ml-* {
+  margin-left: calc(--value(number) * 1px * var(--space));
+}
+@utility sp-gap-* {
+  gap: calc(--value(number) * 1px * var(--space));
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-side: var(--side);

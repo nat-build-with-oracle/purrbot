@@ -122,18 +122,18 @@ export function SiteSidebar({
       <nav className="flex shrink-0 flex-col gap-0.5">
         {/* the same groups as every look (nav.ts): New chat, Search, Live board, Office, a rule, the rest */}
         {[...top, ...watch].map((r) => row(r))}
-        <div className="px-2.5 py-[5px]">
+        <div className="px-2.5 sp-py-5">
           <div className="h-px bg-line" />
         </div>
         {rest.map((r) => row(r))}
       </nav>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto pt-[18px]">
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto sp-pt-18">
         {historyRows}
         </div>
-        <footer className="flex shrink-0 flex-col gap-1.5 border-t border-select px-5 pt-3.5 pb-[18px]">
+        <footer className="flex shrink-0 flex-col gap-1.5 border-t border-select px-5 pt-3.5 sp-pb-18">
           <div className="flex items-center justify-between gap-2">
-            <button type="button" disabled={!hosted} onClick={changeMachine} title={machineTitle} className="-m-1 flex min-w-0 items-center gap-[9px] rounded-md p-1 text-left enabled:hover:bg-select/60">
+            <button type="button" disabled={!hosted} onClick={changeMachine} title={machineTitle} className="-m-1 flex min-w-0 items-center sp-gap-9 rounded-md p-1 text-left enabled:hover:bg-select/60">
               <span className="size-2 shrink-0 rounded-full bg-[#198154]" />
               <span className="truncate text-[14px] leading-[18px] font-medium">
                 <span className="font-semibold">{name}</span>
@@ -164,13 +164,13 @@ export function SiteSidebar({
       <nav className="flex shrink-0 flex-col gap-0.5">
         {/* the same groups as every look (nav.ts): New chat, Search, Live board, Office, a rule, the rest */}
         {[...top, ...watch].map((r) => row(r))}
-        <div className="px-2.5 py-[5px]">
+        <div className="px-2.5 sp-py-5">
           <div className="h-px bg-line" />
         </div>
         {rest.map((r) => row(r))}
       </nav>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto pt-[18px]">
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto sp-pt-18">
         <div className="flex shrink-0 items-center justify-between px-2.5 pb-2">
           <p className="text-[13px] leading-4 text-mute">{t("History")}</p>
           <a href="#/chats" className="text-[12.5px] leading-4 text-soft hover:text-ink hover:underline">
@@ -217,7 +217,7 @@ function WorkspaceBrand() {
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         title={t("Workspace: @name", { "@name": current?.name ?? t("This computer") })}
-        className={`-mx-1.5 flex w-[calc(100%+12px)] min-w-0 items-center rounded-lg px-1.5 text-left hover:bg-raise ${P ? "gap-2.5" : "gap-[9px]"}`}
+        className={`-mx-1.5 flex w-[calc(100%+12px)] min-w-0 items-center rounded-lg px-1.5 text-left hover:bg-raise ${P ? "gap-2.5" : "sp-gap-9"}`}
       >
         <img src={BRAND} alt="" width={22} height={22} className="shrink-0 rounded-md" />
         <span className="min-w-0">

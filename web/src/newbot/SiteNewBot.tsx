@@ -53,8 +53,8 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
     ? "w-full rounded-xl border border-[#dcddeb] bg-bg outline-none placeholder:text-faint focus:border-ginger/50 dark:border-line"
     : "w-full rounded-[10px] border border-select bg-field text-ink outline-none placeholder:text-faint focus:border-faint/50";
   const pickerButton = P
-    ? "flex w-full items-center gap-[7px] rounded-xl border border-[#dcddeb] px-3 py-2 text-left text-[13px] leading-4 font-medium hover:bg-select aria-expanded:bg-select dark:border-line [&>span:last-of-type]:flex-1"
-    : "flex h-[42px] w-full items-center gap-2.5 rounded-[10px] border border-select bg-field px-[13px] text-left text-[14.5px] leading-[18px] text-ink hover:border-faint/50 aria-expanded:border-faint/50 [&>span:last-of-type]:flex-1";
+    ? "flex w-full items-center sp-gap-7 rounded-xl border border-[#dcddeb] px-3 py-2 text-left text-[13px] leading-4 font-medium hover:bg-select aria-expanded:bg-select dark:border-line [&>span:last-of-type]:flex-1"
+    : "flex h-[42px] w-full items-center gap-2.5 rounded-[10px] border border-select bg-field sp-px-13 text-left text-[14.5px] leading-[18px] text-ink hover:border-faint/50 aria-expanded:border-faint/50 [&>span:last-of-type]:flex-1";
   const modelPicker = (
     <Picker
       up={false}
@@ -87,8 +87,8 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       {scene}
-      <div className="mx-auto flex max-w-[708px] flex-col gap-[26px] px-6 pt-10 pb-16">
-        <div className="flex items-center gap-[18px]">
+      <div className="mx-auto flex max-w-[708px] flex-col sp-gap-26 px-6 pt-10 pb-16">
+        <div className="flex items-center sp-gap-18">
           <Cat folder={folderName} size={54} />
           <div className="flex min-w-0 flex-col gap-1.5">
             <h2 className="page-title truncate text-[32px] leading-[38px]">{fullName || t("New bot")}</h2>
@@ -100,16 +100,16 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
         <section className="flex flex-col gap-3.5">
           <h3 className={group}>{t("Who")}</h3>
           <div className="flex flex-wrap gap-3.5">
-            <label className="flex min-w-[200px] flex-1 basis-0 flex-col gap-[7px]">
+            <label className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
               <span className={label}>{t("Name")}</span>
-              <input autoFocus className={`${box} h-[42px] px-[13px] text-[14.5px] leading-[18px]`} value={form.name} placeholder={t("ฟ้าฝุ่น")} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <input autoFocus className={`${box} h-[42px] sp-px-13 text-[14.5px] leading-[18px]`} value={form.name} placeholder={t("ฟ้าฝุ่น")} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </label>
-            <label className="flex min-w-[200px] flex-1 basis-0 flex-col gap-[7px]">
+            <label className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
               <span className={label}>
                 {t("ID")} <span className="font-normal text-faint">{t("· English, names the folder")}</span>
               </span>
               {/* the folder's "-oracle" follows what is typed, greyed, unless the ID already ends with it */}
-              <span className="flex h-[42px] cursor-text items-center rounded-[10px] border border-select bg-field px-[13px] font-mono text-[13.5px] leading-[18px] focus-within:border-faint/50">
+              <span className="flex h-[42px] cursor-text items-center rounded-[10px] border border-select bg-field sp-px-13 font-mono text-[13.5px] leading-[18px] focus-within:border-faint/50">
                 <input
                   value={idShown}
                   placeholder={idExample}
@@ -126,22 +126,22 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
             </label>
           </div>
           {idNotes}
-          <label className="flex flex-col gap-[7px]">
+          <label className="flex flex-col sp-gap-7">
             <span className={label}>{t("Title")}</span>
-            <input className={`${box} h-[42px] px-[13px] text-[14.5px] leading-[18px]`} value={form.title} placeholder={t("Fact checker · rain, PM2.5, water levels")} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            <input className={`${box} h-[42px] sp-px-13 text-[14.5px] leading-[18px]`} value={form.title} placeholder={t("Fact checker · rain, PM2.5, water levels")} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </label>
-          <div className="flex flex-col gap-[7px]">
+          <div className="flex flex-col sp-gap-7">
             <div className="flex items-center gap-3">
               <span className={label}>{t("Soul")}</span>
               <span className="flex-1" />
-              <button type="button" onClick={starter} className="flex items-center gap-[5px] text-[13px] leading-4 text-soft hover:text-ink">
+              <button type="button" onClick={starter} className="flex items-center sp-gap-5 text-[13px] leading-4 text-soft hover:text-ink">
                 <span className={LOOK === "claude" ? "text-ginger" : ""}>✦</span> {t("Starter soul")}
               </button>
               {count}
             </div>
             <textarea
               aria-label={t("Soul")}
-              className={`${box} min-h-24 resize-y px-[13px] py-3 text-[14.5px] leading-[22px] field-sizing-content`}
+              className={`${box} min-h-24 resize-y sp-px-13 py-3 text-[14.5px] leading-[22px] field-sizing-content`}
               value={form.soul}
               placeholder={t("Who it is, what it does, how it answers, what it must never do.")}
               onChange={(e) => setForm({ ...form, soul: e.target.value })}
@@ -152,20 +152,20 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
         <section className="flex flex-col gap-3.5">
           <h3 className={group}>{t("How it runs")}</h3>
           <div className="flex flex-wrap gap-3.5">
-            <div className="flex min-w-[200px] flex-1 basis-0 flex-col gap-[7px]">
+            <div className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
               <span className={label}>{t("Model")}</span>
               {modelPicker}
             </div>
-            <div className="flex min-w-[200px] flex-1 basis-0 flex-col gap-[7px]">
+            <div className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
               <span className={label}>{t("Credentials")}</span>
               {tokenPicker}
             </div>
           </div>
-          <label className="flex flex-col gap-[7px]">
+          <label className="flex flex-col sp-gap-7">
             <span className={label}>
               {t("Folder")} <span className="font-normal text-faint">{t("· where its sessions start: empty makes a new one, or type to find a repo")}</span>
             </span>
-            <FolderInput className={`${box} h-[42px] px-[13px] font-mono text-[13.5px] leading-[18px]`} value={form.cwd} placeholder={defaultFolder} onChange={(v) => setForm({ ...form, cwd: v })} />
+            <FolderInput className={`${box} h-[42px] sp-px-13 font-mono text-[13.5px] leading-[18px]`} value={form.cwd} placeholder={defaultFolder} onChange={(v) => setForm({ ...form, cwd: v })} />
           </label>
         </section>
         <div className="flex flex-col gap-3">
@@ -174,7 +174,7 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
               type="button"
               onClick={() => create(true)}
               disabled={!ready}
-              className="flex h-10 items-center gap-2 rounded-[9px] bg-ginger-fill px-[18px] text-[14.5px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-35 disabled:hover:bg-ginger-fill"
+              className="flex h-10 items-center gap-2 rounded-[9px] bg-ginger-fill sp-px-18 text-[14.5px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-35 disabled:hover:bg-ginger-fill"
             >
               <span className={LOOK === "claude" ? "text-ginger" : ""}>✦</span> {saving ? t("Awakening…") : t("Awaken")}
             </button>

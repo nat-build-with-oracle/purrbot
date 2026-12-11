@@ -119,7 +119,7 @@ export function MemberForm({ wsId, prefill, onDone, onCancel }: { wsId: string; 
           className={
             P
               ? "flex items-center gap-2 rounded-[22px] bg-[#d7f36a] px-4 py-2 text-[13px] leading-4 font-bold text-[#263409] hover:bg-[#cbe955] disabled:opacity-50"
-              : "flex h-9 items-center gap-[7px] rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-50"
+              : "flex h-9 items-center sp-gap-7 rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-50"
           }
         >
           <GitCommitHorizontal size={15} /> {busy ? t("Committing…") : t("Commit to charter")}
@@ -130,7 +130,7 @@ export function MemberForm({ wsId, prefill, onDone, onCancel }: { wsId: string; 
           className={
             P
               ? "rounded-[22px] border border-[#dcddeb] bg-card px-4 py-2 text-[13px] leading-4 font-bold hover:bg-select dark:border-line"
-              : "flex h-9 items-center rounded-[9px] border border-select px-[13px] text-[14px] leading-[18px] hover:bg-raise"
+              : "flex h-9 items-center rounded-[9px] border border-select sp-px-13 text-[14px] leading-[18px] hover:bg-raise"
           }
         >
           {t("Cancel")}

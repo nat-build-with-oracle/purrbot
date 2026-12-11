@@ -43,7 +43,7 @@ export const Transcript = memo(function Transcript({
       }}
       className="min-h-0 flex-1 overflow-y-auto"
     >
-      <div className={`mx-auto flex flex-col px-6 [&>.tool-row+.tool-row]:-mt-3 ${PURPLE ? "max-w-[836px] gap-4 pt-[18px] pb-6" : "max-w-[808px] gap-5 pt-8 pb-10"}`}>
+      <div className={`mx-auto flex flex-col px-6 [&>.tool-row+.tool-row]:-mt-3 ${PURPLE ? "max-w-[836px] gap-4 sp-pt-18 pb-6" : "max-w-[808px] gap-5 pt-8 pb-10"}`}>
         {items.map((it, i) => (
           <Row key={it.id} item={it} latest={i === latest} />
         ))}
@@ -58,7 +58,7 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
   if (item.kind === "user")
     return (
       <div
-        className={`md md-user ml-auto max-w-[85%] bg-user [overflow-wrap:anywhere] ${PURPLE ? "rounded-[18px] px-[18px] py-[11px]" : "rounded-2xl px-4 py-2.5"}`}
+        className={`md md-user ml-auto max-w-[85%] bg-user [overflow-wrap:anywhere] ${PURPLE ? "rounded-[18px] sp-px-18 sp-py-11" : "rounded-2xl px-4 py-2.5"}`}
         dangerouslySetInnerHTML={{ __html: markdown(item.text, { breaks: true }) }}
       />
     );

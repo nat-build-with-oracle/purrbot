@@ -100,7 +100,7 @@ export function ProofPage() {
   // row (its output under it), then every turn with soft coloured chips.
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="@container mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-12">
+      <div className="@container mx-auto flex max-w-[944px] flex-col sp-gap-22 px-8 pt-9 pb-12">
         <div className="flex flex-col gap-1.5">
           <a href="#/settings" className="w-fit text-[13px] leading-4 text-mute hover:text-ink">{t("← Settings")}</a>
           <h2 className="page-title text-[34px] leading-10">{t("Proof")}</h2>
@@ -117,7 +117,7 @@ export function ProofPage() {
               [t("Claude turns"), n - other],
             ] as const
           ).map(([label, v]) => (
-            <div key={label} className="flex flex-col gap-1 rounded-[14px] border border-raise px-4 py-[13px]">
+            <div key={label} className="flex flex-col gap-1 rounded-[14px] border border-raise px-4 sp-py-13">
               <p className="text-[12px] leading-4 text-faint">{label}</p>
               <p className="text-[26px] leading-[30px] font-semibold tabular">
                 {v}
@@ -126,7 +126,7 @@ export function ProofPage() {
             </div>
           ))}
         </div>
-        <section className="flex flex-col gap-3.5 rounded-[14px] border border-raise px-[18px] py-4">
+        <section className="flex flex-col gap-3.5 rounded-[14px] border border-raise sp-px-18 py-4">
           <div className="flex flex-col gap-x-6 gap-y-3 @min-[640px]:flex-row @min-[640px]:items-center">
             <div className="flex min-w-0 grow flex-col gap-1">
               <h3 className="text-[15px] leading-5 font-semibold">{t("Run the check")}</h3>
@@ -174,7 +174,7 @@ export function ProofPage() {
               {rows.map((p) => (
                 <a key={`${p.session}:${p.at}`} href={`#/s/${p.session}`} className="flex items-start gap-3 border-b border-line px-4 row-y-12 last:border-b-0 hover:bg-raise/40">
                   <BotAvatar of={p.cwd} size={30} />
-                  <div className="flex min-w-0 grow flex-col gap-[5px]">
+                  <div className="flex min-w-0 grow flex-col sp-gap-5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <ClaudeChip tone={p.engine === "cli" ? "cli" : p.engine === "omp" ? "omp" : "sdk"} title={p.engineName}>
                         {engineLabel(p)}
