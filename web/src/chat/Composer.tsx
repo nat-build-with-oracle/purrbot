@@ -1,7 +1,7 @@
 // The message box under a conversation: its state, uploads and send. One markup in every look (Nat 2026-12-08: one UX
 // in every look); the newer looks had their own (ComposerNewLook) until then.
-import { upload } from "../api";
-import { t } from "../i18n";
+import { upload } from "../lib/api";
+import { t } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { type ComposerFile, type ComposerProps } from "./composerTypes";
 import { ComposerClassic } from "./ComposerClassic";

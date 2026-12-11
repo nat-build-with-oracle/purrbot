@@ -10,7 +10,7 @@ import type { RoomPlan } from "./layout";
 import type { OfficePalette } from "./palette";
 import { FLOOR_Y } from "./sceneDesks";
 import { flatQuad, shadeMaterial } from "./sceneShaders";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 const RIM_H = 0.36;
 const RIM_T = 0.13;

@@ -1,16 +1,16 @@
 // A team workspace's home page, laid out like the Bots page in every look.
-import { useActions, useMenu } from "../ContextMenu";
+import { useActions, useMenu } from "../components/ContextMenu";
 import { Plus, Search } from "lucide-react";
 import { useState } from "react";
-import { type SessionInfo, type Workspace, type WsBot } from "../api";
-import { BotAvatar } from "../identity";
-import { titleOf } from "../lib";
-import { ago, shortPath } from "../util";
-import { GithubLink, useGithub } from "../github";
-import { SiteSessionRow } from "../Home";
+import { type SessionInfo, type Workspace, type WsBot } from "../lib/api";
+import { BotAvatar } from "../components/identity";
+import { titleOf } from "../lib/lib";
+import { ago, shortPath } from "../lib/util";
+import { GithubLink, useGithub } from "../components/github";
+import { SiteSessionRow } from "../components/Home";
 import { useWorkspace, tagPrefix } from "./context";
 import { siteBtn, SITE_MAIN } from "./siteParts";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // Home of a team workspace: every bot as a card, by team.
 export function WorkspaceHome({ sessions }: { sessions: SessionInfo[] | null }) {

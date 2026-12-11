@@ -1,7 +1,7 @@
 // Settings > This browser > Density, drawn like Gmail's (Nat 2026-12-09): a radio per density, its name, and a small
 // picture of list rows at that spacing. A pick applies at once, with no reload: only CSS variables change (styles.css).
 import { useState } from "react";
-import { DENSITIES, getDensity, setDensity, type Density } from "../look";
+import { DENSITIES, getDensity, setDensity, type Density } from "../lib/look";
 
 export function DensityPicker() {
   const [on, setOn] = useState<Density>(getDensity);

@@ -1,16 +1,16 @@
 // The title in App's top bar: the page name (always nav.ts's, so a page has one name in every look), the bot, or the
 // session heading, drawn per look.
-import { t } from "../i18n";
-import { type Prefs, type HerdrAgent, type SessionInfo, type WsBot } from "../api";
-import { NAV } from "../nav";
-import { LOOK } from "../look";
-import { shortPath } from "../util";
-import { botKeyOf } from "../bots";
-import { type Route, botName } from "../lib";
-import { Crumb } from "../ui";
-import { SessionHeading } from "../Header";
-import { BotAvatar } from "../identity";
-import { type useWorkspace } from "../workspace";
+import { t } from "../lib/i18n";
+import { type Prefs, type HerdrAgent, type SessionInfo, type WsBot } from "../lib/api";
+import { NAV } from "../lib/nav";
+import { LOOK } from "../lib/look";
+import { shortPath } from "../lib/util";
+import { botKeyOf } from "../lib/bots";
+import { type Route, botName } from "../lib/lib";
+import { Crumb } from "../components/ui";
+import { SessionHeading } from "../components/Header";
+import { BotAvatar } from "../components/identity";
+import { type useWorkspace } from "../components/workspace";
 import { PurpleCrumb } from "./AppBits";
 
 type Props = {

@@ -1,12 +1,12 @@
 // The rooms list and the open room in the newer looks (Purple, the Claude look).
 import { MessageSquare, Plus, Users } from "lucide-react";
-import { type WsBot } from "../api";
-import { go } from "../lib";
-import { LOOK } from "../look";
+import { type WsBot } from "../lib/api";
+import { go } from "../lib/lib";
+import { LOOK } from "../lib/look";
 import { type RoomItem } from "./types";
 import { NewRoom } from "./NewRoom";
 import { RoomView } from "./RoomView";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // The rooms in the newer looks: the list (who is answering, else the last thing said) beside the open room. The
 // Claude look puts them straight on the page, Purple inside one card under its top bar.

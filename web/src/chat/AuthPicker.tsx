@@ -1,8 +1,8 @@
 // The credentials picker of the composer (server env, folder .envrc, maw tokens, providers).
 import { KeyRound } from "lucide-react";
-import { type AuthOptions } from "../api";
-import { t } from "../i18n";
-import { Picker } from "../ui";
+import { type AuthOptions } from "../lib/api";
+import { t } from "../lib/i18n";
+import { Picker } from "../components/ui";
 
 // Which credentials the Claude Code process gets: the server's own env, the folder's .envrc (direnv),
 // or one of the `maw token` names kept in pass under claude/. Values never reach the browser.

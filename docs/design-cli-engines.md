@@ -30,7 +30,7 @@ Status: plan, 2026-11-29. Both CLIs tested for real (two turns each, the second 
               │                         │                         │
               └──────────► one event shape for the page ◄─────────┘
                            text · thinking · tool start/end · result · id
-                           (adapter per CLI: cli-claude.ts, cli-omp.ts)
+                           (adapter per CLI: server/engines/cli-claude.ts, cli-omp.ts)
 
  3 ─ EVENT MAP  (what each adapter translates)
    page event      claude -p stream-json          omp --mode json
@@ -54,7 +54,7 @@ Status: plan, 2026-11-29. Both CLIs tested for real (two turns each, the second 
 
  5 ─ BUILD ORDER
    a  engine field per bot/folder: sdk | cli:claude | cli:omp   (prefs)
-   b  cli-claude.ts: spawn, parse stream-json, --resume, kill = Stop
+   b  server/engines/cli-claude.ts: spawn, parse stream-json, --resume, kill = Stop
    c  cli-omp.ts: same for omp (omp-zai env), session id from line 1
    d  omp sessions in the sidebar: read ~/.omp/agent/sessions/<dir>/
    e  later: omp --mode rpc as its warm pool; MCP permission prompt
@@ -67,7 +67,7 @@ Both CLIs keep the conversation in a jsonl file named by the session id, and `--
 
 ## Built (2026-11-29): a + b
 
-- Engine `cli` in Settings (and `engine: "cli"` on a single `/api/turn`): `cli-claude.ts` spawns
+- Engine `cli` in Settings (and `engine: "cli"` on a single `/api/turn`): `server/engines/cli-claude.ts` spawns
   `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
   --permission-mode <mode> [--resume <id>] [--model] [--append-system-prompt]`, writes the user message
   (text or image blocks) on stdin, and yields the JSON lines into the same turn loop as the SDK.
@@ -77,7 +77,7 @@ Both CLIs keep the conversation in a jsonl file named by the session id, and `--
 
 ## Built (2026-11-29): c + d, and the engine per folder
 
-- `omp.ts`: engine `omp` spawns `omp-zai` (or `omp`) `-p --mode json --no-title --approval-mode
+- `server/engines/omp.ts`: engine `omp` spawns `omp-zai` (or `omp`) `-p --mode json --no-title --approval-mode
   always-ask|write|yolo --cwd <dir> [--resume <id>] [--append-system-prompt]` with stdin closed, and turns omp's
   events into the SDK's shapes (session -> system/init, text/thinking deltas -> stream_event, message_end ->
   assistant / tool_result, agent_end -> result).
@@ -119,7 +119,7 @@ Both CLIs keep the conversation in a jsonl file named by the session id, and `--
 
 ## Built (2026-11-29): omp over ACP (approval cards + warm process)
 
-- `omp-acp.ts`: engine omp now talks ACP to `omp-zai acp` (JSON-RPC on stdio): initialize, `session/new` or
+- `server/engines/omp-acp.ts`: engine omp now talks ACP to `omp-zai acp` (JSON-RPC on stdio): initialize, `session/new` or
   `session/resume <id>` (no replay), `session/set_config_option` model / thinking (`zai/glm-5.4:low` is split),
   `session/prompt`; `session/cancel` = Stop. Updates (agent_thought_chunk, agent_message_chunk, tool_call,
   tool_call_update) become SDK-shaped messages.

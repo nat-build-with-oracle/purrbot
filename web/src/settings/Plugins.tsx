@@ -3,10 +3,10 @@
 // plugin's own status (plugin-manager.ts): nothing here knows MQTT or Cloudflare by name.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, ExternalLink, KeyRound, LoaderCircle } from "lucide-react";
-import { getPlugins, runPluginAction, setPlugin, type PluginInfo, type PluginLibrary } from "../api";
-import { DOT, TONE } from "../lib";
-import { LOOK } from "../look";
-import { copyText } from "../util";
+import { getPlugins, runPluginAction, setPlugin, type PluginInfo, type PluginLibrary } from "../lib/api";
+import { DOT, TONE } from "../lib/lib";
+import { LOOK } from "../lib/look";
+import { copyText } from "../lib/util";
 import { input } from "./parts";
 
 const WORD = { on: "On", starting: "Starting", error: "Needs a look", off: "Off" } as const;

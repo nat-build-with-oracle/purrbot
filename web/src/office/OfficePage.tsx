@@ -7,17 +7,17 @@
 // list stands in when there is no WebGL, and on request.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Info, List, Maximize2, Orbit, Pause, X } from "lucide-react";
-import type { HerdrAgent, SessionInfo, Workspace } from "../api";
-import { botKeyOf } from "../bots";
+import type { HerdrAgent, SessionInfo, Workspace } from "../lib/api";
+import { botKeyOf } from "../lib/bots";
 import { useSize } from "../mobile/useSize";
-import { ago } from "../util";
+import { ago } from "../lib/util";
 import { demoFleet, isDemoId } from "./demo";
 import { isNarrow, layoutAspect, planOffice } from "./layout";
 import { type Desk, type Filter, type KeepEntry, type Office, FILTERS, STATE_WORD, buildOffice, passes, steadyOrder } from "./model";
 import { type OfficePalette, readPalette } from "./palette";
 import { CatFace, OfficeList, StatePill } from "./OfficeList";
 import type { OfficeHandle } from "./runOffice";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 type Props = { sessions: SessionInfo[] | null; herdr: HerdrAgent[]; working: string[]; waiting: string[]; ws: Workspace | null; pinned: string[]; machine: string | null; demo?: number };
 

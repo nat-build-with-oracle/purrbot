@@ -2,10 +2,10 @@
 // effects that keep them in step with the hash, the theme and the server.
 import { PHONE_Q } from "../mobile/useSize";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
-import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type Writer, getPrefs, listSessions } from "../api";
-import { DARK_BY_DEFAULT } from "../look";
-import { type Info, type Route, type View } from "../lib";
-import { type Item } from "../transcript";
+import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type Writer, getPrefs, listSessions } from "../lib/api";
+import { DARK_BY_DEFAULT } from "../lib/look";
+import { type Info, type Route, type View } from "../lib/lib";
+import { type Item } from "../lib/transcript";
 import { readRoute, viewOf } from "./routing";
 import { useCallbackStable } from "./helpers";
 

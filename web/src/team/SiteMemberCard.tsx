@@ -1,12 +1,12 @@
 // One member as a card in the newer looks, with its repo line and state badge colours.
 import { Crown } from "lucide-react";
-import { BotAvatar, keyOf, useTint } from "../identity";
-import { useGithub } from "../github";
-import { type WsBot } from "../api";
-import { coatFor } from "../cat";
-import { LOOK } from "../look";
+import { BotAvatar, keyOf, useTint } from "../components/identity";
+import { useGithub } from "../components/github";
+import { type WsBot } from "../lib/api";
+import { coatFor } from "../components/cat";
+import { LOOK } from "../lib/look";
 import { type Act, type ChatTo, type Live, repoLabel } from "./shared";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // the folder's repo as the Purple card writes it (owner/repo, mono, in the accent); "local only" when it has none
 export function RepoLine({ path }: { path: string }) {

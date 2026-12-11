@@ -1,12 +1,12 @@
 // The charter's files, read-only: Classic's CharterFiles (also on the bot page) and the newer looks' CharterView.
 import { useEffect, useRef, useState } from "react";
 import { FileArchive, FileCode } from "lucide-react";
-import { type Workspace } from "../api";
-import { shortPath } from "../util";
-import { apiUrl } from "../host";
-import { LOOK } from "../look";
+import { type Workspace } from "../lib/api";
+import { shortPath } from "../lib/util";
+import { apiUrl } from "../lib/host";
+import { LOOK } from "../lib/look";
 import { MANUAL } from "./shared";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // text, or (a team file that is not text, like an OpenBot import .zip) its kind, size and a download link
 export type CharterFile = { path: string; text?: string; kind?: string; size?: number; download?: string };

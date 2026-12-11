@@ -1,16 +1,16 @@
 // Shared parts of the newer looks' bot pages: header buttons, the page head, the sessions list and the block frame.
 // BotPage.tsx (a bot on This computer) builds its page from these too.
-import { useActions, useMenu } from "../ContextMenu";
+import { useActions, useMenu } from "../components/ContextMenu";
 import { ChevronLeft, Crown, Plus } from "lucide-react";
 import { useState } from "react";
-import { type HerdrAgent, type Prefs, type SessionInfo } from "../api";
-import { BotAvatar } from "../identity";
-import { titleOf } from "../lib";
-import { PinButton } from "../ui";
-import { ago } from "../util";
-import { GithubLink, useGithub } from "../github";
-import { LOOK } from "../look";
-import { t } from "../i18n";
+import { type HerdrAgent, type Prefs, type SessionInfo } from "../lib/api";
+import { BotAvatar } from "../components/identity";
+import { titleOf } from "../lib/lib";
+import { PinButton } from "../components/ui";
+import { ago } from "../lib/util";
+import { GithubLink, useGithub } from "../components/github";
+import { LOOK } from "../lib/look";
+import { t } from "../lib/i18n";
 
 // ---- The newer looks (Paper designs, Nat 2026-12-06: bot page, team home, Workspaces). Classic keeps its markup above.
 // The Claude look (Build with Oracle too) puts a bot's soul, brain and team file in a panel on the right; Purple puts

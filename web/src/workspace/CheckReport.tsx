@@ -1,9 +1,9 @@
 // The team check of a dropped or picked file (team-check.ts on the server, Nat 2026-12-07: "เรามี compiler ในการ compile
 // check ได้ป่ะ?"): what kind of file it is, then each error (no import) and warning (imports anyway), like a compiler.
 import { CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
-import { type TeamCheck } from "../api";
-import { shortPath } from "../util";
-import { t } from "../i18n";
+import { type TeamCheck } from "../lib/api";
+import { shortPath } from "../lib/util";
+import { t } from "../lib/i18n";
 
 export function CheckReport({ check }: { check: TeamCheck | null }) {
   if (!check) return null;

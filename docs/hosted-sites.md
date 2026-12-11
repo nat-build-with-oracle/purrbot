@@ -29,7 +29,7 @@ The Connect screen looks by itself (`discover.ts`):
 1. purrbot's default port on this computer, and every machine this browser used, with how each answers now. One on
    this computer is tried as `localhost` and as `127.0.0.1` (a server on 127.0.0.1 does not answer when localhost
    means ::1).
-2. The first purrbot that answers is asked for its tailnet: `GET /api/peers` (`tailnet.ts`). That server reads
+2. The first purrbot that answers is asked for its tailnet: `GET /api/peers` (`server/http/tailnet.ts`). That server reads
    `tailscale status` and tries every online machine's https address itself (tailscale serve: port 443, its own
    PORT+1, and the default 4748), plus `PURRBOT_PEERS`, with the page's Origin. Each row says what a click would do:
    usable, asks for pairing, or does not allow this site yet (an older purrbot, or the site missing from PURRBOT_SITES).

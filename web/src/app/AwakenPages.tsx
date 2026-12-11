@@ -1,14 +1,14 @@
 // The awaken route: one bot's awakening replayed (AwakenPreview), or every bot of the workspace at once (AwakenAll).
 import { lazy, useEffect, useRef, useState } from "react";
-import { type WsBot } from "../api";
-import { t } from "../i18n";
-import { botKeyOf } from "../bots";
-import { type Route } from "../lib";
-import { useIdentities, useIdentity } from "../identity";
-import type { AwakenLine } from "../Awaken";
-import { type AwakenBot, useAwakening } from "../awakening";
+import { type WsBot } from "../lib/api";
+import { t } from "../lib/i18n";
+import { botKeyOf } from "../lib/bots";
+import { type Route } from "../lib/lib";
+import { useIdentities, useIdentity } from "../components/identity";
+import type { AwakenLine } from "../components/Awaken";
+import { type AwakenBot, useAwakening } from "../lib/awakening";
 const AwakenScene = lazy(() =>
-  import("../Awaken").then((m) => {
+  import("../components/Awaken").then((m) => {
     if (location.hash.includes("rec=1")) (window as unknown as { __awakenWav: typeof m.scoreWav }).__awakenWav = m.scoreWav;
     return { default: m.AwakenScene };
   }),

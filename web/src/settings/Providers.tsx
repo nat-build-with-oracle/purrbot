@@ -1,7 +1,7 @@
 // The Providers editor: model services Claude Code can talk to instead of Claude, with Z.ai as a preset.
 import { Plus, Trash2 } from "lucide-react";
-import { type Provider } from "../api";
-import { LOOK, NEW_FRAME } from "../look";
+import { type Provider } from "../lib/api";
+import { LOOK, NEW_FRAME } from "../lib/look";
 
 // Providers (Nat 2026-11-29: "มันต้องไม่ใช่ .sh แล้วป่ะ"): model services besides Claude, chosen per turn in the composer's
 // credentials picker. The key stays in pass: only the entry's NAME is saved. Z.ai is a preset so nobody types a URL.

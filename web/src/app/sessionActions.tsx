@@ -1,12 +1,12 @@
 // What a right-click offers on a session or a workspace bot (ContextMenu's actions).
 import { type Dispatch, type SetStateAction } from "react";
 import { Archive as ArchiveIcon, Copy as CopyIcon, Crown, EyeOff, GitFork, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
-import { type HerdrAgent, type Prefs, type SessionInfo, type WsBot, getHerdr, moveFromHerdr, fileSession, forkSessionApi, openInHerdr, summonToHerdr, setMainSession } from "../api";
-import { type MenuItem, type useMenu } from "../ContextMenu";
-import { t } from "../i18n";
-import { copyText, resumeCommand } from "../util";
-import { titleOf } from "../lib";
-import { botOfSession, type useWorkspace } from "../workspace";
+import { type HerdrAgent, type Prefs, type SessionInfo, type WsBot, getHerdr, moveFromHerdr, fileSession, forkSessionApi, openInHerdr, summonToHerdr, setMainSession } from "../lib/api";
+import { type MenuItem, type useMenu } from "../components/ContextMenu";
+import { t } from "../lib/i18n";
+import { copyText, resumeCommand } from "../lib/util";
+import { titleOf } from "../lib/lib";
+import { botOfSession, type useWorkspace } from "../components/workspace";
 
 type Deps = {
   prefs: Prefs;

@@ -1,8 +1,8 @@
 // The herdr commands that open this team in a terminal: the hook and Classic's chip row.
 import { useEffect, useState } from "react";
-import { showHerdr, type WsBot } from "../api";
+import { showHerdr, type WsBot } from "../lib/api";
 import { type Live } from "./shared";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // the commands that open this team in herdr: `herdr --session <s>` here, `herdr --remote <ssh host> --session <s>` for
 // members on another machine (host from herdr's saved machine list). A local one opens a WezTerm window in one click.

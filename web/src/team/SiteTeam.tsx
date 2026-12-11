@@ -1,17 +1,17 @@
 // The Team page in the newer looks (Purple, the Claude look): the page itself and where its charter lives.
 import { useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, Moon, Plus, Power, RotateCw, Sun } from "lucide-react";
-import { useGithub } from "../github";
-import { type Workspace } from "../api";
-import { shortPath } from "../util";
-import { LOOK } from "../look";
+import { useGithub } from "../components/github";
+import { type Workspace } from "../lib/api";
+import { shortPath } from "../lib/util";
+import { LOOK } from "../lib/look";
 import { type Act, type ChatTo, hasSleep, HOW, type Live, MANUAL, NO_SESSION, type Prefill } from "./shared";
 import { SiteMemberCard } from "./SiteMemberCard";
 import { AuditView } from "./Audit";
 import { AlsoHere, MemberForm } from "./Members";
 import { CharterView } from "./Charter";
 import { useHerdrCommands } from "./Herdr";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export type SiteTeamProps = {
   ws: Workspace;

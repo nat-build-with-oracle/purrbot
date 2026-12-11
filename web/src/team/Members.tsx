@@ -2,13 +2,13 @@
 // team's herdr session that are not members yet.
 import { useEffect, useState } from "react";
 import { Crown, GitCommitHorizontal, MessagesSquare, Moon, Power, SquareTerminal, UserPlus } from "lucide-react";
-import { BotAvatar, useTint } from "../identity";
-import { WhereLine } from "../ui";
-import { GithubLink } from "../github";
-import { type WsBot } from "../api";
-import { LOOK } from "../look";
+import { BotAvatar, useTint } from "../components/identity";
+import { WhereLine } from "../components/ui";
+import { GithubLink } from "../components/github";
+import { type WsBot } from "../lib/api";
+import { LOOK } from "../lib/look";
 import { type Live, type Prefill, SleepChip } from "./shared";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // Charter build (Nat 2026-11-29: "ตอนสร้าง bot ใหม่มันก็ต้องไปอัปเดตใน Charter File ด้วย ... จะได้ migrate ไปมาหรือ commit ได้").
 // The new member is committed to the charter on a branch of its own (nothing pushed); push / PR it to make it everyone's.

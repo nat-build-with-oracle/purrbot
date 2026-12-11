@@ -1,11 +1,11 @@
 // The conversation view: the scrolling list of messages, the row for each item, images named in a reply, the live status.
 import { CircleAlert } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { t } from "../i18n";
-import { type Item } from "../transcript";
-import { markdown } from "../util";
-import { zoom } from "../Lightbox";
-import { apiUrl } from "../host";
+import { t } from "../lib/i18n";
+import { type Item } from "../lib/transcript";
+import { markdown } from "../lib/util";
+import { zoom } from "../components/Lightbox";
+import { apiUrl } from "../lib/host";
 import { PURPLE } from "./look";
 import { ApprovalCard, Recall, Thinking, Tool } from "./TranscriptItems";
 

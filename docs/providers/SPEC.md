@@ -10,7 +10,7 @@ Measured on m5, 2026-11-29:
 | what | count |
 |---|---|
 | ways to reach GLM today | 2: start the server from `scripts/start-glm.sh` (10 lines), or a folder `.envrc` |
-| auth choices in the composer (`env.ts` `Auth`) | 3: `server` · `folder` · `token:<name>` (Claude only) |
+| auth choices in the composer (`server/core/env.ts` `Auth`) | 3: `server` · `folder` · `token:<name>` (Claude only) |
 | places that build a turn's env (`envFor`) | 3 call sites in `server.ts` (turn 209, models 508, terminal 752) |
 
 **A purrbot started from `start-glm.sh` lists only GLM** — Default / opus / sonnet / haiku all read `glm-5.4` /

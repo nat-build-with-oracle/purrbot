@@ -1,12 +1,12 @@
 // One room drawn in the newer looks, with its day lines, times and @mention helpers.
 import { ArrowUp } from "lucide-react";
-import { type WsBot } from "../api";
-import { BotAvatar } from "../identity";
-import { go } from "../lib";
-import { markdown } from "../util";
-import { LOOK } from "../look";
+import { type WsBot } from "../lib/api";
+import { BotAvatar } from "../components/identity";
+import { go } from "../lib/lib";
+import { markdown } from "../lib/util";
+import { LOOK } from "../lib/look";
 import { type RoomFull } from "./types";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // 24-hour clock, as the designs write it (09:12, 14:01)
 export const clock = (ms: number) =>

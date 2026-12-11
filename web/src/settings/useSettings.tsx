@@ -2,9 +2,9 @@
 // the look picker): one hook, so each look's layout is its own component.
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type AuthOptions, type Config, getAuth, getConfig, getModels, type ModelOption, putConfig } from "../api";
-import { LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "../look";
-import { hosted } from "../host";
+import { type AuthOptions, type Config, getAuth, getConfig, getModels, type ModelOption, putConfig } from "../lib/api";
+import { LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "../lib/look";
+import { hosted } from "../lib/host";
 import { type Info, type Sec } from "./parts";
 import { Providers } from "./Providers";
 

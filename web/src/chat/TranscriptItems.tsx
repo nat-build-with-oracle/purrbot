@@ -1,11 +1,11 @@
 // The richer transcript rows: approval cards, recalled notes, thinking and tool boxes, and the fold they open with.
 import { BookMarked, Brain, Check, ChevronRight, Lock, X } from "lucide-react";
-import { answerApproval } from "../api";
-import { t } from "../i18n";
+import { answerApproval } from "../lib/api";
+import { t } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { type Item, toolSummary } from "../transcript";
-import { zoom } from "../Lightbox";
-import { apiUrl } from "../host";
+import { type Item, toolSummary } from "../lib/transcript";
+import { zoom } from "../components/Lightbox";
+import { apiUrl } from "../lib/host";
 import { PURPLE } from "./look";
 
 // Claude Code asks before a tool call (Ask me): Allow once, Always allow this tool for the session, or Deny.

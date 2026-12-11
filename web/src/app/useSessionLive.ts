@@ -1,9 +1,9 @@
 // The open session's writer (a terminal, a herdr pane or a chat turn elsewhere): its transcript is mirrored, the
 // queue drains when a turn ends, and a turn still running elsewhere is noticed.
 import { useEffect, useRef } from "react";
-import { type HerdrAgent, forkSessionApi, getApprovals, getWriter, loadSessionIfChanged } from "../api";
-import { type View } from "../lib";
-import { fromHistory, lastModel } from "../transcript";
+import { type HerdrAgent, forkSessionApi, getApprovals, getWriter, loadSessionIfChanged } from "../lib/api";
+import { type View } from "../lib/lib";
+import { fromHistory, lastModel } from "../lib/transcript";
 import { type AppState } from "./useAppState";
 
 type Deps = Pick<AppState, "setWriter" | "hadWriter" | "setItems" | "setModel" | "writer" | "refreshList" | "queue" | "setQueue" | "sendRef"> & {

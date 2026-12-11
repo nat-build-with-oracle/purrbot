@@ -1,6 +1,6 @@
 // The Workspaces page: switch, import a team (team file or team charter), delete, reset. Its state lives here.
 import { useEffect, useRef, useState } from "react";
-import { checkTeam, upload, importWorkspace, type TeamCheck, type Workspace } from "../api";
+import { checkTeam, upload, importWorkspace, type TeamCheck, type Workspace } from "../lib/api";
 import { CheckReport } from "./CheckReport";
 import { useWorkspace } from "./context";
 import { SiteWorkspacesPage, type TeamChoice } from "./SiteWorkspacesPage";

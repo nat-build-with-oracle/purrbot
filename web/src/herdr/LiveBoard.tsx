@@ -1,14 +1,14 @@
 // The Live board (the newer looks' herdr page, their Paper designs): a card for every live agent, grouped or in one grid,
 // the ones that are not live under it, and the full herdr tree folded at the end.
 import { ChevronRight, Monitor, RotateCw } from "lucide-react";
-import { type WsBot } from "../api";
-import { copyText } from "../util";
-import { go } from "../lib";
-import { LOOK } from "../look";
-import { backend, hosted } from "../host";
+import { type WsBot } from "../lib/api";
+import { copyText } from "../lib/util";
+import { go } from "../lib/lib";
+import { LOOK } from "../lib/look";
+import { backend, hosted } from "../lib/host";
 import { type Agent, type Space, type Sess, type MapData, cmdOf, toneOf, RANK, count, type Live } from "./model";
 import { LiveCard } from "./LiveCard";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // the Live board's view of the page: herdr's answer, the page's state and handlers, the Classic tree to fold in
 export type BoardProps = {

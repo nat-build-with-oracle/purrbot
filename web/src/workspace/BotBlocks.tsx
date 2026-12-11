@@ -1,12 +1,12 @@
 // The blocks of a bot page in the newer looks: soul, Awaken again and the team file.
 import { Download, FileArchive, FileText } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type Workspace } from "../api";
-import { AwakenAgain } from "../AwakenAgain";
-import { shortPath } from "../util";
-import { apiUrl } from "../host";
+import { type Workspace } from "../lib/api";
+import { AwakenAgain } from "../components/AwakenAgain";
+import { shortPath } from "../lib/util";
+import { apiUrl } from "../lib/host";
 import { PURPLE, BotBlock } from "./siteParts";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // The soul, a few lines until asked for all of it (Purple: Show all; the Claude look: a click on the text, and Edit
 // opens Bot settings)

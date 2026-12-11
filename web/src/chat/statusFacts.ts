@@ -2,7 +2,7 @@
 // 2026-12-07: "bring status line in"). A session held by a herdr pane has that pane's bottom lines: the Claude Code
 // statusline the machine runs (~/.claude/settings.json statusLine) plus Claude Code's own footer. Statuslines differ
 // from machine to machine, so every fact is optional and the full lines stay one click away; nothing here is invented.
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export type StatusFacts = {
   model?: string; // "Opus 5.5"

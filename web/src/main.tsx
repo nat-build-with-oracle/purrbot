@@ -2,12 +2,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
-import { installTelemetry } from "./telemetry";
-import { WorkspaceProvider } from "./workspace";
-import { ContextMenuProvider } from "./ContextMenu";
-import { backend, hosted, installHostRouting } from "./host";
-import { DARK_BY_DEFAULT, LOOK, applyDensity } from "./look";
-import { ConnectPage } from "./ConnectPage";
+import { installTelemetry } from "./lib/telemetry";
+import { WorkspaceProvider } from "./components/workspace";
+import { ContextMenuProvider } from "./components/ContextMenu";
+import { backend, hosted, installHostRouting } from "./lib/host";
+import { DARK_BY_DEFAULT, LOOK, applyDensity } from "./lib/look";
+import { ConnectPage } from "./components/ConnectPage";
 
 installHostRouting(); // first, so telemetry (wrapping it) logs the app's own /api paths
 // the look (look.ts, styles.css): Purple (cc-chat-ui), Claude look, Build with Oracle; Classic has none

@@ -1,8 +1,8 @@
 // The Settings page's small pieces: the fields, the rows, the select box and the list of sections. Every look uses this
 // one Settings page (Nat 2026-12-08).
 import { ChevronDown } from "lucide-react";
-import { type Config } from "../api";
-import { LOOK } from "../look";
+import { type Config } from "../lib/api";
+import { LOOK } from "../lib/look";
 
 export type Info = { claude: string; claudeVersion: string | null; gateway: string | null; host: string; port: number; configFile?: string; sites?: string[]; machine?: string };
 

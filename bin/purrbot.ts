@@ -16,11 +16,11 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { dataDir } from "../datadir";
-import { pairQrText, servedBase } from "../pair";
+import { dataDir } from "../server/core/datadir";
+import { pairQrText, servedBase } from "../server/http/pair";
 import { Purr, PurrError } from "../sdk";
 import type { KeepView, LiveAgent, ProofRow, Sleep, TurnRequest, Workspace, WorkspaceBot as WsBot } from "../sdk";
-import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../session-home";
+import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../server/sessions/session-home";
 import { parseArgs } from "./cli/args";
 import { sidebarLines } from "./cli/sidebar";
 import { inPlaceArgv, planFocus, sleepLog, type SleepCard } from "./cli/focus";

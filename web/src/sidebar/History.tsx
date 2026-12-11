@@ -3,12 +3,12 @@
 // them). Each row is the bot's face, the session's title and, when it has one, its state: a dot when live in herdr,
 // "working" or "needs you" in words. Only sizes and colours differ per look.
 import { useMemo } from "react";
-import { type HerdrAgent, type Prefs, type SessionInfo } from "../api";
-import { useActions, useMenu } from "../ContextMenu";
-import { BotAvatar } from "../identity";
-import { DOT, titleOf } from "../lib";
-import { LOOK } from "../look";
-import { t } from "../i18n";
+import { type HerdrAgent, type Prefs, type SessionInfo } from "../lib/api";
+import { useActions, useMenu } from "../components/ContextMenu";
+import { BotAvatar } from "../components/identity";
+import { DOT, titleOf } from "../lib/lib";
+import { LOOK } from "../lib/look";
+import { t } from "../lib/i18n";
 
 const P = LOOK === "purple";
 

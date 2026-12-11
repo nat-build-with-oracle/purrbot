@@ -1,6 +1,6 @@
 // Small pieces of the App frame: Purple's bar crumb, the empty chat, the loading skeleton.
-import { t } from "../i18n";
-import { BRAND } from "../look";
+import { t } from "../lib/i18n";
+import { BRAND } from "../lib/look";
 
 // b · 06 / 07: the start of Purple's bar crumb, "Bots ›" (Bots in the soft colour, the arrow lighter still)
 export function PurpleCrumb() {
