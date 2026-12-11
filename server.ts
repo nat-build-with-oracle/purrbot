@@ -1075,7 +1075,9 @@ const purr = {
 };
 export type Purr = typeof purr;
 
-const app = shell({ machine: HOST_NAME, websocket: termHandlers })
+// The whole HTTP app: its type is what the web and sdk clients see through Eden (`import type { App }`), and what
+// /openapi documents. `.listen()` stays separate so the type is the app's, not the listening server's.
+export const app = shell({ machine: HOST_NAME, websocket: termHandlers })
   .use(sessionRoutes(purr))
   .use(herdrRoutes(purr))
   .use(systemRoutes(purr))
@@ -1090,8 +1092,9 @@ const app = shell({ machine: HOST_NAME, websocket: termHandlers })
   .use(termRoutes(purr))
   .use(staticRoutes(PUBLIC))
   // HEAD answers like GET without the body (the old router read most paths for any method)
-  .use(autoHead())
-  .listen({ hostname: HOST, port: PORT });
+  .use(autoHead());
+export type App = typeof app;
+app.listen({ hostname: HOST, port: PORT });
 const server = app.server!;
 
 // What a terminal websocket runs (GET /api/term, routes/term.ts upgrades): claude in a folder, a resumed session, or
