@@ -7,6 +7,7 @@ import { query, type Options, type Query, type SDKMessage, type SDKUserMessage }
 
 export const WARM_MS = Number(process.env.PURRBOT_WARM_MS) || 5 * 60_000; // env override for tests only
 export const IDLE_LIMIT = 3;
+export const STALE_SLACK_MS = 3000; // the parked process's own last lines can land a moment after it parked
 
 class MsgQueue implements AsyncIterable<SDKUserMessage> {
   #items: SDKUserMessage[] = [];
@@ -62,11 +63,20 @@ const pool = new Map<string, Warm>(); // by session id
 let onEvent: (kind: string, session: string | null, data: unknown) => void = () => {};
 export const poolLog = (f: typeof onEvent) => (onEvent = f);
 
-// a parked process for this session started the same way, or null (a different start closes the old one)
-export function takeWarm(session: string | undefined | null, key: string): Warm | null {
+// a parked process for this session started the same way, or null (a different start closes the old one).
+// writtenAt: when the session's transcript was last written. Written after the process was parked means another
+// process (a herdr pane woken and put back to sleep, a terminal) added turns this one never saw: reusing it would
+// answer from a stale copy and append beside them (engine test 2026-12-11: woken solis got CHARLIE in its pane, the
+// parked process still knew only ALPHA and BRAVO).
+export const writtenSince = (parkedAt: number, writtenAt?: number | null) => Boolean(writtenAt && writtenAt > parkedAt + STALE_SLACK_MS);
+export function takeWarm(session: string | undefined | null, key: string, writtenAt?: number | null): Warm | null {
   if (!session) return null;
   const w = pool.get(session);
   if (!w || w.busy) return null;
+  if (writtenSince(w.lastUsed, writtenAt)) {
+    closeWarm(w, "the transcript was written by another process since");
+    return null;
+  }
   if (w.key !== key) {
     closeWarm(w, "started differently (model, permission, credentials or prompt changed)");
     return null;

@@ -18,6 +18,7 @@ export type Paint = {
   green: (s: string) => string;
   yellow: (s: string) => string;
   cyan: (s: string) => string;
+  magenta: (s: string) => string;
   amber: (s: string) => string;
   // status marks: symbols on a terminal, words in a pipe or a log (grep-able, no font needed)
   ok: string;
@@ -28,7 +29,7 @@ export type Paint = {
 
 export function paint(on: boolean): Paint {
   const c = (code: string) => (s: string) => (on ? `\x1b[${code}m${s}\x1b[0m` : s);
-  const p = { bold: c("1"), dim: c("2"), italic: c("2;3"), red: c("31"), green: c("32"), yellow: c("33"), cyan: c("36"), amber: c("38;5;214") };
+  const p = { bold: c("1"), dim: c("2"), italic: c("2;3"), red: c("31"), green: c("32"), yellow: c("33"), cyan: c("36"), magenta: c("35"), amber: c("38;5;214") };
   return {
     on,
     ...p,
