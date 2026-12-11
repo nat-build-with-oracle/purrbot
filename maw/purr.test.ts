@@ -1,11 +1,12 @@
 // maw purr is the purrbot CLI under another name: the same commands and answers, its own name in help and hints.
 // Each run is a child process with a throwaway HOME and CLI config, against an address nothing listens on.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
+const VERSION = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version;
 const tmp = mkdtempSync(join(tmpdir(), "maw-purr-test-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 // a port nothing listens on: bound for a moment, then let go
@@ -33,9 +34,9 @@ async function run(entry: "maw/purr.ts" | "bin/purrbot.ts", ...args: string[]) {
 
 describe("maw purr", () => {
   test("says its own name; purrbot keeps its name", async () => {
-    expect((await run("maw/purr.ts", "--version")).out).toStartWith("maw purr 0.6.0");
-    expect((await run("bin/purrbot.ts", "--version")).out).toStartWith("purrbot 0.6.0");
-    expect((await run("maw/purr.ts", "help")).out).toStartWith("maw purr 0.6.0");
+    expect((await run("maw/purr.ts", "--version")).out).toStartWith(`maw purr ${VERSION}`);
+    expect((await run("bin/purrbot.ts", "--version")).out).toStartWith(`purrbot ${VERSION}`);
+    expect((await run("maw/purr.ts", "help")).out).toStartWith(`maw purr ${VERSION}`);
   });
 
   test("a usage error names the command the way it was typed (exit 2)", async () => {

@@ -1,6 +1,6 @@
 {
   "name": "purr",
-  "version": "0.6.0",
+  "version": "26.12.11",
   "entry": "./maw/purr.ts",
   "description": "purrbot from maw: ask and talk to agents, sessions, herdr panes, sleep, workspaces, rooms, tasks, plugins. The purrbot CLI on the purr SDK",
   "author": "nat-build-with-oracle",
