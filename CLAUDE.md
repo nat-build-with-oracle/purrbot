@@ -1,0 +1,33 @@
+# purrbot: notes for coding agents
+
+## Code search: Serena first, then rg to compare (Nat, 2026-12-12)
+
+Serena (MCP, language-server symbols for the TypeScript in `server/`, `web/src/`, `bin/`, `sdk/`, `test/`) answers
+"where is X defined, and who calls it" exactly. rg answers "where does this text appear". Neither is the whole
+answer, so ask both, in this order:
+
+1. **Serena first.** `get_symbols_overview` for a file, `find_symbol` (`include_body` only for the symbols you need),
+   `find_referencing_symbols` for callers. Serena's line numbers are 0-based.
+2. **Then rg the same question, and compare.** What one found and the other did not is usually the finding:
+   - only rg sees string literals inside function bodies (`engine === "omp"`), JSON, markdown, Swift and i18n keys;
+   - only Serena sees the call chain and every caller of a symbol, renamed imports included.
+3. **Say which tool found what** when you report, and analyse the difference instead of keeping one list.
+
+Example, 2026-12-12, "where are engine names hard-coded?":
+- Serena found the label maps (`ENGINE_LABEL` in `web/src/chat/ComposerClassic.tsx`, `ENGINES` and `CLAUDE_CHIP` in
+  `web/src/components/ProofPage.tsx`) and the order an engine is chosen in: `engineFor` → `engineOfSleep` →
+  `readPrefs().engine` inside `turn()` (`server/app.ts`).
+- rg found 15 string compares Serena cannot see: `server/app.ts` (the engine line and the dispatch), `AppRoutes.tsx`,
+  `useTurnSettings.ts`, `ComposerClassic.tsx`, `ProofPage.tsx`, `server/sessions/proof.ts`.
+- Same day, "is there Google sign-in already?": Serena 0 symbols; rg found only `CLAUDE_CODE_OAUTH_TOKEN`, a Claude
+  credential. So "oauth" in this repo means Claude's login: name sign-in code "google sign-in", not "oauth".
+
+### Serena on a machine
+
+- **Index** from the repo root: `serena project index .` (about 10 s). Serena reads the repo's `.gitignore` only, not
+  the global git ignore, so the project's `ignored_paths` (in `~/.serena/projects/purrbot/project.yml`) must list
+  `wt` and `.claude` too, or every worktree is indexed again as a copy.
+- **Register it for this repo only**, never `--scope user` (that starts Serena in every agent on the machine):
+  `claude mcp add --scope local serena -- serena start-mcp-server --context=claude-code --project-from-cwd`
+- **No Serena tools in your session** (it started before Serena was registered, or this machine has none): run `/mcp`
+  to reconnect, or search with rg alone and say so.
