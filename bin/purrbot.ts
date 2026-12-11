@@ -2053,7 +2053,10 @@ if (cmd === "doctor") {
     [...bySess].map(async ([hs, items]) => {
       const close = items.filter((x) => x.closeSpace).map((x) => `${x.pane}=${x.label}`);
       const keepOpen = items.filter((x) => !x.closeSpace).map((x) => `${x.pane}=${x.label}`);
-      return [close.length ? await runTool(["sleep", ...close, "--session", hs, ...extra]) : "", keepOpen.length ? await runTool(["sleep", ...keepOpen, "--session", hs, "--keep-space", ...extra]) : ""].filter(Boolean).join("\n");
+      // the ones that keep their space first: a space closes only with its last agent, after the others are asleep
+      const kept = keepOpen.length ? await runTool(["sleep", ...keepOpen, "--session", hs, "--keep-space", ...extra]) : "";
+      const closed = close.length ? await runTool(["sleep", ...close, "--session", hs, ...extra]) : "";
+      return [kept, closed].filter(Boolean).join("\n");
     }),
   );
   const text = outs.join("\n");

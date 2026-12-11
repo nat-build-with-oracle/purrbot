@@ -18,7 +18,7 @@ test("planFocus: idle claude agents sleep; me, working, omp and kept ones stay",
     ["solis-oracle"],
   );
   expect(plan.sleep.map((x) => [x.pane, x.label, x.closeSpace, x.discord])).toEqual([
-    ["wRX:p1", "jelly-p1", true, true],
+    ["wRX:p1", "jelly-p1", false, true],
     ["wRX:pQ", "jelly-pQ", true, false],
     ["wS2:p1", "catnips-oracle", true, false],
   ]);
@@ -41,7 +41,7 @@ test("planFocus: a space with a running dev server or loop stays open; labels un
   expect(plan.sleep.map((x) => [x.label, x.closeSpace])).toEqual([
     ["travel", false],
     ["travel-nexus", true],
-    ["nonsense-matters-oracle-p1", true],
+    ["nonsense-matters-oracle-p1", false], // not the last of its space: closing would end phonebooth too
     ["phonebooth-oracle", true],
   ]);
 });

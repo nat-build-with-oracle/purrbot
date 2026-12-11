@@ -35,7 +35,9 @@ export function planFocus(spaces: Space[], me: { hsession?: string; pane?: strin
     // but their shell (no part over 10 MB): a dev server, a loop or a live purrbot server keeps the space open
     const rest = s.panes.filter((p) => !going.some((g) => g.pane === p.pane));
     const empty = rest.every((p) => !p.agent && p.parts.length === 0);
-    for (const g of going) sleep.push({ ...g, closeSpace: empty });
+    // herdr-sleep closes the space right after the agent it puts to sleep: only the LAST one of a space may close it,
+    // or a second agent in that space dies with it, card-less (affa-play in viral wF, 2026-12-11)
+    going.forEach((g, i) => sleep.push({ ...g, closeSpace: empty && i === going.length - 1 }));
   }
   // herdr-sleep keeps one card per label per day across every herdr session: make labels unique, 32 characters at most
   const seen = new Set<string>();
