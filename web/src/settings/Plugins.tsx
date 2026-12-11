@@ -64,7 +64,7 @@ function Switch({ on, busy, label, onClick, disabled }: { on: boolean; busy: boo
       title={label}
       disabled={busy || disabled}
       onClick={onClick}
-      className={`flex shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${P ? "h-[22px] w-10 sp-px-3" : "h-5 w-[34px] p-0.5"} ${on ? `justify-end ${P ? "bg-ginger" : "bg-[#5fc48a]"}` : "justify-start bg-raise"}`}
+      className={`hit flex shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${P ? "h-[22px] w-10 sp-px-3" : "h-5 w-[34px] p-0.5"} ${on ? `justify-end ${P ? "bg-ginger" : "bg-[#5fc48a]"}` : "justify-start bg-raise"}`}
     >
       <span className={`grid place-items-center rounded-full bg-white shadow-sm size-4`}>{busy && <LoaderCircle size={11} className="animate-spin text-soft" />}</span>
     </button>

@@ -539,3 +539,14 @@ select:disabled {
 .sheet-panel { animation: sheet-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .sheet-scrim { animation: aw-fade 0.2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .sheet-panel, .sheet-scrim { animation: none; } }
+
+/* A small text link or switch keeps its look but gets a hit area of at least 24px tall (WCAG 2.5.8): an invisible
+   box around it takes the click. Measured 2026-12-11: "All chats" was 50x16, "← Settings" 65x16, switches 34x20. */
+@utility hit {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -6px -4px;
+  }
+}

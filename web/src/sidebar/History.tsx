@@ -44,7 +44,7 @@ export function History({
     <>
       <div className={`flex shrink-0 items-center justify-between ${P ? "px-1.5 pb-1.5" : "px-2 pb-1.5"}`}>
         <p className={P ? "text-[14px] leading-[18px] font-semibold" : "text-[13px] leading-4 font-medium text-faint"}>{t("History")}</p>
-        <a href="#/chats" className={P ? "text-[12.5px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger" : "text-[12.5px] leading-4 text-soft hover:text-ink hover:underline"}>
+        <a href="#/chats" className={P ? "hit text-[12.5px] leading-4 font-semibold text-[#5132bb] hover:underline dark:text-ginger" : "hit text-[12.5px] leading-4 text-soft hover:text-ink hover:underline"}>
           {t("All chats")}
         </a>
       </div>
