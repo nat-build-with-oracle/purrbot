@@ -165,6 +165,17 @@ export const COMMANDS: Command[] = [
     examples: ["purrbot agents", "purrbot agents --flagged", "purrbot agents --json"],
   },
   {
+    name: "who",
+    group: "Chat & sessions",
+    summary: "who is online: one row per agent, its oracle, repo / worktree, pane, status, process (pid), RAM, title",
+    usage: ["who [--no-sdk] [--json]"],
+    flags: { "no-sdk": f("bool", "skip the titles (Agent SDK)") },
+    notes: [
+      "Joins the server's spaces view (repo, worktree, branch, pane, pid, RAM of the agent process and of everything under its pane, MCP server count) with the agents view (titles, background and headless sessions). The oracle is the repo name without -oracle.",
+    ],
+    examples: ["purrbot who", "purrbot who --json"],
+  },
+  {
     name: "spaces",
     group: "Chat & sessions",
     summary: "every herdr space like the sidebar: worktree, branch, panes, RAM per pane; closed worktrees; RAM outside herdr",

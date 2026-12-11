@@ -52,3 +52,12 @@ test("groupParts: summed by kind, small ones dropped, biggest first", async () =
     { what: "MCP r/mcp.ts", rssMb: 80, n: 2 },
   ]);
 });
+
+test("agentProc: the agent's own process in its pane, not an MCP server beside it", async () => {
+  const { agentProc, parsePs, treeRss } = await import("./spaces");
+  const procs = parsePs("10 1 2048 -zsh\n20 10 460800 /Users/x/.local/bin/claude --resume a\n21 20 512000 node /x/n8n-mcp\n30 1 9999 claude other");
+  const t = treeRss(procs, 10);
+  expect(agentProc(procs, t.pids, "claude")).toEqual({ pid: 20, agentMb: 450 });
+  expect(agentProc(procs, t.pids, null)).toEqual({ pid: 0, agentMb: 0 });
+  expect(agentProc(procs, t.pids, "omp")).toEqual({ pid: 0, agentMb: 0 });
+});

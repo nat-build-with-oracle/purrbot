@@ -10,7 +10,7 @@ import { herdrEnv } from "./env";
 import { herdrArgs, herdrSessions } from "./herdr";
 
 export type RamPart = { what: string; rssMb: number; n: number }; // processes of one kind, summed
-export type SpacePane = { pane: string; agent: string | null; status: string; sessionId: string; rssMb: number; top: string; parts: RamPart[] };
+export type SpacePane = { pane: string; agent: string | null; status: string; sessionId: string; rssMb: number; top: string; parts: RamPart[]; pid: number; agentMb: number; cwd: string };
 export type RamGroup = { what: string; where: string; rssMb: number; n: number; pids: number[] };
 export type Space = {
   hsession: string;
@@ -107,6 +107,13 @@ export function groupParts(procs: Proc[], minKb = 10 * 1024): RamPart[] {
   return [...m.values()].filter((g) => g.rssMb >= minKb).map((g) => ({ ...g, rssMb: Math.round(g.rssMb / 1024) })).sort((a, b) => b.rssMb - a.rssMb);
 }
 
+/** the agent's own process in a pane (the biggest one named like the agent: claude, omp, codex) and its RSS. Pure. */
+export function agentProc(procs: Proc[], pids: Set<number>, agent?: string | null): { pid: number; agentMb: number } {
+  if (!agent) return { pid: 0, agentMb: 0 };
+  const own = procs.filter((p) => pids.has(p.pid) && (p.cmd.split(/\s+/)[0].split("/").pop() ?? "") === agent).sort((a, b) => b.rss - a.rss)[0];
+  return own ? { pid: own.pid, agentMb: Math.round(own.rss / 1024) } : { pid: 0, agentMb: 0 };
+}
+
 /** `git worktree list --porcelain` → { path, branch }[]. Pure. */
 export function parseWorktrees(out: string): { path: string; branch: string }[] {
   const res: { path: string; branch: string }[] = [];
@@ -187,7 +194,7 @@ export async function listSpaces(): Promise<SpacesResponse> {
         for (const { p, shell } of infos.filter((x) => x.p.workspace_id === w.workspace_id)) {
           const t = shell ? treeRss(procs, shell) : { kb: 0, pids: new Set<number>() };
           for (const pid of t.pids) (covered.add(pid), where.set(pid, `${hs} ${p.pane_id}`));
-          sp.panes.push({ pane: p.pane_id, agent: p.agent ?? null, status: p.agent ? (p.agent_status ?? "unknown") : "shell", sessionId: p.agent_session?.kind === "id" ? (p.agent_session.value ?? "") : "", rssMb: mb(t.kb), top: p.agent ? p.agent : shell ? topProcess(procs, t.pids, shell) : "" , parts: groupParts(procs.filter((x) => t.pids.has(x.pid) && x.pid !== shell)) });
+          sp.panes.push({ pane: p.pane_id, agent: p.agent ?? null, status: p.agent ? (p.agent_status ?? "unknown") : "shell", sessionId: p.agent_session?.kind === "id" ? (p.agent_session.value ?? "") : "", rssMb: mb(t.kb), top: p.agent ? p.agent : shell ? topProcess(procs, t.pids, shell) : "" , parts: groupParts(procs.filter((x) => t.pids.has(x.pid) && x.pid !== shell)) , ...agentProc(procs, t.pids, p.agent), cwd: p.cwd ?? "" });
           sp.rssMb += mb(t.kb);
         }
         spaces.push(sp);

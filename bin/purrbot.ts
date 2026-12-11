@@ -1967,6 +1967,38 @@ if (cmd === "doctor") {
       })();
   const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await purr.stop(sessionId)) })));
   out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? P.green("stopped") : P.dim("nothing running")}`)) : none(`nothing running for ${pos[1]}`)));
+} else if (cmd === "who") {
+  // who (Nat 2026-12-11: "who is online? what process, what oracle, what repo?"): one row per agent, from the server's
+  // two views joined: /api/spaces (repo, worktree, branch, pane, pid, RAM) and /api/agents (title, background, headless)
+  const [sp, ag] = await Promise.all([purr.spaces.list(), purr.agents.list({ sdk: !flags["no-sdk"] })]);
+  const title = new Map(ag.rows.map((x) => [x.sessionId, x.title ?? ""]));
+  const gb = (m: number) => (m >= 1024 ? `${(m / 1024).toFixed(1)} GB` : `${m} MB`);
+  const oracle = (repo: string) => repo.replace(/-oracle$/, "") || "-";
+  type W = { oracle: string; repo: string; where: string; status: string; pid: string; agentMb: number; allMb: number; mcp: number; session: string; title: string; agent: string };
+  const rows: W[] = [];
+  for (const s of sp.spaces)
+    for (const p of s.panes.filter((x) => x.agent)) {
+      const mcp = p.parts.filter((x) => x.what.startsWith("MCP ")).reduce((n, x) => n + x.n, 0);
+      // the pane's own folder names the oracle: an agent can sit in another oracle's space (phonebooth and matcho-erp in
+      // nonsense-matters' space, 2026-12-11); the space's repo only when the pane is inside the space's checkout
+      const own = !p.cwd || p.cwd === s.checkout || p.cwd.startsWith(`${s.checkout}/`) ? null : (p.cwd.match(/github\.com\/[^/]+\/([^/]+)/)?.[1] ?? null);
+      if (own) { rows.push({ oracle: oracle(own), repo: `${own} (in ${s.label}'s space)`, where: `${s.hsession} ${p.pane}`, status: p.status, pid: p.pid ? String(p.pid) : "-", agentMb: p.agentMb, allMb: p.rssMb, mcp, session: p.sessionId, title: title.get(p.sessionId) ?? "", agent: p.agent! }); continue; }
+      rows.push({ oracle: oracle(s.repo), repo: `${s.repo || "-"}${s.linked ? ` wt:${s.branch}` : s.branch && s.branch !== "main" ? ` @${s.branch}` : ""}`, where: `${s.hsession} ${p.pane}`, status: p.status, pid: p.pid ? String(p.pid) : "-", agentMb: p.agentMb, allMb: p.rssMb, mcp, session: p.sessionId, title: title.get(p.sessionId) ?? "", agent: p.agent! });
+    }
+  for (const x of ag.rows.filter((x) => x.kind !== "pane")) {
+    const repo = (x.cwd ?? "").match(/github\.com\/[^/]+\/([^/]+)/)?.[1] ?? "-";
+    rows.push({ oracle: oracle(repo), repo, where: x.kind === "background" ? "background" : "no pane", status: x.status, pid: "-", agentMb: 0, allMb: 0, mcp: 0, session: x.sessionId, title: x.title ?? "", agent: x.agent });
+  }
+  const order: Record<string, number> = { working: 0, busy: 0, blocked: 1, headless: 2, done: 3, idle: 4 };
+  rows.sort((a, b) => (order[a.status] ?? 5) - (order[b.status] ?? 5) || b.allMb - a.allMb);
+  out(rows, () => {
+    const inPanes = rows.filter((r) => r.pid !== "-");
+    console.log(`${rows.length} agents online · ${inPanes.length} in herdr panes · RAM: agents ${gb(inPanes.reduce((n, r) => n + r.agentMb, 0))} + what they started ${gb(inPanes.reduce((n, r) => n + r.allMb - r.agentMb, 0))}`);
+    printTable(
+      rows.map((r) => [r.oracle, r.repo, r.where, r.status, r.agent === "claude" ? "" : r.agent, r.pid, r.agentMb ? gb(r.agentMb) : "-", r.allMb ? gb(r.allMb) : "-", r.mcp ? String(r.mcp) : "", r.session.slice(0, 8), r.title]),
+      { head: ["oracle", "repo / worktree", "where", "status", "kind", "pid", "agent RAM", "pane RAM", "MCP", "session", "title"], flex: 10 },
+    );
+  });
 } else if (cmd === "spaces") {
   // spaces (Nat 2026-12-11: "ไม่ครบ ในแต่ละ workspace มี worktree ด้วยหรือเปล่า? list ด้วยว่าใครกิน RAM เท่าไหร่")
   const r = await purr.spaces.list();
