@@ -33,6 +33,8 @@ import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
 import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
 import { shell } from "./http/http";
+import { status } from "elysia";
+import type { TurnRequest } from "./models/chat";
 import { expandDir } from "./core/paths";
 import { sessionRoutes } from "./routes/sessions";
 import { herdrRoutes } from "./routes/herdr";
@@ -209,12 +211,12 @@ export function lastModel(cwd: string, sessionId: string): string | null {
 }
 
 const probeState = { rowsPerChat: 1 }; // rows it took to reach a full page of real chats last time (probe-sessions.ts)
-async function sessions(url: URL) {
-  return traced("sessions()", {}, () => sessionsInner(url));
+async function sessions(q: { limit?: number; dir?: string } = {}) {
+  return traced("sessions()", {}, () => sessionsInner(q));
 }
-async function sessionsInner(url: URL) {
-  const dir = url.searchParams.get("dir") || undefined;
-  const limit = Number(url.searchParams.get("limit") ?? 50);
+async function sessionsInner(q: { limit?: number; dir?: string }) {
+  const dir = q.dir || undefined;
+  const limit = q.limit ?? 50;
   // a folder's own list is as asked; the list across all folders leaves out the automated probe sessions (probe-sessions.ts).
   // Rows the SDK lists without a folder get the one their transcript holds (session-cwd.ts), before the probe check.
   const withCwd = <T extends { sessionId: string; cwd?: string | null }>(rows: T[]) => traced("fillCwd()", { rows: rows.length }, () => fillCwd(rows));
@@ -223,7 +225,7 @@ async function sessionsInner(url: URL) {
     : await traced("sdk.listSessions()", { dir: "(all)", limit }, () => listWithoutProbes(limit, async (n) => withCwd(await listSessions({ limit: n })), probeState));
   // omp sessions live in their own store; merged in by time, marked engine: "omp"
   const omp = traced("omp.listSessions()", { dir: dir ?? "(all)" }, () => listOmpSessions(dir ? expandDir(dir) : undefined, limit));
-  return json([...list, ...omp].sort((a, b) => b.lastModified - a.lastModified).slice(0, limit));
+  return [...list, ...omp].sort((a, b) => b.lastModified - a.lastModified).slice(0, limit);
 }
 
 // The chat page mirrors a session a herdr pane writes every 2.5 s, and each load parsed the whole transcript again: a
@@ -269,16 +271,16 @@ async function parsedHistory(id: string): Promise<{ version: string | null; out:
   return { version, out: await out };
 }
 
-async function history(id: string, ifNoneMatch?: string | null) {
+// A session's messages and the version the page sends back (If-None-Match); notModified = that version is current
+// (the route answers 304 with the etag, and sets the etag header on a 200).
+async function history(id: string, ifNoneMatch?: string | null): Promise<{ etag: string | null; notModified: boolean; messages: unknown[] }> {
   const om = ompHistory(id);
-  if (om) return json(om.map((m) => ({ role: m.type, uuid: m.uuid, model: m.message.model, blocks: blocks(m.message) })));
+  if (om) return { etag: null, notModified: false, messages: om.map((m) => ({ role: m.type, uuid: m.uuid, model: m.message.model, blocks: blocks(m.message) })) };
   const { version, out } = await parsedHistory(id);
   const recallVersion = loadRecall(id).length;
   const etag = version ? `"${version}-r${recallVersion}"` : null;
-  if (etag && ifNoneMatch === etag) return new Response(null, { status: 304, headers: { etag } });
-  const res0 = historyBody(id, out);
-  if (etag) res0.headers.set("etag", etag);
-  return res0;
+  if (etag && ifNoneMatch === etag) return { etag, notModified: true, messages: [] };
+  return { etag, notModified: false, messages: historyBody(id, out) };
 }
 function historyBody(id: string, out: unknown[]) {
   // put each saved recall back right after the user message it was made for (matched in order by its text)
@@ -292,9 +294,9 @@ function historyBody(id: string, out: unknown[]) {
       const r = recalls[k];
       if (r && r.prompt && textOf(m).includes(r.prompt.slice(0, 60))) res.push({ role: "recall", uuid: `recall-${k}`, blocks: [], recall: { ms: r.ms, hits: r.hits } }), k++;
     }
-    return json(res);
+    return res;
   }
-  return json(out);
+  return out;
 }
 
 // approvals waiting for the human: a tool call Claude Code wants to make, held until Allow / Deny (or 15 min)
@@ -340,7 +342,7 @@ const turnAsk = new Map<string, { canUse: CanUseFn; signal: AbortSignal }>();
 
 // one id per turn, fixed before the turn starts (so it can go into the turn's env)
 const turnIds = new WeakMap<object, string>();
-function turnIdOf(body: { turnId?: string }) {
+function turnIdOf(body: { turnId?: string | null }) {
   let t = turnIds.get(body);
   if (!t) turnIds.set(body, (t = typeof body.turnId === "string" && body.turnId ? body.turnId.slice(0, 64) : crypto.randomUUID()));
   return t;
@@ -348,30 +350,15 @@ function turnIdOf(body: { turnId?: string }) {
 // turn id -> session id, once the turn has started (for replyTo: {turn})
 export const turnSession = new Map<string, string>();
 
-async function turn(
-  req: Request,
-  body: {
-    prompt?: string;
-    cwd?: string;
-    sessionId?: string;
-    model?: string;
-    auth?: string;
-    args?: string;
-    debug?: boolean;
-    attachments?: { path: string; mediaType: string }[];
-    workspace?: string;
-    bot?: string;
-    permissionMode?: string; // "default" (ask = deny for now) or "acceptEdits" (file edits inside cwd allowed)
-    turnId?: string; // the browser's id for this turn, so Stop can find it before the session id exists
-  },
-) {
+// the route (routes/chat.ts) validated the body against TurnRequest; early refusals are status() answers in its map
+async function turn(req: Request, body: TurnRequest) {
   const prompt = (body.prompt ?? "").trim();
-  if (!prompt) return json({ error: "empty prompt" }, 400);
+  if (!prompt) return status(400, { error: "empty prompt" });
   const asked = expandDir(body.cwd);
-  if (!existsSync(asked) || !statSync(asked).isDirectory()) return json({ error: `no such folder: ${asked}` }, 400);
+  if (!existsSync(asked) || !statSync(asked).isDirectory()) return status(400, { error: `no such folder: ${asked}` });
   // a new session asked for a folder inside a repo starts at the repo's root, so its transcript sits with the repo's
   // other sessions in ~/.claude/projects (session-home.ts); the model is told the folder it was asked for
-  const home = turnHome(asked, body.sessionId);
+  const home = turnHome(asked, body.sessionId ?? undefined);
   const cwd = home.cwd;
   if (home.sub) dlog("turn.home", body.sessionId ?? null, { asked, cwd });
 
@@ -389,7 +376,7 @@ async function turn(
     env = traced("envFor()", { cwd, auth: parseAuth(body.auth) }, () => envFor(cwd, parseAuth(body.auth)));
     args = traced("parseArgs()", { args: body.args ?? "" }, () => parseArgs(body.args));
   } catch (e) {
-    return json({ error: (e as Error).message }, 400);
+    return status(400, { error: (e as Error).message });
   }
   // a workspace bot brings its soul (appended to the system prompt) and its default model
   const wsBot = body.workspace && body.bot ? getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot) : undefined;
@@ -399,7 +386,7 @@ async function turn(
   // which engine: the turn's own (tests, hub) > an omp session stays omp > the session's Sleep choice > the folder's
   // (prefs.engine) > Settings. Picked before the model: omp chooses its own model.
   const cfgEngine =
-    (body as { engine?: string }).engine ??
+    body.engine ??
     (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
     engineFor(body.sessionId) ?? // the session's Sleep choice (keep.ts): ad hoc = claude -p, short = the warm pool
     engineOfSleep((wsBot ?? memberIn(cwd)?.bot)?.sleep) ?? // else its team file's sleep: for the member in this folder
@@ -427,7 +414,7 @@ async function turn(
   if (body.sessionId) {
     const w = traced("sessionWriter()", { id: body.sessionId }, () => sessionWriter(body.sessionId!));
     if (w) dlog("lock.refused", body.sessionId, { want: "chat turn", writer: w });
-    if (w) return json({ error: `this session is being written by ${w.by === "herdr" ? `herdr pane ${w.pane}` : w.by}`, writer: w }, 409);
+    if (w) return status(409, { error: `this session is being written by ${w.by === "herdr" ? `herdr pane ${w.pane}` : w.by}`, writer: w });
   }
   // ask: every call that needs permission becomes an approval card the human answers (canUseTool);
   // acceptEdits: file edits in the folder pass; bypassPermissions: everything passes (Skip all)
@@ -693,6 +680,7 @@ async function turn(
       detached = true; // not a Stop: the browser went away
     },
   });
+  // a stream (NDJSON, one TurnEvent per line), not one JSON value: stays a Response
   return new Response(stream, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
 }
 
@@ -846,24 +834,25 @@ function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: 
 }
 
 // Text from the Chat view for a session that a terminal or a herdr pane already runs: type it there.
-async function sendToLive(id: string, text: string) {
+// ok false carries the status the route answers with (409 no live writer, 502 herdr refused).
+async function sendToLive(id: string, text: string): Promise<{ ok: true; sent: boolean; to: string } | { ok: false; status: 409 | 502; error: string }> {
   const w = sessionWriter(id);
-  if (!w || w.by === "chat") return json({ error: w ? "a chat turn is running" : "not live" }, 409);
+  if (!w || w.by === "chat") return { ok: false, status: 409, error: w ? "a chat turn is running" : "not live" };
   if (w.by === "terminal") {
     dlog("term.type", id, { text: text.slice(0, 500) });
-    return json({ sent: termType(id, text), to: "terminal" });
+    return { ok: true, sent: termType(id, text), to: "terminal" };
   }
   dlog("herdr.prompt", id, { pane: w.pane, text: text.slice(0, 500) });
   const r = Bun.spawnSync(["herdr", ...herdrArgs(w.hsession ?? ""), "agent", "prompt", w.pane!, text], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
-  if (r.exitCode !== 0) return json({ error: `herdr agent prompt failed: ${r.stderr.toString().trim().slice(0, 200)}` }, 502);
-  return json({ sent: true, to: `herdr ${w.pane}` });
+  if (r.exitCode !== 0) return { ok: false, status: 502, error: `herdr agent prompt failed: ${r.stderr.toString().trim().slice(0, 200)}` };
+  return { ok: true, sent: true, to: `herdr ${w.pane}` };
 }
 
 // Wake a session for a long run (Summon, Wake, !stay, and the keeper after a restart): the SAME session in a herdr pane,
 // `claude --resume <id>` in its folder. Live already -> that pane (brought to the front when asked). Another writer ->
 // refused (one writer). No herdr session running -> the default one is started first.
 async function wakeSession(id: string, o: { hsession?: string; show?: boolean; pane?: string } = {}): Promise<
-  { ok: true; summoned: "new" | "already"; hsession: string; pane: string; workspace?: string } | { ok: false; status: number; error: string }
+  { ok: true; summoned: "new" | "already"; hsession: string; pane: string; workspace?: string } | { ok: false; status: 404 | 409 | 500; error: string }
 > {
   const mine = summoned.get(id);
   const live = herdrAgents(true).find((a) => a.sessionId === id) ?? (mine && paneStillThere(mine) ? { ...mine } : undefined);
@@ -910,7 +899,7 @@ async function wakeSession(id: string, o: { hsession?: string; show?: boolean; p
 
 // Put a session to sleep: close the herdr pane that holds it (the transcript stays), so the next message wakes it
 // again as one turn. A pane that is working is not closed.
-function sleepSession(id: string): { ok: true; released: "closed" | "free"; hsession?: string; pane?: string } | { ok: false; status: number; error: string } {
+function sleepSession(id: string): { ok: true; released: "closed" | "free"; hsession?: string; pane?: string } | { ok: false; status: 409 | 500; error: string } {
   const live = herdrAgents(true).find((a) => a.sessionId === id) ?? wakingIn(id) ?? undefined;
   summoned.delete(id);
   if (!live) return { ok: true, released: "free" };

@@ -1,11 +1,13 @@
 // Sessions: the list, one session's history, and what can be done to one (rename, fork, file, summon into herdr,
 // release, keep, status). Server state comes in as `purr` (server.ts), everything else from its own module.
-import { Elysia } from "elysia";
+import { Elysia, t } from "elysia";
 import { forkSession, listSessions, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { dlog, traced } from "../core/debug";
 import { herdrEnv, machineName, paneResume } from "../core/env";
 import { herdrAgents, herdrAgentsAsync, herdrArgs, herdrSessions, runInHerdr, showInWezterm, spaceLabel } from "../herdr/herdr";
 import { keepOf, setKeep, SLEEPS, type Sleep } from "../sessions/keep";
+import { commonModels } from "../models/common";
+import { HistoryMessage, Session, sessionModels, Writer } from "../models/sessions";
 import { ompSessionFile } from "../engines/omp";
 import { readProofs } from "../sessions/proof";
 import { botForPath, sessionTag } from "../workspaces/workspaces";
@@ -20,11 +22,44 @@ export const sessionRoutes = (purr: Purr) =>
   new Elysia({ name: "purr/sessions", prefix: "/api/sessions" , tags: ["Sessions"] })
     .use(parsers)
     .use(macros)
+    .model({ ...commonModels, ...sessionModels })
     .decorate("purr", purr)
-    .get("", ({ purr, request }) => purr.sessions(new URL(request.url)))
-    .get("/:id", id, ({ purr, params, headers }) => purr.history(params.id, headers["if-none-match"]))
-    .post("/:id/rename", { ...id, parse: "strict" }, async ({ purr, params, body, status }) => {
-      const title = String((body as { title?: string }).title ?? "").trim().slice(0, 200);
+    .get("", {
+      query: t.Object({
+        limit: t.Optional(t.Number({ description: "rows at most (default 50)", examples: [50] })),
+        dir: t.Optional(t.String({ description: "one folder (\"~\" expanded): its own list, probe sessions included", examples: ["/home/you/Code/demo-app"] })),
+      }),
+      response: { 200: t.Array(Session) },
+      detail: {
+        summary: "List sessions",
+        description: "Claude Code and omp sessions, newest first, cut to limit. Without dir, the list across all folders leaves out the automated probe sessions. The sidebar, the CLI and the iOS app call it.",
+      },
+    }, ({ purr, query }) => purr.sessions(query))
+    // 200 is a plain array with the etag header set; an unchanged transcript is a 304 Response (no body, etag header),
+    // which Elysia's response map cannot express, so it stays a Response
+    .get("/:id", {
+      ...id,
+      response: { 200: t.Array(HistoryMessage) },
+      detail: {
+        summary: "Read a session's messages",
+        description: "The transcript as small drawable blocks, with saved brain recalls after the user message they were made for. Sends an etag; send it back as If-None-Match to get 304 while the transcript is unchanged (the chat page's live mirror).",
+      },
+    }, async ({ purr, params, headers, set, status }) => {
+      const h = await purr.history(params.id, headers["if-none-match"]);
+      if (h.etag) set.headers.etag = h.etag;
+      // `as never`: with a response map, Elysia's handler type has no room for a raw Response (and status(304) would
+      // need a body schema; a 304 has none). Elysia sends a Response as it is, unvalidated.
+      if (h.notModified) return new Response(null, { status: 304, headers: { etag: h.etag! } }) as never;
+      return h.messages as HistoryMessage[];
+    })
+    .post("/:id/rename", {
+      ...id,
+      parse: "strict",
+      body: t.Object({ title: t.Optional(t.String({ description: "trimmed, at most 200 chars; empty -> 400", examples: ["Fix the login page"] })) }),
+      response: { 200: "SessionRenamed", 400: "ErrorBody", 409: "ErrorBody" },
+      detail: { summary: "Rename a session", description: "Sets the session's custom title in its transcript. Refused (409) while another writer has the session. The sidebar's Rename calls it." },
+    }, async ({ purr, params, body, status }) => {
+      const title = (body.title ?? "").trim().slice(0, 200);
       if (!title) return status(400, { error: "empty title" });
       const busy = purr.sessionWriter(params.id);
       if (busy) return status(409, { error: `this session is being written by ${busy.by}; rename it when that ends` });
@@ -32,18 +67,39 @@ export const sessionRoutes = (purr: Purr) =>
       return { ok: true, title };
     })
     // a session's folder and title in one small call (the bell names a session too new for the page's list)
-    .get("/:id/meta", id, async ({ params, status }) => {
+    .get("/:id/meta", {
+      ...id,
+      response: { 200: "SessionMeta", 404: "ErrorBody" },
+      detail: { summary: "Get a session's folder and title", description: "One small lookup by id (the bell names a session too new for the page's list)." },
+    }, async ({ params, status }) => {
       const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === params.id);
       return info ? { cwd: info.cwd ?? "", title: info.customTitle || info.summary || info.firstPrompt || "" } : status(404, { error: "no such session" });
     })
-    .get("/:id/writer", id, ({ purr, params }) => ({ writer: traced("sessionWriter()", { id: params.id }, () => purr.sessionWriter(params.id)) }))
-    .post("/:id/send", { ...id, parse: "strict" }, async ({ purr, params, body, status }) => {
-      const text = String((body as { text?: string }).text ?? "").trim();
-      return text ? await traced("sendToLive()", { id: params.id }, () => purr.sendToLive(params.id, text)) : status(400, { error: "empty" });
+    .get("/:id/writer", {
+      ...id,
+      response: { 200: t.Object({ writer: Writer }) },
+      detail: { summary: "Who writes a session now", description: "A running chat turn, a Terminal view or a herdr pane, or null. One writer per session." },
+    }, ({ purr, params }) => ({ writer: traced("sessionWriter()", { id: params.id }, () => purr.sessionWriter(params.id)) }))
+    .post("/:id/send", {
+      ...id,
+      parse: "strict",
+      body: t.Object({ text: t.Optional(t.String({ description: "trimmed; empty -> 400", examples: ["run the tests again"] })) }),
+      response: { 200: "SessionSent", 400: "ErrorBody", 409: "ErrorBody", 502: "ErrorBody" },
+      detail: { summary: "Type text into a live session", description: "For a session a Terminal view or a herdr pane runs: the text is typed there. 409 when nothing live holds it or a chat turn runs." },
+    }, async ({ purr, params, body, status }) => {
+      const text = (body.text ?? "").trim();
+      if (!text) return status(400, { error: "empty" });
+      const r = await traced("sendToLive()", { id: params.id }, () => purr.sendToLive(params.id, text));
+      if (!r.ok) return r.status === 409 ? status(409, { error: r.error }) : status(502, { error: r.error });
+      return { sent: r.sent, to: r.to };
     })
     // Open in herdr: a session live in a herdr pane -> focus its workspace and open WezTerm attached to it
     // (a failed WezTerm call is the shell's 500 { error })
-    .post("/:id/open-herdr", id, ({ params, status }) => {
+    .post("/:id/open-herdr", {
+      ...id,
+      response: { 200: "SessionShown", 409: "ErrorBody" },
+      detail: { summary: "Show a live session in WezTerm", description: "Focuses the herdr pane that runs the session and raises (or opens) the WezTerm window attached to it. 409 when no herdr pane runs it." },
+    }, ({ params, status }) => {
       const live = herdrAgents(true).find((a) => a.sessionId === params.id);
       if (!live) return status(409, { error: "this session is not running in herdr (use Fork → run in herdr)" });
       return showInWezterm(live.hsession, live.pane.split(":")[0], live.pane);
@@ -51,10 +107,23 @@ export const sessionRoutes = (purr: Purr) =>
     // Summon = Wake for a long run (Nat 2026-11-29: "the summon like open in herdr"; 2026-12-07: "should wake and set
     // sleep short adhoc or longrun"): the SAME session moves to a herdr pane and is kept awake (keep.ts), so purrbot
     // wakes it again when a restart took the pane away. Live already -> brought to the front.
-    .post("/:id/summon", { ...id, parse: "lenient" }, async ({ purr, params: { id }, body, status }) => {
-      const b = body as { hsession?: string; show?: boolean; quietMin?: number };
-      const r = await purr.wakeSession(id, b);
-      if (!r.ok) return status(r.status, { error: r.error });
+    .post("/:id/summon", {
+      ...id,
+      parse: "lenient",
+      body: t.Object({
+        hsession: t.Optional(t.String({ description: "herdr session to use (started headless when not running)", examples: ["default"] })),
+        show: t.Optional(t.Boolean({ description: "false = do not raise WezTerm" })),
+        quietMin: t.Optional(t.Nullable(t.Number({ description: "fall asleep after this many quiet minutes; 0 = never; missing = keep the saved value" }))),
+      }),
+      response: { 200: "SessionSummoned", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
+      detail: {
+        summary: "Wake a session for a long run in herdr",
+        description: "The SAME session moves to a herdr pane (claude --resume) and is kept awake, woken again after a restart. Live already: brought to the front. The Summon button, `purrbot summon` and !stay call it.",
+      },
+    }, async ({ purr, params: { id }, body, status }) => {
+      const b = body;
+      const r = await purr.wakeSession(id, { hsession: b.hsession, show: b.show });
+      if (!r.ok) return r.status === 404 ? status(404, { error: r.error }) : r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });
       const cwd = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
       setKeep(id, { sleep: "longrun", cwd, hsession: r.hsession, pane: r.pane, state: r.summoned === "already" ? "awake" : "waking", note: `awake in herdr ${r.hsession} ${r.pane}`, at: new Date().toISOString(), tries: [], ...(typeof b.quietMin === "number" ? { quietMin: b.quietMin || undefined } : {}) });
       const { ok: _ok, ...rest } = r;
@@ -62,9 +131,19 @@ export const sessionRoutes = (purr: Purr) =>
     })
     // Fork → run in herdr: a copy with a new id, started with `claude --resume <new>` in a new herdr workspace
     // of the bot's herdr session (where its other agents live), then shown in WezTerm. The original stays here.
-    .post("/:id/fork-herdr", { ...id, parse: "lenient" }, async ({ purr, params: { id }, body, status }) => {
+    .post("/:id/fork-herdr", {
+      ...id,
+      parse: "lenient",
+      body: t.Object({
+        hsession: t.Optional(t.String({ description: "herdr session on this machine", examples: ["default"] })),
+        target: t.Optional(t.String({ description: "<machine>:<herdr session>; another machine is refused (409)", examples: ["alpha:default"] })),
+        show: t.Optional(t.Boolean({ description: "false = do not raise WezTerm" })),
+      }),
+      response: { 200: "SessionForkedHerdr", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
+      detail: { summary: "Fork a session into a new herdr workspace", description: "Copies the transcript to a new session id and starts it with claude --resume in a new herdr workspace, then shows it in WezTerm. The original stays here." },
+    }, async ({ purr, params: { id }, body, status }) => {
       if (ompSessionFile(id)) return status(409, { error: OMP_NO_FORK });
-      const b = body as { hsession?: string; target?: string; show?: boolean };
+      const b = { ...body };
       const here = machineName();
       const tSession = b.target?.startsWith(`${here}:`) ? b.target.slice(here.length + 1) : b.hsession;
       // another machine: its claude cannot resume a session whose transcript lives here; the transcript (and
@@ -94,9 +173,15 @@ export const sessionRoutes = (purr: Purr) =>
     })
     // Fork: copy the transcript into a new session id. Works while the original is locked by another writer
     // (a herdr pane, a terminal, a running chat turn): the copy has no writer, so it can continue here at once.
-    .post("/:id/fork", { ...id, parse: "lenient" }, async ({ purr, params: { id }, body, status }) => {
+    .post("/:id/fork", {
+      ...id,
+      parse: "lenient",
+      body: t.Object({ title: t.Optional(t.String({ description: "the copy's title, at most 120 chars", examples: ["discord alpha"] })) }),
+      response: { 200: "SessionForked", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
+      detail: { summary: "Fork a session", description: "Copies the transcript into a new session id that can continue here at once, even while the original has another writer. The copy keeps the original's workspace tag." },
+    }, async ({ purr, params: { id }, body, status }) => {
       if (ompSessionFile(id)) return status(409, { error: OMP_NO_FORK });
-      const b = body as { title?: string };
+      const b = body;
       const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === id);
       if (!info) return status(404, { error: "no such session" });
       try {
@@ -110,8 +195,14 @@ export const sessionRoutes = (purr: Purr) =>
       }
     })
     // file a session under its team bot (by the oracle in its path), so the team workspace lists it
-    .post("/:id/file", { ...id, parse: "strict" }, async ({ purr, params: { id }, body, status }) => {
-      const b = body as { workspace?: string };
+    .post("/:id/file", {
+      ...id,
+      parse: "strict",
+      body: t.Object({ workspace: t.Optional(t.String({ description: "the workspace to look in first; \"local\" = none preferred", examples: ["alpha"] })) }),
+      response: { 200: "SessionFiled", 404: "ErrorBody", 409: "ErrorBody" },
+      detail: { summary: "File a session under its team bot", description: "Tags the session to the team bot of the oracle in its folder, so the team workspace lists it. Refused (409) while the session runs somewhere." },
+    }, async ({ purr, params: { id }, body, status }) => {
+      const b = body;
       if (purr.sessionWriter(id)) return status(409, { error: "this session is running somewhere; file it when it is idle" });
       const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === id);
       const hit = info?.cwd ? botForPath(info.cwd, b.workspace && b.workspace !== "local" ? b.workspace : undefined) : null;
@@ -123,9 +214,13 @@ export const sessionRoutes = (purr: Purr) =>
     // Sleep = give a session back to the web (Nat 2026-11-29: "i need it close and adhoc claude -p for each session"):
     // close the herdr pane that holds it (the transcript stays), so the next message wakes it for one turn again. A
     // pane that is working is not closed. A long-run choice ends with it (keep.ts), so it is not woken again.
-    .post("/:id/release", id, ({ purr, params: { id }, status }) => {
+    .post("/:id/release", {
+      ...id,
+      response: { 200: "SessionReleased", 409: "ErrorBody", 500: "ErrorBody" },
+      detail: { summary: "Put a session to sleep", description: "Closes the herdr pane that holds the session (the transcript stays), so the next message wakes it for one turn. A working pane is not closed (409). A long-run choice is forgotten." },
+    }, ({ purr, params: { id }, status }) => {
       const r = purr.sleepSession(id);
-      if (!r.ok) return status(r.status, { error: r.error });
+      if (!r.ok) return r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });
       if (keepOf(id)?.sleep === "longrun") setKeep(id, null);
       const { ok: _ok, ...rest } = r;
       return r.released === "free" ? { ...rest, note: "no herdr pane holds this session" } : rest;
@@ -133,28 +228,51 @@ export const sessionRoutes = (purr: Purr) =>
     // How a session lives between messages (keep.ts): GET = its Sleep choice now (saved, or its folder's / Settings'),
     // with the long-run state; POST {sleep: "adhoc" | "short" | "longrun" | null, quietMin?, cwd?} sets it. longrun
     // wakes it in herdr now; adhoc / short put a pane that holds it to sleep first; null = back to the folder's choice.
-    .get("/:id/keep", id, ({ purr, params: { id }, query }) => purr.keepView(id, query.cwd ?? keepOf(id)?.cwd))
-    .post("/:id/keep", { ...id, parse: "lenient" }, async ({ purr, params: { id }, body, status }) => {
-      const b = body as { sleep?: Sleep | null; quietMin?: number; cwd?: string; hsession?: string };
-      if (b.sleep != null && !SLEEPS.includes(b.sleep)) return status(400, { error: `sleep must be one of ${SLEEPS.join(", ")}, or null` });
+    .get("/:id/keep", {
+      ...id,
+      query: t.Object({ cwd: t.Optional(t.String({ description: "the session's folder; else the saved one", examples: ["/home/you/Code/demo-app"] })) }),
+      response: { 200: "KeepView" },
+      detail: { summary: "Read a session's Sleep choice", description: "Its saved choice, else its team's / folder's / Settings' fallback, with the long-run state and a herdr pane that holds it." },
+    }, ({ purr, params: { id }, query }) => purr.keepView(id, query.cwd ?? keepOf(id)?.cwd))
+    .post("/:id/keep", {
+      ...id,
+      parse: "lenient",
+      body: t.Object({
+        sleep: t.Optional(t.Nullable(t.String({ description: "adhoc, short or longrun; null or missing = back to the folder's choice; another word -> 400", examples: ["longrun"] }))),
+        quietMin: t.Optional(t.Nullable(t.Number({ description: "longrun only: fall asleep after this many quiet minutes; 0 or missing = never" }))),
+        cwd: t.Optional(t.Nullable(t.String({ description: "the session's folder; else the saved one, else the SDK's", examples: ["/home/you/Code/demo-app"] }))),
+        hsession: t.Optional(t.String({ description: "longrun only: the herdr session to wake it in", examples: ["default"] })),
+      }),
+      response: { 200: "KeepView", 400: "ErrorBody", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
+      detail: {
+        summary: "Set how a session lives between messages",
+        description: "longrun wakes it in herdr now and keeps it awake; adhoc / short put a herdr pane that holds it to sleep first; null goes back to the folder's choice. The Sleep menu and `purrbot keep` call it.",
+      },
+    }, async ({ purr, params: { id }, body, status }) => {
+      const b = body;
+      if (b.sleep != null && !SLEEPS.includes(b.sleep as Sleep)) return status(400, { error: `sleep must be one of ${SLEEPS.join(", ")}, or null` });
       const cwd = b.cwd || keepOf(id)?.cwd || (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
       if (b.sleep === "longrun") {
         const r = await purr.wakeSession(id, { hsession: b.hsession, show: false });
-        if (!r.ok) return status(r.status, { error: r.error });
+        if (!r.ok) return r.status === 404 ? status(404, { error: r.error }) : r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });
         setKeep(id, { sleep: "longrun", cwd, hsession: r.hsession, pane: r.pane, state: r.summoned === "already" ? "awake" : "waking", note: `awake in herdr ${r.hsession} ${r.pane}`, at: new Date().toISOString(), tries: [], quietMin: b.quietMin || undefined });
         return purr.keepView(id, cwd);
       }
       // ad hoc / short / back to the folder's choice: nothing stays awake in herdr for it
       if (herdrAgents(true).some((a) => a.sessionId === id) || purr.wakingIn(id)) {
         const r = purr.sleepSession(id);
-        if (!r.ok) return status(r.status, { error: r.error });
+        if (!r.ok) return r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });
       }
-      setKeep(id, b.sleep ? { sleep: b.sleep, cwd } : null);
+      setKeep(id, b.sleep ? { sleep: b.sleep as Sleep, cwd } : null);
       return purr.keepView(id, cwd);
     })
     // what really runs a session now (Nat 2026-11-29: "can you show current like this", Claude Code's statusline):
     // a herdr pane that holds it → that pane's own bottom lines (its statusline, model, ctx); else the last turn's proof
-    .get("/:id/status", id, async ({ purr, params: { id } }) => {
+    .get("/:id/status", {
+      ...id,
+      response: { 200: "SessionStatus" },
+      detail: { summary: "Show what runs a session now", description: "A herdr pane that holds it: that pane's statusline rows. Else the last turn's proof: engine, destination, model, credentials and context size." },
+    }, async ({ purr, params: { id } }) => {
       const live = (await herdrAgentsAsync()).find((a) => a.sessionId === id);
       if (live) {
         const rp = Bun.spawn(["herdr", ...herdrArgs(live.hsession), "pane", "read", live.pane, "--source", "visible"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });

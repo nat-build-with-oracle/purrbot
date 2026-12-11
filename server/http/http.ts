@@ -4,7 +4,7 @@
 //   beforeHandle   a call span for /api/ routes (debug.ts), then the same-origin check
 //   mapResponse    Server-Timing, the per-route timing table, app.http telemetry, the audit line, CORS
 // Routes register on the app this returns. Behaviour is the old server's: same statuses, headers and bodies.
-import { Elysia, ElysiaStatus } from "elysia";
+import { Elysia, ElysiaStatus, ValidationError } from "elysia";
 import { trace } from "elysia/trace";
 import type { Server } from "bun";
 import { audit, bodyOf, isAction, whoIs } from "./audit";
@@ -163,6 +163,26 @@ const messageOf = (e: unknown) => {
 // the Fail inside an error: itself, or the cause of Elysia's ParseError when a parser failed with one
 const failOf = (e: unknown) => (e instanceof Fail ? e : (e as { cause?: unknown })?.cause instanceof Fail ? ((e as { cause: Fail }).cause) : null);
 
+// The 422 body: `{ error, on, property }`. `error` reads like the old answers ("body.title: Expected string"),
+// `on` is the slot (params, query, body, headers), `property` the dotted field ("root" for the whole value).
+export type ValidationAnswer = { error: string; on: string; property: string };
+function validationAnswer(e: ValidationError) {
+  const first = e.all[0];
+  const p = e.payload as { on?: string; property?: string };
+  const on = p.on ?? "body";
+  const at = (first?.path ?? "").replace(/^\//, "").replaceAll("/", ".").replace(/^root$/, "");
+  // a missing field fails on its parent object ("must have required properties text"): name the field itself
+  const missing = (first?.params as { requiredProperties?: string[] } | undefined)?.requiredProperties?.[0];
+  const property = (missing ? [at, missing].filter(Boolean).join(".") : at) || p.property || "root";
+  const message = missing ? "required" : String(first?.message ?? "invalid");
+  const body: ValidationAnswer = { error: `${on}${property === "root" ? "" : `.${property}`}: ${message}`, on, property };
+  if (e.status === 500) dlog("app.response-invalid", null, body);
+  return new Response(JSON.stringify(e.status === 500 ? { error: `the server's answer did not fit its schema (${body.error})` } : body), {
+    status: e.status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
 export type ShellOptions = { machine: string; websocket: unknown };
 
 export function shell(o: ShellOptions) {
@@ -235,6 +255,9 @@ export function shell(o: ShellOptions) {
       .onError("global", ({ error, request }) => {
         const m = metas.get(request);
         if (m?.kind === "app") m.endSpan?.(error);
+        // a request that does not fit its route's schema (params, query, body): 422 with the same { error } every
+        // other answer uses, plus where it failed. A RESPONSE that does not fit its schema is the server's own bug: 500.
+        if (error instanceof ValidationError) return validationAnswer(error);
         const f = failOf(error);
         return new Response(JSON.stringify({ error: f ? f.message : messageOf(error) }), { status: f ? f.status : 500, headers: { "content-type": "application/json" } });
       })
