@@ -51,8 +51,10 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
   const P = LOOK === "purple";
   const tint = useTint(b.cwd) ?? coatFor(keyOf(b.cwd));
   const awake = Boolean(l?.awake);
-  // claude started in its pane but has no session yet: it waits at a first-run prompt (trust this folder?)
-  const waiting = awake && !l?.session && Boolean(l?.pane);
+  // claude started in its pane but has no session yet: it may wait at a first-run prompt (trust this folder?). A fresh
+  // claude that got past it is idle with no session either (no transcript before its first message): herdr's "idle"
+  // says it is at the prompt, not at a question (nsmbox, 2026-12-11: 7 idle members all showed "needs you").
+  const waiting = awake && !l?.session && Boolean(l?.pane) && l?.status !== "idle";
   const tone: Tone = !awake ? "rest" : waiting || l?.status === "needs you" || l?.status === "blocked" ? "need" : l?.status === "working" ? "work" : "idle";
   const drift = awake && b.session && l?.liveSession && b.session !== l.liveSession;
   const remote = l?.local === false;
