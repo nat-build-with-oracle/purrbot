@@ -1,6 +1,7 @@
 import { Check, ChevronDown, ChevronRight, Plus, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type HerdrAgent } from "../lib/api";
+import { t } from "../lib/i18n";
 
 export function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -55,8 +56,8 @@ export function ArchiveButton({ id }: { id: string }) {
   return (
     <button
       type="button"
-      aria-label="Archive session"
-      title="Archive (hide). The eye at the top shows archived sessions again."
+      aria-label={t("Archive session")}
+      title={t("Archive (hide). The eye at the top shows archived sessions again.")}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -73,8 +74,8 @@ export function PinButton({ on, onClick, label }: { on: boolean; onClick: () => 
   return (
     <button
       type="button"
-      aria-label={on ? `Unpin ${label}` : `Pin ${label}`}
-      title={on ? "Unpin" : "Pin"}
+      aria-label={on ? t("Unpin @label", { "@label": label }) : t("Pin @label", { "@label": label })}
+      title={on ? t("Unpin") : t("Pin")}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -92,7 +93,7 @@ export function Crumb({ href, label, className = "" }: { href: string; label: st
     <a
       href={href}
       className={`flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-soft hover:bg-side hover:text-ink ${className}`}
-      title={`Back to ${label}`}
+      title={t("Back to @label", { "@label": label })}
     >
       <ChevronRight size={14} className="rotate-180" />
       <span className="max-w-[140px] truncate @max-3xl:hidden">{label}</span>
@@ -111,11 +112,11 @@ export function HerdrBadge({ agent }: { agent: HerdrAgent }) {
     <span
       className={`inline-flex max-w-[180px] shrink-0 items-center gap-1 truncate whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium tabular ${tone}`}
       // for people: herdr session › workspace; for agents (hover): the exact ids to address it
-      title={`herdr session ${agent.hsession ?? "default"} · workspace ${agent.workspace ?? "?"}${agent.branch ? ` (${agent.branch})` : ""} · pane ${agent.pane}${agent.name ? ` · ${agent.name}` : ""}\nherdr --session ${agent.hsession ?? "default"} agent prompt ${agent.pane} "…"`}
+      title={`${t("herdr session @s · workspace @w", { "@s": agent.hsession ?? t("default"), "@w": agent.workspace ?? "?" })}${agent.branch ? ` (${agent.branch})` : ""} · ${t("pane @p", { "@p": agent.pane })}${agent.name ? ` · ${agent.name}` : ""}\nherdr --session ${agent.hsession ?? "default"} agent prompt ${agent.pane} "…"`}
     >
       {/* short on screen (one line, never wraps the header); session › workspace › pane in the tooltip */}
       <span className={`size-1.5 shrink-0 rounded-full ${agent.status === "working" ? "bg-[#2f8a4c]" : agent.status === "blocked" ? "bg-ginger" : "bg-faint"}`} />
-      <span className="truncate">herdr · {agent.status}</span>
+      <span className="truncate">herdr · {t(agent.status)}</span>
     </span>
   );
 }
@@ -363,9 +364,9 @@ export function WhereLine({ w, className = "", nowrap = false }: { w: Where; cla
   const chip = `rounded bg-side px-1.5 py-px ${nowrap ? "min-w-0 truncate" : ""}`;
   return (
     <span className={`inline-flex items-center gap-1 font-mono text-[11px] text-faint ${nowrap ? "min-w-0 overflow-hidden whitespace-nowrap" : "flex-wrap"} ${className}`}>
-      <span className={chip} title="git branch">{w.git === false ? "no git" : `⎇ ${w.branch ?? "?"}`}</span>
-      {w.git !== false && w.worktree && <span className={chip} title="git worktree">wt {w.worktree}</span>}
-      {w.ws && <span className={chip} title="herdr workspace">ws {w.ws}</span>}
+      <span className={chip} title={t("git branch")}>{w.git === false ? t("no git") : `⎇ ${w.branch ?? "?"}`}</span>
+      {w.git !== false && w.worktree && <span className={chip} title={t("git worktree")}>wt {w.worktree}</span>}
+      {w.ws && <span className={chip} title={t("herdr workspace")}>ws {w.ws}</span>}
     </span>
   );
 }

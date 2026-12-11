@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
+import { t } from "./i18n";
 
 export const home = () => "";
 
@@ -10,10 +11,11 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 
 export function ago(ms: number) {
   const s = Math.max(0, (Date.now() - ms) / 1000);
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  if (s < 86400 * 7) return `${Math.floor(s / 86400)}d`;
+  if (s < 60) return t("now");
+  // unit letters as their own keys: a placeholder name would swallow a letter written right after it ("@nm")
+  if (s < 3600) return `${Math.floor(s / 60)}${t("m")}`;
+  if (s < 86400) return `${Math.floor(s / 3600)}${t("h")}`;
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)}${t("d")}`;
   return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
