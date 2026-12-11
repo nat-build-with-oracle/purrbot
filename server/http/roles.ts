@@ -10,7 +10,7 @@
 // unclassified() lists them, and test/server/http/roles.test.ts fails while one exists.
 // HEAD follows GET. The shell (http.ts) runs guard() in onBeforeHandle and filter() in onAfterHandle.
 import type { Who } from "./users";
-import { ownerOf } from "../sessions/origin";
+import { ownedWhere, ownerOf } from "../sessions/origin";
 import { userPermission } from "../workspaces/config";
 
 export type Ctx = { who: Who; params: Record<string, string>; query: Record<string, unknown>; body: unknown };
@@ -23,11 +23,9 @@ export type Rule = { role: "public" | "user" | "admin"; guard?: Guard; filter?: 
 // what the guards need from the running server (app.ts fills it): the approval cards, the turn ids, the bots
 export const deps = {
   approvalSession: (_id: string): string | null | undefined => undefined,
-  turnSession: (_turnId: string): string | undefined => undefined,
+  approvalAdminOnly: (_id: string): boolean => true,
   bot: (_ws: string, _bot: string): { cwd: string } | undefined => undefined,
 };
-// the turns a user started, by the id they gave (Stop finds a turn by it before its session exists)
-const turnOwners = new Map<string, string>();
 
 export const NOT_YOURS: Refusal = { status: 403, error: "not your session" };
 export const owns = (who: Who, session: string | null | undefined) => who.role === "admin" || Boolean(session && ownerOf(session) === who.login);
@@ -39,6 +37,12 @@ const turnGuard: Guard = ({ who, body }) => {
   const b = (body ?? {}) as Record<string, unknown>;
   if (b.sessionId) {
     if (!owns(who, String(b.sessionId))) return NOT_YOURS;
+    // a continued chat runs where it started, with the bot it started with: never what the client says (review #6)
+    const w = ownedWhere(String(b.sessionId));
+    if (!w) return { status: 403, error: "this chat has no recorded bot: start a new chat" };
+    b.cwd = w.cwd;
+    b.workspace = w.ws ?? null;
+    b.bot = w.bot ?? null;
   } else {
     const bot = typeof b.workspace === "string" && typeof b.bot === "string" ? deps.bot(b.workspace, b.bot) : undefined;
     if (!bot) return { status: 403, error: "start a chat with one of the team's bots (workspace + bot)" };
@@ -49,26 +53,20 @@ const turnGuard: Guard = ({ who, body }) => {
   // the mode is the admin's choice for all users (Settings > People), never the user's own
   b.permissionMode = userPermission();
   b.origin = "human";
-  if (typeof b.turnId === "string" && b.turnId) {
-    const had = turnOwners.get(b.turnId.slice(0, 64));
-    if (had && had !== who.login) return { status: 403, error: "that turn id is taken" };
-    turnOwners.set(b.turnId.slice(0, 64), who.login);
-    if (turnOwners.size > 2000) turnOwners.delete(turnOwners.keys().next().value!);
-  }
+  // a user's turn id lives in their own namespace, so nobody can claim or stop another person's (review #7)
+  if (typeof b.turnId === "string" && b.turnId) b.turnId = userTurnId(who, b.turnId);
   return null;
 };
+const userTurnId = (who: Who, id: string) => `u:${who.id}:${id.slice(0, 40)}`;
 const stopGuard: Guard = ({ who, body }) => {
   const b = (body ?? {}) as { turnId?: string | null; sessionId?: string | null };
-  if (!b.turnId && !b.sessionId) return null;
-  if (b.turnId) {
-    const s = deps.turnSession(b.turnId);
-    const mine = turnOwners.get(b.turnId.slice(0, 64)) === who.login || (s && owns(who, s));
-    if (!mine) return { status: 403, error: "not your turn" };
-  }
+  if (b.turnId) b.turnId = userTurnId(who, b.turnId);
   if (b.sessionId && !owns(who, b.sessionId)) return NOT_YOURS;
   return null;
 };
-const approvalGuard: Guard = ({ who, params }) => (owns(who, deps.approvalSession(params.id)) ? null : { status: 403, error: "not your session's card" });
+// a card of a user's turn for a tool that writes, runs or fetches is an admin's to answer (user-sandbox.ts)
+const approvalGuard: Guard = ({ who, params }) =>
+  !owns(who, deps.approvalSession(params.id)) ? { status: 403, error: "not your session's card" } : deps.approvalAdminOnly(params.id) ? { status: 403, error: "an admin answers this one" } : null;
 const approvalsQuery: Guard = ({ who, query }) => (query.session && !owns(who, String(query.session)) ? NOT_YOURS : null);
 
 const onlyOwn = (key: string) => (v: unknown, who: Who) => (Array.isArray(v) ? v.filter((x) => owns(who, typeof x === "string" ? x : (x as Record<string, string>)?.[key])) : v);
@@ -119,7 +117,10 @@ export const ROUTES: Record<string, Rule> = {
   // ── chat ──
   "POST /api/turn": U("talk: own session, or a new chat with a team bot", { guard: turnGuard }),
   "POST /api/turn/stop": U("stop my own turn", { guard: stopGuard }),
-  "GET /api/approvals": U("my sessions' permission cards", { guard: approvalsQuery, filter: onlyOwn("session") }),
+  "GET /api/approvals": U("my sessions' permission cards (not the admin's to answer)", {
+    guard: approvalsQuery,
+    filter: (v, who) => (Array.isArray(v) ? (onlyOwn("session")(v, who) as { id: string }[]).filter((a) => !deps.approvalAdminOnly(a.id)) : v),
+  }),
   "POST /api/approvals/:id": U("answer my session's card", { guard: approvalGuard }),
   "POST /api/approvals/ask": A("the claude -p engine's prompt (mcp/approve.ts, this computer)"),
   "POST /api/upload": U("stage a file for my turn (only staged files reach a turn)"),
@@ -132,7 +133,7 @@ export const ROUTES: Record<string, Rule> = {
   // the whole list is read and cut to the user's own, then to the limit they asked for
   "GET /api/sessions": U("my sessions only", {
     guard: ({ query }) => void ((query.__want = Number(query.limit ?? 50) || 50), (query.limit = 5000)),
-    filter: (v, who, c) => (onlyOwn("sessionId")(v, who) as unknown[]).slice(0, Number(c.query.__want) || 50),
+    filter: (v, who, c) => (Array.isArray(v) ? (onlyOwn("sessionId")(v, who) as unknown[]).slice(0, Number(c.query.__want) || 50) : v),
   }),
   "GET /api/sessions/:id": U("read my session", { guard: ownParam }),
   "GET /api/sessions/:id/meta": U("my session's title", { guard: ownParam }),

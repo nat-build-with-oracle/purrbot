@@ -19,9 +19,9 @@ export type Config = {
   defaultPermission?: string; // "default" (ask) | "acceptEdits" | "bypassPermissions" (skip all) for folders with none set
   providers?: Provider[]; // model services chosen per turn as auth "provider:<id>" (Settings → Providers)
   engine?: "pool" | "oneshot" | "cli" | "omp"; // cli (default): plain `claude -p` per turn; pool: keep a session's claude warm 5 min after a turn; oneshot: one SDK process per turn
-  // the permission mode of every turn a person with role user runs (roles.ts); none = defaultPermission. Set in
+  // the permission mode of every turn a person with role user runs (roles.ts); none = ask. Set in
   // Settings > People (PUT /api/users/settings); a user's own permissionMode is ignored
-  userPermission?: "default" | "acceptEdits" | "bypassPermissions";
+  userPermission?: "default" | "acceptEdits";
   plugins?: Record<string, PluginConfig>; // the plugin library (plugin-manager.ts), by plugin id: written by setPluginConfig only
 };
 
@@ -59,7 +59,7 @@ export function writeConfig(input: unknown): Config {
   if (plugins) next.plugins = plugins;
   // so is the users' permission mode (Settings > People), unless the body names it
   const up = src.userPermission === undefined ? readConfig().userPermission : src.userPermission;
-  if (up === "default" || up === "acceptEdits" || up === "bypassPermissions") next.userPermission = up;
+  if (up === "default" || up === "acceptEdits") next.userPermission = up;
   return save(next);
 }
 
@@ -71,14 +71,12 @@ export function setPluginConfig(id: string, patch: PluginConfig): Config {
   return save({ ...cur, plugins: { ...cur.plugins, [id]: one } });
 }
 
-// the permission mode a user's turn runs with: Settings > People, else the server's default, else ask
-export const userPermission = (c = readConfig()) => {
-  const m = c.userPermission ?? c.defaultPermission;
-  return m === "acceptEdits" || m === "bypassPermissions" ? m : "default";
-};
+// the permission mode a user's turn runs with: Settings > People, else ask (never the server's default: a server set to
+// skip all asks must not hand that to its users). Users get ask or accept edits only, never bypass (security review #2).
+export const userPermission = (c = readConfig()): "default" | "acceptEdits" => (c.userPermission === "acceptEdits" ? "acceptEdits" : "default");
 export function setUserPermission(mode: string | null): Config {
   const cur = { ...readConfig() };
-  if (mode === "default" || mode === "acceptEdits" || mode === "bypassPermissions") cur.userPermission = mode;
+  if (mode === "default" || mode === "acceptEdits") cur.userPermission = mode;
   else delete cur.userPermission;
   return save(cur);
 }

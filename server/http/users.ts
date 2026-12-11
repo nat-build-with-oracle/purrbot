@@ -118,9 +118,11 @@ export function invite(o: { login: string; name?: string; role?: Role; by: strin
   const user = updateUsers((users) => {
     let u = users.find((x) => x.login === login);
     if (u) {
-      // a reset: the old password and every sign-in end now
+      // a reset: the old password, API tokens, passkeys and every sign-in end now (review #5)
       u.invite = inv;
       delete u.password;
+      u.tokens = [];
+      u.passkeys = [];
       if (o.role) u.role = o.role;
       if (u.status === "pending") u.status = "approved";
     } else {
@@ -182,17 +184,35 @@ function failed(key: string) {
 // a hash to verify against when the name is unknown, so a wrong name takes as long as a wrong password
 let dummy: string | null = null;
 export type SignIn = { ok: true; user: User } | { ok: false; status: 401 | 429; error: string };
+// and per name alone, whatever the address (an address can be many): 20 misses in 15 minutes
+const MAX_NAME_FAILS = 20;
+const nameFails = new Map<string, { n: number; first: number }>();
+function nameLimited(login: string) {
+  const f = nameFails.get(login);
+  if (!f) return false;
+  if (Date.now() - f.first > WINDOW) return nameFails.delete(login), false;
+  return f.n >= MAX_NAME_FAILS;
+}
+function nameFailed(login: string) {
+  const f = nameFails.get(login);
+  if (!f || Date.now() - f.first > WINDOW) nameFails.set(login, { n: 1, first: Date.now() });
+  else f.n++;
+  if (nameFails.size > 10_000) nameFails.delete(nameFails.keys().next().value!);
+}
 export async function signIn(login: string, password: string, ip: string): Promise<SignIn> {
-  const key = `${String(login).trim().toLowerCase()}|${ip}`;
-  if (limited(key)) return { ok: false, status: 429, error: "too many tries: wait 15 minutes" };
+  const name = String(login).trim().toLowerCase().slice(0, 200);
+  const key = `${name}|${ip}`;
+  if (limited(key) || nameLimited(name)) return { ok: false, status: 429, error: "too many tries: wait 15 minutes" };
   const u = userByLogin(String(login));
   dummy ??= await Bun.password.hash(rid(), { algorithm: "argon2id" });
   const good = await Bun.password.verify(String(password ?? ""), u?.password ?? dummy).catch(() => false);
   if (!u || !u.password || !good || u.status !== "approved") {
     failed(key);
+    nameFailed(name);
     return { ok: false, status: 401, error: "wrong name or password" };
   }
   fails.delete(key);
+  nameFails.delete(name);
   return { ok: true, user: u };
 }
 
@@ -273,13 +293,16 @@ export function tokenUser(token: string): User | null {
 }
 
 // a tailnet login that is not an admin by tailscale: a known user, or a new pending one
-export function tailnetUser(login: string): User {
-  const l = login.trim().toLowerCase();
+// at most this many logins wait at once: a stranger cannot fill users.json (review #7)
+export const MAX_PENDING = 50;
+export function tailnetUser(login: string): User | null {
+  const l = login.trim().toLowerCase().slice(0, 200);
   const had = userByLogin(l);
   if (had) return had;
   return updateUsers((users) => {
     const again = users.find((x) => x.login === l);
     if (again) return again;
+    if (users.filter((x) => x.status === "pending").length >= MAX_PENDING) return null;
     const u: User = { id: `u_${rid()}`, login: l, name: l.split("@")[0], role: "user", status: "pending", via: "tailnet", createdAt: Date.now(), tokens: [], passkeys: [] };
     users.push(u);
     return u;

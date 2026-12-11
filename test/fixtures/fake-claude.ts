@@ -21,15 +21,30 @@ const line = (await new Response(Bun.stdin.stream()).text()).split("\n").find(Bo
 const content = JSON.parse(line)?.message?.content;
 const prompt = typeof content === "string" ? content : Array.isArray(content) ? content.map((b: { text?: string }) => b.text ?? "").join("") : "";
 const cwd = realpathSync(process.cwd());
-const mode = argv.includes("--dangerously-skip-permissions") ? "bypass" : opt("--permission-mode") ?? "?";
-const reply = `heard: ${prompt} || MODE ${mode} || SYSTEM || ${append}`;
 const out = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\n");
+// the session exists before anything is asked (purrbot files the approval card under it)
+out({ type: "system", subtype: "init", session_id: id, model: "fake", cwd, claude_code_version: "9.9.9", tools: [] });
+const mode = argv.includes("--dangerously-skip-permissions") ? "bypass" : opt("--permission-mode") ?? "?";
+// --settings: the sandbox purrbot asked for (user turns), reported as SANDBOX on|off and the denied folders' count
+let sandbox = "off";
+try {
+  const st = JSON.parse(opt("--settings") ?? "{}");
+  if (st.sandbox?.enabled) sandbox = `on net=${(st.sandbox.network?.allowedDomains ?? []).length} strict=${st.sandbox.network?.strictAllowlist} escape=${st.sandbox.allowUnsandboxedCommands} fail=${st.sandbox.failIfUnavailable}`;
+} catch {}
+// "ASK:<tool>" asks purrbot about that tool the way mcp/approve.ts does, and waits for the answer
+let asked = "";
+const ask = prompt.match(/^ASK:(\w+)/)?.[1];
+if (ask) {
+  const mcp = JSON.parse(opt("--mcp-config") ?? "{}")?.mcpServers?.purrbot?.env ?? {};
+  const r = await fetch(`${mcp.PURRBOT_URL}/api/approvals/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ turn: mcp.PURRBOT_TURN, tool: ask, input: { command: "true" } }), timeout: false } as RequestInit);
+  asked = ` || ASKED ${ask} ${((await r.json()) as { behavior?: string }).behavior}`;
+}
+const reply = `heard: ${prompt}${asked} || MODE ${mode} || SANDBOX ${sandbox} || SYSTEM || ${append}`;
 const dir = join(process.env.CLAUDE_CONFIG_DIR!, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
 mkdirSync(dir, { recursive: true });
 const now = new Date().toISOString();
 const tx = (o: Record<string, unknown>) => appendFileSync(join(dir, `${id}.jsonl`), JSON.stringify({ sessionId: id, cwd, timestamp: now, uuid: crypto.randomUUID(), ...o }) + "\n");
 tx({ type: "user", message: { role: "user", content: prompt } });
 tx({ type: "assistant", message: { role: "assistant", model: "fake", content: [{ type: "text", text: reply }] } });
-out({ type: "system", subtype: "init", session_id: id, model: "fake", cwd, claude_code_version: "9.9.9", tools: [] });
 out({ type: "assistant", message: { role: "assistant", model: "fake", content: [{ type: "text", text: reply }] }, session_id: id, parent_tool_use_id: null });
 out({ type: "result", subtype: "success", is_error: false, session_id: id, duration_ms: 1, result: reply, num_turns: 1, total_cost_usd: 0, usage: {} });

@@ -1137,7 +1137,7 @@ if (cmd === "doctor") {
           list.map((u) => [u.login, u.name, u.role, u.status === "pending" ? P.yellow("pending") : u.status === "blocked" ? P.red("blocked") : P.green("approved"), u.via, u.hasPassword ? "password" : u.inviteOpen ? "invite open" : "-", `${u.tokens.length} tokens, ${u.passkeys.length} passkeys`]),
           { head: ["login", "name", "role", "status", "via", "sign-in", ""], flex: 1 },
         );
-      console.log(`\nusers' turns run in: ${st.userPermission}${st.set ? "" : " (the server's default)"}${st.bypass ? P.yellow("  · bypass: the bots run any command for users") : ""}`);
+      console.log(`\nusers' turns run in: ${st.userPermission} · sandbox: ${st.sandbox ? "on" : P.yellow("OFF (users' turns always ask; admins answer commands)")}`);
     });
   } else if (sub === "invite" || sub === "reset") {
     const login = pos[2];
@@ -1159,9 +1159,9 @@ if (cmd === "doctor") {
     out(await purr.users.remove(u.id), () => console.log(`${u.login} removed (their chats stay, the admins' only)`));
   } else if (sub === "permission") {
     const m = pos[2];
-    if (m && !["default", "acceptEdits", "bypassPermissions", "follow"].includes(m)) usage("users permission [default|acceptEdits|bypassPermissions|follow]");
-    const r = m ? await purr.users.setPermission(m === "follow" ? null : (m as "default")) : await purr.users.settings();
-    out(r, () => console.log(`users' turns run in: ${r.userPermission}${r.set ? "" : " (the server's default)"}${r.bypass ? "\nbypass: the bots run any command for users, with no permission asks" : ""}`));
+    if (m && !["default", "acceptEdits"].includes(m)) usage("users permission [default|acceptEdits] (users never skip asks)");
+    const r = m ? await purr.users.setPermission(m as "default" | "acceptEdits") : await purr.users.settings();
+    out(r, () => console.log(`users' turns run in: ${r.userPermission} · sandbox: ${r.sandbox ? "on" : "OFF (users' turns always ask; admins answer commands)"}`));
   } else if (sub === "token") {
     const r = await purr.tokens.create(pos[2] ?? "cli");
     out(r, () => console.log(`${r.token}\n\nShown once. Use it as PURRBOT_TOKEN=... (CLI, SDK) or for MCP:\n  claude mcp add --transport http purrbot <purrbot address>/mcp --header "Authorization: Bearer ${r.token}"`));

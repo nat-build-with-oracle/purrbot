@@ -33,12 +33,20 @@ import {
 import { commonModels } from "../models/common";
 import { clearMemory, readMemory } from "../sessions/bot-memory";
 import { readConfig, setUserPermission, userPermission } from "../workspaces/config";
+import { userSandbox } from "../engines/user-sandbox";
 import type { Purr } from "../app";
 
 const Role = t.Union([t.Literal("admin"), t.Literal("user")]);
 const Status = t.Union([t.Literal("pending"), t.Literal("approved"), t.Literal("blocked")]);
 const TokenMeta = t.Object({ id: t.String(), name: t.String(), createdAt: t.Number(), lastUsed: t.Optional(t.Number()) });
 const PasskeyMeta = t.Object({ id: t.String(), name: t.String(), createdAt: t.Number(), lastUsed: t.Optional(t.Number()) });
+const UserSettings = t.Object({
+  userPermission: t.String({ description: "default (ask) | acceptEdits" }),
+  set: t.Boolean(),
+  defaultPermission: t.String({ description: "the server's own default, which users do NOT follow" }),
+  sandbox: t.Boolean({ description: "users' turns run in Claude Code's sandbox on this machine (no network to this computer, writes in the bot's folder)" }),
+  bypass: t.Boolean({ description: "always false: users never skip asks" }),
+});
 export const PublicUser = t.Object({
   id: t.String(),
   login: t.String({ examples: ["mai"] }),
@@ -83,10 +91,21 @@ const me = (who: Who) => {
     passkeys: p?.passkeys ?? [],
   };
 };
-// the address a link or a passkey is for: tailscale serve's host, else the request's own
-const hostOf = (req: Request) => (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "127.0.0.1").split(",")[0].trim();
-const rpOf = (req: Request) => hostOf(req).replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
-const originOf = (req: Request) => req.headers.get("origin") ?? `${req.headers.get("x-forwarded-proto") ?? "http"}://${hostOf(req)}`;
+// the one address passkeys are for (review #7): this server's tailnet https address (tailscale serve, or
+// PURRBOT_PAIR_BASE), never a Host header a client sends. Without one, only this computer itself (localhost).
+function relyingParty(req: Request, port: number): { rp: string; origin: string } | null {
+  const base = servedBase(port);
+  if (base) {
+    const u = new URL(base);
+    return { rp: u.hostname, origin: u.origin };
+  }
+  const o = req.headers.get("origin") ?? "";
+  try {
+    const u = new URL(o);
+    if (u.hostname === "localhost" && u.port === String(port)) return { rp: "localhost", origin: u.origin };
+  } catch {}
+  return null;
+}
 const b64u = (b: Uint8Array) => Buffer.from(b).toString("base64url");
 
 // passkey challenges waiting for an answer: 5 minutes each
@@ -148,10 +167,12 @@ export const userRoutes = (purr: Purr) =>
       return { ok: true };
     })
     .post("/auth/passkey/options", {
-      response: { 200: t.Record(t.String(), t.Unknown()) },
+      response: { 200: t.Record(t.String(), t.Unknown()), 400: "ErrorBody" },
       detail: { summary: "Start a passkey sign-in", description: "WebAuthn options for navigator.credentials.get (any passkey made for this address)." },
-    }, async ({ request }) => {
-      const rp = rpOf(request);
+    }, async ({ request, status }) => {
+      const party = relyingParty(request, purr.port);
+      if (!party) return status(400, { error: "passkeys work on this purrbot's https address (tailscale serve) or http://localhost" });
+      const rp = party.rp;
       const o = await generateAuthenticationOptions({ rpID: rp, userVerification: "preferred" });
       keepChallenge(o.challenge, { rp });
       return o as unknown as Record<string, unknown>;
@@ -164,7 +185,8 @@ export const userRoutes = (purr: Purr) =>
     }, async ({ body, request, set, status }) => {
       const no = status(401, { error: "that passkey did not sign in" });
       const ch = takeChallenge(clientChallenge(body.response.clientDataJSON));
-      if (!ch || ch.rp !== rpOf(request)) return no;
+      const party = relyingParty(request, purr.port);
+      if (!ch || !party || ch.rp !== party.rp) return no;
       const u = readUsers().find((x) => x.passkeys.some((p) => p.id === body.id));
       const pk = u?.passkeys.find((p) => p.id === body.id);
       if (!u || !pk || u.status !== "approved") return no;
@@ -172,7 +194,7 @@ export const userRoutes = (purr: Purr) =>
         const v = await verifyAuthenticationResponse({
           response: body as never,
           expectedChallenge: (c) => c === clientChallenge(body.response.clientDataJSON),
-          expectedOrigin: originOf(request),
+          expectedOrigin: party.origin,
           expectedRPID: ch.rp,
           credential: { id: pk.id, publicKey: Buffer.from(pk.publicKey, "base64url"), counter: pk.counter, transports: pk.transports as AuthenticatorTransport[] },
         });
@@ -197,7 +219,7 @@ export const userRoutes = (purr: Purr) =>
     })
     .post("/me/password", {
       parse: "strict400",
-      body: t.Object({ current: t.Optional(t.String({ maxLength: 400 })), password: t.String({ maxLength: 400 }) }),
+      body: t.Object({ current: t.Optional(t.String({ maxLength: 400 })), password: t.String({ maxLength: 400 }), revokeTokens: t.Optional(t.Boolean({ description: "also revoke every API token" })) }),
       response: { 200: "Ok", 400: "ErrorBody", 401: "ErrorBody" },
       detail: { summary: "Change my password", description: "Needs the current one when there is one. Ends every other sign-in of this person." },
     }, async ({ request, body, set, status }) => {
@@ -211,6 +233,7 @@ export const userRoutes = (purr: Purr) =>
         return status(400, { error: (e as Error).message });
       }
       endSessions(u.id);
+      if (body.revokeTokens) updateUsers((users) => void (users.find((x) => x.id === u.id)!.tokens = []));
       if (who!.how === "session") set.headers["set-cookie"] = sessionCookie(startSession(u.id, "password"));
       return { ok: true };
     })
@@ -255,7 +278,9 @@ export const userRoutes = (purr: Purr) =>
     }, async ({ request, status }) => {
       const u = whoOf(request)?.user && userById(whoOf(request)!.user!.id);
       if (!u) return status(400, { error: "this sign-in is not a person: invite yourself first" });
-      const rp = rpOf(request);
+      const party = relyingParty(request, purr.port);
+      if (!party) return status(400, { error: "passkeys work on this purrbot's https address (tailscale serve) or http://localhost" });
+      const rp = party.rp;
       const o = await generateRegistrationOptions({
         rpName: "purrbot",
         rpID: rp,
@@ -277,12 +302,13 @@ export const userRoutes = (purr: Purr) =>
     }, async ({ request, body, status }) => {
       const u = whoOf(request)?.user && userById(whoOf(request)!.user!.id);
       const ch = takeChallenge(clientChallenge(body.credential.response.clientDataJSON));
-      if (!u || !ch || ch.user !== u.id || ch.rp !== rpOf(request)) return status(400, { error: "that passkey could not be added: try again" });
+      const party = relyingParty(request, purr.port);
+      if (!u || !ch || !party || ch.user !== u.id || ch.rp !== party.rp) return status(400, { error: "that passkey could not be added: try again" });
       try {
         const v = await verifyRegistrationResponse({
           response: body.credential as never,
           expectedChallenge: (c) => c === clientChallenge(body.credential.response.clientDataJSON),
-          expectedOrigin: originOf(request),
+          expectedOrigin: party.origin,
           expectedRPID: ch.rp,
           requireUserVerification: false,
         });
@@ -315,29 +341,29 @@ export const userRoutes = (purr: Purr) =>
     }, () => readUsers().map(publicUser).sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending") || a.login.localeCompare(b.login)))
     // the permission mode of every user's turn (config.ts userPermission); bypass = the bot runs any command for them
     .get("/users/settings", {
-      response: { 200: t.Object({ userPermission: t.String(), set: t.Boolean(), defaultPermission: t.String(), bypass: t.Boolean() }) },
-      detail: { summary: "Read the users' permission mode", description: "The mode every turn of a person with role user runs in, whether it is set or follows defaultPermission, and whether that is bypass (no permission asks: the bot runs any command for them)." },
+      response: { 200: UserSettings },
+      detail: { summary: "Read the users' permission mode", description: "The mode every turn of a person with role user runs in (ask or accept edits; never bypass), and whether those turns run in Claude Code's sandbox here." },
     }, () => {
       const c = readConfig();
       const m = userPermission(c);
-      return { userPermission: m, set: Boolean(c.userPermission), defaultPermission: c.defaultPermission ?? "default", bypass: m === "bypassPermissions" };
+      return { userPermission: m, set: Boolean(c.userPermission), defaultPermission: c.defaultPermission ?? "default", sandbox: userSandbox().on, bypass: false };
     })
     .put("/users/settings", {
       parse: "strict400",
-      body: t.Object({ userPermission: t.Nullable(t.Union([t.Literal("default"), t.Literal("acceptEdits"), t.Literal("bypassPermissions")])) }),
-      response: { 200: t.Object({ userPermission: t.String(), set: t.Boolean(), defaultPermission: t.String(), bypass: t.Boolean() }) },
-      detail: { summary: "Set the users' permission mode", description: "null: follow defaultPermission." },
+      body: t.Object({ userPermission: t.Nullable(t.Union([t.Literal("default"), t.Literal("acceptEdits")])) }),
+      response: { 200: UserSettings },
+      detail: { summary: "Set the users' permission mode", description: "default (ask) or acceptEdits; null: back to ask." },
     }, ({ body }) => {
       const c = setUserPermission(body.userPermission);
       const m = userPermission(c);
-      return { userPermission: m, set: Boolean(c.userPermission), defaultPermission: c.defaultPermission ?? "default", bypass: m === "bypassPermissions" };
+      return { userPermission: m, set: Boolean(c.userPermission), defaultPermission: c.defaultPermission ?? "default", sandbox: userSandbox().on, bypass: false };
     })
     // a team bot's memory of its talks with everyone (bot-memory.ts): admins read and clear it on the bot's page
     .get("/bot-memory", {
       query: t.Object({ ws: t.String({ examples: ["demo-team"] }), bot: t.String({ examples: ["alpha"] }), limit: t.Optional(t.Number()) }),
-      response: { 200: t.Array(t.Object({ at: t.Number(), login: t.String(), name: t.String(), role: t.String(), session: t.String(), asked: t.String(), answered: t.String() })) },
-      detail: { summary: "Read a bot's memory", description: "One line per turn with that bot, by anyone: who, when, which session, what was asked and answered. Newest last." },
-    }, ({ query }) => readMemory(query.ws, query.bot, Math.min(2000, query.limit ?? 500)))
+      response: { 200: t.Array(t.Object({ at: t.Number(), login: t.String(), name: t.String(), role: t.String(), session: t.String(), gist: t.String() })) },
+      detail: { summary: "Read a bot's memory", description: "One line per turn with that bot, by anyone: who, when, which session, and a gist of the bot's own answer (never the person's raw words). Newest last." },
+    }, ({ query }) => readMemory(query.ws, query.bot, Math.min(2000, query.limit ?? 500)).filter((l) => typeof l.gist === "string"))
     .delete("/bot-memory", {
       query: t.Object({ ws: t.String(), bot: t.String() }),
       response: { 200: "Ok" },
@@ -369,6 +395,8 @@ export const userRoutes = (purr: Purr) =>
         if (!x) return null;
         if (body.role) x.role = body.role;
         if (body.status) x.status = body.status;
+        // blocked: their API tokens and passkeys go too (an unblock does not bring them back; review #5)
+        if (body.status === "blocked") (x.tokens = []), (x.passkeys = []);
         if (body.name?.trim()) x.name = body.name.trim();
         return x;
       });

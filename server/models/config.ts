@@ -41,7 +41,7 @@ export const Config = t.Object(
     teamFilePath: t.Optional(t.String({ description: "default team file for Import" })),
     orphanSeconds: t.Optional(t.Number({ description: "a terminal nobody watches ends after this many seconds (5-3600)", examples: [30] })),
     defaultPermission: t.Optional(t.String({ description: "default | acceptEdits | bypassPermissions" })),
-    userPermission: t.Optional(t.Union([t.Literal("default"), t.Literal("acceptEdits"), t.Literal("bypassPermissions")], { description: "every turn of a person with role user runs in this mode (none: defaultPermission); set in Settings > People" })),
+    userPermission: t.Optional(t.Union([t.Literal("default"), t.Literal("acceptEdits")], { description: "every turn of a person with role user runs in this mode (none: default = ask); set in Settings > People" })),
     engine: t.Optional(t.String({ description: "pool | oneshot | cli | omp", examples: ["cli"] })),
     providers: t.Optional(t.Array(Provider)),
     plugins: t.Optional(t.Record(t.String(), ConfigPlugin, { description: "the plugin library's switches, by plugin id" })),

@@ -500,7 +500,7 @@ export class Purr {
     remove: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.users({ id }).delete(undefined, f)),
     /** the permission mode every user's turn runs in */
     settings: (o?: CallOptions) => this.call(o, (f) => this.api.users.settings.get(f)),
-    setPermission: (userPermission: "default" | "acceptEdits" | "bypassPermissions" | null, o?: CallOptions) => this.call(o, (f) => this.api.users.settings.put({ userPermission }, f)),
+    setPermission: (userPermission: "default" | "acceptEdits" | null, o?: CallOptions) => this.call(o, (f) => this.api.users.settings.put({ userPermission }, f)),
   };
 
   // ── brain ─────────────────────────────────────────────────────────────────────────────────────────────────────

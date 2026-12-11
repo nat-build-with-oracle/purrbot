@@ -73,7 +73,7 @@ export const TurnEvent = t.Union(
     t.Object({ type: t.Literal("phase"), phase: t.Union([t.Literal("thinking"), t.Literal("writing"), t.Literal("tool")]), tool: t.Optional(t.String()) }),
     t.Object({ type: t.Literal("assistant"), blocks: t.Array(TurnBlock) }),
     t.Object({ type: t.Literal("user"), blocks: t.Array(TurnBlock) }),
-    t.Object({ type: t.Literal("approval"), id: t.String(), tool: t.String(), input: t.Unknown(), toolUseId: t.Optional(t.String()) }),
+    t.Object({ type: t.Literal("approval"), id: t.String(), tool: t.String(), input: t.Unknown(), toolUseId: t.Optional(t.String()), forAdmin: t.Optional(t.Boolean({ description: "a user's turn: an admin answers this card" })) }),
     t.Object({ type: t.Literal("approval_done"), id: t.String(), allow: t.Boolean() }),
     t.Object({
       type: t.Literal("result"),

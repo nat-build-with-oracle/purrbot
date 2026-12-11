@@ -10,6 +10,8 @@ import { logProof, turnProof } from "./sessions/proof";
 import { noteOrigin, noteOwner, originFields, originOf } from "./sessions/origin";
 import { whoOf } from "./http/http";
 import { memoryPrompt, remember, speakerLine } from "./sessions/bot-memory";
+import { adminAnswers, userSandbox, userTurnSettings } from "./engines/user-sandbox";
+import { userPermission } from "./workspaces/config";
 import { deps as roleDeps, ruleFor, unclassified } from "./http/roles";
 import { loadRecall, saveRecall } from "./core/brain";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -313,10 +315,11 @@ function historyBody(id: string, out: unknown[]) {
 // "Always allow <tool>" lasts for the SESSION, not just the turn it was clicked in (EP3 recording 2026-11-29: the next
 // turn of the same session asked for Write again). Kept in memory: a server restart forgets it, as the card says.
 const sessionAllow = new Map<string, Set<string>>();
-type Approval = { id: string; session: string | null; cwd: string; tool: string; input: unknown; at: number; resolve: (a: { allow: boolean; always?: boolean; reason?: string }) => void };
+// adminOnly: a user's turn asking for a tool that writes, runs or fetches: an admin answers, not the user (user-sandbox.ts)
+type Approval = { id: string; session: string | null; cwd: string; tool: string; input: unknown; at: number; adminOnly?: boolean; resolve: (a: { allow: boolean; always?: boolean; reason?: string }) => void };
 const approvals = new Map<string, Approval>();
-function newApproval(session: string | null, tool: string, input: unknown, cwd = ""): Approval {
-  const ap = { id: crypto.randomUUID(), session, cwd, tool, input, at: Date.now(), resolve: () => {} } as Approval;
+function newApproval(session: string | null, tool: string, input: unknown, cwd = "", adminOnly = false): Approval {
+  const ap = { id: crypto.randomUUID(), session, cwd, tool, input, at: Date.now(), ...(adminOnly ? { adminOnly } : {}), resolve: () => {} } as Approval;
   approvals.set(ap.id, ap);
   return ap;
 }
@@ -363,6 +366,10 @@ export const turnSession = new Map<string, string>();
 // the route (routes/chat.ts) validated the body against TurnRequest; early refusals are status() answers in its map
 async function turn(req: Request, body: TurnRequest) {
   const prompt = (body.prompt ?? "").trim();
+  // who runs this turn (identity.ts): a person with role user runs fenced in (user-sandbox.ts), every turn
+  const person = whoOf(req);
+  const userTurn = Boolean(person && person.role === "user");
+  const fence = userTurn ? userSandbox() : null;
   if (!prompt) return status(400, { error: "empty prompt" });
   const asked = expandDir(body.cwd);
   if (!existsSync(asked) || !statSync(asked).isDirectory()) return status(400, { error: `no such folder: ${asked}` });
@@ -403,7 +410,8 @@ async function turn(req: Request, body: TurnRequest) {
     readPrefs().engine?.[cwd] ??
     readConfig().engine ??
     "cli"; // plain `claude -p` per turn by default (Nat 2026-11-29: "default to claude -p"); the SDK pool is a choice
-  const engine = cfgEngine === "omp" ? "omp" : cfgEngine === "cli" ? "cli" : cfgEngine === "oneshot" || body.debug ? "oneshot" : "pool";
+  // a user's turn is always `claude -p` (the one engine that takes the sandbox settings)
+  const engine = userTurn ? "cli" : cfgEngine === "omp" ? "omp" : cfgEngine === "cli" ? "cli" : cfgEngine === "oneshot" || body.debug ? "oneshot" : "pool";
   dlog("turn.engine", body.sessionId ?? null, { engine });
   let model = body.model || args.model || wsBot?.model;
   // with no model chosen, Claude Code resumes a session on the model its last answer used. A session that answered on
@@ -430,7 +438,14 @@ async function turn(req: Request, body: TurnRequest) {
   // acceptEdits: file edits in the folder pass; bypassPermissions: everything passes (Skip all)
   // no mode sent (CLI, another bot, hub): the folder's own choice (prefs.perm), then Settings, then ask
   const askedMode = body.permissionMode || readPrefs().perm?.[cwd] || readConfig().defaultPermission || "default";
-  const permissionMode = askedMode === "acceptEdits" ? "acceptEdits" : askedMode === "bypassPermissions" ? "bypassPermissions" : "default";
+  // a user's turn: Settings > People's mode (ask or accept edits), and ask when there is no sandbox here
+  const permissionMode = userTurn
+    ? fence?.on ? userPermission() : "default"
+    : askedMode === "acceptEdits" ? "acceptEdits" : askedMode === "bypassPermissions" ? "bypassPermissions" : "default";
+  if (userTurn) {
+    args.extraArgs = fence?.on ? { settings: userTurnSettings(cwd) } : {};
+    dlog("turn.user", body.sessionId ?? null, { who: person!.login, sandbox: fence, permissionMode });
+  }
   let sendLive: ((o: unknown) => void) | null = null; // the stream's send, once it starts
   const alwaysAllow = new Set<string>();
   // the bot's brain: what it already knows about this message, looked up by meaning before the turn
@@ -456,9 +471,8 @@ async function turn(req: Request, body: TurnRequest) {
       ].join("\n")
     : "";
   // one bot, many people (bot-memory.ts): who speaks now, and what the bot remembers from everyone's chats
-  const person = whoOf(req);
   const speaker = person ? { login: person.login, name: person.user ? person.name : "the admin", role: person.role } : { login: "local", name: "the admin", role: "admin" };
-  const botMemory = wsBot && body.workspace ? [speakerLine(speaker.name, speaker.role), memoryPrompt(body.workspace, wsBot.id, speaker.login)].filter(Boolean).join("\n\n") : "";
+  const botMemory = wsBot && body.workspace ? [speakerLine(speaker.name, speaker.role), memoryPrompt(body.workspace, wsBot.id, speaker.login, { others: permissionMode !== "bypassPermissions" })].filter(Boolean).join("\n\n") : "";
   const append = [wsBot?.soul, botMemory, recall ? recallPrompt(recall.hits) : "", hubNote, subNote(home, asked)].filter(Boolean).join("\n\n");
   const abort = new AbortController();
   const started = Date.now();
@@ -523,9 +537,10 @@ async function turn(req: Request, body: TurnRequest) {
     : prompt;
   if (attachments.length) dlog("turn.attachments", body.sessionId ?? null, attachments.map((a) => ({ path: a.path, mediaType: a.mediaType })));
   const canUse = async (toolName: string, input: Record<string, unknown>, opts: { signal: AbortSignal; suggestions?: unknown[]; toolUseID?: string }) => {
-    if (alwaysAllow.has(toolName) || (id && sessionAllow.get(id)?.has(toolName)) || folderSkips(cwd)) return { behavior: "allow" as const, updatedInput: input };
-    const ap = newApproval(id ?? body.sessionId ?? null, toolName, input, cwd);
-    sendLive?.({ type: "approval", id: ap.id, tool: toolName, input, toolUseId: opts.toolUseID });
+    // a folder's or the server's Skip all never reaches a user's turn (security review #2)
+    if (alwaysAllow.has(toolName) || (id && sessionAllow.get(id)?.has(toolName)) || (!userTurn && folderSkips(cwd))) return { behavior: "allow" as const, updatedInput: input };
+    const ap = newApproval(id ?? body.sessionId ?? null, toolName, input, cwd, userTurn && adminAnswers(toolName));
+    sendLive?.({ type: "approval", id: ap.id, tool: toolName, input, toolUseId: opts.toolUseID, ...(ap.adminOnly ? { forAdmin: true } : {}) });
     dlog("approval.ask", id, { approval: ap.id, tool: toolName });
     const answer = await waitApproval(ap, opts.signal);
     dlog("approval.answer", id, { approval: ap.id, tool: toolName, answer });
@@ -633,7 +648,7 @@ async function turn(req: Request, body: TurnRequest) {
             }
             noteOrigin(m.session_id, originOf(body.origin), body.via);
             // a person's new chat is theirs (roles.ts): only they and the admins see it
-            if (!body.sessionId && whoOf(req)?.user) noteOwner(m.session_id, whoOf(req)!.login);
+            if (!body.sessionId && person?.user) noteOwner(m.session_id, person.login, { cwd, ws: body.workspace ?? undefined, bot: wsBot?.id });
             if (recall?.hits.length) saveRecall(m.session_id, typeof body.prompt === "string" ? body.prompt : "", recall);
           } else if (m.type === "stream_event") {
             const e = m.event as {
@@ -653,7 +668,7 @@ async function turn(req: Request, body: TurnRequest) {
           } else if (m.type === "result") {
             // the bot remembers this talk (bot-memory.ts): who, which session, what was asked and answered
             if (wsBot && body.workspace && !(m as { is_error?: boolean }).is_error)
-              remember(body.workspace, wsBot.id, { ...speaker, session: m.session_id, asked: prompt, answered: String((m as { result?: unknown }).result ?? "") });
+              remember(body.workspace, wsBot.id, { ...speaker, session: m.session_id, answered: String((m as { result?: unknown }).result ?? "") });
             // ~/.purrbot/projects/<repo>/: an omp transcript is linked there, and every engine's turn goes in its index
             try {
               recordSession({ engine, session: m.session_id, cwd, file: engine === "omp" ? ompSessionFile(m.session_id) : claudeFile(cwd, m.session_id), model: model ?? undefined, dest: env.ANTHROPIC_BASE_URL ? new URL(env.ANTHROPIC_BASE_URL).host : "claude" });
@@ -1111,7 +1126,7 @@ export type App = typeof app;
 app.use(docs(VERSION));
 // what the role table's guards read from this server (roles.ts)
 roleDeps.approvalSession = (id) => approvals.get(id)?.session;
-roleDeps.turnSession = (t) => turnSession.get(t);
+roleDeps.approvalAdminOnly = (id) => Boolean(approvals.get(id)?.adminOnly);
 roleDeps.bot = (ws, bot) => getWorkspace(ws)?.bots.find((b) => b.id === bot);
 // the role table as it applies to this app's routes (roles.ts): every route, its role and why; and the unclassified
 app.get("/api/roles", () => {

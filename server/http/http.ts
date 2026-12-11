@@ -231,6 +231,11 @@ export function shell(o: ShellOptions) {
           metas.set(req, { kind: "gate", site });
           return gate;
         }
+        // OpenTelemetry ingest writes into the debug log: admins only (review #7)
+        if (url.pathname.startsWith("/otel/") && door.who?.role !== "admin") {
+          metas.set(req, { kind: "gate", site });
+          return new Response(JSON.stringify({ error: "admins only" }), { status: 403, headers: { "content-type": "application/json" } });
+        }
         if (url.pathname.startsWith("/otel/v1/") && req.method === "POST") {
           metas.set(req, { kind: "gate", site });
           return otelIngest(url.pathname.endsWith("/logs") ? "logs" : "metrics", req);
@@ -276,7 +281,8 @@ export function shell(o: ShellOptions) {
         const rule = ruleFor(c.request.method, (c as { route?: string }).route ?? "");
         if (!rule?.filter) return;
         const v = (c as { responseValue?: unknown }).responseValue;
-        if (v instanceof Response || v === undefined) return;
+        // a refusal (status()) or a raw Response passes as it is
+        if (v instanceof Response || v instanceof ElysiaStatus || v === undefined) return;
         return rule.filter(v, who, { who, params: (c.params ?? {}) as Record<string, string>, query: (c.query ?? {}) as Record<string, unknown>, body: c.body }) as never;
       })
       // a route that throws answers like the old router's catch-all

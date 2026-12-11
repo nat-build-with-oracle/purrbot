@@ -22,8 +22,13 @@ export function cookie(req: Request, name: string) {
     return "";
   }
 }
-// the address that asked: tailscale serve's X-Forwarded-For, else the socket's
-export const clientIp = (req: Request, ip: string | undefined) => (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || ip || "?";
+// the address that asked, from a hop the client cannot write (security review #4): a Cloudflare tunnel's
+// Cf-Connecting-Ip; tailscale serve APPENDS the visitor to X-Forwarded-For, so its last hop; else the socket's
+export const clientIp = (req: Request, ip: string | undefined) => {
+  if (viaCloudflare(req)) return req.headers.get("cf-connecting-ip")?.trim() || "cloudflare";
+  const hops = (req.headers.get("x-forwarded-for") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  return hops[hops.length - 1] || ip || "?";
+};
 
 // answered for anyone, signed in or not: signing in itself
 export const PUBLIC_PATHS = new Set(["POST /api/auth/login", "POST /api/auth/invite", "POST /api/auth/logout", "POST /api/auth/passkey/options", "POST /api/auth/passkey/verify"]);
@@ -73,6 +78,7 @@ export function identify(req: Request, url: URL, ip: string | undefined): Door {
     const login = (req.headers.get("tailscale-user-login") ?? "").trim().toLowerCase();
     if (login) {
       const u = tailnetUser(login);
+      if (!u) return { res: isApi(url) ? jsonRes(429, { error: "too many logins wait for approval: ask the admin" }) : page(429, "Try later", "<p>Too many people are waiting for approval here. Ask the admin.</p>") };
       if (u.status === "approved") return { who: asWho(u, "tailnet") };
       if (u.status === "pending" && PENDING_PATHS.has(key)) return { who: asWho(u, "tailnet"), pending: true };
       if (PUBLIC_PATHS.has(key)) return { who: null };
