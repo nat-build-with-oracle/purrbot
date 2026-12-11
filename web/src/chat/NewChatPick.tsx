@@ -57,8 +57,12 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
   const hits = useMemo(() => searchRows(q, sessions, repos?.repos ?? []), [q, sessions, repos]);
   const searching = q.trim().length > 0;
   const rows: FolderRow[] = searching ? hits : [...start.recent, ...start.oracles];
-  useEffect(() => setActive(0), [q]);
-  useEffect(() => rowsRef.current[active]?.scrollIntoView({ block: "nearest" }), [active]);
+  useEffect(() => {
+    setActive(0);
+  }, [q]);
+  useEffect(() => {
+    rowsRef.current[active]?.scrollIntoView({ block: "nearest" });
+  }, [active]);
   const repoCount = repos?.repos.length ?? 0;
   // "1 repo", "1,204 repos": the one and the many are each their own source string
   const repoWord = repoCount === 1 ? t("1 repo") : t("@n repos", { "@n": repoCount.toLocaleString("en-US") });

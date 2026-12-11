@@ -94,7 +94,9 @@ export function AppRoutes(p: Props) {
   // Change reopens the picker. The looks used to have three New chat pages (Nat 2026-12-08: one UX in every look).
   const newChat = route.page === "new";
   const [picking, setPicking] = useState(false);
-  useEffect(() => setPicking(false), [cwd, route.page]);
+  useEffect(() => {
+    setPicking(false);
+  }, [cwd, route.page]);
   const pickFolder = (f: string) => {
     if (f === cwd) setPicking(false);
     else location.hash = `#/new?cwd=${encodeURIComponent(f)}`;

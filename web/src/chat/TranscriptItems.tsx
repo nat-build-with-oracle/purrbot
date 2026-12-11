@@ -11,7 +11,9 @@ import { PURPLE } from "./look";
 // Claude Code asks before a tool call (Ask me): Allow once, Always allow this tool for the session, or Deny.
 export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" }> }) {
   const [state, setState] = useState(item.state);
-  useEffect(() => setState(item.state), [item.state]);
+  useEffect(() => {
+    setState(item.state);
+  }, [item.state]);
   const answer = (allow: boolean, always = false) => {
     setState(allow ? "allowed" : "denied");
     answerApproval(item.id, allow, always).catch(() => setState("waiting"));
