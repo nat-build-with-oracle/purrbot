@@ -2,11 +2,11 @@
 // the calls, and hands them in.
 import { Cpu, KeyRound } from "lucide-react";
 import { FolderInput } from "../chat/FolderInput";
-import type { Workspace } from "../api";
-import { Cat } from "../cat";
-import { Picker, type PickOption } from "../ui";
-import { LOOK } from "../look";
-import { t } from "../i18n";
+import type { Workspace } from "../lib/api";
+import { Cat } from "../components/cat";
+import { Picker, type PickOption } from "../components/ui";
+import { LOOK } from "../lib/look";
+import { t } from "../lib/i18n";
 import { type BotForm, SOUL_MAX, starterSoul } from "./newBotText";
 
 export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, taken, where, fullName, folderName, defaultFolder, ready, saving, error, modelLabel, create, scene, modelOptions, tokenOptions }: {

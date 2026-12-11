@@ -1,12 +1,12 @@
 // The Live board as a sheet (Paper M3): what is live on this machine right now, without leaving Today.
 // The full board (every machine, peek, talk) stays one tap away on the Live tab.
 import { useState } from "react";
-import type { HerdrAgent, SessionInfo } from "../api";
+import type { HerdrAgent, SessionInfo } from "../lib/api";
 import { Sheet } from "./Sheet";
 import { Segmented } from "./Segmented";
 import { SessionRow } from "./SessionRow";
 import { liveRows, TONE, toneOfState } from "./tone";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 type Filter = "all" | "working" | "waiting";
 

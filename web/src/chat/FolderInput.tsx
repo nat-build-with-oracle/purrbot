@@ -2,8 +2,8 @@
 // the list, as in New chat (folderPick.ts searchRows over every ghq repo). A typed path ("/opt/x", "~/x") stays as it
 // is, and an empty box keeps the form's default. Arrow keys and Enter choose; Escape closes the list.
 import { useEffect, useId, useMemo, useState } from "react";
-import { shortPath } from "../util";
-import { t } from "../i18n";
+import { shortPath } from "../lib/util";
+import { t } from "../lib/i18n";
 import { looksLikePath, searchRows } from "./folderPick";
 import { loadRepos } from "./repos";
 

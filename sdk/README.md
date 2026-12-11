@@ -67,7 +67,7 @@ try {
 | option | default | |
 |---|---|---|
 | `url` | `$PURRBOT_URL`, else `http://127.0.0.1:4747` | the server; a trailing slash is dropped |
-| `token` | none | sent as `Authorization: Bearer <token>` (pair.ts) |
+| `token` | none | sent as `Authorization: Bearer <token>` (server/http/pair.ts) |
 | `headers` | none | extra headers on every call |
 | `timeout` | none | milliseconds before a call gives up; a call's own `timeout` wins |
 | `onError` | none | `(e: PurrError) => unknown`, called before the throw |

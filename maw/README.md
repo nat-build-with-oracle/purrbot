@@ -62,5 +62,5 @@ maw purr sessions                                  # sessions, newest first
 ```bash
 git clone https://github.com/nat-build-with-oracle/purrbot && cd purrbot && bun install
 bun maw/purr.ts help                 # the plugin, without maw
-bun test maw/ sdk/
+bun test test/maw/ test/sdk/
 ```

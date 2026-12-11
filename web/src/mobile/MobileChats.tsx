@@ -1,12 +1,12 @@
 // Chats (Paper M1 tab, T1 list): every session, the ones that ask you first, then working, then by last activity.
 import { useState } from "react";
 import { Search } from "lucide-react";
-import type { SessionInfo } from "../api";
+import type { SessionInfo } from "../lib/api";
 import { LookButton } from "../app/ThemeMenu";
 import { SessionRow } from "./SessionRow";
 import { Segmented } from "./Segmented";
 import { byUrgency, TONE, toneOf } from "./tone";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 type Filter = "all" | "waiting" | "working";
 

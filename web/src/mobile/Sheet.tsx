@@ -1,6 +1,6 @@
 // A bottom sheet (Paper M3): slides up over the page, a grabber, a title, Close. Escape or a tap on the scrim closes it.
 import { useEffect, type ReactNode } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export function Sheet({ title, sub, onClose, children }: { title: string; sub?: ReactNode; onClose: () => void; children: ReactNode }) {
   useEffect(() => {

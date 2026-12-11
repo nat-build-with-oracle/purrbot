@@ -2,16 +2,16 @@
 // One card answers "do I have to do anything?"; the Live board opens as a sheet from it.
 import { useEffect, useState } from "react";
 import { CalendarCheck, Plus, Search, SquareTerminal } from "lucide-react";
-import type { SessionInfo } from "../api";
-import { apiUrl } from "../host";
-import { groupByBot } from "../bots";
-import { BotAvatar } from "../identity";
+import type { SessionInfo } from "../lib/api";
+import { apiUrl } from "../lib/host";
+import { groupByBot } from "../lib/bots";
+import { BotAvatar } from "../components/identity";
 import blue from "../assets/cats/blue.jpg";
 import seal from "../assets/cats/seal.jpg";
 import { LookButton } from "../app/ThemeMenu";
 import { SessionRow } from "./SessionRow";
 import { TONE, type Tone } from "./tone";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 const hello = (h: number) => (h < 5 ? t("Good night") : h < 12 ? t("Good morning") : h < 17 ? t("Good afternoon") : h < 22 ? t("Good evening") : t("Good night"));
 

@@ -9,8 +9,8 @@
 // no top bar (Claude and Oracle looks), and the phone's own Today / Chats header.
 import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Check, Moon, Sun } from "lucide-react";
-import { LOOK, LOOKS, setLook } from "../look";
-import { t } from "../i18n";
+import { LOOK, LOOKS, setLook } from "../lib/look";
+import { t } from "../lib/i18n";
 
 export function ThemeMenu({ dark, setDark, children, label, className, align = "right", up = false }: {
   dark: boolean;

@@ -1,6 +1,6 @@
 // Saving prefs, the sidebar's one-click archive, and pins.
 import { useCallback, useEffect } from "react";
-import { type Prefs, putPrefs } from "../api";
+import { type Prefs, putPrefs } from "../lib/api";
 import { type AppState } from "./useAppState";
 
 export function usePrefsActions({ prefs, setPrefs }: { prefs: Prefs; setPrefs: AppState["setPrefs"] }) {

@@ -1,10 +1,10 @@
 // Making a room: pick one bot (a direct chat) or several (a group).
 import { useState } from "react";
 import { Check } from "lucide-react";
-import { type WsBot } from "../api";
-import { BotAvatar } from "../identity";
-import { LOOK } from "../look";
-import { t } from "../i18n";
+import { type WsBot } from "../lib/api";
+import { BotAvatar } from "../components/identity";
+import { LOOK } from "../lib/look";
+import { t } from "../lib/i18n";
 
 export function NewRoom({ bots, wsId, onDone }: { bots: WsBot[]; wsId: string; onDone: (id?: string) => void }) {
   const [pick, setPick] = useState<string[]>([]);

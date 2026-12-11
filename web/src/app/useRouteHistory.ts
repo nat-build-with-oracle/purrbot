@@ -1,9 +1,9 @@
 // Loading a session's transcript: on a route change (or a reset for a new one), and back from the terminal.
 import { useCallback, useEffect } from "react";
-import { loadSession } from "../api";
-import { type Route, type View } from "../lib";
-import { t } from "../i18n";
-import { fromHistory, lastModel } from "../transcript";
+import { loadSession } from "../lib/api";
+import { type Route, type View } from "../lib/lib";
+import { t } from "../lib/i18n";
+import { fromHistory, lastModel } from "../lib/transcript";
 import { viewOf } from "./routing";
 import { type AppState } from "./useAppState";
 

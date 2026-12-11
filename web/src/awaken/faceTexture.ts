@@ -1,6 +1,6 @@
 // The bot's face as a three.js texture, with a plain corner background cleared so its pieces have no black squares.
 import * as THREE from "three";
-import { coatFor } from "../cat";
+import { coatFor } from "../components/cat";
 
 // An icon with a plain background in its corners (black or white, outside its own rounded shape) showed those
 // corners as black squares once cut into pieces (Nat 2026-11-29). Flood from the 4 corners through pixels close to

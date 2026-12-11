@@ -2,7 +2,7 @@
 // (plain time, a recorder's time, or the real run's progress). Returns the cleanup, for AwakenScene's effect.
 import type { MutableRefObject } from "react";
 import * as THREE from "three";
-import { coatFor } from "../cat";
+import { coatFor } from "../components/cat";
 import { type Score, playScore } from "./score";
 import { buildBodies } from "./sceneBodies";
 import { buildWorld } from "./sceneWorld";

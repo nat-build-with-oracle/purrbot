@@ -4,12 +4,12 @@
 // folder it is a card: the bot, where it is, its last sessions to pick up instead, and Change.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CornerDownLeft, FolderOpen, Search, X } from "lucide-react";
-import { type HerdrAgent, type SessionInfo } from "../api";
-import { botKeyOf, worktreeOf } from "../bots";
-import { t } from "../i18n";
-import { BotAvatar } from "../identity";
-import { DOT, TONE, botState, botsFrom, titleOf } from "../lib";
-import { ago, pathTail, shortPath } from "../util";
+import { type HerdrAgent, type SessionInfo } from "../lib/api";
+import { botKeyOf, worktreeOf } from "../lib/bots";
+import { t } from "../lib/i18n";
+import { BotAvatar } from "../components/identity";
+import { DOT, TONE, botState, botsFrom, titleOf } from "../lib/lib";
+import { ago, pathTail, shortPath } from "../lib/util";
 import { type FolderRow, looksLikePath, searchRows, startRows } from "./folderPick";
 
 import { loadRepos, type Repos } from "./repos";

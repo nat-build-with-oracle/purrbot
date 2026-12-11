@@ -1,7 +1,7 @@
 // The bot's first questions to its human during the awaken scene, with quick choices and an answer box.
 import { useState } from "react";
-import { coatFor } from "../cat";
-import { t } from "../i18n";
+import { coatFor } from "../components/cat";
+import { t } from "../lib/i18n";
 
 // The bot talks first: its greeting and questions, and a box to answer (or let it decide).
 export function AwakenAsk({ name, icon, folder, text, choices, onAnswer }: { name: string; icon?: string; folder: string; text: string; choices?: string[]; onAnswer: (a: string | null) => void }) {

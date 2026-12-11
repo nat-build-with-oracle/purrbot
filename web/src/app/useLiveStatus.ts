@@ -1,10 +1,10 @@
 // Which sessions are working or waiting (polled every 5 s), with the bell's notes and the toasts they leave.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type SessionInfo, getHerdr, getWaitingInfo, getWorking } from "../api";
-import { botKeyOf } from "../bots";
-import { botName, titleOf } from "../lib";
-import { chime } from "../chime";
-import { loadNotes, saveNotes, type Note } from "../Notifications";
+import { type SessionInfo, getHerdr, getWaitingInfo, getWorking } from "../lib/api";
+import { botKeyOf } from "../lib/bots";
+import { botName, titleOf } from "../lib/lib";
+import { chime } from "../lib/chime";
+import { loadNotes, saveNotes, type Note } from "../components/Notifications";
 import { plain } from "./helpers";
 import { type AppState } from "./useAppState";
 

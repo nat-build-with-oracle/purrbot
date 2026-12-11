@@ -1,9 +1,9 @@
 // The phone's tab bar (Paper M1): a floating pill at the bottom. The open tab is a dark pill with its name; the
 // others are icons. Chats carries how many sessions ask you. More opens the sidebar (settings, team, workspaces...).
 import { Menu } from "lucide-react";
-import type { Route } from "../lib";
-import { NAV, PHONE_TABS, isOn, segmentOfRoute } from "../nav";
-import { t } from "../i18n";
+import type { Route } from "../lib/lib";
+import { NAV, PHONE_TABS, isOn, segmentOfRoute } from "../lib/nav";
+import { t } from "../lib/i18n";
 
 const TABS = PHONE_TABS.map((id) => ({ id, href: "#" + NAV[id].route, label: NAV[id].short ?? NAV[id].label, Icon: NAV[id].Icon }));
 

@@ -1,7 +1,7 @@
 // The signed-in workspace as React context: which one is open, its bots, the list, switching. One owner for
 // the saved choice (localStorage) and the loaded workspace.
 import { createContext, useContext, useEffect, useState } from "react";
-import { getWorkspace, getWorkspaces, type SessionInfo, type Workspace, type WorkspaceItem } from "../api";
+import { getWorkspace, getWorkspaces, type SessionInfo, type Workspace, type WorkspaceItem } from "../lib/api";
 
 const KEY = "purrbot-workspace";
 type Ctx = { id: string; ws: Workspace | null; list: WorkspaceItem[]; switchTo: (id: string, opts?: { stay?: boolean }) => void; reload: () => void };

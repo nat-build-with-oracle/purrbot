@@ -1,6 +1,6 @@
 // A session's state on the phone screens, and its colours: amber = it asks you, the look's accent = working,
 // green = idle. Amber and green are fixed (they mean the same in every look); working follows the look.
-import type { SessionInfo } from "../api";
+import type { SessionInfo } from "../lib/api";
 import { isLive, panesBySession, RANK, stateOf, STATE_WORD, type AgentLike, type DeskState } from "../office/model";
 
 export type Tone = "waiting" | "working" | "idle";

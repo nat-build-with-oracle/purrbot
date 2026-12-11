@@ -1,10 +1,10 @@
 // The Claude look's Settings (and Build with Oracle's): the sections on the left, one at a time on the right, the save
 // bar along the bottom.
 import { ArrowUpRight, Check } from "lucide-react";
-import { Segmented } from "../ui";
+import { Segmented } from "../components/ui";
 import { Checkbox } from "./Checkbox";
 import { DensityPicker } from "./DensityPicker";
-import { shortPath } from "../util";
+import { shortPath } from "../lib/util";
 import { SelectBox, cBox, CRow, CCard, type Sec, SECTIONS, KEYS } from "./parts";
 import { HiddenSessions } from "./HiddenSessions";
 import { PluginList } from "./Plugins";

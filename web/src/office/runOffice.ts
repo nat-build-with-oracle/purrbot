@@ -12,7 +12,7 @@ import type { OfficePalette } from "./palette";
 import { FLOOR_Y, buildDesks } from "./sceneDesks";
 import { buildRooms } from "./sceneRooms";
 import { buildStage } from "./sceneWorld";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export type OfficeEvents = {
   onHover: (desk: Desk | null, x: number, y: number) => void;

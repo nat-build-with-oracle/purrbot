@@ -1,14 +1,14 @@
 // App's top bar, on every page of every look (Nat 2026-12-08: "make ux menu consistency of each theme"): the sidebar
 // button, the title, then Chat / Terminal on a chat, the bell, Debug and the Theme pill, in that order. Each look draws
 // them in its own sizes and colours; which controls there are, and where, is the same everywhere.
-import { t } from "../i18n";
-import { NAV } from "../nav";
+import { t } from "../lib/i18n";
+import { NAV } from "../lib/nav";
 import { type Dispatch, type SetStateAction } from "react";
 import { Bug, ChevronLeft, PanelLeft } from "lucide-react";
-import { LOOK } from "../look";
-import { type Route, type View } from "../lib";
-import { ViewSwitch } from "../Header";
-import { NotificationBell, type Note } from "../Notifications";
+import { LOOK } from "../lib/look";
+import { type Route, type View } from "../lib/lib";
+import { ViewSwitch } from "../components/Header";
+import { NotificationBell, type Note } from "../components/Notifications";
 import { BarTitle } from "./BarTitle";
 import { LookButton } from "./ThemeMenu";
 

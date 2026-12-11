@@ -1,12 +1,12 @@
 // Workspaces page controls: New workspace, the import kinds, the drawn radio/checkbox, and Reset purrbot.
-import { useMenu } from "../ContextMenu";
+import { useMenu } from "../components/ContextMenu";
 import { Check, Plus } from "lucide-react";
 import { useState } from "react";
-import { shortPath } from "../util";
-import { NEW_FRAME } from "../look";
+import { shortPath } from "../lib/util";
+import { NEW_FRAME } from "../lib/look";
 import { useWorkspace } from "./context";
 import { PURPLE, SITE_MAIN } from "./siteParts";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // Workspaces page: switch, import a team (team file or team charter), delete.
 // A workspace made by hand: a name, then bots added from this computer (right-click an oracle) or with New bot.

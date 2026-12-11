@@ -1,6 +1,6 @@
 // The terminal over the awaken scene: the real Claude Code run, line by line, and which engine runs it.
 import { useEffect, useRef, useState } from "react";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // One line of the real Claude Code run shown in the terminal over the scene.
 export type AwakenLine = { kind: "cmd" | "ok" | "err" | "think" | "say" | "sys"; text: string };

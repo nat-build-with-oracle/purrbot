@@ -3,8 +3,8 @@
 // pairing token (pair.ts); it is made at run time by the server and never stored in the page.
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, RefreshCw } from "lucide-react";
-import { apiUrl } from "../host";
-import { t } from "../i18n";
+import { apiUrl } from "../lib/host";
+import { t } from "../lib/i18n";
 
 type Pair = { link: string | null; qr: string | null; port: number; here: boolean };
 

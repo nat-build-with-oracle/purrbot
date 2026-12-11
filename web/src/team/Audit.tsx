@@ -1,8 +1,8 @@
 // The audit log: Classic's list and the newer looks' "Recent actions" panel.
 import { useEffect, useState } from "react";
-import { type WsBot } from "../api";
-import { LOOK } from "../look";
-import { t } from "../i18n";
+import { type WsBot } from "../lib/api";
+import { LOOK } from "../lib/look";
+import { t } from "../lib/i18n";
 
 // the audit log (Nat 2026-11-29: "we should have audit log all actions"): who did what, newest first
 export type AuditRow = { at: string; who: string; from?: string | null; action: string; status?: number; ms?: number; machine?: string };

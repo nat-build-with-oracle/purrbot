@@ -1,7 +1,7 @@
 // The herdr map's types, and how the page reads it: state colours, tones, the command that reaches a session.
-import { type WsBot } from "../api";
-import { LOOK } from "../look";
-import { t } from "../i18n";
+import { type WsBot } from "../lib/api";
+import { LOOK } from "../lib/look";
+import { t } from "../lib/i18n";
 
 export type Agent = { pane: string; kind: string; status: string; title: string; cwd: string; sessionId: string | null };
 export type Space = { id: string; label: string; status: string; focused: boolean; panes: number; branch: string | null; agents: Agent[] };

@@ -10,7 +10,7 @@
 //          so a message wakes it
 //   off    not live: a transcript, nothing runs
 
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export type DeskState = "need" | "work" | "idle" | "sleep" | "off";
 export type Filter = "all" | "live" | "work" | "need";

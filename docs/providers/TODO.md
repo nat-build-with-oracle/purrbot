@@ -6,7 +6,7 @@ Tracking: TODO.md only.
 ## Done — verified
 
 - [x] Baseline. Verified: `/api/models` → 4747 `opus=Opus, sonnet=Sonnet…`; demo :4795 (start.sh with Z.ai env) `opus=glm-5.4, sonnet=glm-5.4, haiku=glm-5.3-flash`.
-- [x] `provider:<id>` in env.ts + providers[] in config.ts (validated: https door, id, pass ref). Verified: `bunx tsc --noEmit` clean; `/api/models?auth=provider:zai` → `opus=glm-5.4 … haiku=glm-5.3-flash`, `auth=server` → `Opus, Sonnet, Fable, Haiku`.
+- [x] `provider:<id>` in server/core/env.ts + providers[] in server/workspaces/config.ts (validated: https door, id, pass ref). Verified: `bunx tsc --noEmit` clean; `/api/models?auth=provider:zai` → `opus=glm-5.4 … haiku=glm-5.3-flash`, `auth=server` → `Opus, Sonnet, Fable, Haiku`.
 - [x] `/api/auth` lists providers, names only. Verified: `{"providers":[{"id":"zai","name":"Z.ai (GLM)","host":"api.z.ai"}]}`.
 - [x] Composer picker + model list follow the provider. Verified: screenshots P03/P04 (Z.ai → glm list), P08 (Claude list).
 - [x] Settings → Providers, "Add Z.ai (GLM)" preset, Save. Verified: P01/P02, config.json holds `keyRef: glm/zai-2` (no key).

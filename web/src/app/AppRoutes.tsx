@@ -1,26 +1,26 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
 import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useState } from "react";
 import { GitFork, Lock, SquareTerminal } from "lucide-react";
-import { type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../api";
-import { t } from "../i18n";
+import { type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../lib/api";
+import { t } from "../lib/i18n";
 import { SleepPicker } from "../chat/SleepPicker";
 import { NewChatPick, SEARCH_ID } from "../chat/NewChatPick";
-import { LOOK, NEW_FRAME } from "../look";
-import { type Route, type View, titleOf } from "../lib";
-import { ConfirmButton } from "../ui";
-import { Home } from "../Home";
-import { BotPage } from "../BotPage";
-import { Composer, Transcript, SessionStatus } from "../Chat";
-import { SettingsPage } from "../SettingsPage";
-import { ProofPage } from "../ProofPage";
-import { NewBotPage } from "../NewBot";
-import { TeamPage } from "../TeamPage";
-import { HerdrPage } from "../HerdrPage";
-import { RoomsPage } from "../RoomsPage";
-import { TasksPage } from "../TasksPage";
-import { DataPage } from "../DataPage";
-import { PluginsPage } from "../PluginsPage";
-import { WorkspaceHome, WorkspacesPage, WsBotPage, type useWorkspace } from "../workspace";
+import { LOOK, NEW_FRAME } from "../lib/look";
+import { type Route, type View, titleOf } from "../lib/lib";
+import { ConfirmButton } from "../components/ui";
+import { Home } from "../components/Home";
+import { BotPage } from "../components/BotPage";
+import { Composer, Transcript, SessionStatus } from "../components/Chat";
+import { SettingsPage } from "../components/SettingsPage";
+import { ProofPage } from "../components/ProofPage";
+import { NewBotPage } from "../components/NewBot";
+import { TeamPage } from "../components/TeamPage";
+import { HerdrPage } from "../components/HerdrPage";
+import { RoomsPage } from "../components/RoomsPage";
+import { TasksPage } from "../components/TasksPage";
+import { DataPage } from "../components/DataPage";
+import { PluginsPage } from "../components/PluginsPage";
+import { WorkspaceHome, WorkspacesPage, WsBotPage, type useWorkspace } from "../components/workspace";
 import { AwakenAll, AwakenPreview } from "./AwakenPages";
 import { Empty, Skeleton } from "./AppBits";
 import { type AppState } from "./useAppState";
@@ -31,7 +31,7 @@ import { type useSendTurn } from "./useSendTurn";
 // ghostty-web (WASM) loads only when someone opens the Terminal view
 // If this tab's build is gone (rebuilt and pruned), load the current build once rather than show a blank view.
 const TerminalView = lazy(() =>
-  import("../TerminalView")
+  import("../components/TerminalView")
     .then((m) => ({ default: m.TerminalView }))
     .catch((err) => {
       if (sessionStorage.getItem("purrbot-reloaded") === location.href) throw err;

@@ -1,8 +1,8 @@
 // Office 3D's list view: the same rooms and cats as plain rows, for reading (and what shows when the browser has no
 // WebGL). The most urgent rooms first; inside a room, needs you, working, live, asleep, then the rest, newest first.
 // A row opens the session's chat.
-import { ago } from "../util";
-import { t } from "../i18n";
+import { ago } from "../lib/util";
+import { t } from "../lib/i18n";
 import { CATS } from "./cats";
 import { type Desk, type Filter, type Office, RANK, STATE_WORD, passes } from "./model";
 import { type OfficePalette, mix } from "./palette";

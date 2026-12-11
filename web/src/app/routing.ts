@@ -1,5 +1,5 @@
 // Where the hash points: the route and the view (Chat / Terminal).
-import { type Route, type View } from "../lib";
+import { type Route, type View } from "../lib/lib";
 
 // the view (Chat / Terminal / herdr) lives in the hash too (?view=), so back and refresh keep it
 export function viewOf(): View {

@@ -38,7 +38,7 @@ wider screens, and the "is writing this session" pill scrolls sideways instead o
 
 ## Scan to pair
 
-A phone reaches purrbot over the tailnet (`tailscale serve`, HTTPS) and must be paired once (`pair.ts`).
+A phone reaches purrbot over the tailnet (`tailscale serve`, HTTPS) and must be paired once (`server/http/pair.ts`).
 
 - On the computer: sidebar → the phone icon, or Settings → Phone → **Pair a phone** (`#/pair`). The page shows a QR
   code of the pairing link (`GET /api/pair`: link + SVG, made at run time; only this computer or a device already

@@ -1,13 +1,13 @@
 // One session as a row on the phone screens (Today, Chats, the Live sheet): the bot's cat, who and how long ago,
 // the title, and an optional action on the right. A session that asks you sits on an amber wash.
 import type { ReactNode } from "react";
-import type { SessionInfo } from "../api";
-import { BotAvatar } from "../identity";
-import { botKeyOf } from "../bots";
-import { titleOf } from "../lib";
-import { ago } from "../util";
+import type { SessionInfo } from "../lib/api";
+import { BotAvatar } from "../components/identity";
+import { botKeyOf } from "../lib/bots";
+import { titleOf } from "../lib/lib";
+import { ago } from "../lib/util";
 import { TONE, type Tone } from "./tone";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export function SessionRow({ s, tone, action, size = 42, plain = false }: { s: SessionInfo; tone: Tone; action?: ReactNode; size?: number; plain?: boolean }) {
   const colors = TONE[tone];

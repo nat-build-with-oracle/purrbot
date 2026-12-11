@@ -1,6 +1,6 @@
 # Orchestrator: one main agent per bot, many worktree agents
 
-Status: built (orchestra.ts, `/api/orchestra/*`, CLI `tree` / `sync` / `send` / `reply` / `report`, the ⌘J send bar); proposed 2026-11-28. Based on what the fleet already does in herdr (relic5 trace 6f22288a04).
+Status: built (server/core/orchestra.ts, `/api/orchestra/*`, CLI `tree` / `sync` / `send` / `reply` / `report`, the ⌘J send bar); proposed 2026-11-28. Based on what the fleet already does in herdr (relic5 trace 6f22288a04).
 
 ## What already exists in herdr
 
@@ -88,7 +88,7 @@ Bot (oracle)                     e.g. Viral Oracle
 
  LEGEND  OK = ran in this session · - - = named, not built · one-shot = SDK
          resume for one turn · live = a herdr pane or the Terminal view
- orchestra.ts · docs/design-orchestrator.md · maw-purr-plugin
+ server/core/orchestra.ts · docs/design-orchestrator.md · maw-purr-plugin
 ```
 
 Every bot sends with the same call; purrbot routes by who writes the target now and brings the answer back. Missing piece: `replyTo: {session}`, so a one-shot asker gets the reply as a turn in its own session (bot to bot, no panes).

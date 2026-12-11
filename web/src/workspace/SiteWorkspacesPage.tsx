@@ -1,12 +1,12 @@
 // The Workspaces page in the newer looks: the list of workspaces, Import a team and Reset, per look.
 import { Check, ChevronDown, Trash2 } from "lucide-react";
-import { deleteWorkspace, type Workspace, type WorkspaceItem } from "../api";
-import { ConfirmButton } from "../ui";
-import { shortPath } from "../util";
-import { BRAND } from "../look";
+import { deleteWorkspace, type Workspace, type WorkspaceItem } from "../lib/api";
+import { ConfirmButton } from "../components/ui";
+import { shortPath } from "../lib/util";
+import { BRAND } from "../lib/look";
 import { PURPLE } from "./siteParts";
 import { NewWorkspaceButton, IMPORT_KINDS, Tick, ResetPanel } from "./WorkspaceControls";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // The type of a charter team in the import form, as /api/teams returns it.
 export type TeamChoice = { name: string; members: { machine: string | null }[]; machine?: string; session?: string };

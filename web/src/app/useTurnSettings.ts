@@ -1,8 +1,8 @@
 // The settings a turn runs with, remembered per folder or bot: credentials, model, arguments, permissions, engine.
 import { useEffect, useState } from "react";
-import { type Config, type Permission, type Prefs, type SessionInfo, type WsBot, getAuth, getModels, getOmpModels } from "../api";
-import { botKeyOf } from "../bots";
-import { type Route } from "../lib";
+import { type Config, type Permission, type Prefs, type SessionInfo, type WsBot, getAuth, getModels, getOmpModels } from "../lib/api";
+import { botKeyOf } from "../lib/bots";
+import { type Route } from "../lib/lib";
 import { type AppState } from "./useAppState";
 
 type Deps = Pick<AppState, "authOpts" | "setAuthOpts" | "setModels"> & {

@@ -1,5 +1,5 @@
 // Types, texts and small marks the Team page's parts share.
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 
 export type Live = { git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null; bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string;

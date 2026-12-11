@@ -1,6 +1,6 @@
 // The Composer's props, and what its two looks receive from it (props plus its state and handlers).
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { type Attachment, type AuthOptions, type ModelOption, type Permission } from "../api";
+import { type Attachment, type AuthOptions, type ModelOption, type Permission } from "../lib/api";
 
 export type ComposerProps = {
 head?: React.ReactNode; // the newer looks: the bot picker (New chat) or chip shown in place of the folder

@@ -1,8 +1,8 @@
 // The status line under the composer: what really runs this session now.
 import { useEffect, useState } from "react";
 import { ChevronUp, ShieldOff } from "lucide-react";
-import { t } from "../i18n";
-import { DOT, TONE } from "../lib";
+import { t } from "../lib/i18n";
+import { DOT, TONE } from "../lib/lib";
 import { modelName, paneFacts, paneTone } from "./statusFacts";
 
 // What really runs this session now, like Claude Code's own statusline (Nat 2026-11-29: "can you show current like

@@ -1,11 +1,11 @@
 // One live agent on the Live board: its bot, state, folder, branch and pane, and a way into its chat or terminal.
-import { BotAvatar, useIdentity } from "../identity";
-import { shortPath } from "../util";
-import { go } from "../lib";
-import { LOOK } from "../look";
-import { botKeyOf } from "../bots";
+import { BotAvatar, useIdentity } from "../components/identity";
+import { shortPath } from "../lib/util";
+import { go } from "../lib/lib";
+import { LOOK } from "../lib/look";
+import { botKeyOf } from "../lib/bots";
 import { cmdOf, toneOf, stateWord, WORD, WORD_DOT, SERIF, topicOf, type Live } from "./model";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export function LiveCard({ c, note, onPane, onCopy }: { c: Live; note: string; onPane: () => void; onCopy: () => void }) {
   const { s, w, a, bot } = c;

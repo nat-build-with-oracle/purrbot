@@ -3,7 +3,7 @@
 // Before, all three pages ended in the same "Open Workspaces" button, a detour for something one click could do
 // (2026-12-07).
 import { useWorkspace } from "./context";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export function NeedsWorkspace({ title, what }: { title: string; what: string }) {
   const { list, switchTo } = useWorkspace();

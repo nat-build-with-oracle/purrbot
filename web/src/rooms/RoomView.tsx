@@ -1,11 +1,11 @@
 // One open room: polls it, scrolls to the newest message, sends yours; Classic draws it here, the newer looks in
 // SiteRoomView.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type WsBot } from "../api";
-import { markdown } from "../util";
+import { type WsBot } from "../lib/api";
+import { markdown } from "../lib/util";
 import { type RoomFull } from "./types";
 import { SiteRoomView } from "./SiteRoomView";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export const Markdown = ({ text }: { text: string }) => <div className="md [overflow-wrap:anywhere]" dangerouslySetInnerHTML={{ __html: markdown(text, { breaks: true }) }} />;
 

@@ -1,16 +1,16 @@
 // The page of one bot in a team workspace (#/wbot/<id>), Classic and the newer looks.
-import { BotSettings } from "../BotSettings";
+import { BotSettings } from "../components/BotSettings";
 import { SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type HerdrAgent, type Prefs, type SessionInfo, type WsBot } from "../api";
-import { setHashParam } from "../lib";
-import { BrainCard } from "../Brain";
-import { shortPath } from "../util";
+import { type HerdrAgent, type Prefs, type SessionInfo, type WsBot } from "../lib/api";
+import { setHashParam } from "../lib/lib";
+import { BrainCard } from "../components/Brain";
+import { shortPath } from "../lib/util";
 import { useWorkspace, tagPrefix } from "./context";
 import { PURPLE, siteBtn, NewChatLink, LeadBadge, BotPageHead, BotSessions } from "./siteParts";
 import { SoulBlock, AwakenBlock, TeamFileBlock } from "./BotBlocks";
 import { LiveNow } from "./LiveNow";
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 // A bot of a team workspace: who it is, where it works, and the sessions started for it here.
 export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {

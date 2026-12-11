@@ -4,9 +4,9 @@
 // Before (2026-12-07), Classic's New chat had one way to choose where a session runs: type the whole path into a small
 // box at the bottom of the composer. Nat: "the new chat is shitty". Now a search box finds a repo by any part of its
 // name or path, and a typed path still works ("Use this folder").
-import { type SessionInfo } from "../api";
-import { t } from "../i18n";
-import { type Group, botKeyOf, groupByBot, isScratchFolder } from "../bots";
+import { type SessionInfo } from "../lib/api";
+import { t } from "../lib/i18n";
+import { type Group, botKeyOf, groupByBot, isScratchFolder } from "../lib/bots";
 
 export type FolderRow = {
   folder: string; // where the session starts

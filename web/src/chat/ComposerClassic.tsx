@@ -1,9 +1,9 @@
 // The Composer in the Classic look.
 import { ArrowUp, Cpu, FileText, FolderOpen, Lock, Paperclip, ShieldOff, SlidersHorizontal, Square, Workflow, X } from "lucide-react";
-import { type ModelOption, type Permission } from "../api";
-import { t } from "../i18n";
-import { shortPath } from "../util";
-import { Picker } from "../ui";
+import { type ModelOption, type Permission } from "../lib/api";
+import { t } from "../lib/i18n";
+import { shortPath } from "../lib/util";
+import { Picker } from "../components/ui";
 import { AuthPicker } from "./AuthPicker";
 import { modelName } from "./statusFacts";
 import { type ComposerView } from "./composerTypes";

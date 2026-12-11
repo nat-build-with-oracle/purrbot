@@ -1,9 +1,9 @@
 // Sending a message: into the terminal, into the queue, into a live writer, or as a streamed turn of its own.
 import { type Dispatch, type SetStateAction, useCallback } from "react";
-import { type Permission, type TurnEvent, type Writer, runTurn, sendToLive } from "../api";
-import { type Route, type View } from "../lib";
-import { t } from "../i18n";
-import { addBlocks } from "../transcript";
+import { type Permission, type TurnEvent, type Writer, runTurn, sendToLive } from "../lib/api";
+import { type Route, type View } from "../lib/lib";
+import { t } from "../lib/i18n";
+import { addBlocks } from "../lib/transcript";
 import { type AppState } from "./useAppState";
 
 type Deps = Pick<AppState, "setInject" | "busyRef" | "setQueue" | "setItems" | "abort" | "turn" | "setBusy" | "setPhase" | "setModel" | "claudeDebug" | "refreshList"> & {

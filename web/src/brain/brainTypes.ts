@@ -1,6 +1,6 @@
 // The brain scene's types (stage, neuron, bolt, graph), the stage captions, and the jagged path a bolt follows.
 
-import { t } from "../i18n";
+import { t } from "../lib/i18n";
 
 export type Stage = "start" | "scan" | "chunks" | "embed" | "layout" | "links" | "done" | "error";
 export type Neuron = { x: number; y: number; tx: number; ty: number; r: number; born: number; hue: number; z?: number };

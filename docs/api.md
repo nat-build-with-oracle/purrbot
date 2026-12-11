@@ -156,7 +156,7 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | GET | /api/session-states | | every live session: `{session, state: need\|work\|idle, title, bot, cwd, pane, hsession}` |
 | WS | /api/term | `session`, `cwd`, `model`, `args`, `auth`, `pane` | the Terminal view (PTY) |
 
-## Plugins (plugin-manager.ts)
+## Plugins (server/host/plugin-manager.ts)
 
 The plugin library: folders with a `plugin.json` in purrbot's `plugins/` and in `~/.config/purrbot/plugins`
 (`PURRBOT_PLUGIN_DIRS` replaces both). Each plugin that is on runs as its own process and speaks JSON lines with
@@ -168,7 +168,7 @@ How to write one: [`plugins/README.md`](../plugins/README.md).
 Not the same as `GET /api/plugins` / `POST /api/plugins/:name`: those call maw plugins (CLI handlers) on demand,
 allowed by `PURRBOT_PLUGINS`.
 
-## Rooms and tasks (rooms.ts)
+## Rooms and tasks (server/workspaces/rooms.ts)
 
 Plain JSON under `~/.config/purrbot`: `rooms/<id>.json`, `tasks.json`.
 

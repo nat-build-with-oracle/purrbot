@@ -4,9 +4,9 @@
 // keeps the choice (keep.ts), so a phone, the CLI and Discord see the same one.
 import { useEffect, useState } from "react";
 import { Loader2, Moon, Sun, Timer, TriangleAlert } from "lucide-react";
-import { type KeepView, type Sleep, getKeep, setKeepApi } from "../api";
-import { t } from "../i18n";
-import { Picker } from "../ui";
+import { type KeepView, type Sleep, getKeep, setKeepApi } from "../lib/api";
+import { t } from "../lib/i18n";
+import { Picker } from "../components/ui";
 
 const NAME: Record<Sleep, string> = { adhoc: t("Ad hoc"), short: t("Short"), longrun: t("Long run") };
 
