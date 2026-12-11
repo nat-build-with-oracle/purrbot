@@ -1,7 +1,7 @@
 // The open session's writer (a terminal, a herdr pane or a chat turn elsewhere): its transcript is mirrored, the
 // queue drains when a turn ends, and a turn still running elsewhere is noticed.
 import { useEffect, useRef } from "react";
-import { type HerdrAgent, forkSessionApi, getApprovals, getWriter, loadSession } from "../api";
+import { type HerdrAgent, forkSessionApi, getApprovals, getWriter, loadSessionIfChanged } from "../api";
 import { type View } from "../lib";
 import { fromHistory, lastModel } from "../transcript";
 import { type AppState } from "./useAppState";
@@ -19,7 +19,10 @@ export function useSessionLive({ sessionId, view, busy, setWriter, hadWriter, se
   useEffect(() => {
     if (!sessionId) return setWriter(null);
     let stop = false;
+    let inFlight = false; // a tick still loading (a big transcript) is not started again on top of itself
     const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const w = await getWriter(sessionId);
         if (stop) return;
@@ -27,16 +30,19 @@ export function useSessionLive({ sessionId, view, busy, setWriter, hadWriter, se
         const ended = !w && hadWriter.current; // the other writer just finished: one last load shows its final answer
         hadWriter.current = Boolean(w);
         if ((w || ended) && view === "chat" && !busy) {
-          const msgs = await loadSession(sessionId);
+          const msgs = await loadSessionIfChanged(sessionId);
           // a chat turn running here but started elsewhere may be waiting for an approval: show its cards too
           const pend = w?.by === "chat" ? await getApprovals(sessionId).catch(() => []) : [];
-          if (!stop) {
+          if (!stop && (msgs || pend.length)) {
+            if (!msgs) return; // unchanged transcript: keep what is on screen (approval cards come with the next change)
             setItems([...fromHistory(msgs), ...pend.map((p) => ({ kind: "approval" as const, id: p.id, tool: p.tool, input: p.input, state: "waiting" as const }))]);
             setModel(lastModel(msgs));
           }
         }
       } catch {
         /* next tick */
+      } finally {
+        inFlight = false;
       }
     };
     tick();
