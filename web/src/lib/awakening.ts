@@ -5,6 +5,7 @@ import { useState } from "react";
 import { answerApproval, buildBrain, runTurn, type TurnEvent } from "./api";
 import type { AwakenLine } from "../components/Awaken";
 import { toolSummary } from "./transcript";
+import { t } from "./i18n";
 
 export type AwakenBot = { name: string; title?: string; soul?: string; folder: string; workspace?: string; botId?: string; model?: string; token?: string };
 
@@ -20,7 +21,7 @@ export function useAwakening() {
   const run = async (b: AwakenBot, mode: "first" | "again", fallback: string, opts: { lang?: string | null; auto?: boolean } = {}) => {
     const push = (l: AwakenLine) => setLog((x) => [...x.slice(-80), l]);
     const say = (l: AwakenLine) => setLog((x) => (x.length && x[x.length - 1].kind === l.kind && (l.kind === "think" || l.kind === "say") ? [...x.slice(0, -1), l] : [...x.slice(-80), l]));
-    setLog([{ kind: "sys", text: mode === "first" ? `bot folder ready: ${b.folder}` : `awakening ${b.name} again in ${b.folder}` }]);
+    setLog([{ kind: "sys", text: mode === "first" ? t("bot folder ready: @folder", { "@folder": b.folder }) : t("awakening @name again in @folder", { "@name": b.name, "@folder": b.folder }) }]);
     setAwake(false);
     setAsk(null);
     setProgress(0.05);
@@ -29,7 +30,7 @@ export function useAwakening() {
     const started = Date.now();
     const onEvent = (phaseFrom: number, phaseTo: number, expect: number) => (e: TurnEvent) => {
       const step = () => setProgress(phaseFrom + (phaseTo - phaseFrom) * Math.min(1, results / expect));
-      if (e.type === "init") (session = e.sessionId), push({ kind: "sys", text: `claude ${e.claudeCode ?? ""} · ${e.model ?? "default model"} · session ${e.sessionId.slice(0, 8)}` });
+      if (e.type === "init") (session = e.sessionId), push({ kind: "sys", text: `claude ${e.claudeCode ?? ""} · ${e.model ?? t("default model")} · ${t("session @id", { "@id": e.sessionId.slice(0, 8) })}` });
       else if (e.type === "thinking_delta") (thinking += e.text), say({ kind: "think", text: thinking.trim().split("\n").filter(Boolean).pop()?.slice(0, 160) ?? "" });
       else if (e.type === "delta") (words += e.text), say({ kind: "say", text: words.trim().slice(-220) });
       else if (e.type === "assistant") {
@@ -40,23 +41,23 @@ export function useAwakening() {
         for (const bl of e.blocks)
           if (bl.type === "tool_result" && "text" in bl) {
             results++;
-            push({ kind: bl.isError ? "err" : "ok", text: ((bl.text ?? "").split("\n").find((x) => x.trim()) ?? "(no output)").replace(/\s*\(file state is current[^)]*\)/, "").slice(0, 110) });
+            push({ kind: bl.isError ? "err" : "ok", text: ((bl.text ?? "").split("\n").find((x) => x.trim()) ?? t("(no output)")).replace(/\s*\(file state is current[^)]*\)/, "").slice(0, 110) });
           }
         words = "";
         step();
-      } else if (e.type === "result") push({ kind: e.subtype === "success" ? "sys" : "err", text: `${e.subtype} · ${e.turns} turns · ${Math.round((Date.now() - started) / 1000)} s${e.denied?.length ? ` · denied: ${e.denied.join(", ")}` : ""}` });
+      } else if (e.type === "result") push({ kind: e.subtype === "success" ? "sys" : "err", text: `${e.subtype} · ${t("@n turns", { "@n": e.turns })} · ${Math.round((Date.now() - started) / 1000)} s${e.denied?.length ? ` · ${t("denied: @tools", { "@tools": e.denied.join(", ") })}` : ""}` });
       else if (e.type === "error") push({ kind: "err", text: e.message });
       // a tool that needs permission (a folder set to Ask me): the card shows in the scene, or the awakening
       // would wait forever on a card nobody can see
       else if (e.type === "approval") {
         const ap = e as unknown as { id: string; tool: string; input?: unknown };
-        push({ kind: "sys", text: `asks permission: ${ap.tool}` });
+        push({ kind: "sys", text: t("asks permission: @tool", { "@tool": ap.tool }) });
         setAsk({
-          text: `${b.name} wants to run ${ap.tool}: ${toolSummary(ap.tool, ap.input).slice(0, 220)}`,
-          choices: ["Allow", "Always allow", "Deny"],
+          text: t("@name wants to run @tool: @what", { "@name": b.name, "@tool": ap.tool, "@what": toolSummary(ap.tool, ap.input).slice(0, 220) }),
+          choices: [t("Allow"), t("Always allow"), t("Deny")],
           onAnswer: (a) => {
             setAsk(null);
-            void answerApproval(ap.id, a === "Allow" || a === "Always allow", a === "Always allow").catch(() => {});
+            void answerApproval(ap.id, a === t("Allow") || a === t("Always allow"), a === t("Always allow")).catch(() => {});
           },
         });
       } else if (e.type === "approval_done") setAsk(null);
@@ -74,11 +75,11 @@ export function useAwakening() {
       opts.lang !== undefined
         ? opts.lang
         : await new Promise<string | null>((resolve) =>
-            setAsk({ text: mode === "first" ? `${b.name} is about to wake up. Which language do you two talk in?` : `${b.name} is waking up again. Which language?`, choices: langs, onAnswer: resolve }),
+            setAsk({ text: mode === "first" ? t("@name is about to wake up. Which language do you two talk in?", { "@name": b.name }) : t("@name is waking up again. Which language?", { "@name": b.name }), choices: langs, onAnswer: resolve }),
           );
     setAsk(null);
     if (lang) localStorage.setItem("purrbot-awaken-lang", lang);
-    push({ kind: "sys", text: `language: ${lang ?? "the bot decides"}` });
+    push({ kind: "sys", text: t("language: @lang", { "@lang": lang ?? t("the bot decides") }) });
     const speak = lang ? `Speak ${lang} with your human, from your first word (code, paths and names stay as they are).` : "Speak your human's language (the one they write to you in; your notes show it), not the language of this instruction.";
 
     // 1 · the bot talks first
@@ -110,7 +111,7 @@ export function useAwakening() {
     // 2 · the human answers (or lets it decide)
     const answer = question && !opts.auto ? await new Promise<string | null>((resolve) => setAsk({ text: question, onAnswer: resolve })) : null;
     setAsk(null);
-    push({ kind: "sys", text: answer ? `you: ${answer.replace(/\s+/g, " ").slice(0, 160)}` : "you: decide yourself" });
+    push({ kind: "sys", text: answer ? t("you: @answer", { "@answer": answer.replace(/\s+/g, " ").slice(0, 160) }) : t("you: decide yourself") });
 
     // 3 · it works with its tools, in this folder only
     const setup =
@@ -154,7 +155,7 @@ export function useAwakening() {
       setProgress(0.27);
       const more = opts.auto ? null : await new Promise<string | null>((resolve) => setAsk({ text: said, onAnswer: resolve }));
       setAsk(null);
-      push({ kind: "sys", text: more ? `you: ${more.replace(/\s+/g, " ").slice(0, 160)}` : "you: decide yourself" });
+      push({ kind: "sys", text: more ? t("you: @answer", { "@answer": more.replace(/\s+/g, " ").slice(0, 160) }) : t("you: decide yourself") });
       prompt = [more ? `My answers:\n${more}` : "Decide the rest yourself.", "", "Now do the steps from before, with your tools, in this folder only. If you truly still need something, ask it in one short message without tools."].join("\n");
     }
     setProgress(0.88);
@@ -164,9 +165,9 @@ export function useAwakening() {
     try {
       const r = await buildBrain({ cwd: b.folder, name: b.name, title: b.title, model: b.model, workspace: b.workspace !== "local" ? b.workspace : undefined });
       for (const l of r.log) push({ kind: "ok", text: l.slice(0, 110) });
-      push({ kind: "sys", text: `brain: ${r.points ?? 0} notes · built in ${r.seconds ?? "?"} s · recall on` });
+      push({ kind: "sys", text: t("brain: @n notes · built in @s s · recall on", { "@n": r.points ?? 0, "@s": r.seconds ?? "?" }) });
     } catch (e) {
-      push({ kind: "err", text: `brain: ${(e as Error).message}` });
+      push({ kind: "err", text: t("brain: @error", { "@error": (e as Error).message }) });
     }
     setProgress(1);
     setAwake(true);

@@ -173,7 +173,7 @@ export function MemberCard({ b, l, busy, act, chat }: {
               void act(b.id, `bots/${b.id}/trust`);
             }
           }}
-          title={awake && !l?.session && l?.pane ? "Click: answer Claude Code's 'trust this folder?' with Yes" : undefined}
+          title={awake && !l?.session && l?.pane ? t("Click: answer Claude Code's 'trust this folder?' with Yes") : undefined}
           className={`absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium text-soft ${awake && !l?.session && l?.pane ? "cursor-pointer ring-1 ring-[#d98a1c] hover:bg-bg" : ""}`}
         >
           <span className={`size-2 rounded-full ${awake ? (l?.status === "working" ? "animate-pulse bg-[#3f9a5a]" : l?.status === "needs you" || l?.status === "blocked" ? "bg-[#d98a1c]" : "bg-[#3f9a5a]") : "bg-[#9a948a]"}`} />
