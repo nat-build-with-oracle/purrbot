@@ -3,8 +3,8 @@
 A typed client for purrbot's HTTP API. The `purrbot` CLI (`bin/purrbot.ts`) and `maw purr` (`maw/purr.ts`) reach the
 server only through it, so any program that uses it talks to purrbot the way the CLI does.
 
-It has no dependencies (`fetch`, streams and `TextDecoder`: Bun, Node 18+, a browser) and knows nothing about the
-machine it runs on. Finding which folder a name means (maw, herdr panes, the ghq tree) stays in the CLI; the SDK carries
+Its one dependency is `@elysia/eden` (the treaty client; otherwise `fetch`, streams and `TextDecoder`: Bun, Node 18+, a
+browser), and it knows nothing about the machine it runs on. Finding which folder a name means (maw, herdr panes, the ghq tree) stays in the CLI; the SDK carries
 calls to a server and back.
 
 ## Use it
@@ -92,8 +92,9 @@ purrbot); `purr.with({ onError: undefined })` the same client without the hook.
 
 Anything else: `purr.request(method, path, body?)`, `purr.stream(path, body)` (NDJSON) and `purr.events(path)` (SSE).
 
-`sdk/types.ts` has every request and answer, as the server builds them, with the function that answers each route.
-`PurrbotRoutes` maps each route to its query, body and answer.
+Every request and answer type comes from the server (issue #110): the calls go through an Eden treaty over
+`import type { App } from "../server/app"`, so each route's TypeBox schemas are its types. `sdk/types.ts` only re-exports
+the server's models (and types read off the client) under the names the SDK has always used.
 
 ## Good to know
 
