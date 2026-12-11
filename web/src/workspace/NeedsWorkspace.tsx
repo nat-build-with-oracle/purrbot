@@ -36,7 +36,7 @@ export function NeedsWorkspace({ title, what }: { title: string; what: string })
           href="#/workspaces"
           className={
             teams.length
-              ? "mt-1 text-[13px] font-medium text-soft hover:text-ink hover:underline"
+              ? "hit mt-1 text-[13px] font-medium text-soft hover:text-ink hover:underline"
               : "mt-1 rounded-full bg-ink px-4 py-2 text-[14px] leading-5 font-semibold text-bg hover:opacity-90"
           }
         >

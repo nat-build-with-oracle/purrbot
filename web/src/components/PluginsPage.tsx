@@ -12,7 +12,7 @@ export function PluginsPage() {
           <PluginList />
         </div>
         <p className="mt-4 text-[12.5px] text-faint">
-          {t("Also in")} <a href="#/settings" className="underline-offset-2 hover:underline">{t("Settings")}</a>{t(", and in a terminal:")} <span className="font-mono">purrbot plugins</span>
+          {t("Also in")} <a href="#/settings" className="hit underline-offset-2 hover:underline">{t("Settings")}</a>{t(", and in a terminal:")} <span className="font-mono">purrbot plugins</span>
         </p>
       </div>
     </div>

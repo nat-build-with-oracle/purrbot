@@ -173,7 +173,7 @@ export function SiteSidebar({
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto sp-pt-18">
         <div className="flex shrink-0 items-center justify-between px-2.5 pb-2">
           <p className="text-[13px] leading-4 text-mute">{t("History")}</p>
-          <a href="#/chats" className="text-[12.5px] leading-4 text-soft hover:text-ink hover:underline">
+          <a href="#/chats" className="hit text-[12.5px] leading-4 text-soft hover:text-ink hover:underline">
             {t("All chats")}
           </a>
         </div>
