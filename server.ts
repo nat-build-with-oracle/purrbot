@@ -1101,6 +1101,30 @@ const server = Bun.serve<TermSocketData>({
   },
 });
 
+// Time per route since start: ids become ":id" so one route is one row. GET /api/debug/routes lists them slowest
+// first (count, p50, p95, max, total ms): the baseline any server change is measured against.
+const routeTimes = new Map<string, number[]>();
+const ROUTE_SAMPLES = 500; // newest samples kept per route
+const routeKey = (method: string, path: string) =>
+  `${method} ${path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ":id").replace(/\/\d+(?=\/|$)/g, "/:n")}`;
+function routeTime(method: string, path: string, ms: number) {
+  const k = routeKey(method, path);
+  const xs = routeTimes.get(k) ?? [];
+  xs.push(ms);
+  if (xs.length > ROUTE_SAMPLES) xs.shift();
+  routeTimes.set(k, xs);
+}
+function routeStats() {
+  const q = (xs: number[], p: number) => xs[Math.min(xs.length - 1, Math.floor(p * xs.length))];
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  return [...routeTimes]
+    .map(([route, xs]) => {
+      const s = [...xs].sort((a, b) => a - b);
+      return { route, count: s.length, p50: r1(q(s, 0.5)), p95: r1(q(s, 0.95)), max: r1(s[s.length - 1]), totalMs: Math.round(s.reduce((a, b) => a + b, 0)) };
+    })
+    .sort((a, b) => b.p95 - a.p95);
+}
+
 async function serve(req: Request, srv: Server<TermSocketData>, url: URL): Promise<Response | undefined> {
   {
     // a phone through tailscale serve must be paired (pair.ts); this computer itself is never asked
@@ -1124,6 +1148,15 @@ async function serve(req: Request, srv: Server<TermSocketData>, url: URL): Promi
     // purrbot's own request telemetry (skip the debug stream itself and static files)
     if (url.pathname.startsWith("/api/") && url.pathname !== "/api/debug" && url.pathname !== "/api/debug/client")
       dlog("app.http", null, { method: req.method, path: url.pathname + (url.search.length < 200 ? url.search : ""), status: res?.status ?? 101, ms: Math.round(performance.now() - t0) });
+    if (traceIt) {
+      const ms = performance.now() - t0;
+      routeTime(req.method, url.pathname, ms);
+      try {
+        res?.headers.set("server-timing", `app;dur=${ms.toFixed(1)}`); // DevTools > Network > Timing
+      } catch {
+        /* a proxied response keeps its headers immutable */
+      }
+    }
     if (act) audit({ ...whoIs(req, srv.requestIP(req)?.address), action: `${req.method} ${url.pathname}`, query: url.search.replace(/([?&]pair=)[^&]+/, "$1***").slice(0, 200) || undefined, body: actBody, status: res?.status ?? 101, ms: Math.round(performance.now() - t0), machine: HOST_NAME });
     return res;
   }
@@ -1990,6 +2023,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         return json(r);
       }
       if (url.pathname === "/api/upload" && req.method === "POST") return json(await saveUpload(req, url));
+      if (url.pathname === "/api/debug/routes") return json(routeStats());
       if (url.pathname === "/api/debug") return debugStream(req, url.searchParams.get("session"));
       if (url.pathname === "/api/debug/client" && req.method === "POST") {
         // the page's own telemetry: errors, websocket states, slow fetches
