@@ -20,6 +20,7 @@ export type CliTurn = {
   signal: AbortSignal;
   onStderr: (s: string) => void;
   log: string | null; // turn id for the debug log
+  hub?: { url: string; turn: string }; // where the approval MCP asks, when it is not in env
 };
 
 const APPROVE = new URL("../../mcp/approve.ts", import.meta.url).pathname;
@@ -29,7 +30,8 @@ export function cliArgs(t: Omit<CliTurn, "content" | "signal" | "onStderr" | "cw
   if (t.permissionMode === "bypassPermissions") a.push("--dangerously-skip-permissions");
   else {
     // ask the person: tool calls that need permission go to mcp/approve.ts, which shows purrbot's Allow / Deny card
-    const mcp = { mcpServers: { purrbot: { command: process.execPath, args: [APPROVE], env: { PURRBOT_URL: t.env.PURRBOT_URL ?? "", PURRBOT_TURN: t.env.PURRBOT_TURN ?? "" } } } };
+    // (the address comes from t.hub when the turn's own env must not carry it: a user's turn, user-sandbox.ts)
+    const mcp = { mcpServers: { purrbot: { command: process.execPath, args: [APPROVE], env: { PURRBOT_URL: t.hub?.url ?? t.env.PURRBOT_URL ?? "", PURRBOT_TURN: t.hub?.turn ?? t.env.PURRBOT_TURN ?? "" } } } };
     // claude 2.1.3xx has no "default" mode any more (manual | acceptEdits | auto | ...); "default" fell back to the
     // settings' mode (auto here), which approved on its own. purrbot's Ask me = manual: every prompt asks.
     const mode = t.permissionMode === "default" ? "manual" : t.permissionMode;

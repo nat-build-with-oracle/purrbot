@@ -203,10 +203,14 @@ describe("a user's sessions", () => {
   });
   test("a user's turn carries no server secret, its own HOME, and Claude Code's env scrub (review 2 #3)", async () => {
     const r = await turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "env?" });
-    expect(r.body).toContain("SECRET no SCRUB 1 HOME ");
+    expect(r.body).toContain("HUBENV no SECRET no SCRUB 1 HOME ");
+    // nor the hub's commands or the workspace's internals in its system prompt; the speaker line stays
+    expect(r.body).not.toContain("purrbot send");
+    expect(r.body).not.toContain("You run inside purrbot");
+    expect(r.body).toContain("You are talking with MAI (user)");
     expect(r.body).toMatch(/HOME \S+\/\.purrbot-users\/mai\/\.home/);
     // an admin's turn is as before
-    expect((await turn({}, { cwd: join(s.dir, "bots", "alpha"), prompt: "env?" })).body).toContain("SECRET yes SCRUB -");
+    expect((await turn({}, { cwd: join(s.dir, "bots", "alpha"), prompt: "env?" })).body).toContain("HUBENV yes SECRET yes SCRUB -");
   });
   test("commands, writes and fetches of a user's turn are an admin's to allow (review #1)", async () => {
     const tid = "ask-turn-1";

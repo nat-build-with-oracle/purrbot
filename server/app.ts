@@ -462,7 +462,9 @@ async function turn(req: Request, body: TurnRequest) {
   }
   // every workspace bot learns the hub exists (Nat: main tried 'purrbot ask <folder>' because nobody told it)
   const team = body.workspace ? getWorkspace(body.workspace)?.bots.filter((b) => b.id !== wsBot?.id).map((b) => b.id) ?? [] : [];
-  const hubNote = wsBot
+  // not for a person with role user: their turn is sandboxed away from the hub, and the commands and the workspace's
+  // internals are none of their business (lead, round 3)
+  const hubNote = wsBot && !userTurn
     ? [
         `You run inside purrbot (workspace "${body.workspace}", you are bot "${wsBot.id}"). To talk to other sessions use the hub, not panes:`,
         `- purrbot send <bot> "<text>" --ws ${body.workspace}            ask a bot's main session${team.length ? ` (bots: ${team.join(", ")})` : ""}`,
@@ -482,7 +484,8 @@ async function turn(req: Request, body: TurnRequest) {
   if (debugOn) Object.assign(env, otelEnv(PORT));
   // the hub: a bot that runs `purrbot send` inside this turn is named by its turn (its session id is known
   // once the turn starts), so a reply can come back to its own session as a new turn
-  Object.assign(env, { PURRBOT_URL: `http://127.0.0.1:${PORT}`, PURRBOT_TURN: turnIdOf(body) }, body.sessionId ? { PURRBOT_SESSION: body.sessionId } : {}, wsBot ? { PURRBOT_BOT_NAME: wsBot.name } : {});
+  // (not in a user's turn: its env stays the short allowlist of user-sandbox.ts)
+  if (!userTurn) Object.assign(env, { PURRBOT_URL: `http://127.0.0.1:${PORT}`, PURRBOT_TURN: turnIdOf(body) }, body.sessionId ? { PURRBOT_SESSION: body.sessionId } : {}, wsBot ? { PURRBOT_BOT_NAME: wsBot.name } : {});
   const debugFile = debugOn ? join(tmpdir(), `purrbot-claude-debug-${started}-${Math.random().toString(36).slice(2, 8)}.log`) : null;
   let debugPos = 0;
   let debugRest = "";
@@ -587,6 +590,7 @@ async function turn(req: Request, body: TurnRequest) {
       : ompAcpTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null });
   } else if (engine === "cli") {
     q = cliTurn({
+      hub: { url: `http://127.0.0.1:${PORT}`, turn: turnIdOf(body) },
       bin: CLAUDE ?? "claude",
       cwd,
       env,

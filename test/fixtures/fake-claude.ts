@@ -40,7 +40,7 @@ if (ask) {
   asked = ` || ASKED ${ask} ${((await r.json()) as { behavior?: string }).behavior}`;
 }
 // what the turn's environment carries: a secret of the server's own env (PURRBOT_TEST_SECRET), the scrub flag, HOME
-const envLine = `SECRET ${process.env.PURRBOT_TEST_SECRET ? "yes" : "no"} SCRUB ${process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB ?? "-"} HOME ${process.env.HOME}`;
+const envLine = `HUBENV ${process.env.PURRBOT_URL || process.env.PURRBOT_TURN ? "yes" : "no"} SECRET ${process.env.PURRBOT_TEST_SECRET ? "yes" : "no"} SCRUB ${process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB ?? "-"} HOME ${process.env.HOME}`;
 const reply = `heard: ${prompt}${asked} || MODE ${mode} || SANDBOX ${sandbox} || CWD ${cwd} || ENV ${envLine} || SYSTEM || ${append}`;
 const dir = join(process.env.CLAUDE_CONFIG_DIR!, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
 mkdirSync(dir, { recursive: true });
