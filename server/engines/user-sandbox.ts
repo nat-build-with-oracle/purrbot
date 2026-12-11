@@ -39,7 +39,7 @@ export const USER_DENIED_TOOLS = ["Read", "Write", "Edit", "NotebookEdit", "Glob
 // the claude flags of a user's turn (with the sandbox): its settings, Bash and to-dos only, no skills or slash
 // commands, no MCP server but purrbot's own approval one
 export function userTurnArgs(scratch: string, bot: string): Record<string, string | null> {
-  return { settings: userTurnSettings(scratch, bot), tools: USER_TOOLS.join(","), "disallowed-tools": USER_DENIED_TOOLS.join(","), "disable-slash-commands": null, "strict-mcp-config": null };
+  return { settings: userTurnSettings(scratch, bot), tools: USER_TOOLS.join(","), "disallowed-tools": USER_DENIED_TOOLS.join(","), "disable-slash-commands": null, "strict-mcp-config": null, "setting-sources": "user" };
 }
 // the tools a user may allow for themselves: planning and to-dos. Everything that reads outside their folder, runs,
 // writes or fetches is an admin's to allow (reading inside the turn's folder needs no ask at all)
@@ -65,6 +65,23 @@ export function userScratch(botCwd: string, login: string): string {
   // never committed with the bot's repo
   if (!existsSync(join(root, ".gitignore"))) writeFileSync(join(root, ".gitignore"), "*\n");
   return dir;
+}
+
+// A person's folder is theirs to write (review 4 #1): a CLAUDE.local.md, or a nested .git with .claude/settings.json
+// hooks, left there steered and ran an admin turn continuing their chat. So the rule: nothing runs in such a folder
+// unfenced. A chat turn there is fenced exactly like the person's own (app.ts), and herdr, a fork into herdr and the
+// terminal refuse it (scratchRefusal).
+export function scratchOf(dir: string | null | undefined): { bot: string; login: string } | null {
+  if (!dir) return null;
+  for (const p of both(dir)) {
+    const m = /^(.*?)\/\.purrbot-users(?:\/([^/]+))?(?:\/|$)/.exec(p);
+    if (m) return { bot: m[1] || "/", login: m[2] ?? "" };
+  }
+  return null;
+}
+export function scratchRefusal(dir: string | null | undefined): string | null {
+  const s = scratchOf(dir);
+  return s ? `this is ${s.login || "a person"}'s chat folder: it runs only fenced, as their chat does. Continue it in the chat (fenced like theirs), not in herdr or a terminal.` : null;
 }
 
 // the ghq tree (every repo, with its .envrc / .env), wherever this machine keeps it
@@ -186,7 +203,14 @@ export function userTurnSettings(scratch: string, bot: string = scratch): string
   const rule = (p: string) => `/${p.replace(/\/+$/, "")}`; // a rule's absolute path starts with "//"
   const closed = closedFolders();
   const secrets = botSecrets(bot).flatMap(both);
-  const scratchSecrets = both(scratch).flatMap((s) => [".claude", ".git", "CLAUDE.md", ".mcp.json", ".envrc", ".env"].map((x) => join(s, x)));
+  // what steers or runs Claude Code or git, at EVERY depth of the person's folder and of Claude's own temp folder (a
+  // folder made there could be moved in): never written by a user's turn (review 4 #1; globs work on macOS, proven)
+  const STEER = ["CLAUDE*.md", ".claude", ".claude/**", ".git", ".git/**", ".mcp.json", ".envrc", ".env*", ".tool-versions", "mise.toml", ".mise.toml", ".nvmrc"];
+  const scratchSecrets = [...both(scratch), ...claudeTmp()].flatMap((s) => [
+    ...[".claude", ".git", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json", ".envrc", ".env"].map((x) => join(s, x)),
+    ...STEER.map((x) => `${s}/**/${x}`),
+    ...STEER.map((x) => `${s}/${x}`),
+  ]);
   const own = both(scratch);
   const out = JSON.stringify({
     sandbox: {

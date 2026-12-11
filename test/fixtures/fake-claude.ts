@@ -41,7 +41,10 @@ if (ask) {
 }
 // what the turn's environment carries: a secret of the server's own env (PURRBOT_TEST_SECRET), the scrub flag, HOME
 const envLine = `HUBENV ${process.env.PURRBOT_URL || process.env.PURRBOT_TURN ? "yes" : "no"} SECRET ${process.env.PURRBOT_TEST_SECRET ? "yes" : "no"} SCRUB ${process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB ?? "-"} HOME ${process.env.HOME}`;
-const reply = `heard: ${prompt}${asked} || MODE ${mode} || SANDBOX ${sandbox} || CWD ${cwd} || ENV ${envLine} || SYSTEM || ${append}`;
+// a fenced turn's limits (user-limits.ts): its ulimits, and whether it leads its own process group
+const lim = Bun.spawnSync(["/bin/sh", "-c", `echo $(ulimit -u) $(ulimit -f) $(ulimit -t) $(ps -o pgid= -p ${process.pid})`], { stdout: "pipe" }).stdout.toString().trim().split(/\s+/);
+const limits = `u=${lim[0]} f=${lim[1]} t=${lim[2]} group=${Number(lim[3]) === process.pid ? "own" : "shared"}`;
+const reply = `heard: ${prompt}${asked} || MODE ${mode} || SANDBOX ${sandbox} || CWD ${cwd} || ENV ${envLine} || LIMITS ${limits} || SETTINGS ${opt("--setting-sources") ?? "-"} || SYSTEM || ${append}`;
 const dir = join(process.env.CLAUDE_CONFIG_DIR!, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
 mkdirSync(dir, { recursive: true });
 const now = new Date().toISOString();

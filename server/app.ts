@@ -10,7 +10,8 @@ import { logProof, turnProof } from "./sessions/proof";
 import { noteOrigin, noteOwner, originFields, originOf } from "./sessions/origin";
 import { whoOf } from "./http/http";
 import { memoryPrompt, remember, speakerLine } from "./sessions/bot-memory";
-import { adminAnswers, USER_DENIED_TOOLS, USER_TOOLS, userSandbox, userTurnArgs, userTurnEnv } from "./engines/user-sandbox";
+import { fencePrefix, freeTurnSlot, overDisk, sweepFenced, takeTurnSlot, userLimits } from "./engines/user-limits";
+import { adminAnswers, scratchOf, scratchRefusal, USER_DENIED_TOOLS, USER_TOOLS, userSandbox, userTurnArgs, userTurnEnv } from "./engines/user-sandbox";
 import { userPermission } from "./workspaces/config";
 import { deps as roleDeps, ruleFor, unclassified } from "./http/roles";
 import { loadRecall, saveRecall } from "./core/brain";
@@ -368,11 +369,14 @@ async function turn(req: Request, body: TurnRequest) {
   const prompt = (body.prompt ?? "").trim();
   // who runs this turn (identity.ts): a person with role user runs fenced in (user-sandbox.ts), every turn
   const person = whoOf(req);
-  const userTurn = Boolean(person && person.role === "user");
-  const fence = userTurn ? userSandbox() : null;
   if (!prompt) return status(400, { error: "empty prompt" });
   const asked = expandDir(body.cwd);
   if (!existsSync(asked) || !statSync(asked).isDirectory()) return status(400, { error: `no such folder: ${asked}` });
+  // fenced: a person with role user, and ANY turn in a person's own folder, an admin's too (review 4 #1: files they left
+  // there steered or ran an admin turn). Everything below that limits a user's turn keys on this.
+  const scratch = scratchOf(asked);
+  const userTurn = Boolean(person && person.role === "user") || Boolean(scratch);
+  const fence = userTurn ? userSandbox() : null;
   // a new session asked for a folder inside a repo starts at the repo's root, so its transcript sits with the repo's
   // other sessions in ~/.claude/projects (session-home.ts); the model is told the folder it was asked for
   // a user's turn stays in their own scratch folder (roles.ts put it there): never lifted to the repo root
@@ -445,10 +449,24 @@ async function turn(req: Request, body: TurnRequest) {
     : askedMode === "acceptEdits" ? "acceptEdits" : askedMode === "bypassPermissions" ? "bypassPermissions" : "default";
   if (userTurn) {
     // (without a sandbox: the same tool limits, and every Bash asks an admin)
-    args.extraArgs = fence?.on ? userTurnArgs(cwd, wsBot?.cwd ?? cwd) : { tools: USER_TOOLS.join(","), "disallowed-tools": USER_DENIED_TOOLS.join(","), "disable-slash-commands": null, "strict-mcp-config": null };
+    args.extraArgs = fence?.on ? userTurnArgs(cwd, wsBot?.cwd ?? scratch?.bot ?? cwd) : { tools: USER_TOOLS.join(","), "disallowed-tools": USER_DENIED_TOOLS.join(","), "disable-slash-commands": null, "strict-mcp-config": null, "setting-sources": "user" };
     env = userTurnEnv(env, cwd);
-    dlog("turn.user", body.sessionId ?? null, { who: person!.login, sandbox: fence, permissionMode });
+    dlog("turn.user", body.sessionId ?? null, { who: person?.login ?? "local", scratch: scratch?.login ?? null, sandbox: fence, permissionMode });
   }
+  // review 4 #2: a fenced turn's disk, processes and time (user-limits.ts). One at a time per person; leftovers of
+  // their last turn are swept first; a folder over its cap refuses until an admin clears it.
+  const slot = userTurn ? `fence:${scratch?.login || person?.login || cwd}` : null;
+  if (slot) {
+    const big = overDisk(cwd);
+    if (big) return status(429, { error: big });
+    if (!takeTurnSlot(slot)) return status(429, { error: "one chat at a time: wait for your other answer to finish" });
+    sweepFenced(cwd);
+  }
+  let slotHeld = Boolean(slot);
+  const freeSlot = () => {
+    if (slotHeld && slot) freeTurnSlot(slot);
+    slotHeld = false;
+  };
   let sendLive: ((o: unknown) => void) | null = null; // the stream's send, once it starts
   const alwaysAllow = new Set<string>();
   // the bot's brain: what it already knows about this message, looked up by meaning before the turn
@@ -592,6 +610,7 @@ async function turn(req: Request, body: TurnRequest) {
   } else if (engine === "cli") {
     q = cliTurn({
       hub: { url: `http://127.0.0.1:${PORT}`, turn: turnIdOf(body) },
+      ...(userTurn ? { fence: { prefix: fencePrefix(), sweep: (pgid: number) => sweepFenced(cwd, pgid) } } : {}),
       bin: CLAUDE ?? "claude",
       cwd,
       env,
@@ -622,6 +641,13 @@ async function turn(req: Request, body: TurnRequest) {
 
   let id = body.sessionId ?? null;
   if (id) chatBusy.add(id);
+  // a fenced turn's wall clock: stopped like Stop (its process group goes with it, cli-claude.ts)
+  const wallClock = userTurn
+    ? setTimeout(() => {
+        dlog("turn.wallclock", id, { min: userLimits().turnMin });
+        abort.abort();
+      }, userLimits().turnMin * 60_000)
+    : null;
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(ctrl) {
@@ -711,6 +737,8 @@ async function turn(req: Request, body: TurnRequest) {
           await tagSession(id, sessionTag(body.workspace!, wsBot.id)).catch((e) => dlog("turn.tag-failed", id, String(e)));
         if (warm) (turnFailed ? closeWarm(warm, "turn failed") : parkWarm(warm));
         if (id) chatBusy.delete(id);
+        if (wallClock) clearTimeout(wallClock);
+        freeSlot();
         turns.delete(turnId);
         turnAsk.delete(turnId);
         if (id && turns.get(id) === abort) turns.delete(id);
@@ -895,7 +923,7 @@ async function sendToLive(id: string, text: string): Promise<{ ok: true; sent: b
 // `claude --resume <id>` in its folder. Live already -> that pane (brought to the front when asked). Another writer ->
 // refused (one writer). No herdr session running -> the default one is started first.
 async function wakeSession(id: string, o: { hsession?: string; show?: boolean; pane?: string } = {}): Promise<
-  { ok: true; summoned: "new" | "already"; hsession: string; pane: string; workspace?: string } | { ok: false; status: 404 | 409 | 500; error: string }
+  { ok: true; summoned: "new" | "already"; hsession: string; pane: string; workspace?: string } | { ok: false; status: 403 | 404 | 409 | 500; error: string }
 > {
   const mine = summoned.get(id);
   const live = herdrAgents(true).find((a) => a.sessionId === id) ?? (mine && paneStillThere(mine) ? { ...mine } : undefined);
@@ -912,6 +940,8 @@ async function wakeSession(id: string, o: { hsession?: string; show?: boolean; p
   if (ompSessionFile(id)) return { ok: false, status: 409, error: "an omp session: only Claude Code sessions run in herdr" };
   const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id);
   if (!info?.cwd) return { ok: false, status: 404, error: "no such session" };
+  const theirs = scratchRefusal(info.cwd);
+  if (theirs) return { ok: false, status: 403, error: theirs };
   const running = herdrSessions();
   const repo = info.cwd.split("/").find((x) => x.endsWith("-oracle"));
   const near = herdrAgents(true).find((a) => a.cwd && repo && a.cwd.includes(repo));
@@ -1166,6 +1196,8 @@ function termData(q: URLSearchParams): TermSocketData | TermRefusal {
   if (sessionId && !/^[0-9a-f-]{36}$/.test(sessionId)) return refuse(400, "bad session id");
   const cwd = expandDir(q.get("cwd") ?? undefined);
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return refuse(400, `no such folder: ${cwd}`);
+  const theirs = scratchRefusal(cwd);
+  if (theirs) return refuse(403, theirs);
   const cols = Number(q.get("cols") ?? 100);
   const rows = Number(q.get("rows") ?? 30);
   const pane = q.get("pane");

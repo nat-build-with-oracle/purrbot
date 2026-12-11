@@ -14,6 +14,7 @@ import { copyOrigin, noteOrigin, originOf } from "../sessions/origin";
 import { botForPath, sessionTag } from "../workspaces/workspaces";
 import { parsers } from "../http/http";
 import { macros, UUID } from "./macros";
+import { scratchRefusal } from "../engines/user-sandbox";
 import type { Purr } from "../app";
 
 const OMP_NO_FORK = "an omp session: Fork and Run in herdr copy Claude Code transcripts only (not built for omp yet). Open it in Terminal, or keep chatting here.";
@@ -121,7 +122,7 @@ export const sessionRoutes = (purr: Purr) =>
         show: t.Optional(t.Boolean({ description: "false = do not raise WezTerm" })),
         quietMin: t.Optional(t.Nullable(t.Number({ description: "fall asleep after this many quiet minutes; 0 = never; missing = keep the saved value" }))),
       }),
-      response: { 200: "SessionSummoned", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
+      response: { 200: "SessionSummoned", 403: "ErrorBody", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
       detail: {
         summary: "Wake a session for a long run in herdr",
         description: "The SAME session moves to a herdr pane (claude --resume) and is kept awake, woken again after a restart. Live already: brought to the front. The Summon button, `purrbot summon` and !stay call it.",
@@ -129,7 +130,7 @@ export const sessionRoutes = (purr: Purr) =>
     }, async ({ purr, params: { id }, body, status }) => {
       const b = body;
       const r = await purr.wakeSession(id, { hsession: b.hsession, show: b.show });
-      if (!r.ok) return r.status === 404 ? status(404, { error: r.error }) : r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });
+      if (!r.ok) return r.status === 403 ? status(403, { error: r.error }) : r.status === 404 ? status(404, { error: r.error }) : r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });
       const cwd = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
       setKeep(id, { sleep: "longrun", cwd, hsession: r.hsession, pane: r.pane, state: r.summoned === "already" ? "awake" : "waking", note: `awake in herdr ${r.hsession} ${r.pane}`, at: new Date().toISOString(), tries: [], ...(typeof b.quietMin === "number" ? { quietMin: b.quietMin || undefined } : {}) });
       const { ok: _ok, ...rest } = r;
@@ -147,7 +148,7 @@ export const sessionRoutes = (purr: Purr) =>
         origin: t.Optional(t.String({ description: "human (a person, from the web or the iOS app) or agent; none or anything else: agent (origin.ts)", examples: ["human"] })),
         via: t.Optional(t.String({ description: "the client, for the record", examples: ["web"] })),
       }),
-      response: { 200: "SessionForkedHerdr", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
+      response: { 200: "SessionForkedHerdr", 403: "ErrorBody", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
       detail: { summary: "Fork a session into a new herdr workspace", description: "Copies the transcript to a new session id and starts it with claude --resume in a new herdr workspace, then shows it in WezTerm. The original stays here." },
     }, async ({ purr, params: { id }, body, status }) => {
       if (ompSessionFile(id)) return status(409, { error: OMP_NO_FORK });
@@ -161,6 +162,8 @@ export const sessionRoutes = (purr: Purr) =>
       if (tSession) b.hsession = tSession;
       const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id);
       if (!info?.cwd) return status(404, { error: "no such session" });
+      const theirs = scratchRefusal(info.cwd);
+      if (theirs) return status(403, { error: theirs });
       try {
         const r = await forkSession(id, { dir: info.cwd, title: `${(info.customTitle || info.summary || "session").slice(0, 60)} (herdr)` });
         if (info.tag) await tagSession(r.sessionId, info.tag).catch(() => {});

@@ -2,6 +2,7 @@ import { existsSync, realpathSync, writeFileSync } from "node:fs";
 // Which Claude Code sessions are live in herdr panes right now, across every running herdr session
 // (herdr runs several at once: laris-co, nexus, ...). Pane ids repeat between herdr sessions, so a live
 // pane is always (herdr session, pane).
+import { scratchRefusal } from "../engines/user-sandbox";
 import { dlog, traced } from "../core/debug";
 import { herdrEnv, machineName } from "../core/env";
 
@@ -216,6 +217,9 @@ export function spaceLabel(cwd: string): string {
 }
 
 export function runInHerdr(hs: string, cwd: string, label: string, command: string) {
+  // never in a person's own chat folder: a pane there runs unfenced (review 4 #1)
+  const theirs = scratchRefusal(cwd);
+  if (theirs) throw new Error(theirs);
   const made = herdrJson(hs, ["workspace", "create", "--cwd", cwd, "--label", label.slice(0, 60), "--no-focus"]);
   const pane = made.result?.root_pane?.pane_id as string | undefined;
   const workspace = made.result?.workspace?.workspace_id as string | undefined;

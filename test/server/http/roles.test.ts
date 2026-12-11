@@ -1,7 +1,7 @@
 // Roles end to end, on a whole test server (test-server.ts: own port, own data, fake claude): who gets in, what a
 // user may call, that a user sees and touches only their own sessions, and that admins are unchanged.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cookieOf, REMOTE, startServer } from "./test-server";
 
@@ -602,5 +602,95 @@ describe("admins are unchanged", () => {
     const c = { ...REMOTE, cookie: cookieOf(acc.headers) };
     expect((await s.call("GET", "/api/config", undefined, c)).status).toBe(200);
     expect((await s.call("GET", `/api/sessions/${benSession}`, undefined, c)).status).toBe(200);
+  });
+});
+
+describe("security review 4", () => {
+  const alpha = () => join(s.dir, "bots", "alpha");
+  const maiDir = () => join(alpha(), ".purrbot-users", "mai");
+  test("#1 an admin's turn in a person's folder runs fenced like theirs, in any subfolder too", async () => {
+    mkdirSync(join(maiDir(), "sub"), { recursive: true });
+    for (const cwd of [maiDir(), join(maiDir(), "sub")]) {
+      const a = await turn({}, { cwd, prompt: "env?", permissionMode: "bypassPermissions" });
+      expect(a.status).toBe(200);
+      expect(a.body).toContain("|| MODE manual ||");
+      expect(a.body).toContain("|| SANDBOX on net=0 strict=true escape=false fail=true ||");
+      expect(a.body).toContain("HUBENV no SECRET no SCRUB 1");
+      expect(a.body).toContain("|| SETTINGS user ||");
+      expect(a.body).not.toContain("You run inside purrbot");
+    }
+    // the bot's own folder is as before
+    expect((await turn({}, { cwd: alpha(), prompt: "env?" })).body).toContain("|| SANDBOX off ||");
+  });
+  test("#1 herdr, a fork into herdr and the terminal refuse a person's chat folder", async () => {
+    expect(maiSession).toMatch(/^[0-9a-f-]{36}$/);
+    const sm = await s.call("POST", `/api/sessions/${maiSession}/summon`, { show: false });
+    expect(sm.status).toBe(403);
+    expect(sm.body.error).toContain("mai's chat folder");
+    expect((await s.call("POST", `/api/sessions/${maiSession}/fork-herdr`, { show: false })).status).toBe(403);
+    expect((await s.call("GET", `/api/term?cwd=${encodeURIComponent(maiDir())}`)).status).toBe(403);
+    const { runInHerdr } = await import("../../../server/herdr/herdr");
+    expect(() => runInHerdr("nope", join(maiDir(), "sub"), "x", "true")).toThrow("chat folder");
+    const { scratchOf } = await import("../../../server/engines/user-sandbox");
+    expect(scratchOf(join(maiDir(), "a", "b"))).toEqual({ bot: alpha(), login: "mai" });
+    expect(scratchOf(alpha())).toBeNull();
+  });
+  test("#1 nothing that steers Claude Code or git is written at any depth of a person's folder", async () => {
+    const { userTurnSettings, userTurnArgs } = await import("../../../server/engines/user-sandbox");
+    const st = JSON.parse(userTurnSettings(maiDir(), alpha()));
+    for (const x of ["CLAUDE*.md", ".claude/**", ".git", ".git/**", ".mcp.json", ".envrc", ".env*"]) expect(st.sandbox.filesystem.denyWrite).toContain(`${maiDir()}/**/${x}`);
+    expect(st.sandbox.filesystem.denyWrite).toContain(join(maiDir(), "CLAUDE.local.md"));
+    expect(userTurnArgs(maiDir(), alpha())["setting-sources"]).toBe("user");
+  });
+  test("#2 a fenced turn has ulimits and its own process group; an admin's turn has neither", async () => {
+    const r = await turn(mai, { workspace: BOT_WS, bot: "alpha" });
+    const m = /\|\| LIMITS u=(\d+) f=(\d+) t=(\d+) group=(\w+) \|\|/.exec(r.body);
+    expect(m).not.toBeNull();
+    expect(Number(m![1])).toBeGreaterThan(256);
+    expect(Number(m![2])).toBe(200 * 1024); // KB blocks: 200 MB
+    expect(Number(m![3])).toBe(900);
+    expect(m![4]).toBe("own");
+    expect((await turn({}, { cwd: alpha() })).body).toMatch(/LIMITS u=\S+ f=unlimited t=unlimited group=shared/);
+  });
+  test("#2 one chat at a time per person, and a folder over its cap refuses", async () => {
+    const running = turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "ASK:Bash", turnId: "slot-1" });
+    let busy = 0;
+    for (let i = 0; i < 30 && busy !== 429; i++) {
+      await Bun.sleep(100);
+      busy = (await turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "second" })).status;
+    }
+    expect(busy).toBe(429);
+    // ben is someone else: not held up
+    expect((await turn(ben, { workspace: BOT_WS, bot: "alpha" })).status).toBe(200);
+    await s.call("POST", "/api/turn/stop", { turnId: "slot-1" }, mai);
+    await running;
+    // free again once it ended
+    expect((await turn(mai, { workspace: BOT_WS, bot: "alpha" })).status).toBe(200);
+    const { overDisk } = await import("../../../server/engines/user-limits");
+    const big = join(s.dir, "big");
+    mkdirSync(big, { recursive: true });
+    writeFileSync(join(big, "f"), Buffer.alloc(2 * 1024 * 1024));
+    process.env.PURRBOT_USER_DISK_MB = "1";
+    try {
+      expect(overDisk(big)).toContain("over the 1 MB limit");
+    } finally {
+      delete process.env.PURRBOT_USER_DISK_MB;
+    }
+    expect(overDisk(big)).toBeNull();
+  }, 30_000);
+  test("#2 the sweep kills what a turn left running with the person's TMPDIR", async () => {
+    const { sweepFenced } = await import("../../../server/engines/user-limits");
+    const dir = join(s.dir, "sweep-me");
+    mkdirSync(join(dir, ".tmp"), { recursive: true });
+    // left in the folder, and one that moved away but names it
+    const p = Bun.spawn(["/bin/sh", "-c", "trap '' HUP; sleep 120"], { cwd: dir, env: { PATH: process.env.PATH! }, stdout: "ignore" });
+    const q = Bun.spawn(["/bin/sh", "-c", `trap '' HUP; sleep 121; echo ${dir}`], { cwd: "/", env: { PATH: process.env.PATH! }, stdout: "ignore" });
+    const other = Bun.spawn(["sleep", "120"], { stdout: "ignore" });
+    await Bun.sleep(300);
+    sweepFenced(dir);
+    expect(await p.exited).not.toBe(0);
+    expect(await q.exited).not.toBe(0);
+    expect(other.exitCode).toBeNull();
+    other.kill();
   });
 });

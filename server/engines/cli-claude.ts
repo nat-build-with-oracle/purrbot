@@ -21,6 +21,8 @@ export type CliTurn = {
   onStderr: (s: string) => void;
   log: string | null; // turn id for the debug log
   hub?: { url: string; turn: string }; // where the approval MCP asks, when it is not in env
+  // a fenced turn (user-limits.ts): argv in front of claude (ulimits + own process group), and what to sweep at the end
+  fence?: { prefix: string[]; sweep: (pgid: number) => void };
 };
 
 const APPROVE = new URL("../../mcp/approve.ts", import.meta.url).pathname;
@@ -48,7 +50,7 @@ export async function* cliTurn(t: CliTurn): AsyncGenerator<SDKMessage> {
   const args = cliArgs(t);
   dlog("cli.spawn", t.log, { bin: t.bin, args: args.map((x) => (x.length > 200 ? `${x.slice(0, 200)}…` : x)) });
   // MCP_TOOL_TIMEOUT: an approval may wait for the person (purrbot gives up after 15 min)
-  const p = Bun.spawn([t.bin, ...args], { cwd: t.cwd, env: { ...t.env, MCP_TOOL_TIMEOUT: "960000" }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([...(t.fence?.prefix ?? []), t.bin, ...args], { cwd: t.cwd, env: { ...t.env, MCP_TOOL_TIMEOUT: "960000" }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   // Stop: SIGINT ends the turn the way Ctrl-C does; what was written so far stays in the jsonl
   const stop = () => {
     try {
@@ -65,20 +67,28 @@ export async function* cliTurn(t: CliTurn): AsyncGenerator<SDKMessage> {
   const dec = new TextDecoder();
   let rest = "";
   let sawResult = false;
-  for await (const chunk of p.stdout) {
-    const lines = (rest + dec.decode(chunk, { stream: true })).split("\n");
-    rest = lines.pop() ?? "";
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      let m: SDKMessage;
-      try {
-        m = JSON.parse(line);
-      } catch {
-        t.onStderr(`(not json) ${line}`);
-        continue;
+  try {
+    for await (const chunk of p.stdout) {
+      const lines = (rest + dec.decode(chunk, { stream: true })).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let m: SDKMessage;
+        try {
+          m = JSON.parse(line);
+        } catch {
+          t.onStderr(`(not json) ${line}`);
+          continue;
+        }
+        if (m.type === "result") sawResult = true;
+        yield m;
       }
-      if (m.type === "result") sawResult = true;
-      yield m;
+    }
+  } finally {
+    // a fenced turn's whole process group goes with it, and whatever left the group (user-limits.ts)
+    if (t.fence) {
+      if (p.exitCode === null) stop();
+      t.fence.sweep(p.pid);
     }
   }
   const code = await p.exited;
