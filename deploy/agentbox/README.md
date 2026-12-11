@@ -200,3 +200,28 @@ Traps met on the way:
 - One host port, the fallback ssh. The box's own tailnet machine answers ssh (22) and purrbot (4748, HTTPS).
 - A container is not a VM: no systemd, no swap of its own, no kernel of its own. `cpus: 4` and `mem_limit: 8g` copy
   agent-os's size.
+
+## More than one box: nsmbox (Nat, 2026-12-11)
+
+Nat: "fresh setup docker compose and let nsm can talk to docker nsm but in docker we use purrbot and nsm on white
+purrbot supported too". The same folder makes any number of boxes; `BOX` names one:
+
+```bash
+BOX=nsmbox AGENTBOX_SSH_PORT=2223 AGENTBOX_REPOS=Nonsense-Matters-Brewing/nonsense-matters-oracle deploy/agentbox/deploy.sh
+```
+
+- The host gets `~/nsmbox`, the compose project `nsmbox` (container `nsmbox`, volumes `nsmbox_home`, `nsmbox_hostkeys`,
+  `nsmbox_tsstate`) and a fallback ssh port of its own. agentbox is not touched; each builds its own image (`agentbox:local`, `nsmbox:local`) from this folder.
+- The box becomes the tailnet machine `nsmbox` (first start: the login link in `docker logs nsmbox`, or an auth key in
+  the host's pass as `tailscale/nsmbox`), with its purrbot on `https://nsmbox.<tailnet>:4748`.
+- `AGENTBOX_REPOS` puts the NSM oracle in the box as `~/Code/Nonsense-Matters-Brewing/nonsense-matters-oracle`, from a
+  bundle of the checkout on the machine that deploys (the box has no GitHub login). Deploying again fast-forwards it.
+
+Talking to it from an nsm agent, on white, m5 or anywhere on the tailnet:
+
+```bash
+PURRBOT_URL=https://nsmbox.<tailnet>:4748 purrbot ask ~/Code/Nonsense-Matters-Brewing/nonsense-matters-oracle "what are you on?"
+```
+
+The box logs in as the tailnet's owner, so purrbot on the box trusts the owner's machines without pairing, the same as
+agentbox. Add it to a server's `PURRBOT_PEERS` to see its agents on that server's Live board.

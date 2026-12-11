@@ -1,10 +1,12 @@
-name: agentbox
+# One compose file for every box: BOX (in .env, default agentbox) names the project, the container and the box's
+# tailnet machine, so several boxes (agentbox, nsmbox) live side by side on one host, each with its own volumes.
+name: ${BOX:-agentbox}
 services:
   box:
     build: .
     image: agentbox:local
-    container_name: agentbox
-    hostname: agentbox                 # also the box's tailnet machine name
+    container_name: ${BOX:-agentbox}
+    hostname: ${BOX:-agentbox}         # also the box's tailnet machine name
     restart: unless-stopped
     environment:
       TZ: Asia/Bangkok
