@@ -4,6 +4,7 @@ import { ArrowUpRight, Check } from "lucide-react";
 import { Segmented } from "../components/ui";
 import { Checkbox } from "./Checkbox";
 import { DensityPicker } from "./DensityPicker";
+import { LanguagePicker } from "./LanguagePicker";
 import { shortPath } from "../lib/util";
 import { SelectBox, cBox, CRow, CCard, type Sec, SECTIONS, KEYS } from "./parts";
 import { HiddenSessions } from "./HiddenSessions";
@@ -101,6 +102,9 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
         </CRow>
         <CRow label={t("Density")} note={t("How tight the lists sit: the sidebar, sessions, rooms and the other lists. Used at once.")} wide>
           <DensityPicker />
+        </CRow>
+        <CRow label={t("Language")} note={t("Used for every page in this browser; a change reloads the page.")} wide>
+          <LanguagePicker />
         </CRow>
         <CRow label={t("Debug")}>
           <Checkbox checked={debugOpen} onChange={(e) => setDebugOpen(e.target.checked)}>{t("Open the Debug panel")}</Checkbox>
