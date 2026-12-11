@@ -38,6 +38,9 @@ beforeAll(async () => {
   mkdirSync(bot, { recursive: true });
   expect((await s.call("POST", "/api/workspaces/new", { name: "Demo team" })).status).toBe(200);
   expect((await s.call("POST", `/api/workspaces/${BOT_WS}/add`, { cwd: bot, name: "Alpha" })).status).toBe(200);
+  const beta = join(s.dir, "bots", "beta");
+  mkdirSync(beta, { recursive: true });
+  expect((await s.call("POST", `/api/workspaces/${BOT_WS}/add`, { cwd: beta, name: "Beta" })).status).toBe(200);
   mai = await person("mai", "cookie");
   ben = await person("ben", "token");
 }, 30_000);
@@ -303,12 +306,14 @@ describe("what a user may not do", () => {
     expect(how).toBe("refused");
   });
   test("a team as a user sees it: no keys, no soul", async () => {
-    await s.call("PUT", `/api/workspaces/${BOT_WS}/bots/alpha`, { soul: "secret soul", token: "alpha-key-name" });
+    await s.call("PUT", `/api/workspaces/${BOT_WS}/bots/beta`, { soul: "secret soul", token: "beta-key-name" });
     const r = await s.call("GET", `/api/workspaces/${BOT_WS}`, undefined, mai);
     expect(r.status).toBe(200);
-    expect(r.body.bots[0].id).toBe("alpha");
+    expect(r.body.bots.map((b: { id: string }) => b.id)).toEqual(["alpha", "beta"]);
     expect(JSON.stringify(r.body)).not.toContain("secret soul");
-    expect(JSON.stringify(r.body)).not.toContain("alpha-key-name");
+    expect(JSON.stringify(r.body)).not.toContain("beta-key-name");
+    // the admin still sees them
+    expect(JSON.stringify((await s.call("GET", `/api/workspaces/${BOT_WS}`)).body)).toContain("secret soul");
   });
   test("a revoked token stops at once", async () => {
     const c = await s.call("POST", "/api/me/tokens", { name: "temp" }, mai);
@@ -316,6 +321,76 @@ describe("what a user may not do", () => {
     expect((await s.call("GET", "/api/me", undefined, h)).status).toBe(200);
     await s.call("DELETE", `/api/me/tokens/${c.body.meta.id}`, undefined, mai);
     expect((await s.call("GET", "/api/me", undefined, h)).status).toBe(401);
+  });
+});
+
+describe("MCP as the token's person", () => {
+  const rpc = async (who: Record<string, string>, method: string, params: unknown = {}) => {
+    const r = await s.call("POST", "/mcp", { jsonrpc: "2.0", id: 1, method, params }, { ...who, accept: "application/json, text/event-stream" });
+    return r;
+  };
+  const tool = async (who: Record<string, string>, name: string, args: unknown = {}) => {
+    const r = await rpc(who, "tools/call", { name, arguments: args });
+    return { status: r.status, isError: Boolean(r.body?.result?.isError), text: String(r.body?.result?.content?.[0]?.text ?? JSON.stringify(r.body)) };
+  };
+  test("needs a token", async () => {
+    expect((await rpc({}, "tools/list")).status).toBe(401);
+    expect((await rpc(REMOTE, "tools/list")).status).toBe(401);
+  });
+  test("a user's tools: no admin tools, only their own chats", async () => {
+    const list = await rpc(ben, "tools/list");
+    const names = list.body.result.tools.map((t: { name: string }) => t.name);
+    expect(names).toContain("send_message");
+    expect(names).not.toContain("api_get");
+    expect((await tool(ben, "whoami")).text).toContain('"login": "ben"');
+    const chats = await tool(ben, "list_chats");
+    expect(chats.text).toContain(benSession);
+    expect(chats.text).not.toContain(maiSession);
+    const other = await tool(ben, "read_chat", { session_id: maiSession });
+    expect(other.isError).toBe(true);
+    expect(other.text).toContain("403");
+    expect((await tool(ben, "list_bots")).text).toContain('"bot": "alpha"');
+  });
+  test("send_message talks to a team bot as that person, and the chat is theirs", async () => {
+    const r = await tool(ben, "send_message", { text: "hi from mcp", workspace: BOT_WS, bot: "alpha" });
+    expect([r.isError, r.text.slice(0, 300)]).toEqual([false, r.text.slice(0, 300)]);
+    const out = JSON.parse(r.text);
+    expect(out.answer).toContain("heard: hi from mcp");
+    expect(out.answer).toContain("You are talking with BEN (user)");
+    expect((await s.call("GET", `/api/sessions/${out.session_id}`, undefined, mai)).status).toBe(403);
+    expect((await s.call("GET", `/api/sessions/${out.session_id}`, undefined, ben)).status).toBe(200);
+    // a user cannot reach an admin route through MCP either (no such tool; and the API refuses)
+    expect((await tool(ben, "api_get", { path: "/api/config" })).isError).toBe(true);
+  });
+  test("an admin token gets the admin tools", async () => {
+    const tok = (await Bun.file(join(s.dir, "config", "pair-token")).text()).trim();
+    const admin = { authorization: `Bearer ${tok}` };
+    const names = (await rpc(admin, "tools/list")).body.result.tools.map((t: { name: string }) => t.name);
+    expect(names).toContain("api_get");
+    expect((await tool(admin, "api_get", { path: "/api/users" })).text).toContain('"login": "mai"');
+  });
+});
+
+describe("purrbot users (CLI)", () => {
+  const cli = async (args: string[], env: Record<string, string> = {}) => {
+    const p = Bun.spawn(["bun", join(import.meta.dir, "../../../bin/purrbot.ts"), ...args], { env: { PATH: process.env.PATH ?? "", HOME: join(s.dir, "home"), PURRBOT_DATA_DIR: join(s.dir, "cli-config"), PURRBOT_URL: s.base, NO_COLOR: "1", ...env }, stdout: "pipe", stderr: "pipe" });
+    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    return { code: await p.exited, out, err };
+  };
+  test("an admin invites, lists, sets the role and the users' permission", async () => {
+    const inv = await cli(["users", "invite", "cliuser", "--json"]);
+    expect(inv.code).toBe(0);
+    expect(JSON.parse(inv.out).link).toContain("/?invite=pbi_");
+    const ls = await cli(["users", "--json"]);
+    expect(JSON.parse(ls.out).users.map((u: { login: string }) => u.login)).toContain("cliuser");
+    expect((await cli(["users", "role", "cliuser", "admin"])).out).toContain("cliuser: admin");
+    expect((await cli(["users", "permission", "acceptEdits"])).out).toContain("acceptEdits");
+    expect((await cli(["users", "permission", "follow"])).code).toBe(0);
+  });
+  test("a user's token cannot", async () => {
+    const r = await cli(["users"], { PURRBOT_TOKEN: ben.authorization.slice(7) });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("admins only");
   });
 });
 

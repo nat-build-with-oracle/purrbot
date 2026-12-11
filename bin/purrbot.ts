@@ -1111,6 +1111,61 @@ if (cmd === "doctor") {
     console.log(`Or show the code on this computer's screen: purrbot's page, Pair a phone (http://127.0.0.1:${r.port}/#/pair)\n`);
     console.log("Keep this link private: it is the key to purrbot. purrbot pair --new makes a new one.");
   }
+} else if (cmd === "users") {
+  // people and roles (server/http/users.ts, roles.ts): admins only, through the API like everything here
+  const sub = pos[1] ?? "list";
+  const role = flags.role === undefined ? undefined : String(flags.role);
+  if (role !== undefined && role !== "user" && role !== "admin") usage("--role is user or admin");
+  const find = async (login: string | undefined) => {
+    if (!login) usage(`users ${sub} needs a login (purrbot users lists them)`);
+    const u = (await purr.users.list()).find((x) => x.login === login!.toLowerCase() || x.id === login);
+    if (!u) die(`no such person: ${login}`, "purrbot users lists them");
+    return u!;
+  };
+  const showLink = (r: { link: string; user: { login: string; role: string } }) =>
+    out(r, () => {
+      console.log(`${r.user.login} (${r.user.role}): open this link once to set a password (7 days):\n  ${r.link}\n`);
+      console.log(Bun.which("qrencode") ? Bun.spawnSync(["qrencode", "-t", "ansiutf8", "-m", "1", r.link], { stdout: "pipe" }).stdout.toString() : pairQrText(r.link));
+      console.log("Send it to that person only: it is their key.");
+    });
+  if (sub === "list" || sub === "ls") {
+    const [list, st] = await Promise.all([purr.users.list(), purr.users.settings()]);
+    out({ users: list, settings: st }, () => {
+      if (!list.length) none("nobody yet", "purrbot users invite <name>");
+      else
+        printTable(
+          list.map((u) => [u.login, u.name, u.role, u.status === "pending" ? P.yellow("pending") : u.status === "blocked" ? P.red("blocked") : P.green("approved"), u.via, u.hasPassword ? "password" : u.inviteOpen ? "invite open" : "-", `${u.tokens.length} tokens, ${u.passkeys.length} passkeys`]),
+          { head: ["login", "name", "role", "status", "via", "sign-in", ""], flex: 1 },
+        );
+      console.log(`\nusers' turns run in: ${st.userPermission}${st.set ? "" : " (the server's default)"}${st.bypass ? P.yellow("  · bypass: the bots run any command for users") : ""}`);
+    });
+  } else if (sub === "invite" || sub === "reset") {
+    const login = pos[2];
+    if (!login) usage(`users ${sub} needs a name`);
+    if (sub === "reset") await find(login);
+    showLink(await purr.users.invite({ login: login!, ...(flags.display ? { name: String(flags.display) } : {}), ...(role ? { role: role as "user" | "admin" } : {}) }));
+  } else if (sub === "approve" || sub === "block" || sub === "unblock") {
+    const u = await find(pos[2]);
+    const r = await purr.users.update(u.id, { status: sub === "block" ? "blocked" : "approved", ...(role ? { role: role as "user" | "admin" } : {}) });
+    out(r, () => console.log(`${r.login}: ${r.status}, ${r.role}`));
+  } else if (sub === "role") {
+    const u = await find(pos[2]);
+    const to = pos[3] ?? role;
+    if (to !== "user" && to !== "admin") usage("users role <login> <user|admin>");
+    const r = await purr.users.update(u.id, { role: to as "user" | "admin" });
+    out(r, () => console.log(`${r.login}: ${r.role}`));
+  } else if (sub === "remove") {
+    const u = await find(pos[2]);
+    out(await purr.users.remove(u.id), () => console.log(`${u.login} removed (their chats stay, the admins' only)`));
+  } else if (sub === "permission") {
+    const m = pos[2];
+    if (m && !["default", "acceptEdits", "bypassPermissions", "follow"].includes(m)) usage("users permission [default|acceptEdits|bypassPermissions|follow]");
+    const r = m ? await purr.users.setPermission(m === "follow" ? null : (m as "default")) : await purr.users.settings();
+    out(r, () => console.log(`users' turns run in: ${r.userPermission}${r.set ? "" : " (the server's default)"}${r.bypass ? "\nbypass: the bots run any command for users, with no permission asks" : ""}`));
+  } else if (sub === "token") {
+    const r = await purr.tokens.create(pos[2] ?? "cli");
+    out(r, () => console.log(`${r.token}\n\nShown once. Use it as PURRBOT_TOKEN=... (CLI, SDK) or for MCP:\n  claude mcp add --transport http purrbot <purrbot address>/mcp --header "Authorization: Bearer ${r.token}"`));
+  } else usage(`users: no such subcommand ${sub} (list, invite, approve, role, block, unblock, remove, reset, permission, token)`);
 } else if (cmd === "plugins") {
   // the plugin library (plugin-manager.ts): what is there, on and off, settings, buttons. Settings → Plugins is the same.
   type Plug = { id: string; name: string; on: boolean; settings: Record<string, string>; status: { state: string; summary?: string; url?: string; error?: string } };
