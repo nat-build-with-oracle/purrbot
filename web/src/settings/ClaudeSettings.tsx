@@ -8,6 +8,7 @@ import { LanguagePicker } from "./LanguagePicker";
 import { shortPath } from "../lib/util";
 import { SelectBox, cBox, CRow, CCard, type Sec, SECTIONS, KEYS } from "./parts";
 import { HiddenSessions } from "./HiddenSessions";
+import { AccountSettings, PeopleSettings } from "./People";
 import { PluginList } from "./Plugins";
 import { type SettingsState } from "./useSettings";
 import { t } from "../lib/i18n";
@@ -133,6 +134,8 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
         <HiddenSessions />
       </CCard>
     ),
+    people: <PeopleSettings />,
+    account: <AccountSettings />,
   };
   return (
     <div className="@container flex min-h-0 flex-1 flex-col">

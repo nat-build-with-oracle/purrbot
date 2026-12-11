@@ -11,6 +11,7 @@ import { PURPLE, siteBtn, NewChatLink, LeadBadge, BotPageHead, BotSessions } fro
 import { SoulBlock, AwakenBlock, TeamFileBlock } from "./BotBlocks";
 import { LiveNow } from "./LiveNow";
 import { t } from "../lib/i18n";
+import { BotMemoryBlock } from "../people/BotMemory";
 
 // A bot of a team workspace: who it is, where it works, and the sessions started for it here.
 export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
@@ -91,6 +92,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
           {brain}
           {awaken}
           {teamFile}
+          {ws && <BotMemoryBlock ws={ws.id} bot={bot.id} />}
         </aside>
       )}
     </div>
