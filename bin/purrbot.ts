@@ -1962,13 +1962,17 @@ if (cmd === "doctor") {
       })();
   const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await purr.stop(sessionId)) })));
   out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? P.green("stopped") : P.dim("nothing running")}`)) : none(`nothing running for ${pos[1]}`)));
-} else if (cmd === "agents") {
+} else if (cmd === "agents" || cmd === "stale") {
+  // stale (Nat 2026-12-11: "and purrbot stale"): the same list, only the agents that need a look: idle past --hours
+  // (default 12), a working turn that stopped writing, a permission prompt, a pane with no shell, a dead background record
+  if (cmd === "stale") flags.flagged = true;
+  if (cmd === "stale" && flags.hours) flags.stale = flags.hours;
   const r = await purr.agents.list({ minutes: flags.minutes ? Number(flags.minutes) : undefined, stalledMin: flags.stalled ? Number(flags.stalled) : undefined, staleHours: flags.stale ? Number(flags.stale) : undefined, sdk: !flags["no-sdk"] });
   const rows = flags.flagged ? r.rows.filter((x) => x.flag) : r.rows;
   out({ ...r, rows }, () => {
     const count = (k: (x: (typeof rows)[number]) => string) => Object.entries(rows.reduce<Record<string, number>>((m, x) => ((m[k(x)] = (m[k(x)] ?? 0) + 1), m), {}));
     const flagged = count((x) => x.flag).filter(([k]) => k);
-    console.log(`${rows.length} agents · ${count((x) => x.status).map(([k, v]) => `${k} ${v}`).join(" · ")} · ${flagged.length ? "flagged: " + flagged.map(([k, v]) => `${k} ${v}`).join(", ") : "nothing flagged"}${r.daemon ? "" : " · no claude daemon running"}`);
+    console.log(`${rows.length} agents${rows.length ? " · " + count((x) => x.status).map(([k, v]) => `${k} ${v}`).join(" · ") : ""} · ${flagged.length ? "flagged: " + flagged.map(([k, v]) => `${k} ${v}`).join(", ") : "nothing flagged"}${r.daemon ? "" : " · no claude daemon running"}`);
     const thr = Object.entries(r.throwaway);
     if (thr.length) console.log(P.dim(`plus throwaway headless turns (temp or probe folders): ${thr.map(([k, v]) => `${k} ${v}`).join(", ")}`));
     const age = (m: number | null) => (m === null ? "-" : m < 90 ? `${Math.round(m)}m` : m < 2880 ? `${(m / 60).toFixed(1)}h` : `${Math.round(m / 1440)}d`);

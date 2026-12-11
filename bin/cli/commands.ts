@@ -165,6 +165,18 @@ export const COMMANDS: Command[] = [
     examples: ["purrbot agents", "purrbot agents --flagged", "purrbot agents --json"],
   },
   {
+    name: "stale",
+    group: "Chat & sessions",
+    summary: "only the agents that need a look: idle past --hours, stalled, blocked, ghost panes, dead background records",
+    usage: ["stale [--hours 12] [--stalled 10] [--json]"],
+    flags: {
+      hours: f("number", "idle longer than N hours = stale (default 12)", "<n>"),
+      stalled: f("number", "working, but no transcript write for N minutes = STALLED (default 10)", "<n>"),
+    },
+    notes: ["purrbot agents --flagged, with --hours for --stale. Next step for a stale one: purrbot talk <folder> \"sync, then sleep\" --wait, then purrbot sleep <session>."],
+    examples: ["purrbot stale", "purrbot stale --hours 4", "purrbot stale --json"],
+  },
+  {
     name: "online",
     group: "Chat & sessions",
     summary: "every agent open in herdr (idle too), how it runs, its newest line",
