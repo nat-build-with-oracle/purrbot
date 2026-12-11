@@ -18,6 +18,7 @@ import { type OfficePalette, readPalette } from "./palette";
 import { CatFace, OfficeList, StatePill } from "./OfficeList";
 import type { OfficeHandle } from "./runOffice";
 import { t } from "../lib/i18n";
+import { useWorkspace } from "../workspace/context";
 
 type Props = { sessions: SessionInfo[] | null; herdr: HerdrAgent[]; working: string[]; waiting: string[]; ws: Workspace | null; pinned: string[]; machine: string | null; demo?: number };
 
@@ -87,6 +88,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
   const webgl = useMemo(hasWebGL, []);
   const palette = usePalette();
   const keep = useKeep(!demo);
+  const { switchTo } = useWorkspace();
   const [view, setView] = useState<"3d" | "list">(() => (localStorage.getItem("purrbot-office-view") === "list" ? "list" : "3d"));
   const [filter, setFilter] = useState<Filter>("all");
   const [orbit, setOrbit] = useState(true);
@@ -318,6 +320,22 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
               />
             )}
           </div>
+          {/* a team workspace with nobody live in it, while this computer has live agents: say so, one click to see them */}
+          {office && ws && !demo && office.rooms.length > 0 && c && c.live === 0 && herdr.length > 0 && (
+            <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
+              <div className="pointer-events-auto max-w-[380px] rounded-[18px] border border-line bg-card/95 p-5 text-center shadow-lg backdrop-blur-md">
+                <p className="text-[16px] leading-6 font-semibold text-ink">{t("Nobody from @ws is live", { "@ws": ws.name })}</p>
+                <p className="mt-1 text-[14px] leading-5 text-soft">{t("This office shows this workspace's bots only. @n agents are live on this computer.", { "@n": herdr.length })}</p>
+                <button
+                  type="button"
+                  onClick={() => switchTo("local", { stay: true })}
+                  className="mt-3 inline-flex rounded-full bg-ginger-fill px-4 py-2 text-[13.5px] leading-4 font-semibold text-ginger-ink hover:bg-ginger-hover"
+                >
+                  {t("Show this computer")}
+                </button>
+              </div>
+            </div>
+          )}
           {office && office.rooms.length === 0 && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
               <div className="pointer-events-auto max-w-[340px] rounded-[18px] border border-line bg-card/95 p-5 text-center shadow-lg backdrop-blur-md">
