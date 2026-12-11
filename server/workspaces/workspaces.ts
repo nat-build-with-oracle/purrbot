@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { locate, type LocateOptions } from "maw-cli/sdk";
 import { dataDir } from "../core/datadir";
 import { memberKey, quietOf, sleepOf, type Sleep, type TeamMember } from "../sessions/keep";
 import { readTeams } from "./teams";
@@ -156,7 +157,9 @@ function fromOpenBot(path: string): Omit<Workspace, "id" | "name" | "importedAt"
       chief: leads.has(a.key),
       soul: a.description?.slice(0, SOUL_MAX),
       model: modelAlias(model),
-      cwd: join(homedir(), ".purrbot-bots", slug(a.key)), // like OpenBot: each agent gets its own workspace folder
+      // the oracle's own repo when this machine has it (so its live panes and sessions are this bot's); otherwise, like
+      // OpenBot, a folder of its own. Office was empty for a 49-bot import whose folders nobody ever worked in (2026-12-11).
+      cwd: repoOf(slug(a.key)) ?? join(homedir(), ".purrbot-bots", slug(a.key)),
     };
   });
   return {
@@ -165,6 +168,18 @@ function fromOpenBot(path: string): Omit<Workspace, "id" | "name" | "importedAt"
     teams: (m.channels ?? []).map((c) => ({ name: c.name, brief: c.instructions })),
     bots,
   };
+}
+
+// The fleet's own repo for an oracle name: maw's locate() (maw-cli/sdk), the same answer `maw locate` gives, preferred orgs
+// included. Several repos left (pulse vs pulse-oracle): the one "<name>-oracle". No registry, no match or not on disk: null.
+export function repoOf(name: string, opts?: LocateOptions): string | null {
+  try {
+    const r = locate(name, opts);
+    const o = r.kind === "found" ? r.oracle : r.kind === "ambiguous" ? r.candidates.filter((c) => c.repo === `${name}-oracle`).at(0) : undefined;
+    return o?.localPath && existsSync(o.localPath) ? o.localPath : null;
+  } catch {
+    return null;
+  }
 }
 
 function fromCharter(path: string, team?: string): Omit<Workspace, "id" | "name" | "importedAt"> {
