@@ -19,6 +19,13 @@ export const Session = t.Object(
     tag: t.Optional(t.String({ description: "purrbot:<workspace>:<bot> for a session filed under a team bot", examples: ["purrbot:alpha:demo-app"] })),
     createdAt: t.Optional(t.Number({ description: "ms since epoch (0 for an omp row whose header had no time)" })),
     engine: t.Optional(t.String({ description: '"omp" on omp rows only', examples: ["omp"] })),
+    origin: t.Optional(
+      t.Union([t.Literal("human"), t.Literal("agent"), t.Literal("unknown")], {
+        description: "who started it through purrbot: human (web, iOS, Discord) or agent (CLI, SDK, rooms, helpers); unknown = no record (older, or never run through purrbot)",
+        examples: ["human"],
+      }),
+    ),
+    humanAt: t.Optional(t.Number({ description: "ms since epoch: the last time a human spoke in it through purrbot" })),
   },
   { description: "One session in the list, newest first." },
 );

@@ -7,6 +7,7 @@
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { logProof, turnProof } from "./sessions/proof";
+import { noteOrigin, originFields, originOf } from "./sessions/origin";
 import { loadRecall, saveRecall } from "./core/brain";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -225,7 +226,11 @@ async function sessionsInner(q: { limit?: number; dir?: string }) {
     : await traced("sdk.listSessions()", { dir: "(all)", limit }, () => listWithoutProbes(limit, async (n) => withCwd(await listSessions({ limit: n })), probeState));
   // omp sessions live in their own store; merged in by time, marked engine: "omp"
   const omp = traced("omp.listSessions()", { dir: dir ?? "(all)" }, () => listOmpSessions(dir ? expandDir(dir) : undefined, limit));
-  return [...list, ...omp].sort((a, b) => b.lastModified - a.lastModified).slice(0, limit);
+  // who started each one (origin.ts): what the web's Home and History sort "yours" from the rest by
+  return [...list, ...omp]
+    .sort((a, b) => b.lastModified - a.lastModified)
+    .slice(0, limit)
+    .map((r) => ({ ...r, ...originFields(r.sessionId) }));
 }
 
 // The chat page mirrors a session a herdr pane writes every 2.5 s, and each load parsed the whole transcript again: a
@@ -617,6 +622,7 @@ async function turn(req: Request, body: TurnRequest) {
               dlog("turn.proof", m.session_id, pr);
               logProof({ ...pr, session: m.session_id, cwd, ...(home.sub ? { asked } : {}) });
             }
+            noteOrigin(m.session_id, originOf(body.origin), body.via);
             if (recall?.hits.length) saveRecall(m.session_id, typeof body.prompt === "string" ? body.prompt : "", recall);
           } else if (m.type === "stream_event") {
             const e = m.event as {

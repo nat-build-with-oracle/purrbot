@@ -62,7 +62,7 @@ export function useAwakening() {
         });
       } else if (e.type === "approval_done") setAsk(null);
     };
-    const base = { cwd: b.folder, model: b.model || undefined, auth: b.token ? `token:${b.token}` : undefined, permissionMode: "acceptEdits" as const, ...(b.workspace && b.workspace !== "local" && b.botId ? { workspace: b.workspace, bot: b.botId } : {}) };
+    const base = { origin: "human" as const, via: "awaken", cwd: b.folder, model: b.model || undefined, auth: b.token ? `token:${b.token}` : undefined, permissionMode: "acceptEdits" as const, ...(b.workspace && b.workspace !== "local" && b.botId ? { workspace: b.workspace, bot: b.botId } : {}) };
     const who = [b.title ? `Your title: ${b.title}.` : "", b.soul ? `Your soul (who you are):\n${b.soul}` : ""].filter(Boolean).join("\n");
     const date = new Date().toISOString().slice(0, 10);
     const stamp = new Date().toTimeString().slice(0, 5).replace(":", "");

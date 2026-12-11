@@ -650,7 +650,7 @@ function parseWhere(text: string): Record<string, string> | null {
 }
 
 // ask, talk and chat share these three steps: resolve the target once, pick the session, run one turn
-type Target = { ref: string; cwd: string; bot?: WsBot & { machine?: string }; ws?: Workspace; oracle?: Oracle; kind: string; name: string; askWhere: boolean; remote: boolean; permissionMode?: string };
+type Target = { ref: string; cwd: string; bot?: WsBot & { machine?: string }; ws?: Workspace; oracle?: Oracle; kind: string; name: string; askWhere: boolean; remote: boolean; permissionMode?: string; origin?: "human" | "agent"; via?: string };
 async function target(ref: string): Promise<Target> {
   const { cwd, bot, ws, oracle } = await resolveBot(ref);
   const b = bot as (WsBot & { machine?: string }) | undefined;
@@ -880,6 +880,10 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
     ...(t.permissionMode ? { permissionMode: t.permissionMode } : flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
+    // who is typing (server/sessions/origin.ts): the CLI is an agent's tool (ask, talk, task...); the Discord bridge
+    // below passes a person's message as human
+    origin: t.origin ?? "agent",
+    via: t.via ?? "cli",
   };
   // a member that lives on another machine is asked on that machine, through its purrbot (never a copy of its
   // folder here: hermes-oracle has a checkout on m5 too, and the first ask ran there, 2026-11-29)
@@ -1798,7 +1802,7 @@ if (cmd === "doctor") {
         if (!flags.stateless) remember(chat, live.session);
       } else {
         const run = (p: Pick) =>
-          turn({ ...t, askWhere: where, permissionMode: permFor(m.author.id) }, where ? "Where are you running?" : prompt, p, "none", undefined, (e) => {
+          turn({ ...t, askWhere: where, permissionMode: permFor(m.author.id), origin: "human", via: "discord" }, where ? "Where are you running?" : prompt, p, "none", undefined, (e) => {
             if (e.type === "phase" && e.phase === "tool" && e.tool) steps.push(e.tool), void show();
           });
         // the remembered session is still held by a writer (a busy pane we gave up waiting on, a terminal): never two
