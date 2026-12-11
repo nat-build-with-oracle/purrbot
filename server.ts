@@ -6,44 +6,33 @@
 //   GET  /api/peers             -> the other purrbots on the tailnet (tailnet.ts; the hosted Connect page)
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
-import { githubUrls } from "./github";
-import { logProof, readProofs, runProof, sessionsStartedFor, turnProof } from "./proof";
-import { isRemote, pairLink, pairQrSvg, pairToken } from "./pair";
+import { logProof, turnProof } from "./proof";
 import { loadRecall, saveRecall } from "./brain";
-import { machines, paneText, peerMachines, peerPaneText } from "./machines";
-import { tailnetPeers } from "./tailnet";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import type { Server } from "bun";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
-import { forkSession, getSessionMessages, listSessions, query, renameSession, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages, listSessions, query, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { listWithoutProbes } from "./probe-sessions";
 import { fillCwd } from "./session-cwd";
 import { claudeFile, recordSession, subNote, turnHome } from "./session-home";
-import { ghqRepos, warmRepos } from "./repos";
-import { approvalHook, closeWarm, isWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
+import { warmRepos } from "./repos";
+import { approvalHook, closeWarm, openWarm, parkWarm, poolLog, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
-import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
-import { configFile, readConfig, writeConfig } from "./config";
+import { brainSearch, brainStatus, type Recall, recallPrompt } from "./brain";
+import { readConfig } from "./config";
 import { dataDir } from "./datadir";
-import { debugStream, dlog, envNames, otelEnv, traced } from "./debug";
-import { authOptions, envFor, herdrEnv, machineName, paneAuthPrefix, paneResume, parseAuth } from "./env";
-import { pluginAction, PluginError, pluginDirs, pluginViews, setPlugin, startPlugins } from "./plugin-manager";
+import { dlog, envNames, otelEnv, traced } from "./debug";
+import { envFor, herdrEnv, paneResume, parseAuth } from "./env";
+import { startPlugins } from "./plugin-manager";
 import { botKeyOf } from "./web/src/bots";
-import { addReport, botTree, deliverToSession, findBot, sendTo, startSync, syncReport, syncs, type SyncDeps } from "./orchestra";
+import { type SyncDeps } from "./orchestra";
 import { cliTurn } from "./cli-claude";
-import { ompAcpTurn, ompWarm } from "./omp-acp";
-import { listOmpSessions, ompBin, ompHistory, ompModels, ompSessionFile, ompTurn } from "./omp";
-import { createRoom, createTask, dataMap, exportData, importData, getRoom, getTask, listRooms, listTasks, postToRoom, runTask, settleTasks, taskStats, updateRoom, updateTask, type BotTurn } from "./rooms";
-import { listAgents } from "./agents";
-import { listSpaces } from "./spaces";
-import { cachedRead, ensureHerdrSession, isFresh, paneIn, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrLayout, herdrMap, herdrSessions, moveFromHerdr, nativeTargets, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr";
-import { clearIcon, identityOf, serveIcon, setIcon } from "./identity";
-import { readTeams, type Member } from "./teams";
-import { callPlugin, listPlugins } from "./plugins";
-import { audit, readAudit, whoIs } from "./audit";
-import { handlerStats, routeStats, sameOrigin, shell, SITES } from "./http";
+import { ompAcpTurn } from "./omp-acp";
+import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./omp";
+import { settleTasks, type BotTurn } from "./rooms";
+import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr";
+import { shell } from "./http";
 import { expandDir } from "./paths";
 import { sessionRoutes } from "./routes/sessions";
 import { herdrRoutes } from "./routes/herdr";
@@ -52,9 +41,14 @@ import { configRoutes } from "./routes/config";
 import { pluginRoutes } from "./routes/plugins";
 import { roomRoutes } from "./routes/rooms";
 import { teamRoutes } from "./routes/team";
+import { brainRoutes } from "./routes/brain";
+import { chatRoutes } from "./routes/chat";
+import { debugRoutes } from "./routes/debug";
+import { orchestraRoutes } from "./routes/orchestra";
+import { staticRoutes } from "./routes/static";
+import { termRoutes } from "./routes/term";
 import { autoHead } from "elysia/auto-head";
-import { charterAddMember, type NewMember } from "./charter-write";
-import { engineFor, engineOfSleep, herdrGeneration, keepOf, memberKey, readKeep, setKeep, SLEEPS, startKeeper, type Keep, type Sleep } from "./keep";
+import { engineFor, engineOfSleep, herdrGeneration, keepOf, memberKey, startKeeper, type Sleep } from "./keep";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
 
 // where a folder stands in git: its branch (null = not a git repo, "detached" = no branch) and its worktree (null = the
@@ -71,11 +65,10 @@ function gitWhere(cwd: string) {
   whereCache.set(cwd, { at: Date.now(), v });
   return v;
 }
-import { addExistingBot, botForPath, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, longRunMembers, memberIn, resetPurrbot, sessionTag, updateBot, type WsBot } from "./workspaces";
-import { readPrefs, writePrefs } from "./prefs";
-import { contentFor, saveUpload } from "./uploads";
-import { checkTeamFile } from "./team-check";
-import { endAll, type TermSocketData, termHandlers, termRunning, termStatus, termType } from "./terminals";
+import { botForPath, getWorkspace, longRunMembers, memberIn, sessionTag } from "./workspaces";
+import { readPrefs } from "./prefs";
+import { contentFor } from "./uploads";
+import { endAll, type TermSocketData, termHandlers, termRunning, termType } from "./terminals";
 
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 4747;
@@ -1072,6 +1065,13 @@ const purr = {
   sleptIn,
   saveSleptIn,
   claudeIn,
+  turn,
+  turns,
+  turnAsk,
+  turnSession,
+  approvals,
+  syncDeps,
+  termData,
 };
 export type Purr = typeof purr;
 
@@ -1083,292 +1083,68 @@ const app = shell({ machine: HOST_NAME, websocket: termHandlers })
   .use(pluginRoutes(purr))
   .use(roomRoutes(purr))
   .use(teamRoutes(purr))
-  .get("/api/debug/handlers", () => json(handlerStats()))
-  .all("/*", { parse: "none" }, ({ request, server }) => route(request, server as Server<TermSocketData>, new URL(request.url)))
+  .use(brainRoutes)
+  .use(orchestraRoutes(purr))
+  .use(chatRoutes(purr))
+  .use(debugRoutes)
+  .use(termRoutes(purr))
+  .use(staticRoutes(PUBLIC))
   // HEAD answers like GET without the body (the old router read most paths for any method)
   .use(autoHead())
   .listen({ hostname: HOST, port: PORT });
 const server = app.server!;
 
-async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promise<Response | undefined> {
-    {
-    if (url.pathname.startsWith("/api/") && !sameOrigin(req)) return json({ error: "origin not allowed" }, 403);
+// What a terminal websocket runs (GET /api/term, routes/term.ts upgrades): claude in a folder, a resumed session, or
+// a herdr pane attached. A refusal comes back as {status, error}.
+type TermRefusal = { status: number; error: string };
+function termData(q: URLSearchParams): TermSocketData | TermRefusal {
+  const refuse = (status: number, error: string): TermRefusal => ({ status, error });
+  const sessionId = q.get("session");
+  if (sessionId && !/^[0-9a-f-]{36}$/.test(sessionId)) return refuse(400, "bad session id");
+  const cwd = expandDir(q.get("cwd") ?? undefined);
+  if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return refuse(400, `no such folder: ${cwd}`);
+  const cols = Number(q.get("cols") ?? 100);
+  const rows = Number(q.get("rows") ?? 30);
+  const pane = q.get("pane");
+  if (sessionId && chatBusy.has(sessionId)) dlog("lock.refused", sessionId, { want: "terminal", writer: { by: "chat" } });
+  if (sessionId && chatBusy.has(sessionId))
+    return refuse(409, "a chat turn is running on this session; open the terminal when it ends");
+  if (sessionId) releaseWarm(sessionId, "the Terminal view opened it"); // one writer: the warm process lets go
+  let data: TermSocketData;
+  if (pane) {
+    if (!PANE.test(pane)) return refuse(400, "bad pane id");
+    const hs = herdrAgents().find((a) => a.pane === pane && (!q.get("hsession") || a.hsession === q.get("hsession")))?.hsession ?? "";
+    const argv = ["herdr", ...herdrArgs(hs), "agent", "attach", pane, ...(q.get("takeover") ? ["--takeover"] : [])];
+    data = { key: `herdr:${pane}`, cwd, argv, env: herdrEnv(), label: argv.join(" "), cols, rows };
+  } else {
+    let env: Record<string, string>;
     try {
-      if (url.pathname === "/api/term") {
-        const sessionId = url.searchParams.get("session");
-        if (sessionId && !/^[0-9a-f-]{36}$/.test(sessionId)) return json({ error: "bad session id" }, 400);
-        const cwd = expandDir(url.searchParams.get("cwd") ?? undefined);
-        if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return json({ error: `no such folder: ${cwd}` }, 400);
-        const cols = Number(url.searchParams.get("cols") ?? 100);
-        const rows = Number(url.searchParams.get("rows") ?? 30);
-        const pane = url.searchParams.get("pane");
-        if (sessionId && chatBusy.has(sessionId)) dlog("lock.refused", sessionId, { want: "terminal", writer: { by: "chat" } });
-        if (sessionId && chatBusy.has(sessionId))
-          return json({ error: "a chat turn is running on this session; open the terminal when it ends" }, 409);
-        if (sessionId) releaseWarm(sessionId, "the Terminal view opened it"); // one writer: the warm process lets go
-        let data: TermSocketData;
-        if (pane) {
-          if (!PANE.test(pane)) return json({ error: "bad pane id" }, 400);
-          const hs = herdrAgents().find((a) => a.pane === pane && (!url.searchParams.get("hsession") || a.hsession === url.searchParams.get("hsession")))?.hsession ?? "";
-          const argv = ["herdr", ...herdrArgs(hs), "agent", "attach", pane, ...(url.searchParams.get("takeover") ? ["--takeover"] : [])];
-          data = { key: `herdr:${pane}`, cwd, argv, env: herdrEnv(), label: argv.join(" "), cols, rows };
-        } else {
-          let env: Record<string, string>;
-          try {
-            env = envFor(cwd, parseAuth(url.searchParams.get("auth")));
-          } catch (e) {
-            return json({ error: (e as Error).message }, 400);
-          }
-          let extra: string[];
-          try {
-            const parsed = parseArgs(url.searchParams.get("args"));
-            extra = parsed.argv;
-            const m = url.searchParams.get("model");
-            if (m && !parsed.model) extra = ["--model", m, ...extra];
-          } catch (e) {
-            return json({ error: (e as Error).message }, 400);
-          }
-          if (url.searchParams.get("debug")) Object.assign(env, otelEnv(PORT));
-          const bin = CLAUDE ?? "claude";
-          const tb = url.searchParams.get("workspace") && url.searchParams.get("bot")
-            ? getWorkspace(url.searchParams.get("workspace")!)?.bots.find((b) => b.id === url.searchParams.get("bot"))
-            : undefined;
-          if (tb?.soul && !sessionId) extra = ["--append-system-prompt", tb.soul, ...extra];
-          if (tb?.model && !extra.includes("--model")) extra = ["--model", tb.model, ...extra];
-          // an omp session opens in omp (claude cannot resume it); claude's extra flags do not apply there
-          const argv = sessionId && ompSessionFile(sessionId) ? [ompBin(), "--resume", sessionId] : [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
-          data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
-        }
-        dlog("term.request", sessionId, { argv: data.argv.map((a, i) => (i === 0 ? a : a)), cwd, cols, rows, env: envNames(data.env) });
-        return srv.upgrade(req, { data }) ? undefined : json({ error: "upgrade failed" }, 400);
-      }
-      if (url.pathname === "/api/proof" && req.method === "GET") return json(readProofs(Number(url.searchParams.get("limit") ?? 200)));
-      // the sessions started for a subfolder, which ran at its repo's root (#68): the CLI's talk and --resume pick
-      if (url.pathname === "/api/proof/started" && req.method === "GET") return json({ sessions: sessionsStartedFor(url.searchParams.get("dir") ?? "") });
-      if (url.pathname === "/api/proof/run" && req.method === "POST") {
-        const b = (await req.json().catch(() => ({}))) as { token?: string };
-        const token = typeof b.token === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(b.token) ? b.token : undefined;
-        return json(await runProof(PORT, token));
-      }
-      if (url.pathname === "/api/github" && req.method === "POST") {
-        const b = (await req.json()) as { paths?: string[] };
-        return json(githubUrls(Array.isArray(b.paths) ? b.paths.filter((x) => typeof x === "string") : []));
-      }
-      if (url.pathname === "/api/upload" && req.method === "POST") return json(await saveUpload(req, url));
-      if (url.pathname === "/api/debug/routes") return json(routeStats());
-      if (url.pathname === "/api/debug") return debugStream(req, url.searchParams.get("session"));
-      if (url.pathname === "/api/debug/client" && req.method === "POST") {
-        // the page's own telemetry: errors, websocket states, slow fetches
-        const e = (await req.json().catch(() => ({}))) as { kind?: string; session?: string | null; data?: unknown };
-        dlog(`app.${String(e.kind ?? "client").replace(/[^\w.-]/g, "").slice(0, 40)}`, e.session ?? null, e.data ?? {});
-        return json({ ok: true });
-      }
-      if (url.pathname === "/api/turn" && req.method === "POST") return await turn(req, await req.json());
-      // the claude -p engine's permission prompt (mcp/approve.ts): the same card as the SDK engines
-      if (url.pathname === "/api/approvals/ask" && req.method === "POST") {
-        const b = (await req.json()) as { turn?: string; tool?: string; input?: Record<string, unknown>; toolUseId?: string };
-        const t = b.turn ? turnAsk.get(b.turn) : undefined;
-        if (!t || !b.tool) return json({ behavior: "deny", message: "that turn is not running in purrbot" });
-        const r = await t.canUse(b.tool, b.input ?? {}, { signal: t.signal, toolUseID: b.toolUseId });
-        return json({ behavior: r.behavior, updatedInput: r.updatedInput, message: r.message });
-      }
-      if (url.pathname === "/api/approvals" && req.method === "GET") {
-        const sid = url.searchParams.get("session");
-        return json([...approvals.values()].filter((a) => !sid || a.session === sid).map(({ id, session, cwd, tool, input, at }) => ({ id, session, cwd, tool, input, at })));
-      }
-      const apm = url.pathname.match(/^\/api\/approvals\/([0-9a-f-]{36})$/);
-      if (apm && req.method === "POST") {
-        const ap = approvals.get(apm[1]);
-        if (!ap) return json({ error: "that approval is no longer waiting" }, 404);
-        const b = (await req.json()) as { allow?: boolean; always?: boolean; reason?: string };
-        ap.resolve({ allow: Boolean(b.allow), always: Boolean(b.always), reason: b.reason });
-        return json({ ok: true });
-      }
-      // a local image named in a reply (/tmp/x.png ...): shown inline in the chat; images only, loopback server
-      if (url.pathname === "/api/file" && req.method === "GET") {
-        const fp = expandDir(url.searchParams.get("path") ?? "");
-        if (!/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(fp)) return json({ error: "images only" }, 400);
-        const f = Bun.file(fp);
-        if (!(await f.exists())) return json({ error: "not found" }, 404);
-        if (f.size > 40 * 1024 * 1024) return json({ error: "too large" }, 413);
-        return new Response(f, { headers: { "cache-control": "no-store" } });
-      }
-      if (url.pathname === "/api/turn/stop" && req.method === "POST") {
-        const b = (await req.json()) as { turnId?: string; sessionId?: string };
-        const a = (b.turnId && turns.get(b.turnId)) || (b.sessionId && turns.get(b.sessionId));
-        dlog("turn.stop", b.sessionId ?? null, { turnId: b.turnId, found: Boolean(a) });
-        if (a) a.abort();
-        return json({ stopped: Boolean(a) });
-      }
-      if (url.pathname === "/api/brain") {
-        try {
-          if (req.method === "GET") {
-            const dir = expandDir(url.searchParams.get("cwd") ?? "");
-            return json({ ...brainStatus(dir), ...(brainPending(dir) ?? {}) });
-          }
-          const b = (await req.json()) as { cwd?: string; on?: boolean };
-          if (req.method === "PUT") return json(setBrainOn(expandDir(b.cwd ?? ""), Boolean(b.on)));
-        } catch (e) {
-          return json({ error: (e as Error).message }, 400);
-        }
-      }
-      if (url.pathname === "/api/brain/search" && req.method === "POST") {
-        try {
-          const b = (await req.json()) as { cwd?: string; q?: string; k?: number };
-          return json(await brainSearch(expandDir(b.cwd ?? ""), String(b.q ?? ""), Math.min(20, Math.max(1, Number(b.k ?? 5)))));
-        } catch (e) {
-          return json({ error: (e as Error).message }, 400);
-        }
-      }
-      if (url.pathname === "/api/brain/overview") {
-        const dir = expandDir(url.searchParams.get("cwd") ?? "");
-        return json({ ...(brainOverview(dir) ?? {}), ...(brainPending(dir) ?? {}) });
-      }
-      if (url.pathname === "/api/brain/node") {
-        try {
-          return json(brainNode(expandDir(url.searchParams.get("cwd") ?? ""), Number(url.searchParams.get("i") ?? -1)));
-        } catch (e) {
-          return json({ error: (e as Error).message }, 400);
-        }
-      }
-      if (url.pathname === "/api/brain/graph") {
-        try {
-          return json(brainGraph(expandDir(url.searchParams.get("cwd") ?? "")));
-        } catch (e) {
-          return json({ error: (e as Error).message }, 400);
-        }
-      }
-      if (url.pathname === "/api/brain/build" && req.method === "POST" && url.searchParams.get("stream")) {
-        // the same build, streamed as NDJSON: every line maw brain prints, then the result
-        const b = (await req.json()) as { cwd?: string; name?: string; title?: string; model?: string; workspace?: string };
-        const folder = expandDir(b.cwd ?? "");
-        const ws = b.workspace ? getWorkspace(b.workspace) : null;
-        const enc = new TextEncoder();
-        return new Response(
-          new ReadableStream({
-            async start(ctrl) {
-              const send = (o: unknown) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
-              try {
-                const r = await brainBuild(
-                  { name: b.name || folder.split("/").pop() || "bot", title: b.title, folder, model: b.model, team: ws?.name, mates: ws?.bots.filter((x) => x.cwd !== folder).slice(0, 12).map((x) => ({ name: x.name, title: x.title })) },
-                  (line) => send({ type: "log", line: line.slice(0, 300) }),
-                );
-                send({ type: "done", status: r });
-              } catch (e) {
-                send({ type: "error", message: (e as Error).message });
-              }
-              ctrl.close();
-            },
-          }),
-          { headers: { "content-type": "application/x-ndjson" } },
-        );
-      }
-      if (url.pathname === "/api/brain/build" && req.method === "POST") {
-        try {
-          const b = (await req.json()) as { cwd?: string; name?: string; title?: string; model?: string; workspace?: string };
-          const folder = expandDir(b.cwd ?? "");
-          if (!existsSync(folder)) return json({ error: `no such folder: ${folder}` }, 400);
-          const ws = b.workspace ? getWorkspace(b.workspace) : null;
-          const r = await traced("brainBuild()", { folder }, () =>
-            brainBuild({
-              name: b.name || folder.split("/").pop() || "bot",
-              title: b.title,
-              folder,
-              model: b.model,
-              team: ws?.name,
-              mates: ws?.bots.filter((x) => x.cwd !== folder).slice(0, 12).map((x) => ({ name: x.name, title: x.title })),
-            }),
-          );
-          return json(r);
-        } catch (e) {
-          return json({ error: (e as Error).message }, 400);
-        }
-      }
-      // Orchestra: the bot's tree (main + worktrees), and sync = ask every worktree, collect, hand to main
-      if (url.pathname === "/api/orchestra/tree") {
-        const bot = findBot(url.searchParams.get("ws") ?? "", url.searchParams.get("bot") ?? "");
-        if (!bot) return json({ error: "no such bot in that workspace" }, 404);
-        const t = await botTree(url.searchParams.get("ws")!, bot, (id) => sessionWriter(id));
-        return json({ ...t, report: syncReport(t) });
-      }
-      if (url.pathname === "/api/orchestra/sync" && req.method === "POST") {
-        const b = (await req.json()) as { ws?: string; bot?: string; ask?: string; minutes?: number };
-        const bot = findBot(b.ws ?? "", b.bot ?? "");
-        if (!bot) return json({ error: "no such bot in that workspace" }, 404);
-        const s = await startSync(b.ws!, bot, { ask: b.ask, minutes: b.minutes }, syncDeps);
-        dlog("orchestra.sync", s.main, { id: s.id, bot: bot.id, worktrees: s.reports.length });
-        return json(s);
-      }
-      if (url.pathname === "/api/orchestra/send" && req.method === "POST") {
-        const b = (await req.json()) as { ws?: string; bot?: string; to?: string; text?: string; replyTo?: unknown; from?: string };
-        const bot = findBot(b.ws ?? "", b.bot ?? "");
-        const rt = b.replyTo as { hsession?: string; pane?: string; session?: string; turn?: string } | undefined;
-        const rtSession = rt?.session && /^[0-9a-f-]{36}$/.test(rt.session) ? rt.session : rt?.turn ? turnSession.get(String(rt.turn)) : undefined;
-        if (rt?.turn && !rtSession) return json({ error: "replyTo turn is not known (has that turn started?)" }, 400);
-        const replyTo = rtSession
-          ? { session: rtSession }
-          : rt?.pane && /^[\w:]+$/.test(rt.pane)
-            ? { pane: rt.pane, hsession: rt.hsession && /^[\w.-]+$/.test(rt.hsession) ? rt.hsession : undefined }
-            : undefined;
-        const text = String(b.text ?? "").trim();
-        if (!bot) return json({ error: "no such bot in that workspace" }, 404);
-        if (!text) return json({ error: "empty" }, 400);
-        // ⌘J to "all" from Nat: like sync - every worktree answers, purrbot collects the answers and hands them to
-        // main, and main sums up and sends next steps (Nat: "no one make action" when each only answered in place)
-        // Nat's ⌘J to "all": every worktree gets it with the exact command to send its answer to main itself
-        // (Nat: "guide all to purrbot send to bce88ac2 ... it can!"); main gets each report as a turn
-        if (String(b.to) === "all" && !replyTo) {
-          const sent = await sendTo(b.ws!, bot, "all", text.slice(0, 4000), syncDeps, undefined, typeof b.from === "string" ? b.from : "Nat", {
-            worktreesOnly: true,
-            guide: (mainId) =>
-              mainId
-                ? `(Do what is asked. Then send your answer to ${bot.name}'s main session yourself, with exactly this command:\n` +
-                  `purrbot send ${bot.id} "<your answer, a few lines>" --to ${mainId} --ws ${b.ws} --no-reply\n` +
-                  "Main collects every worktree's answer, sums up for Nat and sends next steps.)"
-                : "(Answer here in this session: Nat reads it in purrbot.)",
-          });
-          return json({ sent });
-        }
-        try {
-          const sent = await sendTo(b.ws!, bot, String(b.to ?? "main"), text.slice(0, 8000), syncDeps, replyTo, typeof b.from === "string" ? b.from : undefined);
-          dlog("orchestra.send", null, { bot: bot.id, to: b.to, sent: sent.map((x) => `${x.session.slice(0, 8)}:${x.how}`) });
-          return json({ sent });
-        } catch (e) {
-          return json({ error: (e as Error).message }, 400);
-        }
-      }
-      if (url.pathname === "/api/orchestra/reply" && req.method === "POST") {
-        const b = (await req.json()) as { session?: string; text?: string };
-        if (!b.session || !/^[0-9a-f-]{36}$/.test(b.session) || !String(b.text ?? "").trim()) return json({ error: "reply needs {session, text}" }, 400);
-        void deliverToSession(b.session, String(b.text).slice(0, 12000), syncDeps);
-        return json({ ok: true, queued: true });
-      }
-      const om = url.pathname.match(/^\/api\/orchestra\/sync\/([a-z0-9]{6})(\/report)?$/);
-      if (om && !om[2]) return syncs.has(om[1]) ? json(syncs.get(om[1])) : json({ error: "no such sync" }, 404);
-      if (om && om[2] && req.method === "POST") {
-        const b = (await req.json()) as { session?: string; text?: string };
-        const s = addReport(om[1], String(b.session ?? ""), String(b.text ?? ""), syncDeps);
-        return s ? json({ ok: true, waiting: s.reports.filter((r) => r.at === null).length, delivered: s.delivered }) : json({ error: "no such sync or session" }, 404);
-      }
-      if (url.pathname.startsWith("/api/")) return json({ error: "not found" }, 404);
-      const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-      if (!file.includes("..")) {
-        const f = Bun.file(join(PUBLIC, file));
-        // only hashed chunks (assets/) never change; the shell and plain public files (sounds, icons) revalidate,
-        // or a changed file under the same name never reaches the browser (the awaken wait loop did that)
-        if (await f.exists())
-          return new Response(f, { headers: { "cache-control": file.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache" } });
-      }
-      // a missing chunk is a 404, not the app shell (HTML as a module script is a confusing error)
-      if (url.pathname.startsWith("/assets/")) return new Response("not found", { status: 404 });
-      // single-page app: unknown paths get the app shell
-      const shell = Bun.file(join(PUBLIC, "index.html"));
-      if (await shell.exists()) return new Response(shell, { headers: { "cache-control": "no-cache" } });
-      return new Response("purrbot: run `bun run build` first", { status: 503 });
-    } catch (err) {
-      return json({ error: String((err as Error)?.message ?? err) }, 500);
+      env = envFor(cwd, parseAuth(q.get("auth")));
+    } catch (e) {
+      return refuse(400, (e as Error).message);
     }
+    let extra: string[];
+    try {
+      const parsed = parseArgs(q.get("args"));
+      extra = parsed.argv;
+      const m = q.get("model");
+      if (m && !parsed.model) extra = ["--model", m, ...extra];
+    } catch (e) {
+      return refuse(400, (e as Error).message);
+    }
+    if (q.get("debug")) Object.assign(env, otelEnv(PORT));
+    const bin = CLAUDE ?? "claude";
+    const tb = q.get("workspace") && q.get("bot")
+      ? getWorkspace(q.get("workspace")!)?.bots.find((b) => b.id === q.get("bot"))
+      : undefined;
+    if (tb?.soul && !sessionId) extra = ["--append-system-prompt", tb.soul, ...extra];
+    if (tb?.model && !extra.includes("--model")) extra = ["--model", tb.model, ...extra];
+    // an omp session opens in omp (claude cannot resume it); claude's extra flags do not apply there
+    const argv = sessionId && ompSessionFile(sessionId) ? [ompBin(), "--resume", sessionId] : [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
+    data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
   }
+  dlog("term.request", sessionId, { argv: data.argv.map((a, i) => (i === 0 ? a : a)), cwd, cols, rows, env: envNames(data.env) });
+  return data;
 }
 console.log(`purrbot on http://${server.hostname}:${server.port}`);
 // What every live session is doing (GET /api/session-states, read by the MQTT plugin): its herdr pane plus purrbot's
