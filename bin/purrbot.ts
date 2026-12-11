@@ -2642,7 +2642,7 @@ if (cmd === "doctor") {
     const st = await purr.brain.status(cwd);
     out(st, () => console.log(st.here === false ? "folder is on another machine" : st.built ? `${st.points} memories · built ${st.builtAt} · recall ${st.on ? "on" : "off"}` : `not built ${P.dim(`· build it: purrbot brain build ${ref}`)}`));
   } else {
-    for await (const e of purr.brain.build({ cwd, name: bot?.name ?? ref, title: bot?.title, model: bot?.model, workspace: ws?.id }) as AsyncIterable<Record<string, any>>) {
+    for await (const e of purr.brain.build({ cwd, name: bot?.name ?? ref, title: bot?.title, model: bot?.model, workspace: ws?.id })) {
       if (asJson) console.log(JSON.stringify(e));
       else if (e.type === "log") console.log(e.line);
       else if (e.type === "done") console.log(`\n· brain ready: ${e.status.points} memories in ${e.status.seconds} s`);

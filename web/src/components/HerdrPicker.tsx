@@ -1,6 +1,6 @@
 // Fork → run in herdr: choose where. Every machine and herdr session the herdr board knows (m5, white, the Mac
 // mini...), with what is in each: spaces, agents, this bot's spaces, and where this session already runs.
-// A session on this machine starts the fork right there; another machine gets a twin made by the board.
+// A session on this machine starts the fork right there; another machine is refused (409) until its transcript can travel.
 import { Monitor, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "../lib/i18n";
@@ -54,18 +54,11 @@ export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: 
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? t("HTTP @status", { "@status": r.status }));
       setDone(
-        body.twin
-          ? t("Forked as @session in @hsession @pane; the board is making its twin on @target and opens it in WezTerm when done.", {
-              "@session": body.sessionId.slice(0, 8),
-              "@hsession": body.hsession,
-              "@pane": body.pane,
-              "@target": target.ref,
-            })
-          : t("Running as @session in herdr @target (@pane). WezTerm opened.", {
-              "@session": body.sessionId.slice(0, 8),
-              "@target": target.ref,
-              "@pane": body.pane,
-            }),
+        t("Running as @session in herdr @target (@pane). WezTerm opened.", {
+          "@session": body.sessionId.slice(0, 8),
+          "@target": target.ref,
+          "@pane": body.pane,
+        }),
       );
       onDone();
     } catch (e) {

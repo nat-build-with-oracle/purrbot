@@ -12,7 +12,7 @@ export type { TurnEvent, TurnBlock } from "../../../server/models/chat";
 export type { UploadedFile as Attachment } from "../../../server/models/chat";
 export type { Config, Provider, Prefs, AuthOptions, ModelOption } from "../../../server/models/config";
 // GET /api/brain answers BrainInfo (the status plus the notes a rebuild would add); PUT answers the plain status
-export type { BrainInfo as BrainStatus } from "../../../server/models/brain";
+export type { BrainInfo as BrainStatus, BrainBuildEvent } from "../../../server/models/brain";
 export type { HerdrAgent } from "../../../server/models/herdr";
 export type { WsBot, Workspace, WorkspaceItem, Team, TeamMember, TeamCheck } from "../../../server/models/team";
 export type { OrchestraNode as OrchNode } from "../../../server/models/orchestra";

@@ -8,7 +8,7 @@ import { Fail, or, parsers } from "../http/http";
 import { expandDir } from "../core/paths";
 import { getWorkspace } from "../workspaces/workspaces";
 import { commonModels } from "../models/common";
-import { BrainNode, brainModels } from "../models/brain";
+import { BrainNode, brainModels, type BrainBuildEvent } from "../models/brain";
 
 const CWD = t.String({ description: "the bot's folder; \"~\" is expanded, empty is the home folder", examples: ["/home/you/Code/demo-app"] });
 const CwdQuery = t.Object({ cwd: t.Optional(CWD) });
@@ -34,7 +34,7 @@ function buildStream(b: ReturnType<typeof buildOf>) {
   return new Response(
     new ReadableStream({
       async start(ctrl) {
-        const send = (o: unknown) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
+        const send = (o: BrainBuildEvent) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
         try {
           const r = await brainBuild(b, (line) => send({ type: "log", line: line.slice(0, 300) }));
           send({ type: "done", status: r });
@@ -125,12 +125,13 @@ export const brainRoutes = new Elysia({ name: "purr/brain", prefix: "/api/brain"
       parse: "strict400",
       query: t.Object({ stream: t.Optional(t.String({ description: "any non-empty value streams the build as NDJSON (application/x-ndjson)", examples: ["1"] })) }),
       body: BuildBody,
-      // 200 is the plain answer; streamed, the answer is a Response (NDJSON lines { type: "log" | "done" | "error" }), outside this map
+      // 200 is the plain answer; streamed, the answer is a Response of NDJSON lines, each a BrainBuildEvent (a model in
+      // the OpenAPI document), outside this map
       response: { 200: "BrainBuilt", 400: "ErrorBody" },
       detail: {
         summary: "Build a folder's brain",
         description:
-          "Writes the bot's seed note when its ψ/ is nearly empty, then runs maw brain init and build (up to 15 minutes). With ?stream=1 every line maw brain prints comes as NDJSON, then { type: \"done\", status } or { type: \"error\", message }. Called at the end of an awakening and by the brain card's rebuild.",
+          "Writes the bot's seed note when its ψ/ is nearly empty, then runs maw brain init and build (up to 15 minutes). With ?stream=1 every line maw brain prints comes as NDJSON, then { type: \"done\", status } or { type: \"error\", message }: one BrainBuildEvent a line. Called at the end of an awakening and by the brain card's rebuild.",
       },
     },
     // two answers: a Response for a stream, else the plain value (not one async function: Elysia types a Promise of

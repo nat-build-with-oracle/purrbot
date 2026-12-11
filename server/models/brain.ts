@@ -109,4 +109,15 @@ export type Recall = UnwrapSchema<typeof Recall>;
 export const BrainSearch = t.Object({ hits: t.Array(Recall), ms: t.Number() }, { description: "What the brain remembers for a question." });
 export type BrainSearch = UnwrapSchema<typeof BrainSearch>;
 
-export const brainModels = { BrainStatus, BrainInfo, BrainBuilt, BrainOverview, BrainGraph, BrainNode, Recall, BrainSearch };
+// one line of POST /api/brain/build?stream=1 (application/x-ndjson): every line maw brain prints, then done or error
+export const BrainBuildEvent = t.Union(
+  [
+    t.Object({ type: t.Literal("log"), line: t.String({ description: "one line maw brain printed, at most 300 chars", examples: ["scan: 42 markdown files"] }) }),
+    t.Object({ type: t.Literal("done"), status: BrainBuilt }),
+    t.Object({ type: t.Literal("error"), message: t.String({ examples: ["maw brain build failed (exit 1)"] }) }),
+  ],
+  { description: "One NDJSON line of a streamed brain build." },
+);
+export type BrainBuildEvent = UnwrapSchema<typeof BrainBuildEvent>;
+
+export const brainModels = { BrainStatus, BrainInfo, BrainBuilt, BrainBuildEvent, BrainOverview, BrainGraph, BrainNode, Recall, BrainSearch };

@@ -235,7 +235,7 @@ export function MemberCard({ b, l, busy, act, chat }: {
 // the team repo itself, a worktree, a bot started by hand (Nat 2026-11-29: "แอด White laris-co เข้ามาในอันนี้ได้ไหม ...
 // มันน่าจะจอยกันได้"). They are shown here, so the session and the charter join up: add one to the charter, or leave it.
 export type MAgent = { pane: string; cwd: string; status?: string | null; session?: string | null };
-export type Machine = { name?: string; label?: string; agents?: MAgent[] };
+export type Machine = import("../../../server/models/plugins").PluginMachine;
 export function AlsoHere({ session, memberDirs, onAdd }: { session: string | null; memberDirs: string[]; onAdd: (p: Prefill) => void }) {
   const [rows, setRows] = useState<{ machine: string; a: MAgent }[]>([]);
   useEffect(() => {
@@ -247,7 +247,7 @@ export function AlsoHere({ session, memberDirs, onAdd }: { session: string | nul
           const seen = new Set<string>();
           const out: { machine: string; a: MAgent }[] = [];
           for (const m of ms) {
-            const label = m.name ?? m.label ?? "";
+            const label = m.label;
             // "white-laris-co" is white's laris-co session; "white__m5-laris-co" is m5's seen through white: skip relays
             if (label.includes("__") || !label.endsWith(`-${session}`)) continue;
             const machine = label.slice(0, -(session.length + 1));

@@ -22,8 +22,8 @@
 import { treaty } from "@elysia/eden";
 import type { App } from "../server/app";
 import type { TurnEvent, TurnRequest, UploadedFile } from "../server/models/chat";
+import type { BrainBuildEvent } from "../server/models/brain";
 import type { DebugEvent } from "../server/core/debug";
-import type { ProofRow } from "./types";
 
 export const DEFAULT_URL = "http://127.0.0.1:4747";
 export type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -336,9 +336,9 @@ export class Purr {
     return this.call(o, (f) => this.api.data.export.get(f));
   }
   /** what really ran for each turn (engine, endpoint, model, provider, the NAME of the key's pass entry), newest first.
-   *  The route's schema calls a row unknown (the log's shape grew over time); ProofRow is what the server writes */
+   *  Rows follow the server's ProofRow model (older rows may carry fewer fields) */
   async proof(q: Query<Api["proof"]["get"]> = {}, o?: CallOptions) {
-    return (await this.call(o, (f) => this.api.proof.get({ query: q, ...f }))) as ProofRow[];
+    return this.call(o, (f) => this.api.proof.get({ query: q, ...f }));
   }
   /** the sessions whose first turn was asked for this folder while running at its repo root. An absolute path: no "~" */
   startedFor(dir: string, o?: CallOptions) {
@@ -481,7 +481,7 @@ export class Purr {
     status: (cwd: string, o?: CallOptions) => this.call(o, (f) => this.api.brain.get({ query: { cwd }, ...f })),
     /** build a folder's brain: its log lines as they come ({ type: "log", line }), then { type: "done", status } or
      *  { type: "error", message }. Plain fetch: the answer is NDJSON, and the server has no schema for its lines */
-    build: (req: Body<Api["brain"]["build"]["post"]>, o?: CallOptions): AsyncGenerator<Record<string, unknown>> => this.stream("/api/brain/build?stream=1", req, o),
+    build: (req: Body<Api["brain"]["build"]["post"]>, o?: CallOptions) => this.stream<BrainBuildEvent>("/api/brain/build?stream=1", req, o),
     search: (req: Body<Api["brain"]["search"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.brain.search.post(req, f)),
   };
 

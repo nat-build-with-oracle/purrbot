@@ -84,6 +84,7 @@ import { appendFileSync, existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { dataDir } from "../core/datadir";
 import { realCwd } from "./session-home";
+import type { ProofRow } from "../models/chat";
 const proofLog = () => dataDir("proof-log.jsonl");
 // asked: the folder the turn was asked for, when it is not where it ran (a subfolder of a repo starts at the repo root,
 // session-home.ts): `talk <repo>/sub` finds the sessions that folder started among the root's (#68)
@@ -112,7 +113,7 @@ export function sessionsStartedFor(dir: string): string[] {
   return [...first].filter(([, a]) => a !== null && is(a)).map(([s]) => s);
 }
 
-export function readProofs(limit = 200) {
+export function readProofs(limit = 200): ProofRow[] {
   if (!existsSync(proofLog())) return [];
   const lines = readFileSync(proofLog(), "utf8").trim().split("\n").filter(Boolean);
   return lines.slice(-limit).reverse().map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
