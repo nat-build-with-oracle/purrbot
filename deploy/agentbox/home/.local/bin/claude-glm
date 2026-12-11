@@ -1,0 +1,10 @@
+#!/bin/sh
+# Claude Code on GLM (Z.ai, key glm/nat-wrw), beside the normal `claude` on the Claude token (Nat 2026-12-07:
+# "thclaws set for glm nat-wrw ... both thclaws and claude code?"). The key is read from thclaws own .env (0600).
+k=$(sed -n "s/^ZAI_API_KEY=//p" "$HOME/.config/thclaws/.env")
+[ -n "$k" ] || { echo "claude-glm: no ZAI_API_KEY in ~/.config/thclaws/.env" >&2; exit 1; }
+unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY
+export ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic ANTHROPIC_AUTH_TOKEN="$k" API_TIMEOUT_MS=3000000 \
+  ANTHROPIC_MODEL=glm-5.4 ANTHROPIC_DEFAULT_OPUS_MODEL=glm-5.4 ANTHROPIC_DEFAULT_SONNET_MODEL=glm-5.4 \
+  ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash CLAUDE_CODE_SUBAGENT_MODEL=glm-5.4
+exec claude "$@"
