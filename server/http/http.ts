@@ -170,8 +170,12 @@ function validationAnswer(e: ValidationError) {
   const first = e.all[0];
   const p = e.payload as { on?: string; property?: string };
   const on = p.on ?? "body";
-  const property = first?.path?.replace(/^\//, "").replaceAll("/", ".") || p.property || "root";
-  const body: ValidationAnswer = { error: `${on}${property === "root" ? "" : `.${property}`}: ${String(first?.message ?? "invalid")}`, on, property };
+  const at = (first?.path ?? "").replace(/^\//, "").replaceAll("/", ".").replace(/^root$/, "");
+  // a missing field fails on its parent object ("must have required properties text"): name the field itself
+  const missing = (first?.params as { requiredProperties?: string[] } | undefined)?.requiredProperties?.[0];
+  const property = (missing ? [at, missing].filter(Boolean).join(".") : at) || p.property || "root";
+  const message = missing ? "required" : String(first?.message ?? "invalid");
+  const body: ValidationAnswer = { error: `${on}${property === "root" ? "" : `.${property}`}: ${message}`, on, property };
   if (e.status === 500) dlog("app.response-invalid", null, body);
   return new Response(JSON.stringify(e.status === 500 ? { error: `the server's answer did not fit its schema (${body.error})` } : body), {
     status: e.status,

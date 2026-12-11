@@ -38,7 +38,7 @@ test("send to an unknown bot is a 404; without text a 422", async () => {
   expect((await h.call("POST", "/api/orchestra/send", { ws: "nope", bot: "alpha", text: "hi" })).status).toBe(404);
   const r = await h.call("POST", "/api/orchestra/send", { ws: "nope", bot: "alpha" });
   expect(r.status).toBe(422);
-  expect(r.body).toEqual({ error: "body: must have required properties text", on: "body", property: "root" });
+  expect(r.body).toEqual({ error: "body.text: required", on: "body", property: "text" });
 });
 
 test("reply keeps its 400 for a bad session id, 422 for a missing text", async () => {
@@ -73,5 +73,5 @@ test("an unknown sync is a 404; a sync id of the wrong shape is the catch-all 40
 test("report without text is a 422", async () => {
   const r = await h.call("POST", "/api/orchestra/sync/zzzzzz/report", { session: "1111" });
   expect(r.status).toBe(422);
-  expect(r.body).toEqual({ error: "body: must have required properties text", on: "body", property: "root" });
+  expect(r.body).toEqual({ error: "body.text: required", on: "body", property: "text" });
 });
