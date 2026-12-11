@@ -125,20 +125,43 @@ const metas = new WeakMap<Request, Meta>();
 // them say so). Two named parsers keep the two ways the old router read a body:
 //   strict   `await req.json()`: an empty or broken body is an error (the route's error answer, else 500)
 //   lenient  `await req.json().catch(() => ({}))`: an empty or broken body is {}
-// Routes name one with `parse: "strict" | "lenient"`; a route that never reads `body` parses nothing.
+//   strict400  strict, but a broken body is a 400 (the route's old try/catch answered 400)
+// Routes name one with `parse: "strict" | "lenient" | "strict400"`; a route that never reads `body` parses nothing.
 export const parsers = new Elysia({ name: "purr/parsers" })
   // request.json() itself, so a broken body fails with the very message the old router sent
   .parser("strict", ({ request }) => request.json())
   .parser("lenient", ({ request }) => request.json().catch(() => ({})))
+  // strict, inside a route that answers a broken body with 400 (the old read sat in that route's try)
+  .parser("strict400", ({ request }) => request.json().catch((e: Error) => Promise.reject(new Fail(400, e.message))))
   .as("global");
 
-// the error answer of a route whose old code caught its own errors as 400: `{ error: "..." }`
-export const as400 = ({ error }: { error: unknown }) => new Response(JSON.stringify({ error: messageOf(error) }), { status: 400, headers: { "content-type": "application/json" } });
+// An error that knows its HTTP status. The shell's onError answers it as `{ error }` with that status; anything else is
+// a 500 `{ error }`, as the old router's catch-all. (Elysia runs a global onError before a route's own `error` hook and
+// the first answer wins, so a route says its status through the error, not through a hook.)
+export class Fail extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+// inside a handler whose old code caught its own errors (`catch (e) { return json({ error }, 400) }`):
+// `({ body }) => or(400, () => work(body))` answers the same
+export async function or<R>(code: number, fn: () => R | Promise<R>): Promise<R> {
+  try {
+    return await fn();
+  } catch (e) {
+    throw e instanceof Fail ? e : new Fail(code, messageOf(e));
+  }
+}
 // a body the strict parser could not read arrives as Elysia's ParseError ("Bad Request"): its cause is the JSON error
 const messageOf = (e: unknown) => {
   const x = e as Error & { code?: string; cause?: Error };
   return String((x?.code === "parse" && x.cause?.message) || x?.message || e);
 };
+// the Fail inside an error: itself, or the cause of Elysia's ParseError when a parser failed with one
+const failOf = (e: unknown) => (e instanceof Fail ? e : (e as { cause?: unknown })?.cause instanceof Fail ? ((e as { cause: Fail }).cause) : null);
 
 export type ShellOptions = { machine: string; websocket: unknown };
 
@@ -208,7 +231,8 @@ export function shell(o: ShellOptions) {
       .onError("global", ({ error, request }) => {
         const m = metas.get(request);
         if (m?.kind === "app") m.endSpan?.(error);
-        return new Response(JSON.stringify({ error: messageOf(error) }), { status: 500, headers: { "content-type": "application/json" } });
+        const f = failOf(error);
+        return new Response(JSON.stringify({ error: f ? f.message : messageOf(error) }), { status: f ? f.status : 500, headers: { "content-type": "application/json" } });
       })
       .mapResponse("global", ({ request: req, server, responseValue, set }) => {
         const m = metas.get(req);
