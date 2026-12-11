@@ -1,4 +1,5 @@
-// Client for the purrbot server (server.ts). Same API as v0.1.
+// Client for the purrbot server (server/app.ts). Same API as v0.1.
+import { api, ok } from "./eden";
 
 export type SessionInfo = {
   sessionId: string;
@@ -168,7 +169,8 @@ export const forkSessionApi = (id: string) =>
 /** who is waiting and in which folder (the bell names a brand-new session by its bot, not its id) */
 export const getWaitingInfo = () => fetch("/api/approvals").then((r) => asJson<{ session: string | null; cwd?: string; tool: string }[]>(r));
 export const getWaiting = () => fetch("/api/approvals").then((r) => asJson<{ session: string | null }[]>(r)).then((a) => [...new Set(a.map((x) => x.session).filter((x): x is string => Boolean(x)))]);
-export const getWorking = () => fetch("/api/working").then((r) => asJson<string[]>(r));
+// typed end to end: the answer type comes from the server route (lib/eden.ts), not from a copy here
+export const getWorking = () => ok(api.api.working.get());
 export const getHerdr = () => fetch("/api/herdr").then((r) => asJson<HerdrAgent[]>(r));
 
 export type Writer = { by: "chat" | "terminal" | "herdr"; pane?: string } | null;
