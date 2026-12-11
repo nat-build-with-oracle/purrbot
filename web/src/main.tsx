@@ -9,6 +9,8 @@ import { ContextMenuProvider } from "./components/ContextMenu";
 import { backend, hosted, installHostRouting } from "./lib/host";
 import { DARK_BY_DEFAULT, LOOK, applyDensity } from "./lib/look";
 import { ConnectPage } from "./components/ConnectPage";
+import { getMe } from "./lib/people";
+import { UserApp } from "./people/UserApp";
 
 installHostRouting(); // first, so telemetry (wrapping it) logs the app's own /api paths
 // the look (look.ts, styles.css): Purple (cc-chat-ui), Claude look, Build with Oracle; Classic has none
@@ -45,18 +47,30 @@ setInterval(async () => {
   } catch {}
 }, 20_000);
 
-createRoot(document.getElementById("root")!).render(
-  hosted && !backend() ? (
+// who this page is (/api/me, server/http/roles.ts): a person with role user gets their own small app (their chats with
+// the team's bots, their account); everyone else (admins, this computer, an older server with no /api/me) the full one
+const root = createRoot(document.getElementById("root")!);
+if (hosted && !backend())
+  root.render(
     <StrictMode>
       <ConnectPage />
-    </StrictMode>
-  ) : (
-    <StrictMode>
-      <WorkspaceProvider>
-        <ContextMenuProvider>
-          <App />
-        </ContextMenuProvider>
-      </WorkspaceProvider>
-    </StrictMode>
-  ),
-);
+    </StrictMode>,
+  );
+else {
+  const me = await getMe().catch(() => null);
+  root.render(
+    me?.role === "user" ? (
+      <StrictMode>
+        <UserApp me={me} />
+      </StrictMode>
+    ) : (
+      <StrictMode>
+        <WorkspaceProvider>
+          <ContextMenuProvider>
+            <App />
+          </ContextMenuProvider>
+        </WorkspaceProvider>
+      </StrictMode>
+    ),
+  );
+}

@@ -34,6 +34,9 @@ export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" 
       {state === "waiting" && (
         <>
           <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] whitespace-pre-wrap">{JSON.stringify(item.input, null, 2)}</pre>
+          {item.forAdmin ? (
+            <p className="mt-2.5 text-[13px] leading-[18px] text-soft">{t("Commands, edits and reading outside your chat's folder are allowed by an admin of this purrbot. This waits for one.")}</p>
+          ) : (
           <div className="mt-2.5 flex flex-wrap gap-2">
             <button type="button" onClick={() => answer(true)} className="rounded-full bg-ginger-fill px-4 py-1.5 text-[13px] font-semibold text-ginger-ink hover:bg-ginger-hover">
               {t("Allow")}
@@ -45,6 +48,7 @@ export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" 
               {t("Deny")}
             </button>
           </div>
+          )}
         </>
       )}
     </div>
