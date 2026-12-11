@@ -1166,6 +1166,36 @@ if (cmd === "doctor") {
     const r = await purr.tokens.create(pos[2] ?? "cli");
     out(r, () => console.log(`${r.token}\n\nShown once. Use it as PURRBOT_TOKEN=... (CLI, SDK) or for MCP:\n  claude mcp add --transport http purrbot <purrbot address>/mcp --header "Authorization: Bearer ${r.token}"`));
   } else usage(`users: no such subcommand ${sub} (list, invite, approve, role, block, unblock, remove, reset, permission, token)`);
+} else if (cmd === "signin") {
+  // the sign-in mode and the sign-in plugins (server/http/signin.ts, server/routes/signin.ts): admins only
+  type Signin = Awaited<ReturnType<typeof purr.signin.get>>;
+  const sub = pos[1] ?? "show";
+  const show = (r: Signin) =>
+    out(r, () => {
+      const word = { owner: "owner only", nopassword: "no password", everything: "everything" }[r.mode];
+      console.log(`sign-in: ${P.cyan(word)}${r.from === "env" ? P.dim(" (PURRBOT_SIGNIN, fixed where purrbot starts)") : r.from === "default" ? P.dim(" (the default)") : ""}`);
+      const WAY: Record<string, string> = { password: "name and password", invite: "invite links", passkey: "passkeys", signin: "sign-in plugins (Google)", tailnet: "tailnet logins", token: "API tokens" };
+      console.log(`open: this computer, a paired device, the tailnet owner${r.ways.length ? `, ${r.ways.map((w) => WAY[w] ?? w).join(", ")}` : ""}`);
+      console.log(`admins by e-mail: ${r.admins.length ? r.admins.join(", ") : P.dim("none (everyone who signs in with Google waits for approval)")}`);
+      for (const p of r.plugins) {
+        console.log(`\n${p.name} (${p.id}): ${p.ready ? P.green("ready") : p.on ? P.yellow("on, not set up") : P.dim("off")}`);
+        console.log(`  redirect URIs to register at the provider:\n${p.waysBack.map((w) => `    ${w}`).join("\n")}`);
+      }
+      if (!r.plugins.length) console.log(P.dim("\nno sign-in plugins (purrbot plugins lists the library)"));
+    });
+  if (sub === "show" || sub === "ls") show(await purr.signin.get());
+  else if (sub === "mode") {
+    const m = pos[2];
+    if (m !== "owner" && m !== "nopassword" && m !== "everything") usage("signin mode <owner|nopassword|everything>");
+    show(await purr.signin.set({ mode: m as "owner" | "nopassword" | "everything" }));
+  } else if (sub === "admins") {
+    const op = pos[2];
+    const emails = pos.slice(3).map((e) => e.trim().toLowerCase()).filter(Boolean);
+    if ((op !== "add" && op !== "remove") || !emails.length) usage("signin admins add|remove <email>...");
+    const cur = (await purr.signin.get()).admins;
+    const next = op === "add" ? [...new Set([...cur, ...emails])] : cur.filter((e) => !emails.includes(e));
+    show(await purr.signin.set({ admins: next }));
+  } else usage(`signin: no such subcommand ${sub} (show, mode, admins)`);
 } else if (cmd === "plugins") {
   // the plugin library (plugin-manager.ts): what is there, on and off, settings, buttons. Settings → Plugins is the same.
   type Plug = { id: string; name: string; on: boolean; settings: Record<string, string>; status: { state: string; summary?: string; url?: string; error?: string } };

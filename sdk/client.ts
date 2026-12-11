@@ -502,6 +502,13 @@ export class Purr {
     settings: (o?: CallOptions) => this.call(o, (f) => this.api.users.settings.get(f)),
     setPermission: (userPermission: "default" | "acceptEdits" | null, o?: CallOptions) => this.call(o, (f) => this.api.users.settings.put({ userPermission }, f)),
   };
+  /** admins only: which ways in are open (owner, nopassword, everything), who a sign-in plugin makes admin, and the
+   *  addresses to register at the provider */
+  readonly signin = {
+    get: (o?: CallOptions) => this.call(o, (f) => this.api.users.signin.get(f)),
+    /** 409 when PURRBOT_SIGNIN fixes the mode, or when the new mode would close the way you came in */
+    set: (req: Body<Api["users"]["signin"]["put"]>, o?: CallOptions) => this.call(o, (f) => this.api.users.signin.put(req, f)),
+  };
 
   // ── brain ─────────────────────────────────────────────────────────────────────────────────────────────────────
 

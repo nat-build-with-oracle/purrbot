@@ -18,6 +18,10 @@ export const updatePerson = (id: string, b: { role?: "user" | "admin"; status?: 
 export const removePerson = (id: string) => ok(api.api.users({ id }).delete());
 export const userSettings = () => ok(api.api.users.settings.get());
 export const setUserPermission = (userPermission: "default" | "acceptEdits" | null) => ok(api.api.users.settings.put({ userPermission }));
+export type Signin = Awaited<ReturnType<typeof signinSettings>>;
+export type SigninMode = Signin["mode"];
+export const signinSettings = () => ok(api.api.users.signin.get());
+export const setSignin = (b: { mode?: SigninMode; admins?: string[] }) => ok(api.api.users.signin.put(b));
 export const botMemory = (ws: string, bot: string) => ok(api.api["bot-memory"].get({ query: { ws, bot } }));
 export const clearBotMemory = (ws: string, bot: string) => ok(api.api["bot-memory"].delete(undefined, { query: { ws, bot } }));
 

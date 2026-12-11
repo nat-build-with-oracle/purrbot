@@ -12,6 +12,7 @@ import {
 import { parsers, whoOf } from "../http/http";
 import { pairQrSvg, servedBase } from "../http/pair";
 import { clientIp, cookie } from "../http/identity";
+import { closed, open } from "../http/signin";
 import {
   acceptInvite,
   endSession,
@@ -53,7 +54,8 @@ export const PublicUser = t.Object({
   name: t.String({ examples: ["Mai"] }),
   role: Role,
   status: Status,
-  via: t.Union([t.Literal("invite"), t.Literal("tailnet")]),
+  via: t.Union([t.Literal("invite"), t.Literal("tailnet"), t.Literal("signin")]),
+  links: t.Array(t.Object({ provider: t.String({ examples: ["google"] }), email: t.Optional(t.String()), at: t.Number() }), { description: "outside accounts that sign in as this person (a sign-in plugin)" }),
   invitedBy: t.Optional(t.String()),
   createdAt: t.Number(),
   hasPassword: t.Boolean(),
@@ -135,9 +137,10 @@ export const userRoutes = (purr: Purr) =>
     .post("/auth/login", {
       parse: "strict400",
       body: t.Object({ login: t.String({ maxLength: 200 }), password: t.String({ maxLength: 400 }) }),
-      response: { 200: "Me", 401: "ErrorBody", 429: "ErrorBody" },
-      detail: { summary: "Sign in with name and password", description: "Sets the purrbot_user cookie. Wrong name and wrong password answer the same; 5 misses per name and address wait 15 minutes." },
+      response: { 200: "Me", 401: "ErrorBody", 403: "ErrorBody", 429: "ErrorBody" },
+      detail: { summary: "Sign in with name and password", description: "Sets the purrbot_user cookie. Wrong name and wrong password answer the same; 5 misses per name and address wait 15 minutes. 403 when the sign-in mode has passwords off." },
     }, async ({ body, request, server, set, status }) => {
+      if (!open("password")) return status(403, { error: closed("password") });
       const r = await signIn(body.login, body.password, clientIp(request, server?.requestIP(request)?.address));
       if (!r.ok) return status(r.status, { error: r.error });
       set.headers["set-cookie"] = sessionCookie(startSession(r.user.id, "password"));
@@ -146,9 +149,10 @@ export const userRoutes = (purr: Purr) =>
     .post("/auth/invite", {
       parse: "strict400",
       body: t.Object({ token: t.String({ maxLength: 200 }), password: t.String({ maxLength: 400 }) }),
-      response: { 200: "Me", 400: "ErrorBody" },
-      detail: { summary: "Set the first password from an invite link", description: "The link works once and for 7 days. Signs the person in." },
+      response: { 200: "Me", 400: "ErrorBody", 403: "ErrorBody" },
+      detail: { summary: "Set the first password from an invite link", description: "The link works once and for 7 days. Signs the person in. 403 when the sign-in mode has invite links off." },
     }, async ({ body, set, status }) => {
+      if (!open("invite")) return status(403, { error: closed("invite") });
       try {
         const u = await acceptInvite(body.token, body.password);
         set.headers["set-cookie"] = sessionCookie(startSession(u.id, "invite"));
@@ -167,9 +171,10 @@ export const userRoutes = (purr: Purr) =>
       return { ok: true };
     })
     .post("/auth/passkey/options", {
-      response: { 200: t.Record(t.String(), t.Unknown()), 400: "ErrorBody" },
+      response: { 200: t.Record(t.String(), t.Unknown()), 400: "ErrorBody", 403: "ErrorBody" },
       detail: { summary: "Start a passkey sign-in", description: "WebAuthn options for navigator.credentials.get (any passkey made for this address)." },
     }, async ({ request, status }) => {
+      if (!open("passkey")) return status(403, { error: closed("passkey") });
       const party = relyingParty(request, purr.port);
       if (!party) return status(400, { error: "passkeys work on this purrbot's https address (tailscale serve) or http://localhost" });
       const rp = party.rp;
@@ -180,9 +185,10 @@ export const userRoutes = (purr: Purr) =>
     .post("/auth/passkey/verify", {
       parse: "strict400",
       body: t.Object({ id: t.String({ maxLength: 1000 }), response: t.Object({ clientDataJSON: t.String() }, { additionalProperties: true }) }, { additionalProperties: true }),
-      response: { 200: "Me", 401: "ErrorBody" },
+      response: { 200: "Me", 401: "ErrorBody", 403: "ErrorBody" },
       detail: { summary: "Sign in with a passkey", description: "Checks the passkey's answer against the challenge; sets the purrbot_user cookie." },
     }, async ({ body, request, set, status }) => {
+      if (!open("passkey")) return status(403, { error: closed("passkey") });
       const no = status(401, { error: "that passkey did not sign in" });
       const ch = takeChallenge(clientChallenge(body.response.clientDataJSON));
       const party = relyingParty(request, purr.port);
@@ -372,9 +378,10 @@ export const userRoutes = (purr: Purr) =>
     .post("/users/invite", {
       parse: "strict400",
       body: t.Object({ login: t.String({ maxLength: 80, examples: ["mai"] }), name: t.Optional(t.String({ maxLength: 80 })), role: t.Optional(Role) }),
-      response: { 200: Invited, 400: "ErrorBody" },
-      detail: { summary: "Invite a person, or reset a password", description: "A new person (approved, role user unless said) or an existing one, and a one-time link (7 days) that sets the password. A reset ends their sign-ins." },
+      response: { 200: Invited, 400: "ErrorBody", 409: "ErrorBody" },
+      detail: { summary: "Invite a person, or reset a password", description: "A new person (approved, role user unless said) or an existing one, and a one-time link (7 days) that sets the password. A reset ends their sign-ins. 409 when the sign-in mode has invite links off." },
     }, ({ request, body, status }) => {
+      if (!open("invite")) return status(409, { error: `${closed("invite")}: people sign in with a sign-in plugin (Google) or a tailnet login and wait for approval` });
       if (!LOGIN.test(body.login.trim().toLowerCase())) return status(400, { error: "a name is letters, digits and . _ @ + - (at most 80), starting with a letter or digit" });
       const by = whoOf(request)?.login ?? "local";
       const r = invite({ login: body.login, name: body.name, role: body.role, by });

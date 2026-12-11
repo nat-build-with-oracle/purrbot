@@ -591,6 +591,20 @@ export const COMMANDS: Command[] = [
     ],
     examples: ["purrbot users", "purrbot users invite mai", "purrbot users approve friend@example.com --role user", "purrbot users permission default"],
   },
+  {
+    name: "signin",
+    group: "Machines & peers",
+    summary: "how people get in: the sign-in mode, who a sign-in plugin (Google) makes admin, the addresses to register",
+    usage: ["signin", "signin mode <owner|nopassword|everything>", "signin admins add <email>...", "signin admins remove <email>..."],
+    notes: [
+      "owner: only this computer, a paired device and the tailnet owner, as before roles. nopassword: + Google (a sign-in plugin), passkeys, tailnet logins and API tokens. everything (the default): + name and password, invite links.",
+      "This computer, a paired device and the tailnet owner get in in every mode, so `purrbot signin mode everything` here always opens it again. A switch that would close the way you came in is refused.",
+      "admins: e-mails that come in as admins the first time they sign in with Google (or while they wait); anyone else waits for approval (purrbot users). After that, purrbot users decides.",
+      "PURRBOT_SIGNIN=<mode> where purrbot starts wins over this, and then the mode cannot be changed here.",
+      "Google sign-in is the signin-google plugin: purrbot plugins set signin-google clientId=<id> clientSecret=<pass entry>, then purrbot plugins on signin-google. Register the addresses `purrbot signin` prints as its redirect URIs.",
+    ],
+    examples: ["purrbot signin", "purrbot signin mode nopassword", "purrbot signin admins add nat@example.com"],
+  },
 
   // ── Data
   {

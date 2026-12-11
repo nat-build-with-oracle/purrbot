@@ -3,9 +3,14 @@
 // runs each plugin that is turned on as a process of its own and talks to it in JSON lines.
 //
 //   purrbot -> plugin (stdin)    {"type":"action","id":1,"action":"test"}     {"type":"stop"}
+//                                {"type":"call","id":2,"method":"signin/start","params":{...},"who":{...}}
 //   plugin -> purrbot (stdout)   {"type":"status","state":"on","summary":"..."}
 //                                {"type":"result","id":1,"ok":true,"message":"sent"}
+//                                {"type":"result","id":2,"ok":true,"value":{...}}   (or "ok":false,"error":"...")
 //                                {"type":"log","line":"..."}
+//
+// A call names the person it is made for ("who": their id, login, name, role and how they came in), or null when nobody
+// is signed in yet (signin/start, signin/finish). A plugin works FOR that person: it never decides their role.
 //
 // Anything else the plugin prints (console.log, a stack trace) lands in its log in Settings. When purrbot stops, the
 // plugin's stdin closes and the plugin stops with it: a plugin never outlives purrbot, even after a kill -9.
@@ -33,8 +38,14 @@ export type Context = {
   api<T = unknown>(path: string, init?: RequestInit): Promise<T>; // purrbot's API, as this computer (no pairing)
 };
 
+// the person a call is made for, or null (signing in: nobody yet)
+export type Who = { id: string; login: string; name: string; role: "admin" | "user"; how: string } | null;
+
 export type Plugin = {
   start(ctx: Context): void | Promise<void>;
+  // the methods purrbot calls (plugin.json "provides" says which: a signin plugin has signin/start and signin/finish);
+  // the returned value is the answer, a thrown error its failure (the message is shown)
+  calls?: Record<string, (params: Record<string, unknown>, who: Who, ctx: Context) => unknown | Promise<unknown>>;
   stop?(ctx: Context): void | Promise<void>;
   // plugin.json's actions by id; the returned text is shown to whoever pressed the button
   actions?: Record<string, (ctx: Context) => string | void | Promise<string | void>>;
@@ -100,13 +111,23 @@ export function definePlugin(p: Plugin): Context {
   process.on("unhandledRejection", fail);
 
   const handle = async (line: string) => {
-    let m: { type?: string; id?: number; action?: string };
+    let m: { type?: string; id?: number; action?: string; method?: string; params?: unknown; who?: Who };
     try {
       m = JSON.parse(line);
     } catch {
       return;
     }
     if (m.type === "stop") return void end(0);
+    if (m.type === "call") {
+      const call = m.method ? p.calls?.[m.method] : undefined;
+      if (!call) return write({ type: "result", id: m.id, ok: false, error: `this plugin has no method "${m.method}"` });
+      try {
+        const params = m.params && typeof m.params === "object" && !Array.isArray(m.params) ? (m.params as Record<string, unknown>) : {};
+        return write({ type: "result", id: m.id, ok: true, value: (await call(params, m.who ?? null, ctx)) ?? null });
+      } catch (e) {
+        return write({ type: "result", id: m.id, ok: false, error: (e as Error).message });
+      }
+    }
     if (m.type !== "action") return;
     const fn = m.action ? p.actions?.[m.action] : undefined;
     if (!fn) return write({ type: "result", id: m.id, ok: false, message: `this plugin has no action "${m.action}"` });
