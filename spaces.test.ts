@@ -31,3 +31,24 @@ test("parseWorktrees: main first, linked ones, detached", () => {
     { path: "/r/wt/y", branch: "(detached)" },
   ]);
 });
+
+test("describe: what a process is, in a person's words", async () => {
+  const { describe } = await import("./spaces");
+  expect(describe("/Applications/Paper.app/Contents/Frameworks/Paper Helper (Renderer).app/Contents/MacOS/Paper Helper (Renderer) --type=renderer")).toBe("Paper (app)");
+  expect(describe("claude --dangerously-skip-permissions --channels=plugin:discord@claude-plugins-official --resume 5f2")).toBe("claude (agent, discord channel)");
+  expect(describe("claude --resume 114a")).toBe("claude (agent)");
+  expect(describe("/Users/x/.local/bin/bun /opt/Code/github.com/Soul-Brews-Studio/arra-oracle-v3/bin/mcp.ts")).toBe("MCP arra-oracle-v3/mcp.ts");
+  expect(describe("/opt/Code/github.com/Soul-Brews-Studio/relic5/.venv/bin/python3 /opt/Code/github.com/Soul-Brews-Studio/relic5/.venv/bin/relic5 serve")).toBe("relic5/relic5");
+  expect(describe("node /x/node_modules/.bin/n8n-mcp")).toBe("MCP node n8n-mcp");
+  expect(describe("/Users/x/.local/bin/bun server.ts")).toBe("bun server.ts");
+  expect(describe("/bin/zsh -l")).toBe("zsh");
+});
+
+test("groupParts: summed by kind, small ones dropped, biggest first", async () => {
+  const { groupParts, parsePs } = await import("./spaces");
+  const procs = parsePs("1 0 512000 claude --resume a\n2 1 40960 /b/bun /opt/Code/github.com/o/r/mcp.ts\n3 1 40960 /b/bun /opt/Code/github.com/o/r/mcp.ts\n4 1 2048 /bin/zsh");
+  expect(groupParts(procs)).toEqual([
+    { what: "claude (agent)", rssMb: 500, n: 1 },
+    { what: "MCP r/mcp.ts", rssMb: 80, n: 2 },
+  ]);
+});

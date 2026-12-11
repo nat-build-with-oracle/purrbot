@@ -1983,8 +1983,11 @@ if (cmd === "doctor") {
       const rows: string[][] = [];
       for (const s of mine) {
         rows.push([s.id, s.label.length > 34 ? s.label.slice(0, 33) + "…" : s.label, s.linked ? "wt" : s.repo ? "main" : "-", s.branch + (s.dirty ? ` +${s.dirty}` : ""), "", "", "", gb(s.rssMb), short(s.checkout)]);
-        for (const p of [...s.panes].sort((a, b) => b.rssMb - a.rssMb))
+        for (const p of [...s.panes].sort((a, b) => b.rssMb - a.rssMb)) {
           rows.push(["", "  " + p.pane, "", "", p.agent ?? "shell", p.agent ? p.status : "", p.sessionId.slice(0, 8), gb(p.rssMb), p.top]);
+          // --ram: what the pane's RAM is made of (the agent itself, its MCP servers, a dev server ...)
+          if (flags.ram) for (const x of p.parts.filter((x) => x.rssMb >= 20)) rows.push(["", "", "", "", "", "", "", P.dim(gb(x.rssMb)), P.dim(`  ${x.what}${x.n > 1 ? ` ×${x.n}` : ""}`)]);
+        }
       }
       printTable(rows, { head: ["space", "label / pane", "kind", "branch", "agent", "status", "session", "RAM", "folder / biggest process"], flex: 8 });
     }
@@ -1994,9 +1997,19 @@ if (cmd === "doctor") {
       if (flags.closed) printTable(closed.map((c) => [c.repo, c.branch, short(c.path)]), { head: ["repo", "branch", "path"], flex: 2 });
       else console.log("  " + Object.entries(closed.reduce<Record<string, number>>((m, c) => ((m[c.repo] = (m[c.repo] ?? 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(" · ") + P.dim("   (--closed lists them)"));
     }
-    if (r.outside.length && !flags.session) {
-      console.log(`\noutside herdr (claude / bun / node over 50 MB): ${gb(outMb)}`);
-      printTable(r.outside.slice(0, 12).map((p) => [String(p.pid), gb(p.rssMb), p.cmd]), { head: ["pid", "RAM", "command"], flex: 2 });
+    // who eats RAM, the whole machine: by what it is and where it runs, so it can be closed in the right place
+    // (Nat 2026-12-11: "table ย่อยว่าในแต่ละอันใครกิน RAM เท่าไหร่ คืออะไร เราจะได้จัดการมันได้")
+    if (!flags.session) {
+      const n = Number(flags.top ?? 25);
+      // by kind, inside the panes: the same MCP servers start once per agent, so their sum is the number to watch
+      const kinds = new Map<string, { mb: number; n: number }>();
+      for (const s of r.spaces) for (const p of s.panes) for (const x of p.parts) {
+        const k = x.what.startsWith("MCP ") ? "MCP servers (one set per agent)" : x.what.startsWith("claude (agent") ? "claude agents" : null;
+        if (k) { const g = kinds.get(k) ?? kinds.set(k, { mb: 0, n: 0 }).get(k)!; g.mb += x.rssMb; g.n += x.n; }
+      }
+      if (kinds.size) console.log(`\nby kind, in panes: ${[...kinds].map(([k, v]) => `${k} ${gb(v.mb)} (${v.n} processes)`).join(" · ")}`);
+      console.log(`\nwho eats RAM (top ${n}, by what + where; apps summed with their helpers)`);
+      printTable(r.top.slice(0, n).map((g) => [gb(g.rssMb), g.what + (g.n > 1 ? ` ×${g.n}` : ""), g.where, g.pids.slice(0, 3).join(" ") + (g.pids.length > 3 ? " …" : "")]), { head: ["RAM", "what", "where", "pid"], flex: 1 });
     }
   });
 } else if (cmd === "agents" || cmd === "stale") {

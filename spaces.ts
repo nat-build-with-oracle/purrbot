@@ -9,7 +9,9 @@ import { existsSync } from "node:fs";
 import { herdrEnv } from "./env";
 import { herdrArgs, herdrSessions } from "./herdr";
 
-export type SpacePane = { pane: string; agent: string | null; status: string; sessionId: string; rssMb: number; top: string };
+export type RamPart = { what: string; rssMb: number; n: number }; // processes of one kind, summed
+export type SpacePane = { pane: string; agent: string | null; status: string; sessionId: string; rssMb: number; top: string; parts: RamPart[] };
+export type RamGroup = { what: string; where: string; rssMb: number; n: number; pids: number[] };
 export type Space = {
   hsession: string;
   id: string;
@@ -28,6 +30,7 @@ export type SpacesResponse = {
   spaces: Space[];
   closed: ClosedWorktree[]; // worktrees on disk of a repo that has an open space, with no open space of their own
   outside: { pid: number; rssMb: number; cmd: string }[]; // claude/bun processes no pane holds, biggest first
+  top: RamGroup[]; // the whole machine, by what it is and where it runs (a pane, or "outside herdr"), biggest first
   totalMb: number; // physical memory of the machine
 };
 
@@ -71,6 +74,39 @@ export function topProcess(procs: Proc[], pids: Set<number>, shell: number): str
   return name === "bun" || name === "node" || name.startsWith("python") ? `${name} ${arg}`.trim() : name;
 }
 
+/** what a process is, in a person's words: an app by its .app name (its helpers summed under it), claude, an MCP server
+ * or a script by repo/file, else the program's name. Pure. (Nat 2026-12-11: "ใครกิน RAM เท่าไหร่ คืออะไร") */
+export function describe(cmd: string): string {
+  const app = cmd.match(/\/([^/]+)\.app\//);
+  if (app) return `${app[1]} (app)`;
+  const [exe, ...args] = cmd.trim().split(/\s+/);
+  const name = exe.split("/").pop() ?? exe;
+  if (name === "claude") return args.some((a) => a.startsWith("--channels")) ? "claude (agent, discord channel)" : "claude (agent)";
+  const script = args.find((a) => /\.(m?[jt]s|py)$/.test(a) || (/\/\.?bin\/[\w.-]+$/.test(a) && !a.startsWith("-"))) ?? "";
+  const repo = (script || exe).match(/github\.com\/[^/]+\/([^/]+)\//)?.[1];
+  const file = script.split("/").pop() ?? "";
+  const kind = /mcp/i.test(script) ? "MCP " : "";
+  if (["bun", "node", "deno", "uv", "uvx"].includes(name) || /^python/i.test(name)) {
+    if (repo) return `${kind}${repo}/${file}`;
+    if (file) return `${kind}${name} ${file}`;
+    return name;
+  }
+  if (repo && repo !== name) return `${name} (${repo})`;
+  return name;
+}
+
+/** sum processes by what they are. Pure. */
+export function groupParts(procs: Proc[], minKb = 10 * 1024): RamPart[] {
+  const m = new Map<string, RamPart>();
+  for (const p of procs) {
+    const w = describe(p.cmd);
+    const g = m.get(w) ?? m.set(w, { what: w, rssMb: 0, n: 0 }).get(w)!;
+    g.rssMb += p.rss;
+    g.n++;
+  }
+  return [...m.values()].filter((g) => g.rssMb >= minKb).map((g) => ({ ...g, rssMb: Math.round(g.rssMb / 1024) })).sort((a, b) => b.rssMb - a.rssMb);
+}
+
 /** `git worktree list --porcelain` → { path, branch }[]. Pure. */
 export function parseWorktrees(out: string): { path: string; branch: string }[] {
   const res: { path: string; branch: string }[] = [];
@@ -109,6 +145,7 @@ export async function listSpaces(): Promise<SpacesResponse> {
   const [psOut, memOut] = await Promise.all([run(["ps", "-axo", "pid=,ppid=,rss=,command="], 8000), run(["sysctl", "-n", "hw.memsize"], 3000)]);
   const procs = parsePs(psOut);
   const covered = new Set<number>();
+  const where = new Map<number, string>(); // pid -> "herdr-session pane"
   const sessions = Bun.which("herdr") ? herdrSessions() : [];
   const spaces: Space[] = [];
   await Promise.all(
@@ -149,8 +186,8 @@ export async function listSpaces(): Promise<SpacesResponse> {
         };
         for (const { p, shell } of infos.filter((x) => x.p.workspace_id === w.workspace_id)) {
           const t = shell ? treeRss(procs, shell) : { kb: 0, pids: new Set<number>() };
-          for (const pid of t.pids) covered.add(pid);
-          sp.panes.push({ pane: p.pane_id, agent: p.agent ?? null, status: p.agent ? (p.agent_status ?? "unknown") : "shell", sessionId: p.agent_session?.kind === "id" ? (p.agent_session.value ?? "") : "", rssMb: mb(t.kb), top: p.agent ? p.agent : shell ? topProcess(procs, t.pids, shell) : "" });
+          for (const pid of t.pids) (covered.add(pid), where.set(pid, `${hs} ${p.pane_id}`));
+          sp.panes.push({ pane: p.pane_id, agent: p.agent ?? null, status: p.agent ? (p.agent_status ?? "unknown") : "shell", sessionId: p.agent_session?.kind === "id" ? (p.agent_session.value ?? "") : "", rssMb: mb(t.kb), top: p.agent ? p.agent : shell ? topProcess(procs, t.pids, shell) : "" , parts: groupParts(procs.filter((x) => t.pids.has(x.pid) && x.pid !== shell)) });
           sp.rssMb += mb(t.kb);
         }
         spaces.push(sp);
@@ -178,5 +215,17 @@ export async function listSpaces(): Promise<SpacesResponse> {
     .filter((p) => !covered.has(p.pid) && /(^|\/)(claude|bun|node)( |$)/.test(p.cmd.split(" ")[0]) && p.rss > 50 * 1024)
     .map((p) => ({ pid: p.pid, rssMb: mb(p.rss), cmd: p.cmd.replace(/\s+/g, " ").slice(0, 120) }))
     .sort((a, b) => b.rssMb - a.rssMb);
-  return { at: Date.now(), spaces, closed, outside, totalMb: Math.round(Number(memOut.trim() || 0) / 1048576) };
+  // the whole machine by what + where: a pane's processes stay with that pane, everything else is "outside herdr"
+  const groups = new Map<string, RamGroup>();
+  for (const p of procs) {
+    const what = describe(p.cmd);
+    const at = where.get(p.pid) ?? "outside herdr";
+    const k = `${at}\u0000${what}`;
+    const g = groups.get(k) ?? groups.set(k, { what, where: at, rssMb: 0, n: 0, pids: [] }).get(k)!;
+    g.rssMb += p.rss;
+    g.n++;
+    if (g.pids.length < 8) g.pids.push(p.pid);
+  }
+  const top = [...groups.values()].map((g) => ({ ...g, rssMb: mb(g.rssMb) })).filter((g) => g.rssMb >= 100).sort((a, b) => b.rssMb - a.rssMb).slice(0, 40);
+  return { at: Date.now(), spaces, closed, outside, top, totalMb: Math.round(Number(memOut.trim() || 0) / 1048576) };
 }
