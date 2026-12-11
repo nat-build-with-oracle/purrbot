@@ -23,7 +23,7 @@ import type { KeepView, LiveAgent, ProofRow, Sleep, TurnRequest, Workspace, Work
 import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../session-home";
 import { parseArgs } from "./cli/args";
 import { sidebarLines } from "./cli/sidebar";
-import { planFocus, sleepLog, type SleepCard } from "./cli/focus";
+import { inPlaceArgv, planFocus, sleepLog, type SleepCard } from "./cli/focus";
 import { parsePrefer, preferOrgs } from "./cli/prefer-org";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
@@ -2028,7 +2028,7 @@ if (cmd === "doctor") {
       for (const f of readdirSync(join(cardsDir, day)).filter((f) => f.endsWith(".json"))) {
         try {
           const c = JSON.parse(readFileSync(join(cardsDir, day, f), "utf8"));
-          out.push({ label: f.slice(0, -5), day, slept: String(c.slept ?? day), woke: c.woke ? String(c.woke) : undefined, hsession: String(c.herdr_session ?? ""), cwd: String(c.space?.cwd ?? ""), session: c.agent?.session ? String(c.agent.session) : undefined });
+          out.push({ label: f.slice(0, -5), day, slept: String(c.slept ?? day), woke: c.woke ? String(c.woke) : undefined, hsession: String(c.herdr_session ?? ""), cwd: String(c.space?.cwd ?? ""), session: c.agent?.session ? String(c.agent.session) : undefined, pane: c.agent?.pane ? String(c.agent.pane) : undefined, argv: Array.isArray(c.agent?.argv) ? c.agent.argv.map(String) : undefined });
         } catch {}
       }
     return out;
@@ -2061,6 +2061,42 @@ if (cmd === "doctor") {
     if (r?.released.length) console.log(`warm process let go first: ${r.released.map((s) => s.slice(0, 8)).join(", ")}`);
   };
 
+  // a card whose pane is still open as a bare shell in its folder (the agent slept inside a room, space kept) wakes
+  // there, so the room keeps its layout; herdr-sleep wake would open a new flat space beside it. Nat 2026-12-11:
+  // matcho-erp and phonebooth, slept out of the nsm room w8, would have come back as two loose spaces.
+  const herdrJson = async (args: string[]) => {
+    const p = Bun.spawn(["herdr", ...args], { stdout: "pipe", stderr: "ignore" });
+    const t = await new Response(p.stdout).text();
+    return (await p.exited) === 0 ? JSON.parse(t) : null;
+  };
+  const cardFile = (c: SleepCard) => join(cardsDir, c.day, `${c.label}.json`);
+  const wakeInPlace = async (c: SleepCard): Promise<string | null> => {
+    if (!c.pane || !c.argv?.length || !c.hsession) return null;
+    const got = await herdrJson(["--session", c.hsession, "pane", "get", c.pane]).catch(() => null);
+    const pane = got?.result?.pane;
+    if (!pane || pane.agent || (pane.cwd && c.cwd && pane.cwd !== c.cwd)) return null;
+    const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+    const cmd = `cd ${q(c.cwd)} && direnv exec . ${inPlaceArgv(c.argv, c.session).map(q).join(" ")}`;
+    const run = Bun.spawn(["herdr", "--session", c.hsession, "pane", "run", c.pane, cmd], { stdout: "ignore", stderr: "ignore" });
+    if ((await run.exited) !== 0) return null;
+    const card = JSON.parse(readFileSync(cardFile(c), "utf8"));
+    card.woke = new Date().toISOString();
+    writeFileSync(cardFile(c), JSON.stringify(card, null, 2));
+    Bun.spawn(["herdr", "--session", c.hsession, "agent", "rename", c.pane, c.label], { stdout: "ignore", stderr: "ignore" });
+    return `${c.label}: awake in its own pane ${c.pane} (${c.hsession}, layout kept)`;
+  };
+  // wake these cards: in place where the pane is still there, the rest through herdr-sleep (grouped per session + day)
+  const wakeCards = async (cs: SleepCard[]) => {
+    const rest: SleepCard[] = [];
+    for (const c of cs) {
+      const done = await wakeInPlace(c);
+      if (done) console.log(done);
+      else rest.push(c);
+    }
+    const outs = await Promise.all([...group(rest, (c) => `${c.hsession} ${c.day}`)].map(([k, g]) => runTool(["wake", ...g.map((c) => c.label), "--session", k.split(" ")[0], "--day", k.split(" ")[1]])));
+    for (const o of outs) console.log(o);
+  };
+
   if (cmd === "unfocus" || flags.end) {
     const recs = load();
     const picks = pos.slice(1);
@@ -2071,8 +2107,7 @@ if (cmd === "doctor") {
       for (const [l, c] of todo) if (!c) console.log(`${l}: no sleeping card with that name (purrbot focus --log lists them)`);
       const found = todo.flatMap(([, c]) => (c ? [c] : []));
       await letGo(found.map((c) => c.session));
-      const outs = await Promise.all([...group(found, (c) => `${c.hsession} ${c.day}`)].map(([k, cs]) => runTool(["wake", ...cs.map((c) => c.label), "--session", k.split(" ")[0], "--day", k.split(" ")[1]])));
-      for (const o of outs) console.log(o);
+      await wakeCards(found);
       const now = new Date().toISOString();
       for (const r of recs) for (const it of r.items) if (found.some((c) => c.label === it.label && c.day === r.day && c.hsession === it.hsession)) it.woke = now;
       for (const r of recs) if (!r.woke && r.items.filter((i) => i.slept).every((i) => i.woke)) r.woke = now;
@@ -2084,9 +2119,9 @@ if (cmd === "doctor") {
     const asleep = last.items.filter((i) => i.slept && !i.woke);
     console.log(`waking ${asleep.length} agents put to sleep ${last.at} ...`);
     const cards = readCards();
-    await letGo(asleep.map((i) => cards.find((c) => c.label === i.label && c.day === last.day && c.hsession === i.hsession)?.session));
-    const outs = await Promise.all([...group(asleep, (i) => i.hsession)].map(([hs, items]) => runTool(["wake", ...items.map((i) => i.label), "--session", hs, "--day", last.day])));
-    for (const o of outs) console.log(o);
+    const mine = asleep.map((i) => cards.find((c) => c.label === i.label && c.day === last.day && c.hsession === i.hsession) ?? { label: i.label, day: last.day, slept: last.day, hsession: i.hsession, cwd: "" });
+    await letGo(mine.map((c) => c.session));
+    await wakeCards(mine);
     last.woke = new Date().toISOString();
     for (const i of asleep) i.woke = last.woke;
     save(recs);

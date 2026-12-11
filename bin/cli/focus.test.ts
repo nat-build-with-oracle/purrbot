@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Space, SpacePane } from "../../sdk";
-import { planFocus, sleepLog } from "./focus";
+import { inPlaceArgv, planFocus, sleepLog } from "./focus";
 
 const pane = (o: Partial<SpacePane>): SpacePane => ({ pane: "w:p1", agent: "claude", status: "idle", sessionId: "s1", rssMb: 900, top: "claude", parts: [], pid: 1, agentMb: 400, cwd: "/r", ...o });
 const sp = (o: Partial<Space>): Space => ({ hsession: "laris-co", id: "w", label: "x", repo: "x", checkout: "/r", linked: false, root: "/r", number: 1, status: "idle", branch: "main", dirty: 0, panes: [], rssMb: 0, ...o });
@@ -72,4 +72,10 @@ test("sleepLog: per folder, how often slept and woken, asleep now", () => {
   ]);
   // a card nobody stamped, but an agent runs in that folder now: awake
   expect(sleepLog([c("viral", "/v", "2026-11-29T22:45")], new Set(["/v"]))[0].asleep).toBe(false);
+});
+
+test("inPlaceArgv: --continue becomes --resume <session>, a card that already resumes stays as it was", () => {
+  expect(inPlaceArgv(["claude", "--channels=x", "--continue", "--dangerously-skip-permissions"], "d281")).toEqual(["claude", "--channels=x", "--resume", "d281", "--dangerously-skip-permissions"]);
+  expect(inPlaceArgv(["claude", "--resume", "5f2b"], "other")).toEqual(["claude", "--resume", "5f2b"]);
+  expect(inPlaceArgv(["claude", "--continue"], undefined)).toEqual(["claude", "--continue"]);
 });

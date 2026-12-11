@@ -60,7 +60,14 @@ export function planFocus(spaces: Space[], me: { hsession?: string; pane?: strin
 }
 
 /** one herdr-sleep card, as the log needs it (~/.local/state/herdr-sleep/<day>/<label>.json) */
-export type SleepCard = { label: string; day: string; slept: string; woke?: string; hsession: string; cwd: string; session?: string };
+export type SleepCard = { label: string; day: string; slept: string; woke?: string; hsession: string; cwd: string; session?: string; pane?: string; argv?: string[] };
+
+/** the card's command for waking it in its own pane again: `--continue` becomes `--resume <session>` (the newest
+ *  transcript of the folder may be another session by now), anything else stays as it was. Pure. */
+export function inPlaceArgv(argv: string[], session?: string): string[] {
+  if (!session || argv.includes("--resume")) return argv;
+  return argv.flatMap((a) => (a === "--continue" ? ["--resume", session] : [a]));
+}
 export type SleepLogRow = { cwd: string; label: string; sleeps: number; wakes: number; lastSlept: string; lastWoke?: string; asleep: boolean; hsession: string; day: string };
 
 /** who is put to sleep often and who is woken again, per folder (Nat 2026-12-11: "ใครเปิดเปิด ปิดปิดบ่อยๆ ... ถ้าโดนปิดบ่อย
