@@ -2,6 +2,7 @@
 // picture of list rows at that spacing. A pick applies at once, with no reload: only CSS variables change (styles.css).
 import { useState } from "react";
 import { DENSITIES, getDensity, setDensity, type Density } from "../lib/look";
+import { t } from "../lib/i18n";
 
 export function DensityPicker() {
   const [on, setOn] = useState<Density>(getDensity);
@@ -10,7 +11,7 @@ export function DensityPicker() {
     setOn(d);
   };
   return (
-    <div role="radiogroup" aria-label="Density" className="flex w-full max-w-[420px] flex-col gap-1">
+    <div role="radiogroup" aria-label={t("Density")} className="flex w-full max-w-[420px] flex-col gap-1">
       {DENSITIES.map((d) => (
         <label key={d.id} className={`flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 ${on === d.id ? "bg-raise" : "hover:bg-raise/50"}`}>
           <input type="radio" name="density" checked={on === d.id} onChange={() => pick(d.id)} className="peer sr-only" />
