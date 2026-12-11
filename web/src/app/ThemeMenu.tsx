@@ -63,7 +63,7 @@ export function ThemeMenu({ dark, setDark, children, label, className, align = "
               role="menuitemradio"
               aria-checked={LOOK === l.id}
               onClick={() => (LOOK === l.id ? setOpen(false) : setLook(l.id))}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2 py-[7px] text-left hover:bg-raise"
+              className="flex w-full items-center gap-2.5 rounded-lg px-2 sp-py-7 text-left hover:bg-raise"
             >
               <span className="flex shrink-0 overflow-hidden rounded-full border border-line">
                 {l.swatch.map((c) => (

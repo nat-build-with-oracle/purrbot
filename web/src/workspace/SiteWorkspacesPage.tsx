@@ -95,7 +95,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
         ) : (
           <span className={`grid size-[34px] shrink-0 place-items-center rounded-[9px] text-[14px] leading-[18px] font-semibold tabular ${current ? "bg-raise" : "bg-code"}`}>{w.bots}</span>
         )}
-        <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+        <span className="flex min-w-0 flex-1 flex-col sp-gap-3">
           <span className="truncate text-[14.5px] leading-[18px] font-medium">{w.name}</span>
           <span className="truncate text-[13px] leading-4 text-mute">
             {sub}
@@ -127,7 +127,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
     await took(f);
   };
   const field = PURPLE
-    ? "min-w-0 rounded-xl border border-[#dcddeb] bg-[#fbfbfe] px-3 py-[9px] text-[13px] leading-4 outline-none placeholder:text-faint focus:border-ginger/50 dark:border-line dark:bg-field"
+    ? "min-w-0 rounded-xl border border-[#dcddeb] bg-[#fbfbfe] px-3 sp-py-9 text-[13px] leading-4 outline-none placeholder:text-faint focus:border-ginger/50 dark:border-line dark:bg-field"
     : "h-[38px] min-w-0 rounded-[10px] border border-select bg-field px-3 text-[14px] leading-[18px] outline-none placeholder:text-faint focus:border-faint/50";
   const kinds = (
     <div className="flex flex-col gap-2.5">
@@ -175,7 +175,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
             onClick={() => filePick.current?.click()}
             className={
               PURPLE
-                ? "shrink-0 rounded-xl border border-[#dcddeb] px-[13px] py-[9px] text-[13px] leading-4 font-semibold whitespace-nowrap hover:bg-select dark:border-line"
+                ? "shrink-0 rounded-xl border border-[#dcddeb] sp-px-13 sp-py-9 text-[13px] leading-4 font-semibold whitespace-nowrap hover:bg-select dark:border-line"
                 : "flex h-[38px] shrink-0 items-center rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium whitespace-nowrap hover:bg-raise"
             }
           >
@@ -222,7 +222,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       onClick={() => run(false)}
       className={
         PURPLE
-          ? "shrink-0 rounded-[28px] border border-[#dcddeb] px-[18px] py-3 text-[14px] leading-[18px] font-semibold hover:bg-select disabled:opacity-50 dark:border-line"
+          ? "shrink-0 rounded-[28px] border border-[#dcddeb] sp-px-18 py-3 text-[14px] leading-[18px] font-semibold hover:bg-select disabled:opacity-50 dark:border-line"
           : "flex h-[34px] shrink-0 items-center rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise disabled:opacity-35"
       }
     >
@@ -236,7 +236,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       onClick={() => run(true)}
       className={
         PURPLE
-          ? "shrink-0 rounded-[28px] bg-[#d7f36a] px-[19px] py-3 text-[14px] leading-[18px] font-bold text-[#263409] hover:bg-[#cbe955] disabled:opacity-50 disabled:hover:bg-[#d7f36a]"
+          ? "shrink-0 rounded-[28px] bg-[#d7f36a] sp-px-19 py-3 text-[14px] leading-[18px] font-bold text-[#263409] hover:bg-[#cbe955] disabled:opacity-50 disabled:hover:bg-[#d7f36a]"
           : "flex h-[34px] shrink-0 items-center rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-35 disabled:hover:bg-ginger-fill"
       }
     >
@@ -252,7 +252,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
       title={t("Import, then wake its long-run members")}
       className={
         PURPLE
-          ? "shrink-0 rounded-[28px] border border-[#dcddeb] px-[17px] py-3 text-[14px] leading-[18px] font-semibold hover:bg-select disabled:opacity-50 dark:border-line"
+          ? "shrink-0 rounded-[28px] border border-[#dcddeb] sp-px-17 py-3 text-[14px] leading-[18px] font-semibold hover:bg-select disabled:opacity-50 dark:border-line"
           : "flex h-[34px] shrink-0 items-center rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise disabled:opacity-35"
       }
     >
@@ -278,7 +278,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-16">
+      <div className="mx-auto flex max-w-[944px] flex-col sp-gap-22 px-8 pt-9 pb-16">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <h2 className="page-title text-[34px] leading-10">{t("Workspaces")}</h2>
@@ -288,8 +288,8 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
         </div>
         <div className="flex flex-col overflow-hidden rounded-[14px] border border-raise">{rows}</div>
         <div className="flex flex-wrap items-stretch gap-3.5">
-          <section className="flex min-w-0 flex-[1_1_520px] flex-col gap-3.5 rounded-[14px] border border-raise px-5 py-[18px]">
-            <div className="flex flex-col gap-[3px]">
+          <section className="flex min-w-0 flex-[1_1_520px] flex-col gap-3.5 rounded-[14px] border border-raise px-5 sp-py-18">
+            <div className="flex flex-col sp-gap-3">
               <h3 className="text-[15px] leading-5 font-semibold">{t("Import a team")}</h3>
               <p className="text-[13px] leading-[17px] text-mute">{t("Brings bots from a file into a new workspace.")}</p>
             </div>

@@ -210,7 +210,7 @@ export function TerminalView({
           <button
             type="button"
             onClick={end}
-            className={CLAUDE ? "flex items-center gap-1.5 rounded-lg border border-[#333] px-2.5 py-[5px] text-[13px] leading-4 text-[#d6d6d6] hover:bg-white/5" : "flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-[#d8d3cc] hover:bg-white/10"}
+            className={CLAUDE ? "flex items-center gap-1.5 rounded-lg border border-[#333] px-2.5 sp-py-5 text-[13px] leading-4 text-[#d6d6d6] hover:bg-white/5" : "flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-[#d8d3cc] hover:bg-white/10"}
           >
             <Power size={13} /> {pane ? t("Detach") : t("End")}
           </button>
@@ -220,7 +220,7 @@ export function TerminalView({
             type="button"
             onClick={() => setTakeover(true)}
             title={t("herdr gives the terminal to one viewer at a time; take it from the other one")}
-            className={CLAUDE ? "rounded-lg border border-[#333] px-2.5 py-[5px] text-[13px] leading-4 text-[#f0b35a] hover:bg-white/5" : "rounded-md px-2 py-1 text-[12px] text-[#f3c48e] hover:bg-white/10"}
+            className={CLAUDE ? "rounded-lg border border-[#333] px-2.5 sp-py-5 text-[13px] leading-4 text-[#f0b35a] hover:bg-white/5" : "rounded-md px-2 py-1 text-[12px] text-[#f3c48e] hover:bg-white/10"}
           >
             {t("Take over")}
           </button>
@@ -229,7 +229,7 @@ export function TerminalView({
           <button
             type="button"
             onClick={() => setGeneration((g) => g + 1)}
-            className={CLAUDE ? "flex items-center gap-1.5 rounded-lg bg-[#ededed] px-2.5 py-[5px] text-[13px] leading-4 font-medium text-black hover:bg-white" : "flex items-center gap-1.5 rounded-md bg-[#e8892b] px-2.5 py-1 text-[12px] font-medium text-[#1c1107] hover:bg-ginger-hover"}
+            className={CLAUDE ? "flex items-center gap-1.5 rounded-lg bg-[#ededed] px-2.5 sp-py-5 text-[13px] leading-4 font-medium text-black hover:bg-white" : "flex items-center gap-1.5 rounded-md bg-[#e8892b] px-2.5 py-1 text-[12px] font-medium text-[#1c1107] hover:bg-ginger-hover"}
           >
             <RotateCcw size={13} /> {status.s === "takenover" ? t("Take back") : t("Reconnect")}
           </button>
@@ -239,7 +239,7 @@ export function TerminalView({
   );
   const screen = (
       <div className="relative min-h-0 flex-1">
-        <div ref={host} className={`absolute inset-0 overflow-hidden ${CLAUDE ? "px-[18px] pt-3.5 pb-3" : "px-3 pt-2"}`} />
+        <div ref={host} className={`absolute inset-0 overflow-hidden ${CLAUDE ? "sp-px-18 pt-3.5 pb-3" : "px-3 pt-2"}`} />
         {ask && (
           <div className="absolute inset-0 grid place-items-center bg-[#121110]/70 backdrop-blur-[2px]">
             <div className="w-[min(440px,90%)] animate-[pop_160ms_ease-out] rounded-3xl border border-white/10 bg-[#1d1b19] p-6 text-[#e8e6e3] shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]">
@@ -291,7 +291,7 @@ function StatusPill({ status }: { status: Status }) {
     // c · 05: a soft pill with a small square dot; "started" (a new claude, not an attach) moves to the tooltip
     const tone = { connecting: "#9a9a9a", live: "#5fc48a", exited: "#9a9a9a", takenover: "#f0b35a", closed: "#f07a72" }[status.s];
     return (
-      <span title={label + extra} className="flex items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[12.5px] leading-4 font-medium tabular" style={{ color: tone, backgroundColor: `${tone}1a` }}>
+      <span title={label + extra} className="flex items-center gap-1.5 rounded-full px-2.5 sp-py-3 text-[12.5px] leading-4 font-medium tabular" style={{ color: tone, backgroundColor: `${tone}1a` }}>
         <span className="size-[7px] shrink-0 rounded-sm" style={{ backgroundColor: tone }} />
         {status.s === "exited" ? label + extra : label}
       </span>

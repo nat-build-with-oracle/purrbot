@@ -78,8 +78,8 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
       title={waiting ? t("Click: answer Claude Code's 'trust this folder?' with Yes") : undefined}
       className={
         P
-          ? `absolute top-2.5 right-2.5 flex items-center gap-[5px] rounded-full bg-card px-2 py-0.5 text-[11.5px] leading-[15px] font-semibold ${P_WORD[tone]} ${waiting ? "cursor-pointer hover:bg-[#fbf3ea] dark:hover:bg-raise" : ""}`
-          : `absolute top-2.5 right-2.5 flex items-center gap-[5px] rounded-md bg-white/85 px-2 py-0.5 text-[11.5px] leading-[15px] dark:bg-black/35 ${C_WORD[tone]} ${waiting ? "cursor-pointer hover:bg-white dark:hover:bg-black/55" : ""}`
+          ? `absolute top-2.5 right-2.5 flex items-center sp-gap-5 rounded-full bg-card px-2 py-0.5 text-[11.5px] leading-[15px] font-semibold ${P_WORD[tone]} ${waiting ? "cursor-pointer hover:bg-[#fbf3ea] dark:hover:bg-raise" : ""}`
+          : `absolute top-2.5 right-2.5 flex items-center sp-gap-5 rounded-md bg-white/85 px-2 py-0.5 text-[11.5px] leading-[15px] dark:bg-black/35 ${C_WORD[tone]} ${waiting ? "cursor-pointer hover:bg-white dark:hover:bg-black/55" : ""}`
       }
     >
       <span className={`size-1.5 shrink-0 rounded-full ${P ? P_DOT[tone] : C_DOT[tone]}`} />
@@ -101,10 +101,10 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
   };
 
 
-  const btn = "flex h-7 shrink-0 items-center rounded-[7px] px-[11px] text-[13px] leading-4 disabled:opacity-50";
+  const btn = "flex h-7 shrink-0 items-center rounded-[7px] sp-px-11 text-[13px] leading-4 disabled:opacity-50";
   const plain = `${btn} border border-select hover:bg-raise`;
   const primary = `${btn} bg-ginger-fill font-medium text-ginger-ink hover:bg-ginger-hover`;
-  const chip = "flex items-center rounded-md bg-white/85 px-[7px] py-0.5 text-[11.5px] leading-[15px] dark:bg-black/35";
+  const chip = "flex items-center rounded-md bg-white/85 sp-px-7 py-0.5 text-[11.5px] leading-[15px] dark:bg-black/35";
   return (
     <div
       style={{ "--tint": tint, "--band": `${bandShare(tint)}%` } as React.CSSProperties}
@@ -133,7 +133,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
         {badge}
       </a>
       <div className="flex flex-1 flex-col gap-2.5 px-4 pt-3.5 pb-4">
-        <div className="flex min-w-0 flex-col gap-[3px]">
+        <div className="flex min-w-0 flex-col sp-gap-3">
           <p className={`truncate text-[15px] leading-[18px] font-medium ${awake ? "" : "text-ink/90"}`}>{b.name}</p>
           {waiting ? (
             <p className="truncate text-[13px] leading-[17px] text-[#b7791f] dark:text-[#f0b35a]" title={tips.waiting}>

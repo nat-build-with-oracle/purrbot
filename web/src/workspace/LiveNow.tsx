@@ -47,7 +47,7 @@ export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: 
         const openTitle = t("Open this herdr session in a WezTerm window on this computer (raises it if one is already open)");
         const watchTitle = t("Watch herdr pane @pane live here (the same pane, nothing restarts)", { "@pane": a.pane });
         return (
-          <div key={a.pane + a.sessionId} className="flex flex-col gap-3 rounded-[14px] border border-[#5fc48a59] bg-[#5fc48a0a] px-[18px] py-4">
+          <div key={a.pane + a.sessionId} className="flex flex-col gap-3 rounded-[14px] border border-[#5fc48a59] bg-[#5fc48a0a] sp-px-18 py-4">
             <div className="flex min-w-0 items-center gap-2">
               {dot}
               <span className="shrink-0 text-[13px] leading-4 font-medium text-[#2f8a4c] dark:text-[#5fc48a]">{t("Live now")} · {a.status}</span>
@@ -60,7 +60,7 @@ export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: 
               {title}
             </a>
             <div className="flex flex-wrap items-center gap-2">
-              <a href={`#/s/${a.sessionId}`} className="flex h-8 items-center rounded-lg bg-ginger-fill px-[13px] text-[13.5px] leading-4 font-medium text-ginger-ink hover:bg-ginger-hover">
+              <a href={`#/s/${a.sessionId}`} className="flex h-8 items-center rounded-lg bg-ginger-fill sp-px-13 text-[13.5px] leading-4 font-medium text-ginger-ink hover:bg-ginger-hover">
                 {t("Chat")}
               </a>
               <a href={`#/s/${a.sessionId}?view=terminal`} title={watchTitle} className="flex h-8 items-center gap-1.5 rounded-lg border border-select px-3 text-[13.5px] leading-4 hover:bg-raise">

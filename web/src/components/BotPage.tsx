@@ -130,7 +130,7 @@ export function BotPage({
   return (
     <div className="flex min-h-0 flex-1 max-lg:flex-col max-lg:overflow-y-auto">
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto max-lg:flex-none max-lg:overflow-visible">
-        <div className="flex flex-col gap-6 pt-[30px] pr-11 pb-16 pl-13 max-md:px-6">
+        <div className="flex flex-col gap-6 sp-pt-30 pr-11 pb-16 pl-13 max-md:px-6">
           {head}
           {live.length > 0 && <LiveNow agents={live} sessions={mine} />}
           {lists}
@@ -138,7 +138,7 @@ export function BotPage({
         </div>
       </div>
       {bot.folder && (
-        <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-line px-[22px] pt-[26px] pb-8 max-lg:w-auto max-lg:overflow-visible max-lg:border-t max-lg:border-l-0">
+        <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-line sp-px-22 sp-pt-26 pb-8 max-lg:w-auto max-lg:overflow-visible max-lg:border-t max-lg:border-l-0">
           {brain}
           {awaken}
         </aside>

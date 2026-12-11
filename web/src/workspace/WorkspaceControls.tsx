@@ -102,7 +102,7 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
       <button
         type="button"
         onClick={() => setSure(false)}
-        className={PURPLE ? "rounded-[22px] px-3 py-[7px] text-[13px] leading-4 font-semibold text-soft hover:bg-select" : "flex h-[34px] items-center rounded-[9px] px-3 text-[14px] leading-[18px] text-mute hover:bg-raise hover:text-ink"}
+        className={PURPLE ? "rounded-[22px] px-3 sp-py-7 text-[13px] leading-4 font-semibold text-soft hover:bg-select" : "flex h-[34px] items-center rounded-[9px] px-3 text-[14px] leading-[18px] text-mute hover:bg-raise hover:text-ink"}
       >
         {t("Cancel")}
       </button>
@@ -111,7 +111,7 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
         onClick={run}
         className={
           PURPLE
-            ? "rounded-[22px] bg-danger px-3.5 py-[7px] text-[13px] leading-4 font-bold text-ginger-ink hover:opacity-90"
+            ? "rounded-[22px] bg-danger px-3.5 sp-py-7 text-[13px] leading-4 font-bold text-ginger-ink hover:opacity-90"
             : "flex h-[34px] items-center rounded-[9px] bg-danger px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:opacity-90"
         }
       >
@@ -125,7 +125,7 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
       disabled={!Object.values(what).some(Boolean)}
       className={
         PURPLE
-          ? "shrink-0 rounded-[22px] border border-[#dcddeb] px-3.5 py-[7px] text-[13px] leading-4 font-bold text-danger hover:bg-select disabled:opacity-50 dark:border-line"
+          ? "shrink-0 rounded-[22px] border border-[#dcddeb] px-3.5 sp-py-7 text-[13px] leading-4 font-bold text-danger hover:bg-select disabled:opacity-50 dark:border-line"
           : "flex h-[34px] shrink-0 items-center rounded-[9px] border border-danger/20 px-3.5 text-[14px] leading-[18px] font-medium text-danger hover:bg-danger/10 disabled:opacity-35"
       }
     >
@@ -134,12 +134,12 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
   );
   const done = result && <p className="text-[12.5px] leading-[18px] text-soft">{result}</p>;
   return (
-    <section className="flex min-w-0 flex-[1_1_346px] flex-col gap-3.5 rounded-[14px] border border-raise px-5 py-[18px]">
-      <div className="flex flex-col gap-[3px]">
+    <section className="flex min-w-0 flex-[1_1_346px] flex-col gap-3.5 rounded-[14px] border border-raise px-5 sp-py-18">
+      <div className="flex flex-col sp-gap-3">
         <h3 className="text-[15px] leading-5 font-semibold">{t("Reset purrbot")}</h3>
         <p className="text-[13px] leading-[17px] text-mute">{t("Start fresh on this machine.")}</p>
       </div>
-      <div className="flex flex-col gap-[11px]">{boxes}</div>
+      <div className="flex flex-col sp-gap-11">{boxes}</div>
       <p className="text-[13px] leading-[19px] text-mute">{t("Files move to a backups folder. Nothing is deleted. Claude Code sessions, bot folders and repos are not touched.")}</p>
       {done}
       <div className="mt-auto flex justify-end">{buttons}</div>

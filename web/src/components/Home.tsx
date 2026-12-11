@@ -60,7 +60,7 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
   const onlyOracles = cards.every((b) => b.kind === "oracle");
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[904px] flex-col gap-[26px] px-8 pt-[52px] pb-16">
+      <div className="mx-auto flex max-w-[904px] flex-col sp-gap-26 px-8 sp-pt-52 pb-16">
         <div className="flex flex-wrap items-end gap-4">
           {/* on a phone the buttons go under the heading, as in the other looks */}
           <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:basis-full">
@@ -70,10 +70,10 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
               {counts}
             </p>
           </div>
-          <a href="#/newbot" className="flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise">
+          <a href="#/newbot" className="flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise">
             <Plus size={14} strokeWidth={2.1} /> {t("New bot")}
           </a>
-          <a href="#/new" className="flex h-9 shrink-0 items-center gap-[7px] rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover">
+          <a href="#/new" className="flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover">
             <Plus size={14} strokeWidth={2.1} /> {t("New chat")}
           </a>
         </div>
@@ -122,7 +122,7 @@ const BADGE = { need: "bg-[#f0b35a]", work: "bg-ginger", idle: "bg-[#198154] dar
 
 export function Pill({ tone, label }: { tone: keyof typeof PILL; label: string }) {
   return (
-    <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-[9px] py-[3px] text-[12px] leading-[15px] font-semibold ${PILL[tone]}`}>
+    <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full sp-px-9 sp-py-3 text-[12px] leading-[15px] font-semibold ${PILL[tone]}`}>
       <span className={`size-1.5 shrink-0 rounded-full ${PILL_DOT[tone]}`} />
       <span className="truncate">{label}</span>
     </span>
@@ -159,13 +159,13 @@ export function SiteBotCard({ bot, pinned, onPin }: { bot: Bot; pinned: boolean;
           <BotAvatar of={bot.key} size={34} />
           {st.tone !== "rest" && <span className={`absolute -right-[3px] -bottom-[3px] size-3 rounded-full border-2 border-card ${BADGE[st.tone]}`} />}
         </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
+        <div className="flex min-w-0 flex-1 flex-col sp-gap-3">
           <p className="line-clamp-2 text-[15px] leading-[18px] font-medium break-words">{name}</p>
           <p className={`truncate text-[13px] leading-4 ${WORD[st.tone]}`}>{st.label}</p>
         </div>
         {star}
       </div>
-      <div className="flex flex-col gap-[5px]">
+      <div className="flex flex-col sp-gap-5">
         <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint" title={bot.folder}>{pathTail(bot.folder)}</p>
         <p className="text-[13px] leading-4 text-mute tabular">{stats}</p>
       </div>
@@ -193,7 +193,7 @@ export function SiteSessionRow({ s, agent, last }: { s: SessionInfo; agent?: Her
       </span>
       <span className="min-w-0 flex-1" />
       {tone && (
-        <span className={`inline-flex shrink-0 items-center gap-[5px] rounded-md px-2 py-0.5 text-[12px] leading-4 ${tone === "need" ? "bg-[#f0b35a]/10 text-[#b7791f] dark:text-[#f0b35a]" : tone === "work" ? "bg-[#5fc48a]/10 text-[#2f8a4c] dark:text-[#5fc48a]" : "bg-raise text-soft"}`}>
+        <span className={`inline-flex shrink-0 items-center sp-gap-5 rounded-md px-2 py-0.5 text-[12px] leading-4 ${tone === "need" ? "bg-[#f0b35a]/10 text-[#b7791f] dark:text-[#f0b35a]" : tone === "work" ? "bg-[#5fc48a]/10 text-[#2f8a4c] dark:text-[#5fc48a]" : "bg-raise text-soft"}`}>
           <span className={`size-1.5 rounded-full ${tone === "need" ? "bg-[#f0b35a]" : tone === "work" ? "bg-[#5fc48a]" : "bg-faint"}`} />
           {t("herdr · @status", { "@status": agent!.status })}
         </span>

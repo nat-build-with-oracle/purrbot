@@ -90,10 +90,10 @@ function NewTask({ bots, onAdd }: { bots: WsBot[]; onAdd: (b: { title: string; d
       <div className="flex flex-wrap items-center gap-2 pt-1 pl-7">
         <BotPick bots={bots} value={bot} onChange={setBot} title={t("Which bot does it")} avatar={18} chevron={11} stroke={1.5} className="flex h-8 items-center gap-2 rounded-[9px] border border-select pr-2.5 pl-2 text-[13.5px] leading-4 font-medium hover:bg-select/40" />
         <span className="grow" />
-        <button type="button" disabled={!can} onClick={() => void add(false)} className="flex h-8 items-center rounded-[9px] border border-select px-[13px] text-[13.5px] leading-4 hover:bg-select/40 disabled:opacity-40">
+        <button type="button" disabled={!can} onClick={() => void add(false)} className="flex h-8 items-center rounded-[9px] border border-select sp-px-13 text-[13.5px] leading-4 hover:bg-select/40 disabled:opacity-40">
           {t("Add to do")}
         </button>
-        <button type="button" disabled={!can} onClick={() => void add(true)} className="flex h-8 items-center gap-[7px] rounded-[9px] bg-ginger-fill px-[13px] text-[13.5px] leading-4 font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-40">
+        <button type="button" disabled={!can} onClick={() => void add(true)} className="flex h-8 items-center sp-gap-7 rounded-[9px] bg-ginger-fill sp-px-13 text-[13.5px] leading-4 font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-40">
           <Play size={11} fill="currentColor" strokeWidth={0} /> {t("Run now")}
         </button>
       </div>
@@ -188,20 +188,20 @@ function SiteTaskCard({ task, b, bots, open, onToggle, call }: { task: Task; b: 
   const error = failed && task.result && <p className="text-[12.5px] leading-[18px] whitespace-pre-wrap text-danger [overflow-wrap:anywhere]">{task.result}</p>;
   const report = !failed && task.result && (
     <div
-      className={`md max-h-80 overflow-y-auto [overflow-wrap:anywhere] ${P ? "rounded-[10px] bg-bg px-2.5 py-2 text-[12.5px]! leading-[18px]! text-ink" : "rounded-lg bg-bg px-[11px] py-2.5 text-[14px]! leading-[21px]! text-ink/90"}`}
+      className={`md max-h-80 overflow-y-auto [overflow-wrap:anywhere] ${P ? "rounded-[10px] bg-bg px-2.5 py-2 text-[12.5px]! leading-[18px]! text-ink" : "rounded-lg bg-bg sp-px-11 py-2.5 text-[14px]! leading-[21px]! text-ink/90"}`}
       dangerouslySetInnerHTML={{ __html: markdown(task.result, { breaks: true }) }}
     />
   );
 
 
-  const chip = "flex h-[26px] items-center gap-[5px] rounded-[7px] border border-select px-[9px] text-[12px] leading-4 text-ink hover:bg-raise";
+  const chip = "flex h-[26px] items-center sp-gap-5 rounded-[7px] border border-select sp-px-9 text-[12px] leading-4 text-ink hover:bg-raise";
   const showRun = (open || failed) && !doing;
   const showPick = open && !doing;
   const showSession = open && Boolean(task.sessionId);
   const showBack = open && done;
   return (
     <div
-      className={`flex flex-col rounded-xl border px-[13px] py-3 ${open || failed ? "gap-2.5" : "gap-2"} ${open ? "border-select bg-card dark:bg-[#222222]" : failed ? "border-[#ecc9c6] bg-card dark:border-[#3d2a2a]" : doing ? "border-[#ecd9b8] bg-card dark:border-[#3b3326]" : "border-raise bg-card"}`}
+      className={`flex flex-col rounded-xl border sp-px-13 py-3 ${open || failed ? "gap-2.5" : "gap-2"} ${open ? "border-select bg-card dark:bg-[#222222]" : failed ? "border-[#ecc9c6] bg-card dark:border-[#3d2a2a]" : doing ? "border-[#ecd9b8] bg-card dark:border-[#3b3326]" : "border-raise bg-card"}`}
     >
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex flex-col gap-2 text-left">
         <span className="flex items-start gap-2">

@@ -30,8 +30,8 @@ export const cBox = (on: boolean, mono = false) =>
 export function CRow({ label, note, dot = false, wide = false, children }: { label: string; note?: string; dot?: boolean; wide?: boolean; children: React.ReactNode }) {
   return (
     <div className={`flex flex-col gap-x-6 gap-y-2.5 border-b border-line py-3.5 last:border-b-0 ${wide ? "" : "@min-[540px]:flex-row @min-[540px]:items-start"}`}>
-      <div className="flex shrink-0 flex-col gap-[3px] @min-[540px]:w-[270px]">
-        <p className="flex items-center gap-[7px] text-[14px] leading-[18px] font-medium">
+      <div className="flex shrink-0 flex-col sp-gap-3 @min-[540px]:w-[270px]">
+        <p className="flex items-center sp-gap-7 text-[14px] leading-[18px] font-medium">
           {label}
           {dot && <span title={t("Changed, not saved yet")} className="size-1.5 shrink-0 rounded-full bg-[#f0b35a]" />}
         </p>

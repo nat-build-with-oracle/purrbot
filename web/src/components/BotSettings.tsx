@@ -13,7 +13,7 @@ const field = "mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-[1
 // white column with its lime Save. Classic keeps the strings it had.
 const NEW_FIELD =
   LOOK === "purple"
-    ? "mt-1.5 w-full rounded-xl border border-[#dcddeb] bg-[#fbfbfe] px-3 py-[9px] outline-none focus:border-ginger/50 dark:border-line dark:bg-field"
+    ? "mt-1.5 w-full rounded-xl border border-[#dcddeb] bg-[#fbfbfe] px-3 sp-py-9 outline-none focus:border-ginger/50 dark:border-line dark:bg-field"
     : "mt-1.5 w-full rounded-[10px] border border-select bg-field px-3 py-2 outline-none focus:border-faint/50";
 const S = !NEW_FRAME
   ? {
@@ -47,16 +47,16 @@ const S = !NEW_FRAME
       }
     : {
         aside: "flex w-[340px] shrink-0 flex-col border-l border-line bg-bg max-lg:w-auto max-lg:border-t max-lg:border-l-0",
-        head: "flex shrink-0 items-center gap-2 px-[22px] pt-[22px] pb-2",
+        head: "flex shrink-0 items-center gap-2 sp-px-22 sp-pt-22 pb-2",
         title: "text-[15px] leading-5 font-medium",
         where: "truncate text-[12.5px] text-faint",
         close: "ml-auto grid size-8 place-items-center rounded-md text-mute hover:bg-raise hover:text-ink",
-        body: "min-h-0 flex-1 space-y-6 overflow-y-auto px-[22px] py-4 text-[13.5px]",
+        body: "min-h-0 flex-1 space-y-6 overflow-y-auto sp-px-22 py-4 text-[13.5px]",
         group: "text-[12px] leading-4 font-medium tracking-[0.06em] text-faint uppercase",
         input: `${NEW_FIELD} text-[14px]`,
         soul: `${NEW_FIELD} min-h-[180px] resize-y text-[13.5px] leading-[21px]`,
         folder: `${NEW_FIELD} font-mono text-[12.5px]`,
-        foot: "flex shrink-0 items-center gap-2 border-t border-line px-[22px] py-3",
+        foot: "flex shrink-0 items-center gap-2 border-t border-line sp-px-22 py-3",
         save: "flex h-[34px] items-center rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-35 disabled:hover:bg-ginger-fill",
       };
 

@@ -123,14 +123,14 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
           : t("machine not answering · checked @age s ago", { "@age": ageS });
     const tip = o.kind === "down" ? [o.s.name, o.s.error, o.s.host].filter(Boolean).join(" · ") : undefined;
     return P ? (
-      <div key={o.key} className="flex items-center gap-3 border-b border-select px-4 py-[9px] last:border-b-0">
+      <div key={o.key} className="flex items-center gap-3 border-b border-select px-4 sp-py-9 last:border-b-0">
         <span className={`size-2 shrink-0 rounded-full border-[1.5px] ${isDown ? "border-dashed border-danger" : "border-[#9a9bad]"}`} />
         <span className="flex w-[170px] min-w-0 shrink-0 text-[14px] leading-[18px] font-semibold">{name}</span>
         <span title={tip} className={`min-w-0 grow truncate font-mono text-[11.5px] leading-[15px] ${isDown ? "text-danger" : "text-soft"}`}>
           {meta}
         </span>
         {isDown && (
-          <button type="button" disabled={loading} onClick={() => void load(true)} className="shrink-0 rounded-[9px] border border-[#dcddeb] px-3 py-[5px] text-[12.5px] leading-4 font-semibold hover:border-ginger/40 disabled:opacity-50 dark:border-line">
+          <button type="button" disabled={loading} onClick={() => void load(true)} className="shrink-0 rounded-[9px] border border-[#dcddeb] px-3 sp-py-5 text-[12.5px] leading-4 font-semibold hover:border-ginger/40 disabled:opacity-50 dark:border-line">
             {t("Try again")}
           </button>
         )}
@@ -176,7 +176,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
   const groups = (pick ? [pick] : allMachines).map((m) => ({ m, cards: shown.filter((c) => c.s.machine === m) })).filter((g) => g.cards.length);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[944px] flex-col gap-[22px] px-8 pt-9 pb-12">
+      <div className="mx-auto flex max-w-[944px] flex-col sp-gap-22 px-8 pt-9 pb-12">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <h2 className="page-title text-[34px] leading-10">{data ? t("@live live, @working working", { "@live": cards.length, "@working": working }) : t("Live board")}</h2>
@@ -186,7 +186,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
             </p>
           </div>
           {allMachines.length > 1 && (
-            <div role="tablist" aria-label={t("Machine")} className="flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] bg-raise/60 p-[3px]">
+            <div role="tablist" aria-label={t("Machine")} className="flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] bg-raise/60 sp-p-3">
               {[null, ...allMachines].map((m) => (
                 <button
                   key={m ?? "all"}
@@ -194,7 +194,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
                   role="tab"
                   aria-selected={pick === m}
                   onClick={() => setOnly(m)}
-                  className={`shrink-0 rounded-lg px-[11px] py-[5px] text-[13px] leading-4 ${pick === m ? "bg-card font-medium text-ink dark:bg-select" : "text-soft hover:text-ink"}`}
+                  className={`shrink-0 rounded-lg sp-px-11 sp-py-5 text-[13px] leading-4 ${pick === m ? "bg-card font-medium text-ink dark:bg-select" : "text-soft hover:text-ink"}`}
                 >
                   {m ?? t("All")}
                 </button>

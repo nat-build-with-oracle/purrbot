@@ -92,8 +92,8 @@ export function TeamFileBlock({ ws, mark }: { ws: Workspace; mark: string }) {
       download
       className={
         PURPLE
-          ? "flex shrink-0 items-center gap-[7px] rounded-[22px] border border-[#dcddeb] bg-card px-[15px] py-2 text-[13px] leading-4 font-semibold hover:bg-select dark:border-line"
-          : "flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg bg-ginger-fill px-[11px] text-[13px] leading-4 font-medium text-ginger-ink hover:bg-ginger-hover"
+          ? "flex shrink-0 items-center sp-gap-7 rounded-[22px] border border-[#dcddeb] bg-card sp-px-15 py-2 text-[13px] leading-4 font-semibold hover:bg-select dark:border-line"
+          : "flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg bg-ginger-fill sp-px-11 text-[13px] leading-4 font-medium text-ginger-ink hover:bg-ginger-hover"
       }
     >
       <Download size={PURPLE ? 14 : 13} strokeWidth={PURPLE ? 2 : 1.8} /> {t("Download")}
@@ -106,8 +106,8 @@ export function TeamFileBlock({ ws, mark }: { ws: Workspace; mark: string }) {
         aria-expanded={text}
         className={
           PURPLE
-            ? "shrink-0 rounded-[22px] border border-[#dcddeb] bg-card px-[15px] py-2 text-[13px] leading-4 font-semibold hover:bg-select dark:border-line"
-            : "flex h-[30px] shrink-0 items-center rounded-lg border border-select px-[11px] text-[13px] leading-4 hover:bg-raise"
+            ? "shrink-0 rounded-[22px] border border-[#dcddeb] bg-card sp-px-15 py-2 text-[13px] leading-4 font-semibold hover:bg-select dark:border-line"
+            : "flex h-[30px] shrink-0 items-center rounded-lg border border-select sp-px-11 text-[13px] leading-4 hover:bg-raise"
         }
       >
         {text ? t("Hide") : t("View")}
@@ -140,7 +140,7 @@ export function TeamFileBlock({ ws, mark }: { ws: Workspace; mark: string }) {
             <span className={PURPLE ? "grid size-10 shrink-0 place-items-center rounded-[10px] bg-select text-ginger" : "grid size-[38px] shrink-0 place-items-center rounded-[9px] bg-raise text-ink/90"}>
               {f.download ? <FileArchive size={20} strokeWidth={1.6} /> : <FileText size={20} strokeWidth={1.6} />}
             </span>
-            <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+            <span className="flex min-w-0 flex-1 flex-col sp-gap-3">
               <span title={f.path} className={PURPLE ? "truncate font-mono text-[13px] leading-[17px]" : "truncate text-[14px] leading-[18px] font-medium"}>
                 {f.path.split("/").pop()}
               </span>

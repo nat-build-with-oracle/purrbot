@@ -79,7 +79,7 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
           </p>
         </div>
 
-        <section aria-label={t("Right now")} className="relative flex flex-col gap-3.5 rounded-[28px] bg-card p-[18px] shadow-[0_1px_2px_rgb(37_36_59/0.05),0_12px_32px_-16px_rgb(104_66_216/0.28)] dark:border dark:border-line">
+        <section aria-label={t("Right now")} className="relative flex flex-col gap-3.5 rounded-[28px] bg-card sp-p-18 shadow-[0_1px_2px_rgb(37_36_59/0.05),0_12px_32px_-16px_rgb(104_66_216/0.28)] dark:border dark:border-line">
           <img src={seal} alt="" className="absolute -top-5 right-5 size-[58px] rotate-[8deg] rounded-[19px] object-cover shadow-[0_6px_16px_-6px_rgb(37_36_59/0.35)] ring-[3px] ring-card" />
           <div className="flex flex-col gap-0.5 pr-16">
             <span className="text-[12px] leading-4 font-bold tracking-[0.08em] text-ginger uppercase">{t("Right now")}</span>
@@ -88,7 +88,7 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
           {asks.length > 0 && (
             <div className="flex flex-col gap-1.5">
               {asks.slice(0, 3).map((s) => (
-                <SessionRow key={s.sessionId} s={s} tone="waiting" action={<span className="shrink-0 rounded-full bg-ink px-3 py-[7px] text-[13px] leading-4 font-semibold text-bg">{t("Reply")}</span>} />
+                <SessionRow key={s.sessionId} s={s} tone="waiting" action={<span className="shrink-0 rounded-full bg-ink px-3 sp-py-7 text-[13px] leading-4 font-semibold text-bg">{t("Reply")}</span>} />
               ))}
               {asks.length > 3 && <a href="#/chats" className="px-2.5 text-[14px] font-semibold text-ginger">{t("and @n more", { "@n": asks.length - 3 })}</a>}
             </div>
