@@ -44,6 +44,10 @@ import { readTeams, type Member } from "./teams";
 import { callPlugin, listPlugins } from "./plugins";
 import { audit, readAudit, whoIs } from "./audit";
 import { handlerStats, routeStats, sameOrigin, shell, SITES } from "./http";
+import { expandDir } from "./paths";
+import { sessionRoutes } from "./routes/sessions";
+import { herdrRoutes } from "./routes/herdr";
+import { autoHead } from "elysia/auto-head";
 import { charterAddMember, type NewMember } from "./charter-write";
 import { engineFor, engineOfSleep, herdrGeneration, keepOf, memberKey, readKeep, setKeep, SLEEPS, startKeeper, type Keep, type Sleep } from "./keep";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
@@ -125,10 +129,6 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-function expandDir(dir: string | undefined): string {
-  const d = (dir ?? "").trim() || homedir();
-  return d.startsWith("~") ? join(homedir(), d.slice(1)) : d;
-}
 
 // The model of anything purrbot starts on Claude (Nat 2026-12-07: "never start with fable"). Left to Claude Code, it
 // comes from the resumed session's last model (measured: a session made on haiku resumed on haiku, settings saying
@@ -1035,9 +1035,31 @@ async function cwdOfSession(id: string) {
 
 // The HTTP shell (http.ts): pair gate, CORS, same-origin, audit and timing as Elysia hooks. Routes not yet moved to
 // Elysia fall through to the old router, route() below. (onRequest also answers an allowed site's CORS preflight.)
+// What the feature plugins (routes/*.ts) need from this file's state: decorated into each as `purr`.
+const purr = {
+  claude: () => CLAUDE,
+  sessions,
+  history,
+  sessionWriter,
+  sendToLive,
+  wakeSession,
+  sleepSession,
+  wakingIn,
+  keepView,
+  folderSkips,
+  paneModel,
+  lastContext,
+  cwdOfSession,
+};
+export type Purr = typeof purr;
+
 const app = shell({ machine: HOST_NAME, websocket: termHandlers })
+  .use(sessionRoutes(purr))
+  .use(herdrRoutes(purr))
   .get("/api/debug/handlers", () => json(handlerStats()))
   .all("/*", { parse: "none" }, ({ request, server }) => route(request, server as Server<TermSocketData>, new URL(request.url)))
+  // HEAD answers like GET without the body (the old router read most paths for any method)
+  .use(autoHead())
   .listen({ hostname: HOST, port: PORT });
 const server = app.server!;
 
@@ -1143,146 +1165,6 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         for (const c of url.searchParams.getAll("cwd").slice(0, 200)) if (c.startsWith("/")) out[c] = gitWhere(c);
         return json(out);
       }
-      // every agent on this machine, whatever holds it: herdr panes of any kind, background sessions, headless turns
-      // every herdr space: its checkout/worktree and branch, its panes with their RAM, closed worktrees, RAM outside herdr
-      if (url.pathname === "/api/spaces") return json(await traced("listSpaces()", {}, () => listSpaces()));
-      if (url.pathname === "/api/agents") {
-        const n = (k: string) => (url.searchParams.has(k) ? Number(url.searchParams.get(k)) : undefined);
-        return json(await traced("listAgents()", {}, () => listAgents({ minutes: n("minutes"), stalledMin: n("stalledMin"), staleHours: n("staleHours"), sdk: url.searchParams.get("sdk") !== "0" })));
-      }
-      // ?fresh=1 looks past the 3 s cache: talk decides on it, and a pane closed a moment ago must not be typed into (#84)
-      if (url.pathname === "/api/herdr") return json(traced("herdrAgents()", {}, () => herdrAgents(url.searchParams.get("fresh") === "1")));
-      // the herdr tab: the gang's layout in herdr, and "bring it to the front" (WezTerm attached, workspace focused)
-      if (url.pathname === "/api/herdr/layout") {
-        const sid = url.searchParams.get("session") ?? undefined;
-        const cwd = url.searchParams.get("cwd") ?? (sid ? await cwdOfSession(sid) : undefined);
-        const repo = cwd?.split("/").find((x) => x.endsWith("-oracle"));
-        return json(await cachedRead(`layout:${repo}:${sid}`, url.searchParams.get("fresh") === "1", () => herdrLayout(repo, sid)));
-      }
-      // the Sessions page: every herdr session (local + remote machines) and what runs in each
-      if (url.pathname === "/api/herdr/map") return json(await cachedRead("map", url.searchParams.get("fresh") === "1", () => herdrMap()));
-      if (url.pathname === "/api/herdr/show" && req.method === "POST") {
-        const b = (await req.json()) as { hsession?: string; workspace?: string; pane?: string };
-        if (!b.hsession || !/^[\w.-]+$/.test(b.hsession) || (b.workspace && !/^\w+$/.test(b.workspace)) || (b.pane && !/^\w+:\w+$/.test(b.pane))) return json({ error: "bad herdr session, workspace or pane" }, 400);
-        return json(showInWezterm(b.hsession, b.workspace, b.pane));
-      }
-      // where Fork → run in herdr can go: herdr sessions on this machine (and what is in them), remote machines
-      if (url.pathname === "/api/herdr/targets") {
-        const sid = url.searchParams.get("session") ?? undefined;
-        const cwd = sid ? await cwdOfSession(sid) : undefined;
-        const repo = cwd?.split("/").find((x) => x.endsWith("-oracle"));
-        // the bot's last answer at once (any of its sessions), then the client asks again with fresh=1
-        return json(await cachedRead(`targets:${repo}`, url.searchParams.get("fresh") === "1", () => nativeTargets(repo, sid)));
-      }
-      // Open in herdr: a session live in a herdr pane -> focus its workspace and open WezTerm attached to it
-      const oh = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/open-herdr$/);
-      if (oh && req.method === "POST") {
-        const live = herdrAgents(true).find((a) => a.sessionId === oh[1]);
-        if (!live) return json({ error: "this session is not running in herdr (use Fork → run in herdr)" }, 409);
-        try {
-          return json(showInWezterm(live.hsession, live.pane.split(":")[0], live.pane));
-        } catch (e) {
-          return json({ error: (e as Error).message }, 500);
-        }
-      }
-      // Summon = Wake for a long run (Nat 2026-11-29: "the summon like open in herdr"; 2026-12-07: "should wake and set
-      // sleep short adhoc or longrun"): the SAME session moves to a herdr pane and is kept awake (keep.ts), so purrbot
-      // wakes it again when a restart took the pane away. Live already -> brought to the front.
-      const sm = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/summon$/);
-      if (sm && req.method === "POST") {
-        const id = sm[1];
-        const b = (await req.json().catch(() => ({}))) as { hsession?: string; show?: boolean; quietMin?: number };
-        const r = await wakeSession(id, b);
-        if (!r.ok) return json({ error: r.error }, r.status);
-        const cwd = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
-        setKeep(id, { sleep: "longrun", cwd, hsession: r.hsession, pane: r.pane, state: r.summoned === "already" ? "awake" : "waking", note: `awake in herdr ${r.hsession} ${r.pane}`, at: new Date().toISOString(), tries: [], ...(typeof b.quietMin === "number" ? { quietMin: b.quietMin || undefined } : {}) });
-        const { ok: _ok, ...rest } = r;
-        return json({ ...rest, sessionId: id, sleep: "longrun" });
-      }
-      // Fork → run in herdr: a copy with a new id, started with `claude --resume <new>` in a new herdr workspace
-      // of the bot's herdr session (where its other agents live), then shown in WezTerm. The original stays here.
-      const fh = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/fork-herdr$/);
-      if (fh && req.method === "POST") {
-        if (ompSessionFile(fh[1])) return json({ error: "an omp session: Fork and Run in herdr copy Claude Code transcripts only (not built for omp yet). Open it in Terminal, or keep chatting here." }, 409);
-        const b = (await req.json().catch(() => ({}))) as { hsession?: string; target?: string; show?: boolean };
-        const here = machineName();
-        const tSession = b.target?.startsWith(`${here}:`) ? b.target.slice(here.length + 1) : b.hsession;
-        // another machine: its claude cannot resume a session whose transcript lives here; the transcript (and
-        // the repo state) must travel first, which the herdr board's move/fork does. Not done from purrbot yet.
-        if (b.target && !b.target.startsWith(`${here}:`))
-          return json({ error: `another machine (${b.target}): the session's transcript must travel there first. Not built in purrbot yet; for now ask that machine's agent or use the herdr board's fork.` }, 409);
-        if (tSession) b.hsession = tSession;
-        const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === fh[1]);
-        if (!info?.cwd) return json({ error: "no such session" }, 404);
-        try {
-          const r = await forkSession(fh[1], { dir: info.cwd, title: `${(info.customTitle || info.summary || "session").slice(0, 60)} (herdr)` });
-          if (info.tag) await tagSession(r.sessionId, info.tag).catch(() => {});
-          const running = herdrSessions();
-          const repo = info.cwd.split("/").find((x) => x.endsWith("-oracle"));
-          const near = herdrAgents(true).find((a) => a.cwd && repo && a.cwd.includes(repo));
-          if (b.hsession && !running.includes(b.hsession)) return json({ error: `herdr session "${b.hsession}" is not running: start it in herdr first` }, 409);
-          const hs = b.hsession ?? near?.hsession ?? running[0];
-          if (!hs) return json({ error: "no herdr session is running" }, 409);
-          const skip = folderSkips(info.cwd) ? " --dangerously-skip-permissions" : "";
-          const ran = runInHerdr(hs, info.cwd, `${spaceLabel(info.cwd)} fork`, paneResume(info.cwd, `${CLAUDE ?? "claude"} --resume ${r.sessionId}${paneModel(info.cwd, r.sessionId)}${skip}`));
-          if (b.show !== false) showInWezterm(hs, ran.workspace);
-          dlog("session.fork-herdr", fh[1], { to: r.sessionId, ...ran });
-          return json({ sessionId: r.sessionId, ...ran });
-        } catch (e) {
-          return json({ error: (e as Error).message }, 500);
-        }
-      }
-      // Fork: copy the transcript into a new session id. Works while the original is locked by another writer
-      // (a herdr pane, a terminal, a running chat turn): the copy has no writer, so it can continue here at once.
-      const fk = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/fork$/);
-      if (fk && req.method === "POST") {
-        if (ompSessionFile(fk[1])) return json({ error: "an omp session: Fork and Run in herdr copy Claude Code transcripts only (not built for omp yet). Open it in Terminal, or keep chatting here." }, 409);
-        const b = (await req.json().catch(() => ({}))) as { title?: string };
-        const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === fk[1]);
-        if (!info) return json({ error: "no such session" }, 404);
-        try {
-          const r = await forkSession(fk[1], { ...(info.cwd ? { dir: info.cwd } : {}), ...(b.title ? { title: b.title.slice(0, 120) } : {}) });
-          // keep it in the same workspace / bot as the original
-          if (info.tag) await tagSession(r.sessionId, info.tag).catch((e) => dlog("session.fork.tag-failed", r.sessionId, String(e)));
-          dlog("session.fork", fk[1], { to: r.sessionId, writer: sessionWriter(fk[1]), tag: info.tag ?? null });
-          return json({ sessionId: r.sessionId, cwd: info.cwd ?? null });
-        } catch (e) {
-          return json({ error: (e as Error).message }, 500);
-        }
-      }
-      const fm = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/file$/);
-      if (fm && req.method === "POST") {
-        // file a session under its team bot (by the oracle in its path), so the team workspace lists it
-        const b = (await req.json()) as { workspace?: string };
-        if (sessionWriter(fm[1])) return json({ error: "this session is running somewhere; file it when it is idle" }, 409);
-        const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === fm[1]);
-        const hit = info?.cwd ? botForPath(info.cwd, b.workspace && b.workspace !== "local" ? b.workspace : undefined) : null;
-        if (!hit) return json({ error: "no team workspace has this oracle as a bot" }, 404);
-        await tagSession(fm[1], sessionTag(hit.workspace, hit.bot.id));
-        dlog("session.filed", fm[1], { workspace: hit.workspace, bot: hit.bot.id });
-        return json({ workspace: hit.workspace, bot: hit.bot.id, name: hit.bot.name });
-      }
-      if (url.pathname === "/api/herdr/move" && req.method === "POST") {
-        // close the herdr panes, then file each session under its team bot (same session id: it continues here)
-        const b = (await req.json()) as { sessionIds?: string[]; workspace?: string };
-        const ids = (b.sessionIds ?? []).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 50);
-        const live = herdrAgents(true);
-        const r = traced("moveFromHerdr()", { n: ids.length }, () => moveFromHerdr(ids));
-        const filed: { sessionId: string; workspace: string; bot: string; name: string }[] = [];
-        for (const m of r.moved) {
-          const cwd = live.find((a) => a.sessionId === m.sessionId)?.cwd ?? "";
-          const hit = botForPath(cwd, b.workspace && b.workspace !== "local" ? b.workspace : undefined);
-          if (!hit) continue;
-          try {
-            await tagSession(m.sessionId, sessionTag(hit.workspace, hit.bot.id));
-            filed.push({ sessionId: m.sessionId, workspace: hit.workspace, bot: hit.bot.id, name: hit.bot.name });
-          } catch (e) {
-            dlog("herdr.move.tag-failed", m.sessionId, String(e));
-          }
-        }
-        dlog("herdr.move.filed", null, filed);
-        return json({ ...r, filed });
-      }
       if (url.pathname.startsWith("/api/bots/")) {
         const key = url.searchParams.get("key") ?? "";
         const folder = url.searchParams.get("folder") ? expandDir(url.searchParams.get("folder")!) : "";
@@ -1327,63 +1209,10 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         const text = mpane[1].includes("__") ? await peerPaneText(mpane[1], mpane[2], n) : paneText(mpane[1], mpane[2], n);
         return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } });
       }
-      // Sleep = give a session back to the web (Nat 2026-11-29: "i need it close and adhoc claude -p for each session"):
-      // close the herdr pane that holds it (the transcript stays), so the next message wakes it for one turn again. A
-      // pane that is working is not closed. A long-run choice ends with it (keep.ts), so it is not woken again.
-      const rel = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/release$/);
-      if (rel && req.method === "POST") {
-        const r = sleepSession(rel[1]);
-        if (!r.ok) return json({ error: r.error }, r.status);
-        if (keepOf(rel[1])?.sleep === "longrun") setKeep(rel[1], null);
-        const { ok: _ok, ...rest } = r;
-        return json(r.released === "free" ? { ...rest, note: "no herdr pane holds this session" } : rest);
-      }
       // How a session lives between messages (keep.ts): GET = its Sleep choice now (saved, or its folder's / Settings'),
       // with the long-run state; POST {sleep: "adhoc" | "short" | "longrun" | null, quietMin?, cwd?} sets it. longrun
       // wakes it in herdr now; adhoc / short put a pane that holds it to sleep first; null = back to the folder's choice.
       if (url.pathname === "/api/keep" && req.method === "GET") return json(readKeep());
-      const kp = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/keep$/);
-      if (kp && req.method === "GET") return json(keepView(kp[1], url.searchParams.get("cwd") ?? keepOf(kp[1])?.cwd));
-      if (kp && req.method === "POST") {
-        const id = kp[1];
-        const b = (await req.json().catch(() => ({}))) as { sleep?: Sleep | null; quietMin?: number; cwd?: string; hsession?: string };
-        if (b.sleep != null && !SLEEPS.includes(b.sleep)) return json({ error: `sleep must be one of ${SLEEPS.join(", ")}, or null` }, 400);
-        const cwd = b.cwd || keepOf(id)?.cwd || (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
-        if (b.sleep === "longrun") {
-          const r = await wakeSession(id, { hsession: b.hsession, show: false });
-          if (!r.ok) return json({ error: r.error }, r.status);
-          setKeep(id, { sleep: "longrun", cwd, hsession: r.hsession, pane: r.pane, state: r.summoned === "already" ? "awake" : "waking", note: `awake in herdr ${r.hsession} ${r.pane}`, at: new Date().toISOString(), tries: [], quietMin: b.quietMin || undefined });
-          return json(keepView(id, cwd));
-        }
-        // ad hoc / short / back to the folder's choice: nothing stays awake in herdr for it
-        if (herdrAgents(true).some((a) => a.sessionId === id) || wakingIn(id)) {
-          const r = sleepSession(id);
-          if (!r.ok) return json({ error: r.error }, r.status);
-        }
-        setKeep(id, b.sleep ? { sleep: b.sleep, cwd } : null);
-        return json(keepView(id, cwd));
-      }
-      // what really runs a session now (Nat 2026-11-29: "can you show current like this", Claude Code's statusline):
-      // a herdr pane that holds it → that pane's own bottom lines (its statusline, model, ctx); else the last turn's proof
-      const sst = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/status$/);
-      if (sst && req.method === "GET") {
-        const id = sst[1];
-        const live = (await herdrAgentsAsync()).find((a) => a.sessionId === id);
-        if (live) {
-          const rp = Bun.spawn(["herdr", ...herdrArgs(live.hsession), "pane", "read", live.pane, "--source", "visible"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });
-          const rt = setTimeout(() => rp.kill(), 4000);
-          const rout = await new Response(rp.stdout).text();
-          clearTimeout(rt);
-          const all = rout.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\n").map((l) => l.replace(/\s+$/, ""));
-          // Claude Code draws its input box between two rules; the statusline is what follows the last rule
-          const rules = all.map((l, i) => (/^[─━]{20,}/.test(l.trim()) ? i : -1)).filter((i) => i >= 0);
-          const tail = (rules.length ? all.slice(rules.at(-1)! + 1) : all.slice(-6)).filter((l) => l.trim());
-          return json({ kind: "pane", hsession: live.hsession, pane: live.pane, status: live.status, lines: tail.slice(0, 8) });
-        }
-        const p = (readProofs(400) as { session?: string; cwd?: string; engine?: string; engineName?: string; dest?: string; model?: string; creds?: string[]; at?: number }[]).find((x) => x.session === id);
-        const ctx = p?.cwd ? lastContext(p.cwd, id) : null;
-        return json({ kind: "turn", engine: p?.engineName ?? p?.engine ?? null, dest: p?.dest ?? null, model: p?.model ?? null, creds: p?.creds ?? [], ctx, at: p?.at ?? null });
-      }
       if (url.pathname === "/api/proof" && req.method === "GET") return json(readProofs(Number(url.searchParams.get("limit") ?? 200)));
       // the sessions started for a subfolder, which ran at its repo's root (#68): the CLI's talk and --resume pick
       if (url.pathname === "/api/proof/started" && req.method === "GET") return json({ sessions: sessionsStartedFor(url.searchParams.get("dir") ?? "") });
@@ -1910,26 +1739,6 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
         dlog(`app.${String(e.kind ?? "client").replace(/[^\w.-]/g, "").slice(0, 40)}`, e.session ?? null, e.data ?? {});
         return json({ ok: true });
       }
-      const w = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/(writer|send|meta)$/);
-      const rn = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})\/rename$/);
-      if (rn && req.method === "POST") {
-        const title = String(((await req.json()) as { title?: string }).title ?? "").trim().slice(0, 200);
-        if (!title) return json({ error: "empty title" }, 400);
-        const busy = sessionWriter(rn[1]);
-        if (busy) return json({ error: `this session is being written by ${busy.by}; rename it when that ends` }, 409);
-        await renameSession(rn[1], title);
-        return json({ ok: true, title });
-      }
-      // a session's folder and title in one small call (the bell names a session too new for the page's list)
-      if (w && w[2] === "meta") {
-        const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === w[1]);
-        return info ? json({ cwd: info.cwd ?? "", title: info.customTitle || info.summary || info.firstPrompt || "" }) : json({ error: "no such session" }, 404);
-      }
-      if (w && w[2] === "writer") return json({ writer: traced("sessionWriter()", { id: w[1] }, () => sessionWriter(w[1])) });
-      if (w && w[2] === "send" && req.method === "POST") {
-        const text = String(((await req.json()) as { text?: string }).text ?? "").trim();
-        return text ? await traced("sendToLive()", { id: w[1] }, () => sendToLive(w[1], text)) : json({ error: "empty" }, 400);
-      }
       if (url.pathname === "/api/omp/models") return json(await traced("omp.models()", {}, () => ompModels()));
       if (url.pathname === "/api/models") {
         const dir = expandDir(url.searchParams.get("cwd") ?? undefined);
@@ -1952,9 +1761,6 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       }
       // the other purrbots on the tailnet, tried from here over https (tailnet.ts); the hosted Connect page lists them
       if (url.pathname === "/api/peers" && req.method === "GET") return json({ tailnet: await tailnetPeers(req.headers.get("origin"), PORT, DEFAULT_PORT) });
-      if (url.pathname === "/api/sessions" && req.method === "GET") return await sessions(url);
-      const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);
-      if (m && req.method === "GET") return await history(m[1], req.headers.get("if-none-match"));
       if (url.pathname === "/api/turn" && req.method === "POST") return await turn(req, await req.json());
       // the claude -p engine's permission prompt (mcp/approve.ts): the same card as the SDK engines
       if (url.pathname === "/api/approvals/ask" && req.method === "POST") {

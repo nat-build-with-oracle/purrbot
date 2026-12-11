@@ -4,7 +4,7 @@
 //   beforeHandle   a call span for /api/ routes (debug.ts), then the same-origin check
 //   mapResponse    Server-Timing, the per-route timing table, app.http telemetry, the audit line, CORS
 // Routes register on the app this returns. Behaviour is the old server's: same statuses, headers and bodies.
-import { Elysia } from "elysia";
+import { Elysia, ElysiaStatus } from "elysia";
 import { trace } from "elysia/trace";
 import type { Server } from "bun";
 import { audit, bodyOf, isAction, whoIs } from "./audit";
@@ -121,12 +121,33 @@ type Meta =
     };
 const metas = new WeakMap<Request, Meta>();
 
+// Request bodies are JSON whatever the content-type says (the web page, the CLI and curl all post JSON, not all of
+// them say so). Two named parsers keep the two ways the old router read a body:
+//   strict   `await req.json()`: an empty or broken body is an error (the route's error answer, else 500)
+//   lenient  `await req.json().catch(() => ({}))`: an empty or broken body is {}
+// Routes name one with `parse: "strict" | "lenient"`; a route that never reads `body` parses nothing.
+export const parsers = new Elysia({ name: "purr/parsers" })
+  // request.json() itself, so a broken body fails with the very message the old router sent
+  .parser("strict", ({ request }) => request.json())
+  .parser("lenient", ({ request }) => request.json().catch(() => ({})))
+  .as("global");
+
+// the error answer of a route whose old code caught its own errors as 400: `{ error: "..." }`
+export const as400 = ({ error }: { error: unknown }) => new Response(JSON.stringify({ error: messageOf(error) }), { status: 400, headers: { "content-type": "application/json" } });
+// a body the strict parser could not read arrives as Elysia's ParseError ("Bad Request"): its cause is the JSON error
+const messageOf = (e: unknown) => {
+  const x = e as Error & { code?: string; cause?: Error };
+  return String((x?.code === "parse" && x.cause?.message) || x?.message || e);
+};
+
 export type ShellOptions = { machine: string; websocket: unknown };
 
 export function shell(o: ShellOptions) {
   const ipOf = (server: unknown, req: Request) => (server as Server<unknown> | null)?.requestIP(req)?.address;
   return (
-    new Elysia({ serve: { idleTimeout: 0, websocket: o.websocket } as never })
+    // strictPath: /api/info/ is not /api/info (the old router compared pathnames exactly)
+    new Elysia({ name: "purr/shell", strictPath: true, serve: { idleTimeout: 0, websocket: o.websocket } as never })
+      .use(parsers)
       // handler time per route, from Elysia's own lifecycle trace (shown in Server-Timing as handle;dur=)
       .use(trace())
       .trace("global", ({ context, onHandle }) => {
@@ -187,32 +208,38 @@ export function shell(o: ShellOptions) {
       .onError("global", ({ error, request }) => {
         const m = metas.get(request);
         if (m?.kind === "app") m.endSpan?.(error);
-        return new Response(JSON.stringify({ error: String((error as Error)?.message ?? error) }), { status: 500, headers: { "content-type": "application/json" } });
+        return new Response(JSON.stringify({ error: messageOf(error) }), { status: 500, headers: { "content-type": "application/json" } });
       })
-      .mapResponse("global", ({ request: req, server, responseValue }) => {
+      .mapResponse("global", ({ request: req, server, responseValue, set }) => {
         const m = metas.get(req);
         if (!m || m.kind === "preflight") return;
-        // routes answer with a Response (json() and friends); undefined is a WebSocket upgrade
-        let res = responseValue instanceof Response ? responseValue : undefined;
+        // a Response passes through as it is; a plain value (an object, status()) is mapped by Elysia after this hook,
+        // with set.headers merged in. undefined is a WebSocket upgrade.
+        const res = responseValue instanceof Response ? responseValue : undefined;
+        const code = res ? res.status : responseValue instanceof ElysiaStatus ? Number(responseValue.status) : responseValue === undefined ? 101 : typeof set.status === "number" ? set.status : 200;
+        const header = (k: string, v: string) => {
+          if (!res) return void (set.headers[k] = v);
+          try {
+            res.headers.set(k, v);
+          } catch {
+            /* a proxied response keeps its headers immutable */
+          }
+        };
         if (m.kind === "gate") return res && withCors(res, m.site);
         m.endSpan?.();
         const ms = performance.now() - m.t0;
         // purrbot's own request telemetry (skip the debug stream itself and static files)
-        if (m.traceIt)
-          dlog("app.http", null, { method: req.method, path: m.url.pathname + (m.url.search.length < 200 ? m.url.search : ""), status: res?.status ?? 101, ms: Math.round(ms) });
-        if (m.traceIt && res) {
+        if (m.traceIt) {
+          dlog("app.http", null, { method: req.method, path: m.url.pathname + (m.url.search.length < 200 ? m.url.search : ""), status: code, ms: Math.round(ms) });
           routeTime(req.method, m.url.pathname, ms);
-          const timing = `app;dur=${ms.toFixed(1)}${m.handleMs !== undefined ? `, handle;dur=${m.handleMs.toFixed(1)}` : ""}`;
-          try {
-            res.headers.set("server-timing", timing); // DevTools > Network > Timing
-          } catch {
-            /* a proxied response keeps its headers immutable */
-          }
-        } else if (m.traceIt) routeTime(req.method, m.url.pathname, ms);
+          if (code !== 101) header("server-timing", `app;dur=${ms.toFixed(1)}${m.handleMs !== undefined ? `, handle;dur=${m.handleMs.toFixed(1)}` : ""}`); // DevTools > Network > Timing
+        }
         if (m.act)
-          audit({ ...whoIs(req, ipOf(server, req)), action: `${req.method} ${m.url.pathname}`, query: m.url.search.replace(/([?&]pair=)[^&]+/, "$1***").slice(0, 200) || undefined, body: m.actBody, status: res?.status ?? 101, ms: Math.round(performance.now() - m.t0), machine: o.machine });
-        if (res) res = withCors(res, m.site);
-        return res;
+          audit({ ...whoIs(req, ipOf(server, req)), action: `${req.method} ${m.url.pathname}`, query: m.url.search.replace(/([?&]pair=)[^&]+/, "$1***").slice(0, 200) || undefined, body: m.actBody, status: code, ms: Math.round(performance.now() - m.t0), machine: o.machine });
+        if (!m.site) return res;
+        if (res) return withCors(res, m.site);
+        set.headers["access-control-allow-origin"] = m.site;
+        set.headers.vary = "Origin";
       })
   );
 }
