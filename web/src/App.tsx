@@ -5,6 +5,8 @@ import { botKeyOf } from "./lib/bots";
 import { type Route, type View, setHashParam } from "./lib/lib";
 import { ThemeProvider } from "./app/ThemeMenu";
 import { SiteSidebar } from "./components/SiteSidebar";
+import { PageTabs } from "./components/PageTabs";
+import { segmentOfRoute } from "./lib/nav";
 import { markOpened } from "./lib/mine";
 import { DebugPanel } from "./components/DebugPanel";
 import { IdentityProvider } from "./components/identity";
@@ -161,6 +163,8 @@ export function App() {
           onOpen={(n) => (setToasts((list) => list.filter((x) => x.id !== n.id)), setNotes(notes.map((x) => (x.id === n.id ? { ...x, read: true } : x))), (location.hash = `#/s/${n.sessionId}`))}
         />
 
+        {/* a page that is one view of a group (Live: Board / Office / Team ...) shows the group's tabs */}
+        {!ownHead && <PageTabs segment={segmentOfRoute(route)} />}
         {route.page === "pair" ? (
           <PairPage />
         ) : route.page === "chats" ? (
