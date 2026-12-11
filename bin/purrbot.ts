@@ -22,6 +22,7 @@ import { Purr, PurrError } from "../sdk";
 import type { KeepView, LiveAgent, ProofRow, Sleep, TurnRequest, Workspace, WorkspaceBot as WsBot } from "../sdk";
 import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../session-home";
 import { parseArgs } from "./cli/args";
+import { sidebarLines } from "./cli/sidebar";
 import { parsePrefer, preferOrgs } from "./cli/prefer-org";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
@@ -2012,6 +2013,11 @@ if (cmd === "doctor") {
     for (const hs of [...new Set(spaces.map((s) => s.hsession))]) {
       const mine = spaces.filter((s) => s.hsession === hs);
       console.log(`\n${P.bold(hs)}  ${mine.length} spaces · ${gb(mine.reduce((n, s) => n + s.rssMb, 0))}`);
+      // default: the herdr sidebar's own layout (worktree spaces under their header); --table: one row per pane
+      if (!flags.table) {
+        for (const l of sidebarLines(mine, P, { width: process.stdout.columns ?? (Number(process.env.COLUMNS) || 100), ram: Boolean(flags.ram) })) console.log(l);
+        continue;
+      }
       const rows: string[][] = [];
       for (const s of mine) {
         rows.push([s.id, s.label.length > 34 ? s.label.slice(0, 33) + "…" : s.label, s.linked ? "wt" : s.repo ? "main" : "-", s.branch + (s.dirty ? ` +${s.dirty}` : ""), "", "", "", gb(s.rssMb), short(s.checkout)]);

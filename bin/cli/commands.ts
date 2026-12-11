@@ -179,8 +179,9 @@ export const COMMANDS: Command[] = [
     name: "spaces",
     group: "Chat & sessions",
     summary: "every herdr space like the sidebar: worktree, branch, panes, RAM per pane; closed worktrees; RAM outside herdr",
-    usage: ["spaces [--session <herdr session>] [--ram] [--top 25] [--closed] [--json]"],
+    usage: ["spaces [--session <herdr session>] [--ram] [--table] [--top 25] [--closed] [--json]"],
     flags: {
+      table: f("bool", "one row per pane instead of the sidebar layout"),
       ram: f("bool", "under each pane, what its RAM is made of (the agent, its MCP servers, a dev server ...)"),
       top: f("number", "rows in the who-eats-RAM table (default 25)", "<n>"),
       session: f("value", "only this herdr session", "<name>"),

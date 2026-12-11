@@ -19,6 +19,9 @@ export type Space = {
   repo: string; // repo name, "" when the space is not in a git checkout
   checkout: string;
   linked: boolean; // a linked git worktree (wt/...), not the repo's main checkout
+  root: string; // the repo's main checkout: a linked space nests under the open space whose checkout this is
+  number: number; // herdr's order in the sidebar
+  status: string; // herdr's status for the whole space (working / done / idle / blocked), "" when none
   branch: string;
   dirty: number; // uncommitted files
   panes: SpacePane[];
@@ -145,7 +148,7 @@ const parse = <T>(s: string): T | null => {
 };
 const mb = (kb: number) => Math.round(kb / 1024);
 
-type WsRaw = { workspace_id: string; label: string; worktree?: { checkout_path?: string; is_linked_worktree?: boolean; repo_name?: string; repo_root?: string } };
+type WsRaw = { workspace_id: string; label: string; number?: number; agent_status?: string; worktree?: { checkout_path?: string; is_linked_worktree?: boolean; repo_name?: string; repo_root?: string } };
 type PaneRaw = { pane_id: string; workspace_id: string; agent?: string | null; agent_status?: string; cwd?: string; agent_session?: { kind?: string; value?: string } };
 
 export async function listSpaces(): Promise<SpacesResponse> {
@@ -169,12 +172,14 @@ export async function listSpaces(): Promise<SpacesResponse> {
         let checkout = w.worktree?.checkout_path ?? panes.find((p) => p.workspace_id === w.workspace_id)?.cwd ?? "";
         let repo = w.worktree?.repo_name ?? "";
         let linked = Boolean(w.worktree?.is_linked_worktree);
+        let root = w.worktree?.repo_root ?? "";
         if (!w.worktree && checkout && existsSync(checkout)) {
           const [top, common] = (await run(["git", "-C", checkout, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], 4000)).trim().split("\n");
           if (top && common) {
             checkout = top;
             repo = (common.endsWith("/.git") ? common.slice(0, -5) : common).split("/").pop() ?? "";
             linked = common !== `${top}/.git`;
+            root = common.endsWith("/.git") ? common.slice(0, -5) : common;
           }
         }
         const inGit = Boolean(repo) && existsSync(checkout);
@@ -186,6 +191,9 @@ export async function listSpaces(): Promise<SpacesResponse> {
           repo,
           checkout,
           linked,
+          root: root || checkout,
+          number: w.number ?? 0,
+          status: w.agent_status ?? "",
           branch: branch.trim(),
           dirty: status.split("\n").filter(Boolean).length,
           panes: [],
@@ -201,7 +209,7 @@ export async function listSpaces(): Promise<SpacesResponse> {
       }
     }),
   );
-  spaces.sort((a, b) => a.hsession.localeCompare(b.hsession) || b.rssMb - a.rssMb);
+  spaces.sort((a, b) => a.hsession.localeCompare(b.hsession) || a.number - b.number);
 
   // worktrees of these repos that no open space shows
   const open = new Set(spaces.map((s) => s.checkout));
