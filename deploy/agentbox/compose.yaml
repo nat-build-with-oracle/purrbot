@@ -4,7 +4,7 @@ name: ${BOX:-agentbox}
 services:
   box:
     build: .
-    image: agentbox:local
+    image: ${BOX:-agentbox}:local      # its own tag: rebuilding one box never changes the image another runs
     container_name: ${BOX:-agentbox}
     hostname: ${BOX:-agentbox}         # also the box's tailnet machine name
     restart: unless-stopped
