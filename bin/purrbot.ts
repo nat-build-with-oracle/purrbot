@@ -901,7 +901,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     ok: false, mode: "adhoc",
     target: { ref: t.ref, kind: t.kind, name: t.name, cwd, machine: bot?.machine ?? whereOf(cwd).machine },
     how: pick.how, session: pick.sessionId ?? "", engine: body.engine, model: body.model ?? null, auth: auth ?? null,
-    on: base === BASE ? "this machine" : base, reply: "", file: "", where: null, steps: [],
+    on: base === BASE && !REMOTE ? "this machine" : new URL(base).host, reply: "", file: "", where: null, steps: [],
   };
   if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${auth ?? "server default"} · on ${r.on}\n`);
   if (flags.dry) {
