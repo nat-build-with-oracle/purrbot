@@ -220,7 +220,14 @@ describe("streams", () => {
     for await (const e of new Purr({ url }).turn({ prompt: "hi", cwd: "/x" })) events.push(e);
     expect(events.map((e) => e.type)).toEqual(["init", "delta", "result"]);
     expect(events[1]).toEqual({ type: "delta", text: "hi" });
-    expect(seen.find((s) => s.path === "/api/turn")?.body).toBe('{"prompt":"hi","cwd":"/x"}');
+    // an SDK caller is an agent unless it says otherwise (server/sessions/origin.ts)
+    expect(seen.find((s) => s.path === "/api/turn")?.body).toBe('{"origin":"agent","via":"sdk","prompt":"hi","cwd":"/x"}');
+  });
+
+  test("a turn can say a human typed it", async () => {
+    seen.length = 0;
+    for await (const _ of new Purr({ url }).turn({ prompt: "hi", cwd: "/x", origin: "human", via: "app" }));
+    expect(JSON.parse(seen.find((s) => s.path === "/api/turn")!.body!)).toMatchObject({ origin: "human", via: "app" });
   });
 
   test("a refused stream throws before any event", async () => {
