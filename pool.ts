@@ -45,7 +45,9 @@ type CanUse = NonNullable<Options["canUseTool"]>;
  */
 export const approvalHook = <T>(permissionMode: unknown, canUseTool: T): { canUseTool?: T } => (permissionMode === "bypassPermissions" ? {} : { canUseTool });
 export type Warm = {
-  key: string; // what the process was started with (folder, model, permission, auth, prompt append...)
+  key: string; // what the process was started with (folder, permission, auth, prompt append...), the model apart
+  model: string; // the model it was started with ("" = none named); actual: the one its init reported
+  actual: string;
   session: string | null; // known after the first init
   q: Query;
   it: AsyncIterator<SDKMessage>;
@@ -68,8 +70,13 @@ export const poolLog = (f: typeof onEvent) => (onEvent = f);
 // process (a herdr pane woken and put back to sleep, a terminal) added turns this one never saw: reusing it would
 // answer from a stale copy and append beside them (engine test 2026-12-11: woken solis got CHARLIE in its pane, the
 // parked process still knew only ALPHA and BRAVO).
+/** can a parked process take a turn that asks for this model? No model named (a resume that keeps the session's own
+ *  model) fits any process of that session; a named one fits the process started with it, or running it. Before this,
+ *  the model sat in the key: a new session's first turn names startModel(), its resume names none, so every second turn
+ *  closed the warm process ("started differently") and started cold (engine bench 2026-12-11). Pure. */
+export const modelFits = (want: string, w: { model: string; actual: string }) => !want || want === w.model || want === w.actual;
 export const writtenSince = (parkedAt: number, writtenAt?: number | null) => Boolean(writtenAt && writtenAt > parkedAt + STALE_SLACK_MS);
-export function takeWarm(session: string | undefined | null, key: string, writtenAt?: number | null): Warm | null {
+export function takeWarm(session: string | undefined | null, key: string, writtenAt?: number | null, model = ""): Warm | null {
   if (!session) return null;
   const w = pool.get(session);
   if (!w || w.busy) return null;
@@ -77,7 +84,7 @@ export function takeWarm(session: string | undefined | null, key: string, writte
     closeWarm(w, "the transcript was written by another process since");
     return null;
   }
-  if (w.key !== key) {
+  if (w.key !== key || !modelFits(model, w)) {
     closeWarm(w, "started differently (model, permission, credentials or prompt changed)");
     return null;
   }
@@ -87,7 +94,7 @@ export function takeWarm(session: string | undefined | null, key: string, writte
   return w;
 }
 
-export function openWarm(key: string, options: Options): Warm {
+export function openWarm(key: string, options: Options, model = ""): Warm {
   const input = new MsgQueue();
   const abort = new AbortController();
   const w = {} as Warm;
@@ -100,7 +107,7 @@ export function openWarm(key: string, options: Options): Warm {
       stderr: (s) => w.hooks.stderr?.(s),
     },
   });
-  Object.assign(w, { key, session: null, q, it: q[Symbol.asyncIterator](), input, abort, busy: true, turns: 0, started: Date.now(), lastUsed: Date.now(), timer: null, hooks: { canUseTool: null, stderr: null } });
+  Object.assign(w, { key, model, actual: "", session: null, q, it: q[Symbol.asyncIterator](), input, abort, busy: true, turns: 0, started: Date.now(), lastUsed: Date.now(), timer: null, hooks: { canUseTool: null, stderr: null } });
   return w;
 }
 
@@ -117,6 +124,7 @@ export async function* warmTurn(w: Warm, message: SDKUserMessage): AsyncGenerato
     const m = r.value;
     if (m.type === "system" && m.subtype === "init" && !w.session) {
       w.session = m.session_id;
+      w.actual = m.model ?? "";
       const old = pool.get(m.session_id);
       if (old && old !== w) closeWarm(old, "replaced");
       pool.set(m.session_id, w);
