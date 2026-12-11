@@ -568,6 +568,30 @@ export const COMMANDS: Command[] = [
     examples: ["purrbot pair"],
   },
 
+  {
+    name: "users",
+    group: "Machines & peers",
+    summary: "people and roles: who may use this purrbot (admin = everything, user = their own chats with the team's bots)",
+    usage: [
+      "users [list]",
+      "users invite <name> [--role user|admin] [--display <name>]",
+      "users approve <login> [--role user|admin]",
+      "users role <login> <user|admin>",
+      "users block <login> | users unblock <login> | users remove <login>",
+      "users reset <login>",
+      "users permission [default|acceptEdits]",
+      "users token [name]",
+    ],
+    flags: { role: f("value", "the role to give", "user|admin"), display: f("value", "the name shown in purrbot", "name") },
+    notes: [
+      "Admins only (this computer is admin). invite and reset print a one-time link (7 days) that sets the password.",
+      "A tailnet login that is not the machine's owner waits for approval: purrbot users lists it as pending.",
+      "permission: the mode every user's turn runs in: default (ask) or acceptEdits. Users never skip asks; commands, edits outside the bot's folder and fetches are an admin's to allow.",
+      "token: a personal API token for the CLI, SDK and MCP (PURRBOT_TOKEN=...); shown once.",
+    ],
+    examples: ["purrbot users", "purrbot users invite mai", "purrbot users approve friend@example.com --role user", "purrbot users permission default"],
+  },
+
   // ── Data
   {
     name: "data",

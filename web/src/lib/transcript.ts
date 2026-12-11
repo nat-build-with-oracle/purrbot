@@ -9,7 +9,7 @@ export type Item =
   | { kind: "image"; id: string; src: string | null; note?: string; mine: boolean }
   | { kind: "meta"; id: string; text: string; tone?: "error" }
   | { kind: "recall"; id: string; ms: number; hits: { where: string; score: number; text: string }[] }
-  | { kind: "approval"; id: string; tool: string; input: unknown; state: "waiting" | "allowed" | "denied" };
+  | { kind: "approval"; id: string; tool: string; input: unknown; state: "waiting" | "allowed" | "denied"; forAdmin?: boolean };
 
 let seq = 0;
 const nid = () => `i${++seq}`;

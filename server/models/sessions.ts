@@ -26,6 +26,7 @@ export const Session = t.Object(
       }),
     ),
     humanAt: t.Optional(t.Number({ description: "ms since epoch: the last time a human spoke in it through purrbot" })),
+    owner: t.Optional(t.String({ description: "the purrbot user (login) whose session it is; none = the admins' only", examples: ["mai"] })),
   },
   { description: "One session in the list, newest first." },
 );

@@ -15,7 +15,7 @@ export const termRoutes = (purr: Purr) =>
     .get(
       "/api/term",
       {
-        response: { 400: "ErrorBody", 409: "ErrorBody" },
+        response: { 400: "ErrorBody", 403: "ErrorBody", 409: "ErrorBody" },
         detail: {
           summary: "Open a terminal (WebSocket)",
           description:
@@ -24,8 +24,8 @@ export const termRoutes = (purr: Purr) =>
       },
       ({ purr, request, server, status }) => {
         const data = purr.termData(new URL(request.url).searchParams);
-        // termData refuses with 400 or 409 only (TermRefusal types it as a number)
-        if ("error" in data) return status(data.status as 400 | 409, { error: data.error });
+        // termData refuses with 400, 403 (a person's chat folder, review 4 #1) or 409 (TermRefusal types it as a number)
+        if ("error" in data) return status(data.status as 400 | 403 | 409, { error: data.error });
         // undefined = upgraded: the socket is Bun's now and no response is sent
         return server?.upgrade(request, { data }) ? undefined : status(400, { error: "upgrade failed" });
       },

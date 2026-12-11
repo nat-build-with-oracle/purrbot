@@ -31,7 +31,8 @@ export type Method = "GET" | "POST" | "PUT" | "DELETE";
 export type PurrOptions = {
   /** the server: default $PURRBOT_URL, else http://127.0.0.1:4747 */
   url?: string;
-  /** the pairing token of a server reached from another device (pair.ts): sent as Authorization: Bearer <token> */
+  /** a personal API token (pbt_..., purrbot users / Settings > Account) or the pairing token: sent as
+   *  Authorization: Bearer <token>. Default: $PURRBOT_TOKEN */
   token?: string;
   /** extra headers on every call */
   headers?: Record<string, string>;
@@ -193,7 +194,8 @@ export class Purr {
   // can be quiet longer (a tool waiting for approval, a long build): the CLI died with "TimeoutError" while the turn
   // ran on (issue #78). Only this client's own `timeout` ends a call. Other runtimes ignore the key
   private init(method: string, headers: Record<string, string>, body: BodyInit | undefined, signal: AbortSignal | undefined): RequestInit & { timeout?: boolean } {
-    if (this.options.token) headers.authorization = `Bearer ${this.options.token}`;
+    const token = this.options.token ?? env("PURRBOT_TOKEN");
+    if (token) headers.authorization = `Bearer ${token}`;
     return { method, headers: Object.keys(headers).length ? headers : undefined, body, signal, timeout: false };
   }
 
@@ -474,6 +476,31 @@ export class Purr {
     update: (id: string, req: Body<ReturnType<Api["plugin-library"]>["put"]>, o?: CallOptions) => this.call(o, (f) => this.api["plugin-library"]({ id }).put(req, f)),
     /** press one of its buttons (plugin.json actions); the running plugin answers */
     run: (id: string, action: string, o?: CallOptions) => this.call(o, (f) => this.api["plugin-library"]({ id }).action({ action }).post(undefined, f)),
+  };
+
+  // ── people: who I am, my tokens; the admin's People ─────────────────────────────────────────────────────────
+
+  /** who this client is to the server: login, role (admin | user), how (local, pair, token, session, tailnet) */
+  me(o?: CallOptions) {
+    return this.call(o, (f) => this.api.me.get(f));
+  }
+  readonly tokens = {
+    list: (o?: CallOptions) => this.call(o, (f) => this.api.me.tokens.get(f)),
+    /** a new personal API token: the answer's token is shown once */
+    create: (name: string, o?: CallOptions) => this.call(o, (f) => this.api.me.tokens.post({ name }, f)),
+    revoke: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.me.tokens({ id }).delete(undefined, f)),
+  };
+  /** admins only */
+  readonly users = {
+    list: (o?: CallOptions) => this.call(o, (f) => this.api.users.get(f)),
+    /** a new person (or a password reset) and their one-time link */
+    invite: (req: Body<Api["users"]["invite"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.users.invite.post(req, f)),
+    /** approve, change role, block (status), rename */
+    update: (id: string, req: Body<ReturnType<Api["users"]>["put"]>, o?: CallOptions) => this.call(o, (f) => this.api.users({ id }).put(req, f)),
+    remove: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.users({ id }).delete(undefined, f)),
+    /** the permission mode every user's turn runs in */
+    settings: (o?: CallOptions) => this.call(o, (f) => this.api.users.settings.get(f)),
+    setPermission: (userPermission: "default" | "acceptEdits" | null, o?: CallOptions) => this.call(o, (f) => this.api.users.settings.put({ userPermission }, f)),
   };
 
   // ── brain ─────────────────────────────────────────────────────────────────────────────────────────────────────

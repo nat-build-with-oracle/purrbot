@@ -21,7 +21,11 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
   const [debugOpen, setDebugOpen] = useState(() => localStorage.getItem("purrbot-debug") === "1");
   const [claudeDebug, setClaudeDebug] = useState(() => localStorage.getItem("purrbot-claude-debug") === "1");
   // the Claude look shows one section at a time; Purple opens Providers, Import defaults and the paths in place
-  const [section, setSection] = useState<Sec>("claude");
+  // #/settings?s=people opens one section (the People link, a pending login's notice)
+  const [section, setSection] = useState<Sec>(() => {
+    const s = new URLSearchParams(location.hash.split("?")[1] ?? "").get("s");
+    return (["claude", "providers", "plugins", "people", "account", "import", "browser", "kept", "hidden"] as const).find((x) => x === s) ?? "claude";
+  });
   const [open, setOpen] = useState({ providers: false, import: false, paths: false });
   const toggle = (k: keyof typeof open) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
