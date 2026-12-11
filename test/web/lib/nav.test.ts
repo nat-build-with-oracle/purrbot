@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { NAV, PALETTE, PHONE_TABS, SIDEBAR_FOOTER, SIDEBAR_MAIN, SIDEBAR_REST, type NavId, isOn, segmentOfHash, segmentOfRoute } from "../../../web/src/lib/nav";
+import { GROUPS, NAV, PALETTE, PHONE_TABS, SIDEBAR_FOOTER, SIDEBAR_MAIN, SIDEBAR_REST, type NavId, groupOf, isOn, segmentOfHash, segmentOfRoute, tabSegment } from "../../../web/src/lib/nav";
 import { readRoute } from "../../../web/src/app/routing";
 
 // The router reads location.hash; give it one per check.
@@ -20,8 +20,10 @@ describe("one menu for every surface", () => {
   });
 
   test("one name per page: no two rows share a label or a route", () => {
-    const labels = ids.map((id) => NAV[id].label);
+    // home is the desktop's Chats row (#/: needs you + yours); chats is the full list behind it (the phone's Chats tab)
+    const labels = ids.filter((id) => id !== "home").map((id) => NAV[id].label);
     expect(new Set(labels).size).toBe(labels.length);
+    expect(NAV.home.label).toBe(NAV.chats.label);
     const routes = ids.filter((id) => id !== "today").map((id) => NAV[id].route); // Today is the phone's #/
     expect(new Set(routes).size).toBe(routes.length);
   });
@@ -31,30 +33,40 @@ describe("one menu for every surface", () => {
     for (const page of pages) expect({ page, inPalette: PALETTE.some((id) => isOn(id, page)) }).toEqual({ page, inPalette: true });
   });
 
-  test("the sidebars list the same rows in every look, Pair and Settings in the footer", () => {
-    expect([...SIDEBAR_MAIN, ...SIDEBAR_REST].map((id) => NAV[id].label)).toEqual([
-      "New chat", "Live board", "Office", "Bots", "Team", "Rooms", "Tasks", "Workspaces", "Your data",
-    ]);
-    expect(SIDEBAR_FOOTER).toEqual(["pair", "settings"]);
+  test("the sidebar has 5 places (Nat 2026-12-11: 11 rows were too many): Chats, Live, Bots, Workspaces, Settings", () => {
+    expect([...SIDEBAR_MAIN, ...SIDEBAR_REST].map((id) => NAV[id].label)).toEqual(["New chat", "Chats", "Live", "Bots", "Workspaces"]);
+    expect(SIDEBAR_FOOTER).toEqual(["settings"]);
   });
 
-  test("New bot is the Bots row's +, still a page of its own (palette, Bots page)", () => {
-    expect(NAV.bots.add).toBe("newbot");
-    expect(SIDEBAR_REST).not.toContain("newbot");
+  test("every page is reachable from the sidebar: a row, or a tab of a row's page (old addresses still open it)", () => {
+    const rows = new Set<NavId>([...SIDEBAR_MAIN, ...SIDEBAR_REST, ...SIDEBAR_FOOTER]);
+    const tabs = new Set(GROUPS.flatMap((g) => g.tabs.map((x) => x.id)));
+    // newbot: the Bots page's own button; chats: Home's "every chat" link and the phone's tab; today: the phone's #/
+    for (const id of ids.filter((x) => !["newbot", "chats", "today"].includes(x))) expect({ id, reachable: rows.has(id) || tabs.has(id) }).toEqual({ id, reachable: true });
     expect(PALETTE).toContain("newbot");
-    // every page is reachable from the sidebar: a row or a row's +
-    const reach = new Set([...SIDEBAR_MAIN, ...SIDEBAR_REST, ...SIDEBAR_FOOTER].flatMap((id) => [id, ...(NAV[id].add ? [NAV[id].add!] : [])]));
-    // Proof and Plugins are reached from Settings (and the palette), like the rest of Settings
-    for (const id of ids.filter((x) => x !== "today" && x !== "chats" && x !== "proof" && x !== "plugins")) expect({ id, reachable: reach.has(id) }).toEqual({ id, reachable: true });
   });
 
-  test("the phone's tab bar: Today, Chats, Live, Office (More opens the sidebar)", () => {
-    expect(PHONE_TABS.map((id) => NAV[id].short ?? NAV[id].label)).toEqual(["Today", "Chats", "Live", "Office"]);
+  test("grouped pages: each tab opens its own address, and the group's row is current on every tab", () => {
+    for (const g of GROUPS)
+      for (const x of g.tabs) {
+        const seg = segmentOfRoute(open("#" + NAV[x.id].route));
+        expect({ tab: x.id, seg: tabSegment(x.id), group: groupOf(seg)?.of }).toEqual({ tab: x.id, seg, group: g.of });
+        expect({ tab: x.id, rowOn: g.of === "settings" || isOn(g.of, seg) }).toEqual({ tab: x.id, rowOn: true });
+      }
+    expect(groupOf("rooms")?.of).toBe("workspaces");
+    expect(groupOf("office")?.of).toBe("live");
+    expect(groupOf("bots")).toBeUndefined();
   });
 
-  test("a session counts as Chats on the phone; #/ is Bots on a desktop and Today on a phone", () => {
+  test("the phone's tab bar: Today, Chats, Live, Bots (More opens the sidebar)", () => {
+    expect(PHONE_TABS.map((id) => NAV[id].short ?? NAV[id].label)).toEqual(["Today", "Chats", "Live", "Bots"]);
+  });
+
+  test("a session counts as Chats on the phone; #/ is Home (Chats) on a desktop and Today on a phone; Bots is #/bots", () => {
     expect(isOn("chats", segmentOfRoute(open("#/s/0b380ec3-fcc5-4b30-a784-db27ed8daa10")))).toBe(true);
-    expect(isOn("bots", segmentOfHash("#/"))).toBe(true);
+    expect(isOn("home", segmentOfHash("#/"))).toBe(true);
+    expect(isOn("bots", segmentOfHash("#/"))).toBe(false);
+    expect(isOn("bots", segmentOfHash("#/bots"))).toBe(true);
     expect(isOn("today", segmentOfHash("#/"))).toBe(true);
   });
 
@@ -78,8 +90,8 @@ describe("every look has the same menu and controls", () => {
     expect(app).not.toMatch(/<Sidebar\b/);
     for (const s of [site]) {
       for (const name of ["SIDEBAR_MAIN", "SIDEBAR_REST", "SEARCH", "SETTINGS_ON"]) expect(s).toContain(name);
-      // the footer: Pair a phone and Settings, and they mark the current page
-      expect(s).toContain('href="#/pair"');
+      // the footer: Settings, current on its own page and its tabs (Pair a phone is one of them)
+      expect(s).not.toContain('href="#/pair"');
       expect(s).toContain('href="#/settings"');
       expect(s).toContain('aria-current={SETTINGS_ON.includes(page)');
     }

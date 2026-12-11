@@ -5,6 +5,7 @@ import { botKeyOf } from "./lib/bots";
 import { type Route, type View, setHashParam } from "./lib/lib";
 import { ThemeProvider } from "./app/ThemeMenu";
 import { SiteSidebar } from "./components/SiteSidebar";
+import { markOpened } from "./lib/mine";
 import { DebugPanel } from "./components/DebugPanel";
 import { IdentityProvider } from "./components/identity";
 import { Lightbox } from "./components/Lightbox";
@@ -69,6 +70,8 @@ export function App() {
         : botOfSession(current, ws)
     : undefined;
   const sessionId = route.page === "session" ? route.id : null;
+  // a session opened in this browser counts as yours (lib/mine.ts): Home and History list it
+  useEffect(() => markOpened(sessionId), [sessionId]);
   const cwd = route.page === "session" ? (current?.cwd ?? "") : route.page === "new" ? newCwd : "";
   const termLive = Boolean(sessionId && info?.terminals.some((t) => t.key === sessionId && t.running));
   const { liveWriter, forkHere, remoteTurn, remoteSince, live } = useSessionLive({ sessionId, view, busy, setWriter, hadWriter, setItems, setModel, writer, refreshList, queue, setQueue, sendRef, herdr });

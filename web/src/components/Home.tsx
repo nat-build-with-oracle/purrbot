@@ -18,8 +18,9 @@ type HomeProps = {
   onPin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
 };
 
-// The Bots page, the same in every look (Nat 2026-12-08: "make ux menu consistency of each theme"): the heading, New bot
-// and New chat, one search for everything, the cards ("pinned first") and one-line session rows.
+// The Bots page (#/bots), the same in every look (Nat 2026-12-08: "make ux menu consistency of each theme"): the heading,
+// New bot, one search for everything, the cards (pinned first) and one-line session rows. Home is CalmHome since
+// 2026-12-11; New chat is the sidebar's, so this page has no second one, and the page title is the only "Bots".
 export function Home(props: HomeProps) {
   return <SiteHome {...props} />;
 }
@@ -57,14 +58,13 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
 
 
 
-  const onlyOracles = cards.every((b) => b.kind === "oracle");
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[904px] flex-col sp-gap-26 px-8 sp-pt-52 pb-16">
         <div className="flex flex-wrap items-end gap-4">
           {/* on a phone the buttons go under the heading, as in the other looks */}
           <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:basis-full">
-            <h2 className="page-title text-[34px] leading-10">{t("Pick up a thread.")}</h2>
+            <h2 className="page-title text-[34px] leading-10">{t("Every bot")}</h2>
             <p className="text-[14px] leading-[18px] text-mute tabular">
               {need > 0 && sessions && <span className="text-[#b7791f] dark:text-[#f0b35a]">{need === 1 ? t("1 needs you") : t("@n need you", { "@n": need })} · </span>}
               {counts}
@@ -73,9 +73,6 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
           <a href="#/newbot" className="flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] border border-select px-3.5 text-[14px] leading-[18px] font-medium hover:bg-raise">
             <Plus size={14} strokeWidth={2.1} /> {t("New bot")}
           </a>
-          <a href="#/new" className="flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover">
-            <Plus size={14} strokeWidth={2.1} /> {t("New chat")}
-          </a>
         </div>
         <label className="flex h-11 shrink-0 items-center gap-2.5 rounded-xl border border-line bg-field px-3.5">
           <Search size={16} className="shrink-0 text-mute" />
@@ -83,10 +80,6 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
         </label>
         {cards.length > 0 && (
           <section className="flex flex-col gap-3">
-            <div className="flex items-baseline gap-2.5">
-              <h3 className="text-[14px] leading-[18px] font-medium">{onlyOracles ? t("Oracles") : t("Bots")}</h3>
-              <span className="text-[13px] leading-4 text-faint">{t("pinned first")}</span>
-            </div>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-3">
               {cards.map((b) => (
                 <SiteBotCard key={b.key} bot={b} pinned={pinned.has(b.key)} onPin={() => onPin("pinnedFolders", b.key)} />

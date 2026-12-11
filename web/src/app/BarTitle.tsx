@@ -68,11 +68,13 @@ export function BarTitle({ route, ws, wsBot, sessionId, current, cwd, live, pref
             <p className="truncate text-[12px] text-faint">{ws?.name}</p>
           </div>
         </div>
-      ) : route.page === "home" || route.page === "bots" ? (
-        <h1 className={barTitle}>{ws ? ws.name : t("Bots")}</h1>
+      ) : route.page === "home" ? (
+        <h1 className={barTitle}>{ws ? ws.name : NAV.home.label}</h1>
+      ) : route.page === "bots" ? (
+        <h1 className={barTitle}>{ws ? ws.name : NAV.bots.label}</h1>
       ) : route.page === "bot" ? (
         <div className="flex min-w-0 items-center gap-3">
-          <Crumb href="#/" label={t("Bots")} />
+          <Crumb href="#/bots" label={NAV.bots.label} />
           <BotAvatar of={route.key} size={30} />
           <div className="min-w-0">
             <h1 className="truncate text-[15px] leading-tight font-semibold">{botName(route.key)}</h1>
@@ -84,7 +86,7 @@ export function BarTitle({ route, ws, wsBot, sessionId, current, cwd, live, pref
         {/* on a phone the top bar has its own back arrow to Chats: two chevrons side by side read as a glitch */}
         <Crumb
           href={current?.cwd ? `#/bot/${encodeURIComponent(botKeyOf(current.cwd).key)}` : "#/"}
-          label={current?.cwd ? botKeyOf(current.cwd).name : t("Bots")}
+          label={current?.cwd ? botKeyOf(current.cwd).name : NAV.home.label}
           className="max-sm:hidden"
         />
         <SessionHeading

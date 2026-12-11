@@ -5,12 +5,12 @@ import { CalendarCheck, Plus, Search, SquareTerminal } from "lucide-react";
 import type { SessionInfo } from "../lib/api";
 import { apiUrl } from "../lib/host";
 import { groupByBot } from "../lib/bots";
-import { BotAvatar } from "../components/identity";
 import blue from "../assets/cats/blue.jpg";
 import seal from "../assets/cats/seal.jpg";
 import { LookButton } from "../app/ThemeMenu";
 import { SessionRow } from "./SessionRow";
-import { TONE, type Tone } from "./tone";
+import { isMine, openedHere } from "../lib/mine";
+import { TONE } from "./tone";
 import { t } from "../lib/i18n";
 
 const hello = (h: number) => (h < 5 ? t("Good night") : h < 12 ? t("Good morning") : h < 17 ? t("Good afternoon") : h < 22 ? t("Good evening") : t("Good night"));
@@ -27,7 +27,8 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
   const asks = list.filter((s) => waiting.includes(s.sessionId));
   const busy = list.filter((s) => working.includes(s.sessionId) && !waiting.includes(s.sessionId));
   const bots = groupByBot(list).slice(0, 12);
-  const toneOfBot = (ids: string[]): Tone => (ids.some((i) => waiting.includes(i)) ? "waiting" : ids.some((i) => working.includes(i)) ? "working" : "idle");
+  const opened = openedHere();
+  const mine = list.filter((s) => isMine(s, opened)).slice(0, 5);
   const day = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   const head = asks.length ? (asks.length === 1 ? t("@n session needs you", { "@n": asks.length }) : t("@n sessions need you", { "@n": asks.length })) : busy.length ? t("Nothing needs you") : t("All quiet");
   const names = [...new Set(busy.map((s) => bots.find((b) => b.sessions.includes(s))?.name ?? t("a bot")))];
@@ -132,28 +133,23 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
           </button>
         </section>
 
-        {bots.length > 0 && (
-          <section aria-label={t("Your bots")} className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between">
-              <h2 className="text-[18px] leading-6 font-bold text-ink">{t("Your bots")}</h2>
-              <a href="#/bots" className="text-[14px] leading-5 font-semibold text-ginger">{t("See all")}</a>
+        {/* your own chats (lib/mine.ts), not every session on the machine; every bot is one link away (2026-12-11) */}
+        <section aria-label={t("Your chats")} className="flex flex-col gap-2">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-[18px] leading-6 font-bold text-ink">{t("Your chats")}</h2>
+            <a href="#/chats" className="text-[14px] leading-5 font-semibold text-ginger">{t("See all")}</a>
+          </div>
+          {mine.length ? (
+            <div className="flex flex-col gap-1">
+              {mine.map((s) => (
+                <SessionRow key={s.sessionId} s={s} tone={working.includes(s.sessionId) ? "working" : "idle"} size={36} />
+              ))}
             </div>
-            <div className="-mx-4 flex gap-3.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-              {bots.map((g) => {
-                const tone = toneOfBot(g.sessions.map((s) => s.sessionId));
-                return (
-                  <a key={g.key} href={`#/bot/${encodeURIComponent(g.key)}`} className="flex w-16 shrink-0 flex-col items-center gap-1.5">
-                    <span className={`relative rounded-[20px] ${tone === "waiting" ? "ring-2 ring-[#b7791f] ring-offset-2 ring-offset-bg dark:ring-[#e0a43a]" : ""}`}>
-                      <BotAvatar of={g.folder} size={60} />
-                      <span className={`absolute -right-1 -bottom-1 size-3.5 rounded-full border-[3px] border-bg ${TONE[tone].dot}`} />
-                    </span>
-                    <span className="w-full truncate text-center text-[12px] leading-4 font-semibold text-ink">{g.name.replace(/ Oracle$/, "")}</span>
-                  </a>
-                );
-              })}
-            </div>
-          </section>
-        )}
+          ) : (
+            <p className="px-0.5 text-[15px] leading-[21px] text-soft">{t("No chats of yours yet. Start one with +.")}</p>
+          )}
+          <a href="#/bots" className="self-start px-0.5 text-[14px] leading-5 text-soft">{t("Every bot")}</a>
+        </section>
       </div>
     </div>
   );

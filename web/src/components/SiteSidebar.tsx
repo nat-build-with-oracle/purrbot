@@ -5,7 +5,7 @@
 // Media, Artifacts and Scheduled are in the designs as planned features; their rows come with the features.
 import { t } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronsUpDown, Download, type LucideIcon, Plus, Search, Settings, Smartphone, Settings2 } from "lucide-react";
+import { Check, ChevronsUpDown, Download, type LucideIcon, Plus, Search, Settings, Settings2 } from "lucide-react";
 import { NAV, type NavId, SEARCH, SETTINGS_ON, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "../lib/nav";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "../lib/api";
 import { go } from "../lib/lib";
@@ -65,7 +65,6 @@ export function SiteSidebar({
   };
   const [newChat, ...watch] = SIDEBAR_MAIN.map(navRow);
   const top: Row[] = [newChat, { Icon: Search, label: SEARCH.label, hint: SEARCH.hint, onClick: onSearch }];
-  // Team, Rooms and Tasks are always listed, as in the designs; outside a workspace their page says how to get one
   const rest: Row[] = SIDEBAR_REST.map(navRow);
 
   const name = machine ?? backendLabel();
@@ -120,7 +119,7 @@ export function SiteSidebar({
       </div>
 
       <nav className="flex shrink-0 flex-col gap-0.5">
-        {/* the same groups as every look (nav.ts): New chat, Search, Live board, Office, a rule, the rest */}
+        {/* the same rows in every look (nav.ts): New chat, Search, a rule, Chats, Live, Bots, Workspaces */}
         {[...top, ...watch].map((r) => row(r))}
         <div className="px-2.5 sp-py-5">
           <div className="h-px bg-line" />
@@ -140,9 +139,6 @@ export function SiteSidebar({
                 <span className="text-soft"> · {where}</span>
               </span>
             </button>
-            <a href="#/pair" aria-label={NAV.pair.label} title={t("Pair a phone: scan a QR code")} aria-current={page === "pair" ? "page" : undefined} className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${page === "pair" ? "bg-select text-ginger" : "text-soft"}`}>
-              <Smartphone size={17} strokeWidth={1.8} />
-            </a>
             <a href="#/settings" aria-label={NAV.settings.label} title={NAV.settings.label} aria-current={SETTINGS_ON.includes(page) ? "page" : undefined} className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${SETTINGS_ON.includes(page) ? "bg-select text-ginger" : "text-soft"}`}>
               <Settings size={18} strokeWidth={1.8} />
             </a>
@@ -153,50 +149,6 @@ export function SiteSidebar({
         </footer>
       </aside>
     );
-
-  return (
-    <aside className="site-sidebar flex w-[260px] shrink-0 flex-col border-r border-line bg-side px-2.5 pt-3.5 pb-3">
-      {/* the sidebar button, the bell and Debug are in the top bar, as in every look */}
-      <div className="flex h-9 shrink-0 items-center pr-1.5 pb-4 pl-2">
-        <WorkspaceBrand />
-      </div>
-
-      <nav className="flex shrink-0 flex-col gap-0.5">
-        {/* the same groups as every look (nav.ts): New chat, Search, Live board, Office, a rule, the rest */}
-        {[...top, ...watch].map((r) => row(r))}
-        <div className="px-2.5 sp-py-5">
-          <div className="h-px bg-line" />
-        </div>
-        {rest.map((r) => row(r))}
-      </nav>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto sp-pt-18">
-        <div className="flex shrink-0 items-center justify-between px-2.5 pb-2">
-          <p className="text-[13px] leading-4 text-mute">{t("History")}</p>
-          <a href="#/chats" className="hit text-[12.5px] leading-4 text-soft hover:text-ink hover:underline">
-            {t("All chats")}
-          </a>
-        </div>
-        {historyRows}
-      </div>
-
-      <footer className="flex shrink-0 items-center gap-2.5 border-t border-line pt-3 pr-1 pb-0.5 pl-2.5">
-        <button type="button" disabled={!hosted} onClick={changeMachine} title={machineTitle} className="-my-1 -ml-1.5 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 pl-1.5 text-left enabled:hover:bg-raise">
-          <span className="size-[9px] shrink-0 rounded-full bg-[#5fc48a]" />
-          <span className="shrink-0 text-[14.5px] leading-[18px] font-medium">{name}</span>
-          <span className="min-w-0 flex-1 truncate text-[13px] leading-4 text-mute">{where}</span>
-          {hosted && <ChevronsUpDown size={14} className="shrink-0 text-mute" />}
-        </button>
-        <span className="h-[18px] w-px shrink-0 bg-line" />
-        <a href="#/pair" aria-label={NAV.pair.label} title={t("Pair a phone: scan a QR code")} aria-current={page === "pair" ? "page" : undefined} className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${page === "pair" ? "bg-select text-ink" : "text-soft"}`}>
-          <Smartphone size={16} strokeWidth={1.9} />
-        </a>
-        <a href="#/settings" aria-label={NAV.settings.label} title={NAV.settings.label} aria-current={SETTINGS_ON.includes(page) ? "page" : undefined} className={`grid size-7 shrink-0 place-items-center rounded-lg hover:bg-raise hover:text-ink ${SETTINGS_ON.includes(page) ? "bg-select text-ink" : "text-soft"}`}>
-          <Settings size={17} strokeWidth={1.9} />
-        </a>
-      </footer>
-    </aside>
-  );
 }
 
 // The cat and the wordmark; a click opens the workspace switcher (the same choices as Classic's switcher)

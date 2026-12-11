@@ -9,6 +9,7 @@ import { LOOK, NEW_FRAME } from "../lib/look";
 import { type Route, type View, titleOf } from "../lib/lib";
 import { ConfirmButton } from "../components/ui";
 import { Home } from "../components/Home";
+import { CalmHome } from "../components/CalmHome";
 import { BotPage } from "../components/BotPage";
 import { Composer, Transcript, SessionStatus } from "../components/Chat";
 import { SettingsPage } from "../components/SettingsPage";
@@ -143,6 +144,9 @@ export function AppRoutes(p: Props) {
         ) : (
           <div className="grid flex-1 place-items-center text-soft">{t("This bot is not in the current workspace.")}</div>
         )
+      ) : route.page === "home" && !ws ? (
+        // Home: what needs you and your own chats (CalmHome); every bot is #/bots
+        <CalmHome sessions={visible} error={listError} herdr={herdr} />
       ) : route.page === "home" || route.page === "bots" ? (
         ws ? (
           <WorkspaceHome sessions={wsSessions} />
