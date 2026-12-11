@@ -23,8 +23,9 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
   const ms = await machines();
   const isLocal = (b: WsBot) => !b.machine || b.machine.toLowerCase() === purr.machine;
   // every running herdr session on this machine (machines() "local" sees one), plus claude panes still at a
-  // first-run prompt (no session id yet): those are awake and waiting for someone, not asleep
-  const here = [...(await herdrAgentsAsync()), ...herdrWaiting().map((a) => ({ ...a, status: "needs you" }))];
+  // first-run prompt (no session id yet): those are awake and waiting for someone, not asleep. A fresh claude past that
+  // prompt is idle with no session id too (none until its first message): herdr's "idle" stays idle (nsmbox, 2026-12-11)
+  const here = [...(await herdrAgentsAsync()), ...herdrWaiting().map((a) => ({ ...a, status: a.status === "idle" ? "idle" : "needs you" }))];
   const sameDir = (cwd: string | undefined, b: WsBot) => Boolean(cwd) && (cwd === b.cwd || cwd!.split("/").pop() === b.cwd.split("/").pop());
   const liveOf = (b: WsBot) => {
     if (isLocal(b)) {
