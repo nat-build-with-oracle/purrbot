@@ -139,6 +139,9 @@ export type LiveAgent = {
 };
 export type HerdrAgentsResponse = LiveAgent[];
 
+// GET /api/agents: every agent on this machine, whatever holds it. server.ts, agents.ts listAgents().
+export type { AgentFlag, AgentKind, AgentRow, AgentsQuery, AgentsResponse } from "../agents";
+
 // POST /api/herdr/move: close the sessions' herdr panes so purrbot continues them, then file each under its team bot.
 // server.ts, herdr.ts moveFromHerdr(). Body required.
 export type HerdrMoveRequest = {

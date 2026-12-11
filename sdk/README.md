@@ -20,6 +20,10 @@ console.log(info.machine, info.version);
 // the Claude Code agents open in herdr panes
 for (const a of await purr.herdr.agents()) console.log(a.pane, a.status, a.cwd);
 
+// every agent on this machine, whatever holds it (herdr panes of any kind, background sessions, headless turns), flagged
+const { rows } = await purr.agents.list({ minutes: 15 });
+for (const r of rows.filter((r) => r.flag)) console.log(r.flag, r.kind, r.pane ?? "", r.sessionId, r.title);
+
 // one turn: its events as they come
 for await (const e of purr.turn({ prompt: "summarise the README", cwd: "/path/to/repo" })) {
   if (e.type === "delta") process.stdout.write(e.text);

@@ -1967,6 +1967,28 @@ if (cmd === "doctor") {
       })();
   const rs = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await purr.stop(sessionId)) })));
   out(rs, () => (rs.length ? rs.forEach((r) => console.log(`${r.sessionId}  ${r.stopped ? P.green("stopped") : P.dim("nothing running")}`)) : none(`nothing running for ${pos[1]}`)));
+} else if (cmd === "agents" || cmd === "stale") {
+  // stale (Nat 2026-12-11: "and purrbot stale"): the same list, only the agents that need a look: idle past --hours
+  // (default 12), a working turn that stopped writing, a permission prompt, a pane with no shell, a dead background record
+  if (cmd === "stale") flags.flagged = true;
+  if (cmd === "stale" && flags.hours) flags.stale = flags.hours;
+  const r = await purr.agents.list({ minutes: flags.minutes ? Number(flags.minutes) : undefined, stalledMin: flags.stalled ? Number(flags.stalled) : undefined, staleHours: flags.stale ? Number(flags.stale) : undefined, sdk: !flags["no-sdk"] });
+  const rows = flags.flagged ? r.rows.filter((x) => x.flag) : r.rows;
+  out({ ...r, rows }, () => {
+    const count = (k: (x: (typeof rows)[number]) => string) => Object.entries(rows.reduce<Record<string, number>>((m, x) => ((m[k(x)] = (m[k(x)] ?? 0) + 1), m), {}));
+    const flagged = count((x) => x.flag).filter(([k]) => k);
+    console.log(`${rows.length} agents${rows.length ? " · " + count((x) => x.status).map(([k, v]) => `${k} ${v}`).join(" · ") : ""} · ${flagged.length ? "flagged: " + flagged.map(([k, v]) => `${k} ${v}`).join(", ") : "nothing flagged"}${r.daemon ? "" : " · no claude daemon running"}`);
+    const thr = Object.entries(r.throwaway);
+    if (thr.length) console.log(P.dim(`plus throwaway headless turns (temp or probe folders): ${thr.map(([k, v]) => `${k} ${v}`).join(", ")}`));
+    const age = (m: number | null) => (m === null ? "-" : m < 90 ? `${Math.round(m)}m` : m < 2880 ? `${(m / 60).toFixed(1)}h` : `${Math.round(m / 1440)}d`);
+    const where = (x: (typeof rows)[number]) => (x.kind === "pane" ? `${x.hsession} ${x.pane}` : x.kind === "background" ? "background" : "no pane");
+    const short = (c?: string) => (c ?? "").replace(/^\/opt\/Code\/github\.com\//, "").replace(homedir(), "~");
+    if (rows.length)
+      printTable(
+        rows.map((x) => [x.flag, x.status + (x.programmatic ? "·sdk" : ""), age(x.ageMin), where(x), (x.name ?? "") + (x.agent !== "claude" ? ` [${x.agent}]` : ""), x.sessionId.slice(0, 8), x.title ?? "", short(x.cwd)]),
+        { head: ["flag", "status", "age", "where", "name", "session", "title", "folder"], flex: 6 },
+      );
+  });
 } else if (cmd === "online") {
   // online (Nat 2026-12-10: "ตอนนี้มี session ไหนออนไลน์ใน herdr บ้าง? purrbot มันไม่เห็นรู้เลย"): every agent open in
   // herdr, in every running herdr session, idle ones too (active shows only what wrote in the last minutes), then the
@@ -2034,6 +2056,15 @@ if (cmd === "doctor") {
   const W = process.stdout.columns ?? (Number(process.env.COLUMNS) || 160);
   const other = rows.length - herdrN.length;
   console.log(`· ${herdrN.length} open in herdr${per ? ` (${per})` : ""} · ${other} other writer${other === 1 ? "" : "s"} in the last ${mins} min`);
+  // --table (Nat 2026-12-11, after the reboot): one aligned row per agent, the newest line cut to fit, instead of cards
+  if (flags.table) {
+    if (rows.length)
+      printTable(
+        rows.map((r) => [r.how === "herdr" ? r.hsession ?? "" : r.how, r.pane ?? "", r.status, r.ageSeconds === null ? "-" : ago(r.ageSeconds * 1000), r.session.slice(0, 8), r.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, ""), r.last.kind ? `${r.last.kind} ${r.last.text}` : ""]),
+        { head: ["where", "pane", "status", "age", "session", "folder", "newest line"], flex: 6 },
+      );
+    process.exit(0);
+  }
   for (const r of rows) {
     const where = r.how === "herdr" ? `${r.hsession} ${r.pane}` : r.how;
     const folder = r.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, "");
