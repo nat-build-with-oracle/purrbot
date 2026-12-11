@@ -22,7 +22,7 @@ import { listWithoutProbes } from "./probe-sessions";
 import { fillCwd } from "./session-cwd";
 import { claudeFile, recordSession, subNote, turnHome } from "./session-home";
 import { ghqRepos, warmRepos } from "./repos";
-import { approvalHook, closeWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
+import { approvalHook, closeWarm, isWarm, openWarm, parkWarm, poolLog, poolStatus, releaseWarm, takeWarm, warmTurn, type Warm } from "./pool";
 import { parseArgs } from "./cli";
 import { brainBuild, brainGraph, brainNode, brainSearch, brainOverview, brainPending, brainStatus, type Recall, recallPrompt, setBrainOn } from "./brain";
 import { configFile, readConfig, writeConfig } from "./config";
@@ -532,7 +532,8 @@ async function turn(
       log: body.sessionId ?? null,
     });
   } else if (engine === "pool") {
-    warm = takeWarm(body.sessionId, warmKey);
+    const written = body.sessionId && existsSync(claudeFile(cwd, body.sessionId)) ? statSync(claudeFile(cwd, body.sessionId)).mtimeMs : null;
+    warm = takeWarm(body.sessionId, warmKey, written);
     const reused = Boolean(warm);
     warm ??= openWarm(warmKey, baseOptions as never);
     warm.hooks = { canUseTool: canUse as never, stderr: onStderr };
@@ -1137,6 +1138,15 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       // sessions a purrbot chat turn is writing right now (the sidebar spins their dot)
       if (url.pathname === "/api/pool/omp") return json(ompWarm());
       if (url.pathname === "/api/pool") return json({ engine: readConfig().engine ?? "cli", warm: poolStatus() });
+      // purrbot unfocus / herdr-sleep wake start `claude --resume` outside the server: let a parked process go first,
+      // so the woken pane is the only process on that session
+      if (url.pathname === "/api/pool/release" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as { sessions?: unknown };
+        const ids = (Array.isArray(body.sessions) ? body.sessions : []).filter((s): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/.test(s));
+        const was = ids.filter((id) => isWarm(id));
+        for (const id of was) releaseWarm(id, "woken in herdr (purrbot unfocus)");
+        return json({ released: was });
+      }
       if (url.pathname === "/api/working")
         // this server's turns, and any other purrbot server's (from the lock files)
         return json([...new Set([...chatBusy, ...readdirSync(locks()).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])]);

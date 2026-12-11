@@ -2028,7 +2028,7 @@ if (cmd === "doctor") {
       for (const f of readdirSync(join(cardsDir, day)).filter((f) => f.endsWith(".json"))) {
         try {
           const c = JSON.parse(readFileSync(join(cardsDir, day, f), "utf8"));
-          out.push({ label: f.slice(0, -5), day, slept: String(c.slept ?? day), woke: c.woke ? String(c.woke) : undefined, hsession: String(c.herdr_session ?? ""), cwd: String(c.space?.cwd ?? "") });
+          out.push({ label: f.slice(0, -5), day, slept: String(c.slept ?? day), woke: c.woke ? String(c.woke) : undefined, hsession: String(c.herdr_session ?? ""), cwd: String(c.space?.cwd ?? ""), session: c.agent?.session ? String(c.agent.session) : undefined });
         } catch {}
       }
     return out;
@@ -2052,6 +2052,15 @@ if (cmd === "doctor") {
     process.exit(0);
   }
 
+  // a parked warm process of the session (an ad hoc talk while it slept) lets go before the pane resumes it: two
+  // processes on one session answer from different copies (engine test 2026-12-11). No server: nothing is parked.
+  const letGo = async (sessions: (string | undefined)[]) => {
+    const ids = sessions.filter((s): s is string => Boolean(s));
+    if (!ids.length) return;
+    const r = await purr.pool.release(ids).catch(() => null);
+    if (r?.released.length) console.log(`warm process let go first: ${r.released.map((s) => s.slice(0, 8)).join(", ")}`);
+  };
+
   if (cmd === "unfocus" || flags.end) {
     const recs = load();
     const picks = pos.slice(1);
@@ -2061,6 +2070,7 @@ if (cmd === "doctor") {
       const todo = picks.map((l) => [l, cards.filter((c) => c.label === l && !c.woke).sort((a, b) => b.slept.localeCompare(a.slept))[0]] as const);
       for (const [l, c] of todo) if (!c) console.log(`${l}: no sleeping card with that name (purrbot focus --log lists them)`);
       const found = todo.flatMap(([, c]) => (c ? [c] : []));
+      await letGo(found.map((c) => c.session));
       const outs = await Promise.all([...group(found, (c) => `${c.hsession} ${c.day}`)].map(([k, cs]) => runTool(["wake", ...cs.map((c) => c.label), "--session", k.split(" ")[0], "--day", k.split(" ")[1]])));
       for (const o of outs) console.log(o);
       const now = new Date().toISOString();
@@ -2073,6 +2083,8 @@ if (cmd === "doctor") {
     if (!last) { console.log("nothing to wake: no focus on record (purrbot focus --go starts one)"); process.exit(0); }
     const asleep = last.items.filter((i) => i.slept && !i.woke);
     console.log(`waking ${asleep.length} agents put to sleep ${last.at} ...`);
+    const cards = readCards();
+    await letGo(asleep.map((i) => cards.find((c) => c.label === i.label && c.day === last.day && c.hsession === i.hsession)?.session));
     const outs = await Promise.all([...group(asleep, (i) => i.hsession)].map(([hs, items]) => runTool(["wake", ...items.map((i) => i.label), "--session", hs, "--day", last.day])));
     for (const o of outs) console.log(o);
     last.woke = new Date().toISOString();

@@ -318,6 +318,12 @@ export class Purr {
     list: (o?: CallOptions) => this.get<T.SpacesResponse>("/api/spaces", o),
   };
 
+  readonly pool = {
+    /** let parked warm processes of these sessions go (purrbot unfocus calls it before `claude --resume` in herdr,
+     * so the woken pane is the only process on its session); released: the ones that were parked */
+    release: (sessions: string[], o?: CallOptions) => this.post<{ released: string[] }>("/api/pool/release", { sessions }, o),
+  };
+
   // ── sessions ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly sessions = {
