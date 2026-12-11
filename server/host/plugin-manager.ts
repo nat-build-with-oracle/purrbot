@@ -9,6 +9,14 @@
 //   - a "pass" field holds the NAME of a pass entry; purrbot reads it when the plugin starts and hands the value over
 //     in the plugin's environment, so no secret is ever written to config.json
 //   - a plugin ends when purrbot does: its stdin closes, and plugins/sdk.ts exits on that, even after a kill -9
+//   - what a plugin is for, plugin.json "provides" (Nat 2026-12-12, after reading how ARRA made everything a plugin):
+//       service  runs beside purrbot (MQTT, the tunnel): the default
+//       signin   a way to sign in (Google): purrbot calls signin/start and signin/finish, it answers who the person
+//                is; purrbot alone decides what they may do (server/routes/signin.ts, users.ts identityUser)
+//   - who may see and use it, plugin.json "roles" (default ["admin"]); every call carries the person it is made for
+//     ("who": { id, login, name, role, how }, or null before anyone is signed in)
+//   - purrbot -> plugin {"type":"call","id":7,"method":"signin/start","params":{...},"who":{...}}
+//     plugin -> purrbot {"type":"result","id":7,"ok":true,"value":{...}} (or "ok":false,"error":"...")
 //
 // Not to be mixed up with plugins.ts: that one calls maw plugins (CLI handlers) on demand, through GET/POST /api/plugins.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -19,7 +27,23 @@ import { baseEnv, readPass } from "../core/env";
 
 export type Field = { key: string; label: string; type: "text" | "pass"; placeholder?: string; note?: string };
 export type Action = { id: string; label: string; note?: string };
-export type Manifest = { id: string; name: string; version?: string; description?: string; warning?: string; entry: string; fields: Field[]; actions: Action[] };
+export type Provides = "service" | "signin";
+export type PluginRole = "admin" | "user";
+export type Manifest = {
+  id: string;
+  name: string;
+  version?: string;
+  description?: string;
+  warning?: string;
+  entry: string;
+  fields: Field[];
+  actions: Action[];
+  provides: Provides[];
+  roles: PluginRole[];
+  signin?: { label: string; provider: string }; // provides signin: the button's words, and whose accounts it proves
+};
+// the person a call is made for: a Who without the user record (no hashes ever reach a plugin)
+export type PluginWho = { id: string; login: string; name: string; role: PluginRole; how: string } | null;
 export type Status = {
   state: "off" | "starting" | "on" | "error";
   summary?: string;
@@ -42,12 +66,13 @@ export type PluginView = Omit<Manifest, "entry"> & {
 type Found = Manifest & { dir: string; from: "library" | "home"; entryPath: string };
 type Run = {
   proc: ReturnType<typeof Bun.spawn>;
+  signin?: Manifest["signin"]; // its sign-in button, read once when it starts (the sign-in page never reads the disk)
   status: Status;
   log: string[];
   since: number;
   key: string; // the settings it was started with, to restart it when they change
   stopping: boolean;
-  pending: Map<number, (r: { ok: boolean; message: string }) => void>;
+  pending: Map<number, (m: Record<string, unknown>) => void>; // an action's or a call's answer, by id
   done: Promise<void>;
 };
 
@@ -90,7 +115,25 @@ export function readManifest(dir: string, raw: unknown): Manifest {
     const aid = text(x.id, 40) ?? "";
     return ID.test(aid) ? [{ id: aid, label: text(x.label, 60) ?? aid, note: text(x.note, 200) }] : [];
   });
-  return { id, name: text(o.name, 60) ?? id, version: text(o.version, 20), description: text(o.description, 600), warning: text(o.warning, 400), entry, fields, actions };
+  const provides = [...new Set((Array.isArray(o.provides) ? o.provides : []).filter((x): x is Provides => x === "service" || x === "signin"))];
+  const roles = [...new Set((Array.isArray(o.roles) ? o.roles : []).filter((x): x is PluginRole => x === "admin" || x === "user"))];
+  const name = text(o.name, 60) ?? id;
+  const sx = (o.signin ?? {}) as Record<string, unknown>;
+  const provider = text(sx.provider, 40);
+  const signin = provides.includes("signin") ? { label: text(sx.label, 60) ?? `Sign in with ${name}`, provider: provider && ID.test(provider) ? provider : id } : undefined;
+  return {
+    id,
+    name,
+    version: text(o.version, 20),
+    description: text(o.description, 600),
+    warning: text(o.warning, 400),
+    entry,
+    fields,
+    actions,
+    provides: provides.length ? provides : ["service"],
+    roles: roles.length ? roles : ["admin"],
+    ...(signin ? { signin } : {}),
+  };
 }
 
 const warned = new Set<string>();
@@ -170,7 +213,7 @@ function onLine(run: Run, line: string) {
   else if (m.type === "result") {
     const done = run.pending.get(Number(m.id));
     run.pending.delete(Number(m.id));
-    done?.({ ok: m.ok === true, message: text(m.message, 500) ?? (m.ok === true ? "done" : "failed") });
+    done?.(m);
   }
 }
 
@@ -212,7 +255,7 @@ function start(p: Found, settings: Record<string, string>, key: string) {
   }
   mkdirSync(pluginData(p.id), { recursive: true });
   const proc = Bun.spawn([process.execPath, p.entryPath], { cwd: p.dir, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-  const run: Run = { proc, status: { state: "starting" }, log: [], since: Date.now(), key, stopping: false, pending: new Map(), done: Promise.resolve() };
+  const run: Run = { proc, signin: p.signin, status: { state: "starting" }, log: [], since: Date.now(), key, stopping: false, pending: new Map(), done: Promise.resolve() };
   runs.set(p.id, run);
   after.delete(p.id);
   void lines(proc.stdout as ReadableStream<Uint8Array>, (l) => onLine(run, l));
@@ -222,7 +265,7 @@ function start(p: Found, settings: Record<string, string>, key: string) {
 
 function exited(p: Found, run: Run, code: number) {
   if (runs.get(p.id) === run) runs.delete(p.id);
-  for (const done of run.pending.values()) done({ ok: false, message: "the plugin stopped" });
+  for (const done of run.pending.values()) done({ ok: false, message: "the plugin stopped", error: "the plugin stopped" });
   run.pending.clear();
   if (run.stopping) return void after.set(p.id, { status: { state: "off" }, log: run.log });
   const said = run.status.state === "error" && run.status.error;
@@ -305,7 +348,7 @@ export function pluginViews(): PluginView[] {
   const found = discover();
   const missing: PluginView[] = Object.entries(cfg)
     .filter(([id, c]) => c.on && !found.some((p) => p.id === id))
-    .map(([id, c]) => ({ id, name: id, fields: [], actions: [], from: "missing", dir: null, on: true, settings: c.settings ?? {}, status: { state: "error", error: `no plugin "${id}" in ${pluginDirs().join(" or ")}` }, log: [], since: null }));
+    .map(([id, c]) => ({ id, name: id, fields: [], actions: [], provides: [], roles: ["admin"], from: "missing", dir: null, on: true, settings: c.settings ?? {}, status: { state: "error", error: `no plugin "${id}" in ${pluginDirs().join(" or ")}` }, log: [], since: null }));
   return [...found.map((p) => view(p, cfg[p.id])), ...missing];
 }
 
@@ -324,7 +367,7 @@ export async function setPlugin(id: string, body: unknown): Promise<PluginView> 
     if (b.on === false && readConfig().plugins?.[id]) {
       setPluginConfig(id, { on: false });
       await applyPlugins();
-      return pluginViews().find((v) => v.id === id) ?? { id, name: id, fields: [], actions: [], from: "missing", dir: null, on: false, settings: {}, status: { state: "off" }, log: [], since: null };
+      return pluginViews().find((v) => v.id === id) ?? { id, name: id, fields: [], actions: [], provides: [], roles: ["admin"], from: "missing", dir: null, on: false, settings: {}, status: { state: "off" }, log: [], since: null };
     }
     throw new PluginError(`no plugin "${id}"`, 404);
   }
@@ -360,18 +403,50 @@ export async function pluginAction(id: string, action: string): Promise<{ ok: bo
   if (!p.actions.some((a) => a.id === action)) throw new PluginError(`${p.name} has no action "${action}"`, 404);
   const run = runs.get(id);
   if (!run) throw new PluginError(`${p.name} is off`, 409);
+  const m = await ask(run, { type: "action", action }, 20_000);
+  if (!m) return { ok: false, message: `${p.name} did not answer in 20 s` };
+  return { ok: m.ok === true, message: text(m.message, 500) ?? (m.ok === true ? "done" : "failed") };
+}
+
+// one message to a running plugin and its answer (null: none in time)
+async function ask(run: Run, msg: Record<string, unknown>, ms: number): Promise<Record<string, unknown> | null> {
   const n = ++seq;
-  const answer = new Promise<{ ok: boolean; message: string }>((res) => run.pending.set(n, res));
+  const answer = new Promise<Record<string, unknown>>((res) => run.pending.set(n, res));
   const stdin = run.proc.stdin as import("bun").FileSink;
-  stdin.write(`${JSON.stringify({ type: "action", id: n, action })}\n`);
+  stdin.write(`${JSON.stringify({ ...msg, id: n })}\n`);
   stdin.flush();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<{ ok: boolean; message: string }>((res) => (timer = setTimeout(() => res({ ok: false, message: `${p.name} did not answer in 20 s` }), 20_000)));
+  const late = new Promise<null>((res) => (timer = setTimeout(() => res(null), ms)));
   const r = await Promise.race([answer, late]);
   clearTimeout(timer);
   run.pending.delete(n);
   return r;
 }
+
+// A method of a running plugin, for a person (who) or for nobody yet (null: signing in). Throws PluginError: 409 when
+// the plugin is off, 504 when it does not answer in time, 502 with the plugin's own words when it fails.
+export async function callPlugin<T = unknown>(id: string, method: string, params: unknown, who: PluginWho, ms = 20_000): Promise<T> {
+  const p = discover().find((x) => x.id === id);
+  if (!p) throw new PluginError(`no plugin "${id}"`, 404);
+  const run = runs.get(id);
+  if (!run) throw new PluginError(`${p.name} is off`, 409);
+  const m = await ask(run, { type: "call", method, params, who }, ms);
+  if (!m) throw new PluginError(`${p.name} did not answer in ${Math.round(ms / 1000)} s`, 504);
+  if (m.ok !== true) throw new PluginError(text(m.error, 500) ?? text(m.message, 500) ?? `${p.name} failed`, 502);
+  return m.value as T;
+}
+
+// a Who as a plugin may see it: no user record, so no password hash, token or passkey ever leaves purrbot
+export const pluginWho = (who: { id: string; login: string; name: string; role: PluginRole; how: string } | null): PluginWho =>
+  who ? { id: who.id, login: who.login, name: who.name, role: who.role, how: who.how } : null;
+
+// the sign-in plugins that are on and say they are ready: the buttons on the sign-in page
+export function signinButtons(): { id: string; label: string; provider: string }[] {
+  return [...runs]
+    .flatMap(([id, r]) => (r.signin && r.status.state === "on" ? [{ id, label: r.signin.label, provider: r.signin.provider }] : []))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+export const signinPlugin = (id: string) => discover().find((p) => p.id === id && p.signin);
 
 // purrbot is stopping on purpose: let every plugin stop cleanly (they also stop on their own when stdin closes)
 export async function stopPlugins() {

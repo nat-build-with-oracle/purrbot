@@ -23,7 +23,11 @@ export type Config = {
   // Settings > People (PUT /api/users/settings); a user's own permissionMode is ignored
   userPermission?: "default" | "acceptEdits";
   plugins?: Record<string, PluginConfig>; // the plugin library (plugin-manager.ts), by plugin id: written by setPluginConfig only
+  signin?: SigninConfig; // which ways in are open (server/http/signin.ts): written by setSigninConfig only
 };
+
+// The sign-in mode and the e-mails a sign-in plugin (Google) makes admin. PURRBOT_SIGNIN wins over mode (signin.ts).
+export type SigninConfig = { mode?: "owner" | "nopassword" | "everything"; admins?: string[] };
 
 // One plugin's switch and settings (plugin-manager.ts). A "pass" field holds the NAME of a pass entry, never a secret.
 export type PluginConfig = { on?: boolean; settings?: Record<string, string> };
@@ -57,6 +61,9 @@ export function writeConfig(input: unknown): Config {
   // Settings' Save sends the whole page, which may hold plugin switches from before a toggle: plugins keep their own
   const plugins = readConfig().plugins;
   if (plugins) next.plugins = plugins;
+  // and the sign-in mode (Settings > People > Sign-in): only setSigninConfig changes it
+  const signin = readConfig().signin;
+  if (signin) next.signin = signin;
   // so is the users' permission mode (Settings > People), unless the body names it
   const up = src.userPermission === undefined ? readConfig().userPermission : src.userPermission;
   if (up === "default" || up === "acceptEdits") next.userPermission = up;
@@ -69,6 +76,12 @@ export function setPluginConfig(id: string, patch: PluginConfig): Config {
   const was = cur.plugins?.[id] ?? {};
   const one: PluginConfig = { on: patch.on ?? was.on ?? false, settings: patch.settings ?? was.settings ?? {} };
   return save({ ...cur, plugins: { ...cur.plugins, [id]: one } });
+}
+
+// the sign-in mode and admin list (signin.ts checks them first: a mode that would lock the caller out is refused there)
+export function setSigninConfig(patch: SigninConfig): Config {
+  const cur = readConfig();
+  return save({ ...cur, signin: { ...cur.signin, ...patch } });
 }
 
 // the permission mode a user's turn runs with: Settings > People, else ask (never the server's default: a server set to

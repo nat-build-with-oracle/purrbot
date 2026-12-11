@@ -57,6 +57,7 @@ import { orchestraRoutes } from "./routes/orchestra";
 import { staticRoutes } from "./routes/static";
 import { termRoutes } from "./routes/term";
 import { userRoutes } from "./routes/users";
+import { signinRoutes } from "./routes/signin";
 import { mcpRoutes } from "./routes/mcp";
 import { docs } from "./http/openapi";
 import { autoHead } from "elysia/auto-head";
@@ -1152,6 +1153,7 @@ export const app = shell({ machine: HOST_NAME, websocket: termHandlers })
   .use(orchestraRoutes(purr))
   .use(chatRoutes(purr))
   .use(userRoutes(purr))
+  .use(signinRoutes(purr))
   .use(mcpRoutes(purr))
   .use(debugRoutes)
   .use(termRoutes(purr))

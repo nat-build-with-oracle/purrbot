@@ -99,6 +99,8 @@ export const ROUTES: Record<string, Rule> = {
   "POST /api/auth/logout": P("ends this sign-in"),
   "POST /api/auth/passkey/options": P("a passkey sign-in challenge"),
   "POST /api/auth/passkey/verify": P("a passkey sign-in"),
+  "GET /api/auth/signin/:id": P("a sign-in plugin (Google): the way to its provider"),
+  "GET /api/auth/signin/:id/callback": P("a sign-in plugin: the way back from its provider"),
   // ── me ──
   "GET /api/me": U("who I am, my role (a pending login too)", { pending: true }),
   "POST /api/me/password": U("change my password"),
@@ -116,6 +118,8 @@ export const ROUTES: Record<string, Rule> = {
   "PUT /api/users/:id": A("approve, role, block"),
   "GET /api/users/settings": A("the users' permission mode"),
   "PUT /api/users/settings": A("the users' permission mode"),
+  "GET /api/users/signin": A("the sign-in mode and the e-mails a sign-in plugin makes admin"),
+  "PUT /api/users/signin": A("the sign-in mode (refused when it would lock the caller out)"),
   "DELETE /api/users/:id": A("remove a person"),
   "GET /api/roles": A("this table"),
   "GET /api/bot-memory": A("a bot's memory"),

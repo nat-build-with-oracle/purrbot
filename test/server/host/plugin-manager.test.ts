@@ -39,6 +39,21 @@ definePlugin({
 });
 `,
 );
+// a sign-in plugin: answers calls, with the person each call is for
+mkdirSync(join(lib, "signer"), { recursive: true });
+writeFileSync(join(lib, "signer", "plugin.json"), JSON.stringify({ id: "signer", name: "Signer", entry: "index.ts", provides: ["signin", "nonsense"], roles: ["admin", "user", "root"] }));
+writeFileSync(
+  join(lib, "signer", "index.ts"),
+  `import { definePlugin } from ${JSON.stringify(SDK)};
+definePlugin({
+  start(ctx) { ctx.status({ state: "on", summary: "ready" }); },
+  calls: {
+    whoami: (params, who) => ({ params, who }),
+    boom: () => { throw new Error("the provider said no"); },
+  },
+});
+`,
+);
 // not plugins: a folder without plugin.json, and one whose id breaks the rules
 mkdirSync(join(lib, "notes"), { recursive: true });
 mkdirSync(join(lib, "bad"), { recursive: true });
@@ -68,7 +83,7 @@ afterAll(async () => {
 
 describe("the plugin library", () => {
   test("finds plugin folders, skips what is not one", () => {
-    expect(pm.pluginViews().map((v) => v.id)).toEqual(["fake"]);
+    expect(pm.pluginViews().map((v) => v.id)).toEqual(["fake", "signer"]);
     expect(one()).toMatchObject({ name: "Fake", from: "library", on: false, status: { state: "off" } });
     expect(() => pm.readManifest("/x", { id: "Bad Id!" })).toThrow(/lowercase/);
     expect(() => pm.readManifest("/x", { id: "ok", entry: "../../etc/passwd" })).toThrow(/inside/);
@@ -123,6 +138,28 @@ describe("the plugin library", () => {
     await pm.setPlugin("fake", { on: true, settings: { key: "test/missing" } });
     expect(one().status).toMatchObject({ state: "error", error: 'Key: could not read "test/missing" from pass' });
     await pm.setPlugin("fake", { on: false });
+  });
+
+  test("plugin.json says what a plugin provides and who may use it: service and admins unless it says more", () => {
+    expect(pm.readManifest("/x", { id: "plain" })).toMatchObject({ provides: ["service"], roles: ["admin"] });
+    expect(pm.readManifest("/x", { id: "plain" }).signin).toBeUndefined();
+    const v = pm.pluginViews().find((x) => x.id === "signer")!;
+    expect(v).toMatchObject({ provides: ["signin"], roles: ["admin", "user"], signin: { label: "Sign in with Signer", provider: "signer" } });
+  });
+
+  test("a call carries the person it is for, never their user record, and its answer comes back", async () => {
+    await pm.setPlugin("signer", { on: true });
+    await until(() => pm.pluginViews().find((x) => x.id === "signer")!.status.state === "on");
+    expect(pm.signinButtons()).toEqual([{ id: "signer", label: "Sign in with Signer", provider: "signer" }]);
+    const who = pm.pluginWho({ id: "u_1", login: "mai", name: "Mai", role: "user", how: "session", user: { password: "hash" } } as never);
+    expect(who).toEqual({ id: "u_1", login: "mai", name: "Mai", role: "user", how: "session" });
+    expect(await pm.callPlugin("signer", "whoami", { x: 1 }, who)).toEqual({ params: { x: 1 }, who });
+    expect(await pm.callPlugin("signer", "whoami", {}, null)).toEqual({ params: {}, who: null });
+    await expect(pm.callPlugin("signer", "nope", {}, null)).rejects.toThrow(/no method "nope"/);
+    await expect(pm.callPlugin("signer", "boom", {}, null)).rejects.toThrow("the provider said no");
+    await pm.setPlugin("signer", { on: false });
+    expect(pm.signinButtons()).toEqual([]);
+    await expect(pm.callPlugin("signer", "whoami", {}, null)).rejects.toThrow(/is off/);
   });
 
   test("a plugin goes when purrbot goes: its stdin closes and it exits", async () => {

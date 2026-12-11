@@ -8,7 +8,11 @@
 //   - a tailnet login through `tailscale serve` (never through a Cloudflare tunnel): the machine's owner and
 //     PURRBOT_TAILNET_USERS are admin, as before; any other login is looked up here: approved = that user, blocked =
 //     refused, unknown = recorded as pending, and sees only the waiting page until an admin approves it
-//   - nobody: the sign-in page (name + password, a passkey, or "pair this device")
+//   - nobody: the sign-in page (name + password, a passkey, a sign-in plugin such as Google, or "pair this device")
+//   - which of these ways are open at all is the sign-in mode (signin.ts: owner, nopassword, everything)
+//
+// A sign-in plugin (Google) proves who someone is: a provider and that provider's id for them (identityUser below).
+// The person's purrbot user is found by that link, else by their verified e-mail as login; the plugin never picks a role.
 //
 // Everything lives in the data folder: users.json (0600) holds people, their password hash (argon2id), hashed API
 // tokens, invite links and passkeys; user-sessions.json (0600) the sign-in cookies (hashed). No secret is stored plain.
@@ -27,28 +31,34 @@ export type User = {
   name: string;
   role: Role;
   status: Status;
-  via: "invite" | "tailnet";
+  via: "invite" | "tailnet" | "signin";
   invitedBy?: string;
   createdAt: number;
   password?: string; // Bun.password argon2id hash
   invite?: { hash: string; expires: number };
   tokens: ApiToken[];
   passkeys: Passkey[];
+  links?: Link[]; // the outside accounts that sign in as this user (a sign-in plugin: Google)
 };
+// a provider's account linked to a user: Google's "sub" is the subject (stable; an e-mail can change hands)
+export type Link = { provider: string; subject: string; email?: string; at: number };
+export type SessionHow = "password" | "passkey" | "invite" | "signin";
 export type Who = {
   id: string; // a user's id, or "local" / "pair" / the tailnet login for the built-in admins
   login: string;
   name: string;
   role: Role;
   how: "local" | "pair" | "tailnet" | "session" | "token";
+  session?: SessionHow; // how a sign-in cookie was made (how = session): the sign-in mode may close that way
   user?: User; // a person in users.json
 };
 // what a user record looks like outside the server (no hashes)
-export type PublicUser = Omit<User, "password" | "invite" | "tokens" | "passkeys"> & {
+export type PublicUser = Omit<User, "password" | "invite" | "tokens" | "passkeys" | "links"> & {
   hasPassword: boolean;
   inviteOpen: boolean;
   tokens: Omit<ApiToken, "hash">[];
   passkeys: Pick<Passkey, "id" | "name" | "createdAt" | "lastUsed">[];
+  links: { provider: string; email?: string; at: number }[];
 };
 
 const usersFile = () => dataDir("users.json");
@@ -84,7 +94,7 @@ function writeJson(path: string, v: unknown, cache: { path?: string; mtime?: num
 }
 
 const uc: { path?: string; mtime?: number; v?: { users: User[] } } = {};
-export const readUsers = (): User[] => readJson(usersFile(), { users: [] as User[] }, uc).users.map((u) => ({ ...u, tokens: u.tokens ?? [], passkeys: u.passkeys ?? [] }));
+export const readUsers = (): User[] => readJson(usersFile(), { users: [] as User[] }, uc).users.map((u) => ({ ...u, tokens: u.tokens ?? [], passkeys: u.passkeys ?? [], links: u.links ?? [] }));
 const saveUsers = (users: User[]) => writeJson(usersFile(), { users }, uc);
 // change one user (or the list) and save; the callback works on a fresh copy
 export function updateUsers<T>(fn: (users: User[]) => T): T {
@@ -97,9 +107,10 @@ export const userById = (id: string) => readUsers().find((u) => u.id === id);
 export const userByLogin = (login: string) => readUsers().find((u) => u.login === login.trim().toLowerCase());
 
 export function publicUser(u: User): PublicUser {
-  const { password, invite, tokens, passkeys, ...rest } = u;
+  const { password, invite, tokens, passkeys, links, ...rest } = u;
   return {
     ...rest,
+    links: (links ?? []).map(({ provider, email, at }) => ({ provider, email, at })),
     hasPassword: Boolean(password),
     inviteOpen: Boolean(invite && invite.expires > Date.now()),
     tokens: tokens.map(({ hash: _h, ...t }) => t),
@@ -217,22 +228,24 @@ export async function signIn(login: string, password: string, ip: string): Promi
 }
 
 // ── sign-in cookies ──
-type Sess = { user: string; created: number; expires: number; how: "password" | "passkey" | "invite" };
+type Sess = { user: string; created: number; expires: number; how: SessionHow; plugin?: string };
 const sc: { path?: string; mtime?: number; v?: Record<string, Sess> } = {};
 const readSessions = () => readJson(sessionsFile(), {} as Record<string, Sess>, sc);
-export function startSession(userId: string, how: Sess["how"]): string {
+// plugin: the sign-in plugin that made it (how = signin)
+export function startSession(userId: string, how: SessionHow, plugin?: string): string {
   const sid = rid(32);
   const all = Object.fromEntries(Object.entries(readSessions()).filter(([, s]) => s.expires > Date.now()));
-  all[sha(sid)] = { user: userId, created: Date.now(), expires: Date.now() + SESSION_DAYS * 864e5, how };
+  all[sha(sid)] = { user: userId, created: Date.now(), expires: Date.now() + SESSION_DAYS * 864e5, how, ...(plugin ? { plugin } : {}) };
   writeJson(sessionsFile(), all, sc);
   return sid;
 }
-export function sessionUser(sid: string): User | null {
+// the user of a sign-in cookie and how the cookie was made, or null (unknown, expired, not approved)
+export function sessionUser(sid: string): { user: User; how: SessionHow } | null {
   if (!sid || sid.length > 100) return null;
   const s = readSessions()[sha(sid)];
   if (!s || s.expires < Date.now()) return null;
   const u = userById(s.user);
-  return u && u.status === "approved" ? u : null;
+  return u && u.status === "approved" ? { user: u, how: s.how ?? "password" } : null;
 }
 export function endSession(sid: string) {
   const all = { ...readSessions() };
@@ -309,5 +322,57 @@ export function tailnetUser(login: string): User | null {
   });
 }
 
-export const asWho = (u: User, how: Who["how"]): Who => ({ id: u.id, login: u.login, name: u.name, role: u.role, how, user: u });
+export const asWho = (u: User, how: Who["how"], session?: SessionHow): Who => ({ id: u.id, login: u.login, name: u.name, role: u.role, how, ...(session ? { session } : {}), user: u });
+
+// ── a sign-in plugin's answer -> a purrbot user ──
+// The plugin proved: this provider's account (subject), with this verified e-mail. purrbot decides the rest:
+//   1. a user already linked to that account: that user
+//   2. a user whose login is that e-mail: linked now (unless it is linked to ANOTHER account of the same provider)
+//   3. an e-mail on the sign-in admin list (signin.ts): a new admin, approved
+//   4. anyone else: a new user waiting for approval (at most MAX_PENDING wait at once)
+// An e-mail on the admin list also approves (as admin) a user still waiting; a blocked user stays blocked.
+export type Identity = { provider: string; subject: string; email: string; name?: string };
+export type IdentityAnswer = { user: User } | { status: 403 | 429; error: string };
+export function identityUser(i: Identity, admins: string[]): IdentityAnswer {
+  const provider = i.provider.trim().toLowerCase();
+  const subject = i.subject.trim();
+  const email = i.email.trim().toLowerCase();
+  const name = (i.name ?? "").trim().slice(0, 80) || email.split("@")[0];
+  const onList = admins.includes(email);
+  const promote = (u: User) => {
+    if (onList && u.status === "pending") (u.status = "approved"), (u.role = "admin");
+  };
+  return updateUsers((users): IdentityAnswer => {
+    const linked = users.find((u) => (u.links ?? []).some((l) => l.provider === provider && l.subject === subject));
+    if (linked) {
+      const l = linked.links!.find((x) => x.provider === provider && x.subject === subject)!;
+      (l.email = email), (l.at = Date.now());
+      promote(linked);
+      return { user: linked };
+    }
+    const same = users.find((u) => u.login === email);
+    if (same) {
+      if ((same.links ?? []).some((l) => l.provider === provider)) return { status: 403, error: `${email} is linked to another ${provider} account on this purrbot: ask the admin` };
+      same.links = [...(same.links ?? []), { provider, subject, email, at: Date.now() }];
+      promote(same);
+      return { user: same };
+    }
+    if (!LOGIN.test(email)) return { status: 403, error: `${email} cannot be a sign-in name here` };
+    if (!onList && users.filter((x) => x.status === "pending").length >= MAX_PENDING) return { status: 429, error: "too many people wait for approval: ask the admin" };
+    const u: User = {
+      id: `u_${rid()}`,
+      login: email,
+      name,
+      role: onList ? "admin" : "user",
+      status: onList ? "approved" : "pending",
+      via: "signin",
+      createdAt: Date.now(),
+      tokens: [],
+      passkeys: [],
+      links: [{ provider, subject, email, at: Date.now() }],
+    };
+    users.push(u);
+    return { user: u };
+  });
+}
 export const usersExist = () => existsSync(usersFile());

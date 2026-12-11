@@ -1,0 +1,26 @@
+{
+  "id": "signin-google",
+  "name": "Google sign-in",
+  "version": "1.0.0",
+  "description": "A \"Sign in with Google\" button on purrbot's sign-in page. Google proves who the person is; purrbot decides what they may do: an e-mail on the sign-in admin list (Settings → People → Sign-in) is an admin, anyone else waits until an admin approves them.",
+  "warning": "Needs a Google Cloud OAuth client of type Web application, with this purrbot's way back (Settings → People → Sign-in shows it) as an authorised redirect URI.",
+  "entry": "index.ts",
+  "provides": ["signin"],
+  "roles": ["admin"],
+  "signin": { "label": "Sign in with Google", "provider": "google" },
+  "fields": [
+    {
+      "key": "clientId",
+      "label": "Client ID",
+      "placeholder": "1234-abc.apps.googleusercontent.com",
+      "note": "Google Cloud → APIs & Services → Credentials → Create credentials → OAuth client ID → Web application."
+    },
+    {
+      "key": "clientSecret",
+      "label": "Client secret",
+      "type": "pass",
+      "placeholder": "google/purrbot-client-secret",
+      "note": "The NAME of the pass entry that holds the client secret (pass insert google/purrbot-client-secret)."
+    }
+  ]
+}

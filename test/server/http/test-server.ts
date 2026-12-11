@@ -42,11 +42,13 @@ export async function startServer(env: Record<string, string> = {}) {
   });
   let log = "";
   const dec = new TextDecoder();
+  // PURR_TEST_SERVER_LOG=1 also copies the server's own output to stderr, to see why a test server died
+  const tee = (c: Uint8Array) => (process.env.PURR_TEST_SERVER_LOG ? process.stderr.write(`[server] ${dec.decode(c)}`) : undefined);
   void (async () => {
-    for await (const c of proc.stdout) log += dec.decode(c);
+    for await (const c of proc.stdout) (log += dec.decode(c)), tee(c);
   })();
   void (async () => {
-    for await (const c of proc.stderr) log += dec.decode(c);
+    for await (const c of proc.stderr) (log += dec.decode(c)), tee(c);
   })();
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 150; i++) {

@@ -1,3 +1,6 @@
 [test]
 # every test run gets its own temp data folder before anything loads (see test/preload.ts and server/core/datadir.ts)
 preload = ["./test/preload.ts"]
+# never walk into the vault (ψ links to other repos' checkouts: their tests are not ours, and may touch real files)
+# or into the worktrees under wt/ (each is its own copy of this repo, tested in its own folder)
+pathIgnorePatterns = ["ψ/**", "wt/**"]

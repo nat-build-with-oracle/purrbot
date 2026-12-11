@@ -9,6 +9,7 @@ report.
 |---|---|
 | [`mqtt`](mqtt/README.md) | publishes what every live session is doing (needs you, working, idle) to an MQTT broker |
 | [`cloudflare-tunnel`](cloudflare-tunnel/README.md) | a public https address for this purrbot through cloudflared, quick or your own tunnel |
+| [`signin-google`](signin-google/README.md) | a Sign in with Google button: Google proves who someone is, purrbot decides their role |
 
 ## Turn one on or off
 
@@ -63,6 +64,9 @@ plugins/hello/
   plugin starts and hands the value over, so no secret is ever written to config.json. Changing a setting of a
   plugin that is on restarts it.
 - `actions`: buttons in Settings (and `purrbot plugins run <id> <action>`), only while the plugin is on.
+- `provides`: what the plugin is for. `["service"]` (the default) runs beside purrbot; `["signin"]` is a way to sign in
+  (below), with `"signin": {"label": "Sign in with Google", "provider": "google"}` for its button.
+- `roles`: who may see and use it; `["admin"]` by default.
 
 **index.ts** uses the plugin library, [`sdk.ts`](sdk.ts):
 
@@ -98,6 +102,23 @@ definePlugin({
 | `api(path)` | purrbot's own API as this computer, e.g. `ctx.api("/api/session-states")` |
 | `machine`, `port`, `purrbot`, `dataDir` | this machine's name, purrbot's port and address, a folder the plugin may keep files in |
 
+A **sign-in plugin** (`"provides": ["signin"]`) adds `calls`, the methods purrbot calls. It answers who someone is,
+never what they may do: purrbot's users and roles decide that ([`signin-google`](signin-google/README.md) is the
+example).
+
+```ts
+definePlugin({
+  start(ctx) { ctx.status({ state: "on" }); },        // "on" = its button is on the sign-in page
+  calls: {
+    "signin/start": (p) => ({ redirect: "https://provider/auth?state=" + p.state }),   // p: state, nonce, challenge, redirectUri
+    "signin/finish": async (p) => ({ subject: "account id", email: "a@b.c", emailVerified: true, name: "A" }), // p: code, verifier, nonce, redirectUri
+  },
+});
+```
+
+A call carries the person it is made for (`who`: their id, login, name, role and how they came in), or `null` before
+anyone is signed in. A thrown error is its answer's failure.
+
 A `start` that throws shows its message as the plugin's error. A plugin that runs a minute or more and then crashes is
 started again (at most three times an hour); one that fails as it starts stays off with its error.
 
@@ -115,8 +136,10 @@ JSON lines. purrbot runs `bun <entry>` in the plugin's folder with these in the 
 
 ```
 purrbot -> plugin (stdin)    {"type":"action","id":1,"action":"wave"}    {"type":"stop"}
+                             {"type":"call","id":2,"method":"signin/start","params":{...},"who":null}
 plugin -> purrbot (stdout)   {"type":"status","state":"on","summary":"..."}
                              {"type":"result","id":1,"ok":true,"message":"waved"}
+                             {"type":"result","id":2,"ok":true,"value":{...}}     (or "ok":false,"error":"...")
                              {"type":"log","line":"..."}
 ```
 

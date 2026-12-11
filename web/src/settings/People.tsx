@@ -1,6 +1,7 @@
 // Settings > People (admins) and Settings > Account (anyone who is a person in users.json).
 //   People: who waits for approval (approve as user / admin, or block), everyone else (role, block, a new password
-//   link), an invite link with its QR code, and the permission mode every user's turn runs in.
+//   link), an invite link with its QR code, the permission mode every user's turn runs in, and how people get in
+//   (Signin.tsx: the sign-in mode, admins by e-mail, Google sign-in).
 //   Account: my password, my API tokens (for the CLI, the SDK and MCP) and my passkeys.
 // What a person may do is the server's decision (server/http/roles.ts); these only call it.
 import { useEffect, useState } from "react";
@@ -18,13 +19,16 @@ import {
   removePerson,
   revokeToken,
   setUserPermission,
+  signinSettings,
   signOut,
   updatePerson,
   userSettings,
   type Me,
   type Person,
+  type Signin,
 } from "../lib/people";
 import { cBox, CCard, CRow, SelectBox } from "./parts";
+import { SigninCard } from "./Signin";
 
 const btn = "h-[34px] shrink-0 rounded-[9px] border border-line px-3 text-[13.5px] leading-[18px] hover:bg-raise disabled:opacity-50";
 const primary = "h-[34px] shrink-0 rounded-[9px] bg-ginger-fill px-3.5 text-[13.5px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-50";
@@ -39,10 +43,13 @@ export function PeopleSettings() {
   const [login, setLogin] = useState("");
   const [role, setRole] = useState<"user" | "admin">("user");
   const [link, setLink] = useState<{ link: string; qr: string; who: string } | null>(null);
+  const [signin, setSigninSt] = useState<Signin | null>(null);
   const load = () => {
     listPeople().then(setPeople).catch((e) => setErr(e.message));
     userSettings().then(setPerm).catch(() => {});
+    signinSettings().then(setSigninSt).catch(() => {});
   };
+  const invites = signin ? signin.ways.includes("invite") : true;
   useEffect(load, []);
   const act = (p: Promise<unknown>) => p.then(load).catch((e: Error) => setErr(e.message));
   const invite = (who: string, r?: "user" | "admin") =>
@@ -88,7 +95,13 @@ export function PeopleSettings() {
             <CRow
               key={p.id}
               label={`${p.name} · ${p.login}`}
-              note={[p.via === "tailnet" ? t("tailnet login") : p.hasPassword ? t("password") : p.inviteOpen ? t("invite link not used yet") : t("no password"), p.tokens.length === 1 ? t("@n token", { "@n": 1 }) : t("@n tokens", { "@n": p.tokens.length }), p.passkeys.length === 1 ? t("@n passkey", { "@n": 1 }) : t("@n passkeys", { "@n": p.passkeys.length })].join(" · ")}
+              note={[
+                p.via === "tailnet" ? t("tailnet login") : p.via === "signin" ? null : p.hasPassword ? t("password") : p.inviteOpen ? t("invite link not used yet") : t("no password"),
+                p.links.length ? t("signs in with @what", { "@what": p.links.map((l) => l.provider).join(", ") }) : null,
+                p.tokens.length === 1 ? t("@n token", { "@n": 1 }) : t("@n tokens", { "@n": p.tokens.length }), p.passkeys.length === 1 ? t("@n passkey", { "@n": 1 }) : t("@n passkeys", { "@n": p.passkeys.length }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             >
               <div className="flex flex-wrap items-center gap-2">
                 <SelectBox aria-label={t("Role")} wrap="w-[130px]" className={`${cBox(false)} pl-3`} value={p.role} onChange={(e) => act(updatePerson(p.id, { role: e.target.value as "user" | "admin" }))}>
@@ -104,7 +117,7 @@ export function PeopleSettings() {
                     {t("Block")}
                   </button>
                 )}
-                {p.via === "invite" && (
+                {p.via === "invite" && invites && (
                   <button type="button" className={btn} onClick={() => invite(p.login)}>
                     {t("New password link")}
                   </button>
@@ -119,8 +132,8 @@ export function PeopleSettings() {
         )}
       </CCard>
       <CCard>
-        <CRow label={t("Invite someone")} note={t("They get a link that sets their password, once, within 7 days.")}>
-          <form className="flex w-full flex-wrap gap-2" onSubmit={(e) => (e.preventDefault(), login.trim() && invite(login.trim(), role))}>
+        <CRow label={t("Invite someone")} note={invites ? t("They get a link that sets their password, once, within 7 days.") : t("Invite links are off in this sign-in mode.")}>
+          {invites && <form className="flex w-full flex-wrap gap-2" onSubmit={(e) => (e.preventDefault(), login.trim() && invite(login.trim(), role))}>
             <input aria-label={t("Sign-in name")} placeholder={t("Sign-in name")} autoCapitalize="none" className={`${cBox(false)} min-w-[160px] flex-1 px-3`} value={login} onChange={(e) => setLogin(e.target.value)} />
             <SelectBox aria-label={t("Role")} wrap="w-[120px]" className={`${cBox(false)} pl-3`} value={role} onChange={(e) => setRole(e.target.value as "user" | "admin")}>
               <option value="user">{t("user")}</option>
@@ -129,7 +142,7 @@ export function PeopleSettings() {
             <button type="submit" className={primary} disabled={!login.trim()}>
               {t("Make link")}
             </button>
-          </form>
+          </form>}
           {link && (
             <div className="flex w-full flex-col gap-2 pt-2">
               <p className="text-[13px] leading-[18px]">{t("Send this to @who only: it is their key.", { "@who": link.who })}</p>
@@ -151,6 +164,7 @@ export function PeopleSettings() {
           <p className="text-[12.5px] leading-4 text-faint">{perm?.sandbox ? t("Users' turns run in Claude Code's sandbox: no network, no secrets, reads only the bot's folder, writes only their own.") : t("No sandbox here: users' turns always ask.")}</p>
         </CRow>
       </CCard>
+      {signin && <SigninCard st={signin} onSaved={setSigninSt} onError={setErr} />}
     </div>
   );
 }

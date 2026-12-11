@@ -9,8 +9,11 @@
 //   5. the sign-in routes (/api/auth/*) answer anyone; an ?invite= link shows the set-password page
 //   6. anything else: the sign-in page (HTML) or 401 { error } (API)
 // A wrong or revoked token is a 401 even from this computer: a client that sends one meant to be someone.
+// The sign-in mode (signin.ts) closes ways in 1, 4 and 5: owner = only 2, 3 and the tailnet owner, as before roles.
 import { pairToken, isRemote, tailnetTrusted, viaCloudflare } from "./pair";
 import { asWho, inviteUser, sessionUser, tailnetUser, tokenUser, type Who } from "./users";
+import { closed, MODE_WORDS, open, signinMode } from "./signin";
+import { signinButtons } from "../host/plugin-manager";
 import { timingSafeEqual } from "node:crypto";
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -32,6 +35,9 @@ export const clientIp = (req: Request, ip: string | undefined) => {
 
 // answered for anyone, signed in or not: signing in itself
 export const PUBLIC_PATHS = new Set(["POST /api/auth/login", "POST /api/auth/invite", "POST /api/auth/logout", "POST /api/auth/passkey/options", "POST /api/auth/passkey/verify"]);
+// a sign-in plugin's two routes (server/routes/signin.ts): the way to Google and the way back
+const SIGNIN_PATH = /^GET \/api\/auth\/signin\/[a-z0-9][a-z0-9-]{0,39}(\/callback)?$/;
+export const isPublic = (key: string) => PUBLIC_PATHS.has(key) || SIGNIN_PATH.test(key);
 // what a pending (or a not yet approved) tailnet login may still call
 const PENDING_PATHS = new Set(["GET /api/me", "HEAD /api/me", "POST /api/auth/logout"]);
 
@@ -47,6 +53,7 @@ export function identify(req: Request, url: URL, ip: string | undefined): Door {
   const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   // 1. a person, by API token or sign-in cookie
   if (bearer.startsWith("pbt_")) {
+    if (!open("token")) return { res: jsonRes(401, { error: `${closed("token")}: pair this device instead (purrbot pair)` }) };
     const u = tokenUser(bearer);
     return u ? { who: asWho(u, "token") } : { res: jsonRes(401, { error: "that API token is not valid (revoked, or its user is blocked)" }) };
   }
@@ -57,10 +64,11 @@ export function identify(req: Request, url: URL, ip: string | undefined): Door {
   if (authz && !(bearer && same(bearer, token))) return { res: jsonRes(401, { error: "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token" }) };
   const sid = cookie(req, "purrbot_user");
   if (sid) {
-    const u = sessionUser(sid);
-    if (u) return { who: asWho(u, "session") };
+    const s = sessionUser(sid);
+    // a cookie made a way the sign-in mode has closed since (a password, under "no password") is a stale one
+    if (s && open(s.how)) return { who: asWho(s.user, "session", s.how) };
     // a stale cookie (signed out elsewhere, expired) is a person who must sign in again, never "this computer"
-    if (!PUBLIC_PATHS.has(key))
+    if (!isPublic(key))
       return {
         res: isApi(url)
           ? jsonRes(401, { error: "signed out: sign in again" }, { "set-cookie": "purrbot_user=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax" })
@@ -87,11 +95,19 @@ export function identify(req: Request, url: URL, ip: string | undefined): Door {
     if (admin) return { who: { id: admin, login: admin, name: admin, role: "admin", how: "tailnet" } };
     const login = (req.headers.get("tailscale-user-login") ?? "").trim().toLowerCase();
     if (login) {
+      if (!open("tailnet")) {
+        if (isPublic(key)) return { who: null };
+        return {
+          res: isApi(url)
+            ? jsonRes(403, { error: `${closed("tailnet")}: only its owner gets in` })
+            : page(403, "Owner only", `<p>This purrbot is for its owner only, and <b>${esc(login)}</b> is not its owner.</p>`),
+        };
+      }
       const u = tailnetUser(login);
       if (!u) return { res: isApi(url) ? jsonRes(429, { error: "too many logins wait for approval: ask the admin" }) : page(429, "Try later", "<p>Too many people are waiting for approval here. Ask the admin.</p>") };
       if (u.status === "approved") return { who: asWho(u, "tailnet") };
       if (u.status === "pending" && PENDING_PATHS.has(key)) return { who: asWho(u, "tailnet"), pending: true };
-      if (PUBLIC_PATHS.has(key)) return { who: null };
+      if (isPublic(key)) return { who: null };
       const blocked = u.status === "blocked";
       return {
         res: isApi(url)
@@ -101,9 +117,10 @@ export function identify(req: Request, url: URL, ip: string | undefined): Door {
     }
   }
   // 5. signing in
-  if (PUBLIC_PATHS.has(key)) return { who: null };
+  if (isPublic(key)) return { who: null };
   const inv = url.searchParams.get("invite");
   if (inv && !isApi(url)) {
+    if (!open("invite")) return { res: page(403, "Invite links are off", `<p>${esc(closed("invite"))}. Ask the admin how to get in.</p>`) };
     const u = inviteUser(inv);
     return { res: u ? page(200, "Set your password", invitePage(u.name, u.login)) : page(410, "Link not valid", "<p>This invite link is used or too old. Ask the admin for a new one.</p>") };
   }
@@ -114,12 +131,12 @@ export function identify(req: Request, url: URL, ip: string | undefined): Door {
 }
 
 const withHeader = (r: Response, k: string, v: string) => (r.headers.set(k, v), r);
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-function page(status: number, title: string, body: string) {
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export function page(status: number, title: string, body: string) {
   const html = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>purrbot · ${esc(title)}</title>
 <style>body{font:16px/1.5 system-ui;background:#16130f;color:#f4ead8;display:grid;place-items:center;min-height:100vh;margin:0}
 .c{max-width:360px;width:100%;padding:24px;box-sizing:border-box;text-align:center}input{width:100%;box-sizing:border-box;margin:6px 0;padding:10px 12px;border-radius:10px;border:1px solid #4a4033;background:#221d17;color:inherit;font:inherit}
-button{width:100%;margin:8px 0 0;padding:10px;border-radius:10px;border:0;background:#e0a458;color:#1d1b2e;font:600 16px system-ui;cursor:pointer}button.alt{background:#2a241c;color:#f4ead8;border:1px solid #4a4033}
+button,a.b{display:block;box-sizing:border-box;width:100%;margin:8px 0 0;padding:10px;border-radius:10px;border:0;background:#e0a458;color:#1d1b2e;font:600 16px system-ui;cursor:pointer;text-decoration:none}button.alt,a.b{background:#2a241c;color:#f4ead8;border:1px solid #4a4033}
 code{background:#2a241c;padding:2px 6px;border-radius:6px}.e{color:#ff9b8a;min-height:1.5em}hr{border:0;border-top:1px solid #3a3229;margin:20px 0}small{opacity:.7}</style>
 <body><div class=c><div style="font-size:44px">🐱</div><h2 style="margin:.3em 0">${esc(title)}</h2>${body}</div>`;
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
@@ -131,12 +148,21 @@ async function post(p,b){const r=await fetch(p,{method:'POST',headers:{'content-
 async function passkey(){const o=await post('/api/auth/passkey/options',{});const c=await navigator.credentials.get({publicKey:{...o,challenge:u2b(o.challenge),allowCredentials:(o.allowCredentials||[]).map(x=>({...x,id:u2b(x.id)}))}});
 const r=c.response;await post('/api/auth/passkey/verify',{id:c.id,rawId:b2u(c.rawId),type:c.type,clientExtensionResults:c.getClientExtensionResults(),authenticatorAttachment:c.authenticatorAttachment,response:{clientDataJSON:b2u(r.clientDataJSON),authenticatorData:b2u(r.authenticatorData),signature:b2u(r.signature),userHandle:r.userHandle?b2u(r.userHandle):undefined}})}
 const err=e=>document.getElementById('e').textContent=e.message||String(e);`;
+// the sign-in page shows only the ways the sign-in mode leaves open; in "owner only" none: pair, or open it there
 function signInPage() {
-  return `<form id=f><input name=login autocomplete=username placeholder="Name" required autocapitalize=none><input name=password type=password autocomplete=current-password placeholder="Password" required><div class=e id=e></div><button>Sign in</button></form>
-<button class=alt id=pk type=button>Sign in with a passkey</button><hr><small>The computer's owner: open purrbot there and pick <b>Pair a phone</b> (or run <code>purrbot pair</code>), then scan its QR code.</small>
+  const mode = signinMode();
+  const pw = open("password", mode), pk = open("passkey", mode);
+  const plugins = open("signin", mode) ? signinButtons() : [];
+  const form = pw
+    ? `<form id=f><input name=login autocomplete=username placeholder="Name" required autocapitalize=none><input name=password type=password autocomplete=current-password placeholder="Password" required><div class=e id=e></div><button>Sign in</button></form>`
+    : `<div class=e id=e></div>`;
+  const ways = plugins.map((p) => `<a class=b href="/api/auth/signin/${esc(p.id)}">${esc(p.label)}</a>`).join("");
+  const passkey = pk ? `<button class=alt id=pk type=button>Sign in with a passkey</button>` : "";
+  const owner = mode === "owner" ? `<p>This purrbot is for its owner only (sign-in: ${esc(MODE_WORDS[mode])}).</p>` : "";
+  return `${owner}${form}${ways}${passkey}<hr><small>The computer's owner: open purrbot there and pick <b>Pair a phone</b> (or run <code>purrbot pair</code>), then scan its QR code.</small>
 <script>${WEBAUTHN_JS}
-document.getElementById('f').onsubmit=async ev=>{ev.preventDefault();const f=new FormData(ev.target);try{await post('/api/auth/login',{login:f.get('login'),password:f.get('password')});location.reload()}catch(e){err(e)}};
-const pk=document.getElementById('pk');if(!window.PublicKeyCredential)pk.style.display='none';pk.onclick=async()=>{try{await passkey();location.reload()}catch(e){err(e)}};</script>`;
+const f=document.getElementById('f');if(f)f.onsubmit=async ev=>{ev.preventDefault();const d=new FormData(ev.target);try{await post('/api/auth/login',{login:d.get('login'),password:d.get('password')});location.reload()}catch(e){err(e)}};
+const pk=document.getElementById('pk');if(pk){if(!window.PublicKeyCredential)pk.style.display='none';pk.onclick=async()=>{try{await passkey();location.reload()}catch(e){err(e)}}};</script>`;
 }
 function invitePage(name: string, login: string) {
   return `<p>Hello <b>${esc(name)}</b>. Your sign-in name is <code>${esc(login)}</code>. Pick a password (at least 10 characters).</p>
