@@ -42,7 +42,7 @@ export async function copyText(text: string) {
   }
 }
 
-export function resumeCommand(cwd: string | undefined, sessionId: string) {
+export function resumeCommand(cwd: string | null | undefined, sessionId: string) {
   const dir = cwd ? `cd '${cwd.replace(/'/g, "'\\''")}' && ` : "";
   return `${dir}claude --resume ${sessionId}`;
 }

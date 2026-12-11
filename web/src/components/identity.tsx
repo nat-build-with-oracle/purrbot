@@ -5,7 +5,8 @@ import { botKeyOf, groupByBot } from "../lib/bots";
 import { Cat } from "./cat";
 import { apiUrl, backend } from "../lib/host";
 
-export type Identity = { source: "repo" | "local" | null; name?: string; color?: string; iconUrl?: string };
+export type { BotIdentity as Identity } from "../../../server/models/team";
+import type { BotIdentity as Identity } from "../../../server/models/team";
 type Ctx = { ids: Record<string, Identity>; folders: Record<string, string>; refresh: () => void };
 
 const IdentityContext = createContext<Ctx>({ ids: {}, folders: {}, refresh: () => {} });

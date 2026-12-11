@@ -3,10 +3,13 @@ import { type WsBot } from "../lib/api";
 import { LOOK } from "../lib/look";
 import { t } from "../lib/i18n";
 
-export type Agent = { pane: string; kind: string; status: string; title: string; cwd: string; sessionId: string | null };
-export type Space = { id: string; label: string; status: string; focused: boolean; panes: number; branch: string | null; agents: Agent[] };
-export type Sess = { name: string; machine: string; via: string | null; host: string | null; running: boolean; error: string | null; workspaces: Space[] };
-export type MapData = { machine: string; sessions: Sess[]; cachedAt: number; stale: boolean };
+// GET /api/herdr/map's answer, typed by the server's schema
+import type { UnwrapSchema } from "elysia";
+import type { HerdrMap, HerdrMapSession, HerdrMapWorkspace, HerdrMapAgent } from "../../../server/models/herdr";
+export type Agent = UnwrapSchema<typeof HerdrMapAgent>;
+export type Space = UnwrapSchema<typeof HerdrMapWorkspace>;
+export type Sess = UnwrapSchema<typeof HerdrMapSession>;
+export type MapData = UnwrapSchema<typeof HerdrMap>;
 
 export const dot = (s: string) => (s === "working" ? "bg-amber-500" : s === "blocked" ? "bg-red-500" : s === "idle" || s === "done" ? "bg-emerald-500" : "bg-zinc-400");
 export const agentsOf = (s: Sess) => s.workspaces.reduce((n, w) => n + w.agents.length, 0);

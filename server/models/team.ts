@@ -1,7 +1,7 @@
 // Workspaces, their bots, the charter's teams and the keeper's list (server/routes/team.ts). The shapes follow
 // server/workspaces/workspaces.ts (Workspace, WsBot), server/workspaces/teams.ts (Team, Member),
 // server/herdr/team-check.ts (TeamCheck), server/workspaces/identity.ts (Identity) and server/sessions/keep.ts (Keep).
-// web/src/lib/api.ts and sdk/types.ts keep their own copies of these types.
+// The web and the SDK import these types (web/src/lib/api.ts, sdk/types.ts); they keep no copies.
 import { t, type UnwrapSchema } from "elysia";
 
 const SleepKind = t.Union([t.Literal("adhoc"), t.Literal("short"), t.Literal("longrun")], {

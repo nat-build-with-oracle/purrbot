@@ -6,7 +6,9 @@ import { Check, Copy, RefreshCw } from "lucide-react";
 import { apiUrl } from "../lib/host";
 import { t } from "../lib/i18n";
 
-type Pair = { link: string | null; qr: string | null; port: number; here: boolean };
+import type { UnwrapSchema } from "elysia";
+import type { SystemPairLink } from "../../../server/models/system";
+type Pair = UnwrapSchema<typeof SystemPairLink>;
 
 const STEPS = [t("Open the camera on your iPhone or iPad, or the purrbot app"), t("Point it at this code"), t("Tap the link. The phone is paired and opens Today.")];
 

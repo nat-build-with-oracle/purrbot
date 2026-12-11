@@ -8,7 +8,8 @@ import { type KeepView, type Sleep, getKeep, setKeepApi } from "../lib/api";
 import { t } from "../lib/i18n";
 import { Picker } from "../components/ui";
 
-const NAME: Record<Sleep, string> = { adhoc: t("Ad hoc"), short: t("Short"), longrun: t("Long run") };
+// keyed by string: KeepView.sleep / fallback come from the server as plain strings (adhoc, short, longrun)
+const NAME: Record<string, string> = { adhoc: t("Ad hoc"), short: t("Short"), longrun: t("Long run") };
 
 export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string; cwd: string | null; buttonClass?: string }) {
   const [k, setK] = useState<KeepView | null>(null);

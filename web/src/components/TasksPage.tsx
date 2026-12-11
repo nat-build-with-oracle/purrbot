@@ -14,7 +14,7 @@ import { ago, markdown } from "../lib/util";
 import { LOOK } from "../lib/look";
 import { t } from "../lib/i18n";
 
-type Task = { id: string; title: string; detail: string; workspace: string; bot: string; by: string; status: "todo" | "doing" | "done" | "failed"; createdAt: number; startedAt?: number; finishedAt?: number; result?: string; sessionId?: string };
+import type { Task } from "../../../server/models/rooms";
 const COLS: { key: Task["status"]; label: string }[] = [
   { key: "todo", label: t("To do") },
   { key: "doing", label: t("Doing") },

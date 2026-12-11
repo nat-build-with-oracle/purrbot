@@ -1,6 +1,5 @@
 // Shapes of the /api/sessions routes (server/routes/sessions.ts), registered on that plugin with `.model()`.
-// Client copies to keep in step: web/src/lib/api.ts (SessionInfo, HistoryMessage, Block, Writer, KeepView) and
-// sdk/types.ts (SessionInfo, HistoryMessage, KeepView, ...). Responses are normalized against these (a key not listed
+// The web (web/src/lib/api.ts) and the SDK (sdk/types.ts) import these types; they keep no copies. Responses are normalized against these (a key not listed
 // here is dropped), so every field a handler can return is listed, generously optional / nullable.
 import { t, type UnwrapSchema } from "elysia";
 

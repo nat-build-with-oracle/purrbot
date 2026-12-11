@@ -9,8 +9,11 @@ import { apiUrl, backend, hosted } from "../lib/host";
 import { t } from "../lib/i18n";
 
 
-type Row = { what: string; path: string; files: number; bytes: number };
-type Imported = { workspaces: number; rooms: number; messages?: number; tasks: number; kept: number };
+import type { api } from "../lib/eden";
+
+// the answers of GET /api/data and POST /api/data/import, as the server's route schemas type them
+type Row = NonNullable<Awaited<ReturnType<typeof api.api.data.get>>["data"]>[number];
+type Imported = NonNullable<Awaited<ReturnType<typeof api.api.data.import.post>>["data"]>;
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b > 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
 // the caller gives the text for one ("@n file") and for more ("@n files")
 const count = (n: number, one: string, many: string) => t(n === 1 ? one : many, { "@n": n.toLocaleString() });

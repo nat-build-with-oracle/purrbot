@@ -1,7 +1,7 @@
 // Folder paths as the page shows them. Kept apart from util.ts (which loads DOMPurify and marked for the browser) so
 // bots.ts and the New chat picker can be tested with bun test.
-export function shortPath(p = "") {
-  return p.replace(/^\/Users\/[^/]+/, "~").replace(/^\/home\/[^/]+/, "~");
+export function shortPath(p: string | null = "") {
+  return (p ?? "").replace(/^\/Users\/[^/]+/, "~").replace(/^\/home\/[^/]+/, "~");
 }
 
 // The end of a folder, the part that tells folders apart: "laris-co/viral-oracle" for a clone in a ghq tree, else

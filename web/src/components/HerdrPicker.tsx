@@ -5,18 +5,11 @@ import { Monitor, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "../lib/i18n";
 
-type Target = {
-  ref: string;
-  machine: string;
-  name: string;
-  local: boolean;
-  ok: boolean;
-  error?: string;
-  spaces: number;
-  agents: number;
-  botSpaces: string[];
-  originalHere: boolean;
-};
+import type { UnwrapSchema } from "elysia";
+import type { HerdrTarget } from "../../../server/models/herdr";
+
+type Target = UnwrapSchema<typeof HerdrTarget>;
+// GET /api/herdr/targets; `local` is the older servers' answer (no board), turned into sessions below
 type Targets = { board: boolean; machine: string; sessions?: Target[]; local?: { name: string; status: string; workspaces: string[]; agents: number; botHere: number; originalHere: boolean }[]; suggested: string | null };
 
 export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: string; title: string; onClose: () => void; onDone: () => void }) {

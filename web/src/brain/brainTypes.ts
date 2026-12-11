@@ -5,7 +5,8 @@ import { t } from "../lib/i18n";
 export type Stage = "start" | "scan" | "chunks" | "embed" | "layout" | "links" | "done" | "error";
 export type Neuron = { x: number; y: number; tx: number; ty: number; r: number; born: number; hue: number; z?: number };
 export type Bolt = { a: number; b: number; path: [number, number][]; born: number; life: number; strength: number };
-export type Graph = { n: number; points: number[][]; links: [number, number, number][]; ids?: number[]; grp?: number[]; rooms?: string[] };
+export type { BrainGraph as Graph } from "../../../server/models/brain";
+import type { BrainGraph as Graph } from "../../../server/models/brain";
 
 export const STAGE_TEXT: Record<Stage, string> = {
   start: t("Reading the notes"),

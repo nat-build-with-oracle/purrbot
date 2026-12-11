@@ -40,7 +40,7 @@ export function addBlocks(items: Item[], role: string, blocks: Block[]): Item[] 
     } else if (b.type === "tool_use" && "name" in b) {
       out.push({ kind: "tool", id: ("id" in b && b.id) || nid(), name: b.name ?? "tool", input: "input" in b ? b.input : undefined });
     } else if (b.type === "image" && "src" in b) {
-      out.push({ kind: "image", id: nid(), src: b.src, note: "note" in b ? b.note : undefined, mine: role === "user" });
+      out.push({ kind: "image", id: nid(), src: b.src ?? null, note: "note" in b ? b.note : undefined, mine: role === "user" });
     } else if (b.type === "tool_result" && "toolUseId" in b) {
       const i = out.findIndex((x) => x.kind === "tool" && x.id === b.toolUseId);
       const images = ("images" in b ? (b.images ?? []) : []).map((x) => x.src).filter((x): x is string => Boolean(x));
