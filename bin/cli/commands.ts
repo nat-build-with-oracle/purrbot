@@ -168,8 +168,9 @@ export const COMMANDS: Command[] = [
     name: "online",
     group: "Chat & sessions",
     summary: "every agent open in herdr (idle too), how it runs, its newest line",
-    usage: ["online [--session <herdr session>] [--status working|idle|done] [--minutes 15]"],
+    usage: ["online [--session <herdr session>] [--status working|idle|done] [--minutes 15] [--table]"],
     flags: {
+      table: f("bool", "one aligned row per agent (the newest line cut to fit) instead of two lines each"),
       session: f("value", "only this herdr session (laris-co, nexus, nsm…)", "<name>"),
       status: f("value", "only this status: working, idle, done", "<status>"),
       minutes: f("number", "writers outside herdr: written in the last N minutes (default 15)", "<n>"),

@@ -2047,6 +2047,15 @@ if (cmd === "doctor") {
   const W = process.stdout.columns ?? (Number(process.env.COLUMNS) || 160);
   const other = rows.length - herdrN.length;
   console.log(`· ${herdrN.length} open in herdr${per ? ` (${per})` : ""} · ${other} other writer${other === 1 ? "" : "s"} in the last ${mins} min`);
+  // --table (Nat 2026-12-11, after the reboot): one aligned row per agent, the newest line cut to fit, instead of cards
+  if (flags.table) {
+    if (rows.length)
+      printTable(
+        rows.map((r) => [r.how === "herdr" ? r.hsession ?? "" : r.how, r.pane ?? "", r.status, r.ageSeconds === null ? "-" : ago(r.ageSeconds * 1000), r.session.slice(0, 8), r.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, ""), r.last.kind ? `${r.last.kind} ${r.last.text}` : ""]),
+        { head: ["where", "pane", "status", "age", "session", "folder", "newest line"], flex: 6 },
+      );
+    process.exit(0);
+  }
   for (const r of rows) {
     const where = r.how === "herdr" ? `${r.hsession} ${r.pane}` : r.how;
     const folder = r.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, "");
