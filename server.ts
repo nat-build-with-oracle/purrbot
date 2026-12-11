@@ -226,11 +226,61 @@ async function sessionsInner(url: URL) {
   return json([...list, ...omp].sort((a, b) => b.lastModified - a.lastModified).slice(0, limit));
 }
 
-async function history(id: string) {
+// The chat page mirrors a session a herdr pane writes every 2.5 s, and each load parsed the whole transcript again: a
+// 16.7 MB one (laris-team, m5 2026-12-11) took 5.8 s, so loads overlapped, the server grew past 12 GB and every page
+// waited ~10 s. A load is now kept per transcript (size + mtime): an unchanged file is answered from memory, and
+// loads of the same version share one parse. The page sends the version back (If-None-Match) and gets 304.
+const transcriptDir = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
+const transcriptPath = new Map<string, string>();
+function findTranscript(id: string): string | null {
+  const known = transcriptPath.get(id);
+  if (known && existsSync(known)) return known;
+  const root = transcriptDir();
+  let dirs: string[] = [];
+  try {
+    dirs = readdirSync(root);
+  } catch {
+    return null;
+  }
+  for (const d of dirs) {
+    const f = join(root, d, `${id}.jsonl`);
+    if (existsSync(f)) return transcriptPath.set(id, f), f;
+  }
+  return null;
+}
+type Loaded = { version: string; out: Promise<unknown[]> };
+const loaded = new Map<string, Loaded>(); // newest version per session only
+const HISTORY_KEEP = 8; // sessions kept; the oldest goes first
+async function parsedHistory(id: string): Promise<{ version: string | null; out: unknown[] }> {
+  const f = findTranscript(id);
+  const st = f ? statSync(f, { throwIfNoEntry: false }) : undefined;
+  const version = st ? `${st.size}-${Math.floor(st.mtimeMs)}` : null;
+  const hit = version ? loaded.get(id) : undefined;
+  if (hit && hit.version === version) return { version, out: await hit.out };
+  const out = traced("sdk.getSessionMessages()", { id }, () => getSessionMessages(id)).then((messages) =>
+    messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })),
+  );
+  if (version) {
+    loaded.delete(id);
+    loaded.set(id, { version, out });
+    while (loaded.size > HISTORY_KEEP) loaded.delete(loaded.keys().next().value!);
+    out.catch(() => loaded.get(id)?.out === out && loaded.delete(id));
+  }
+  return { version, out: await out };
+}
+
+async function history(id: string, ifNoneMatch?: string | null) {
   const om = ompHistory(id);
   if (om) return json(om.map((m) => ({ role: m.type, uuid: m.uuid, model: m.message.model, blocks: blocks(m.message) })));
-  const messages = await traced("sdk.getSessionMessages()", { id }, () => getSessionMessages(id));
-  const out: unknown[] = messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) }));
+  const { version, out } = await parsedHistory(id);
+  const recallVersion = loadRecall(id).length;
+  const etag = version ? `"${version}-r${recallVersion}"` : null;
+  if (etag && ifNoneMatch === etag) return new Response(null, { status: 304, headers: { etag } });
+  const res0 = historyBody(id, out);
+  if (etag) res0.headers.set("etag", etag);
+  return res0;
+}
+function historyBody(id: string, out: unknown[]) {
   // put each saved recall back right after the user message it was made for (matched in order by its text)
   const recalls = loadRecall(id);
   if (recalls.length) {
@@ -1991,7 +2041,7 @@ async function route(req: Request, srv: Server<TermSocketData>, url: URL): Promi
       if (url.pathname === "/api/peers" && req.method === "GET") return json({ tailnet: await tailnetPeers(req.headers.get("origin"), PORT, DEFAULT_PORT) });
       if (url.pathname === "/api/sessions" && req.method === "GET") return await sessions(url);
       const m = url.pathname.match(/^\/api\/sessions\/([0-9a-f-]{36})$/);
-      if (m && req.method === "GET") return await history(m[1]);
+      if (m && req.method === "GET") return await history(m[1], req.headers.get("if-none-match"));
       if (url.pathname === "/api/turn" && req.method === "POST") return await turn(req, await req.json());
       // the claude -p engine's permission prompt (mcp/approve.ts): the same card as the SDK engines
       if (url.pathname === "/api/approvals/ask" && req.method === "POST") {

@@ -44,6 +44,17 @@ async function asJson<T>(r: Response): Promise<T> {
 export const listSessions = (limit = 200) => fetch(`/api/sessions?limit=${limit}`).then((r) => asJson<SessionInfo[]>(r));
 
 export const loadSession = (id: string) => fetch(`/api/sessions/${id}`).then((r) => asJson<HistoryMessage[]>(r));
+// the live mirror's load: null when the transcript has not changed since this page's last load (server answers 304)
+const seenVersion = new Map<string, string>();
+export const loadSessionIfChanged = async (id: string): Promise<HistoryMessage[] | null> => {
+  const seen = seenVersion.get(id);
+  const r = await fetch(`/api/sessions/${id}`, seen ? { headers: { "if-none-match": seen } } : undefined);
+  if (r.status === 304) return null;
+  const msgs = await asJson<HistoryMessage[]>(r);
+  const v = r.headers.get("etag");
+  if (v) seenVersion.set(id, v);
+  return msgs;
+};
 
 export async function runTurn(
   body: { prompt: string; cwd: string; sessionId?: string | null; auth?: string; model?: string; args?: string; debug?: boolean; attachments?: { path: string; mediaType: string }[]; workspace?: string; bot?: string; permissionMode?: Permission; turnId?: string },
