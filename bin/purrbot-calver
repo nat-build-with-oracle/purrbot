@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""purrbot calver: the next version by the /calver skill's stable scheme, v{yy}.{m}.{d} (Asia/Bangkok).
+
+  bin/purrbot-calver            # --check: the current version, the newest tag, the next target; nothing written
+  bin/purrbot-calver --apply    # write the target into package.json and plugin.json and stop
+
+A second release on the same day takes the next free day number, as the skill allows (v26.12.32 is "the 32nd cut in
+December", not a date). Like /calver it never commits, tags, pushes or opens a PR. purrbot used semver up to v0.7.0
+(2026-11-29) and moved to calver on 2026-12-11. PURRBOT_NOW (an ISO time) sets the clock, for tests."""
+import json, os, re, subprocess, sys
+from datetime import datetime, timedelta, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+BKK = timezone(timedelta(hours=7))
+FILES = ("package.json", "plugin.json")
+
+
+def version(rel):
+    return json.load(open(os.path.join(ROOT, rel), encoding="utf-8"))["version"]
+
+
+def main():
+    args = sys.argv[1:]
+    if any(a not in ("--check", "--apply") for a in args):
+        sys.exit(__doc__)
+    v = os.environ.get("PURRBOT_NOW")
+    now = (datetime.fromisoformat(v.replace("Z", "+00:00")) if v else datetime.now(timezone.utc)).astimezone(BKK)
+    yy, m, d = now.year % 100, now.month, now.day
+    tags = subprocess.run(["git", "-C", ROOT, "tag", "--list", "v*"], capture_output=True, text=True).stdout.split()
+    taken = {int(t.group(1)) for t in (re.fullmatch(rf"v{yy}\.{m}\.(\d+)", x) for x in tags) if t}
+    cur = {rel: version(rel) for rel in FILES}
+    for rel in FILES:
+        c = re.fullmatch(rf"{yy}\.{m}\.(\d+)", cur[rel])
+        if c:
+            taken.add(int(c.group(1)))
+    while d in taken:
+        d += 1
+    new = f"{yy}.{m}.{d}"
+    newest = subprocess.run(["git", "-C", ROOT, "tag", "--list", "v*", "--sort=-creatordate"], capture_output=True, text=True).stdout.split()
+    print(f"current  {cur['package.json']}  (package.json; plugin.json {cur['plugin.json']})\nnewest tag  {newest[0] if newest else 'none'}\ntarget   v{new}  [stable, {now:%Y-%m-%d %H:%M} Bangkok]")
+    if "--apply" not in args:
+        print("(check mode: nothing written; --apply writes package.json and plugin.json)")
+        return
+    texts = {}
+    for rel in FILES:   # check both before writing either
+        s = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+        old = f'"version": "{cur[rel]}"'
+        if s.count(old) != 1:
+            sys.exit(f"purrbot calver: {rel} holds {old!r} {s.count(old)} time(s); nothing written")
+        texts[rel] = s.replace(old, f'"version": "{new}"')
+    for rel, s in texts.items():
+        open(os.path.join(ROOT, rel), "w", encoding="utf-8").write(s)
+        print(f"wrote {rel}")
+    print(f"bumped to v{new}. Not committed, not tagged.")
+
+
+main()

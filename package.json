@@ -1,6 +1,6 @@
 {
   "name": "purrbot",
-  "version": "0.6.0",
+  "version": "26.12.11",
   "private": true,
   "type": "module",
   "bin": {
