@@ -157,11 +157,11 @@ describe("a user's sessions", () => {
     expect(maiSession).toMatch(/^[0-9a-f-]{36}$/);
     benSession = (await turn(ben, { workspace: BOT_WS, bot: "alpha" })).sessionId;
     expect(benSession).toMatch(/^[0-9a-f-]{36}$/);
-    // the bypass flag and mode the user sent were dropped: the bot ran in its own folder, asking (manual)
+    // the bypass flag and mode the user sent were dropped: the bot ran in mai's own folder inside its own, asking
     expect(t.body).toContain("|| MODE manual ||");
     const proof = await s.call("GET", "/api/proof?limit=5");
     const row = proof.body.find((p: { session: string }) => p.session === maiSession);
-    expect(row.cwd).toEndWith("/bots/alpha");
+    expect(row.cwd).toEndWith("/bots/alpha/.purrbot-users/mai");
   });
   test("a user's turn runs in the users' mode, in the sandbox, never in the server's Skip all (review #1, #2)", async () => {
     // the server's own default is bypass, and the bot's folder says Skip all too: neither reaches a user
@@ -184,15 +184,29 @@ describe("a user's sessions", () => {
     expect(a.body).toContain("|| MODE bypass ||");
     expect(a.body).toContain("|| SANDBOX off ||");
   });
-  test("the sandbox settings fence purrbot's data, Claude Code's folder and loopback (review #1)", async () => {
+  test("the sandbox reads an allowlist: home, the ghq tree and temp closed, the bot's folder opened (review 1 #1, 2 #2, #7)", async () => {
     const { userTurnSettings } = await import("../../../server/engines/user-sandbox");
-    const st = JSON.parse(userTurnSettings("/srv/bots/alpha"));
+    const { homedir } = await import("node:os");
+    const st = JSON.parse(userTurnSettings("/srv/bots/alpha/.purrbot-users/mai", "/srv/bots/alpha"));
     expect(st.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowedDomains: [], strictAllowlist: true, allowLocalBinding: false } });
-    expect(st.sandbox.filesystem.allowWrite).toEqual(["/srv/bots/alpha"]);
-    expect(st.permissions.deny).toContain("WebFetch(domain:localhost)");
-    expect(st.permissions.deny).toContain("WebFetch(domain:127.0.0.1)");
+    expect(st.sandbox.filesystem.allowWrite).toEqual(["/srv/bots/alpha/.purrbot-users/mai"]);
+    expect(st.sandbox.filesystem.denyRead).toContain(homedir());
+    expect(st.sandbox.filesystem.denyRead).toContain("/tmp");
+    expect(st.sandbox.filesystem.denyRead).toContain("/srv/bots/alpha/.envrc");
+    expect(st.sandbox.filesystem.allowRead).toContain("/srv/bots/alpha");
+    expect(st.sandbox.filesystem.denyWrite).toContain("/srv/bots/alpha/.purrbot-users/mai/CLAUDE.md");
+    expect(st.permissions.deny).toContain("WebFetch");
+    expect(st.permissions.deny).toContain("WebSearch");
+    expect(st.permissions.deny).toContain("Edit(**/.envrc)");
     expect(st.permissions.deny.some((d: string) => /^Read\(\/\/.+\/\.claude\/\*\*\)$/.test(d))).toBe(true);
     expect(st.disableAllHooks).toBe(true);
+  });
+  test("a user's turn carries no server secret, its own HOME, and Claude Code's env scrub (review 2 #3)", async () => {
+    const r = await turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "env?" });
+    expect(r.body).toContain("SECRET no SCRUB 1 HOME ");
+    expect(r.body).toMatch(/HOME \S+\/\.purrbot-users\/mai\/\.home/);
+    // an admin's turn is as before
+    expect((await turn({}, { cwd: join(s.dir, "bots", "alpha"), prompt: "env?" })).body).toContain("SECRET yes SCRUB -");
   });
   test("commands, writes and fetches of a user's turn are an admin's to allow (review #1)", async () => {
     const tid = "ask-turn-1";
@@ -210,22 +224,24 @@ describe("a user's sessions", () => {
     // the admin answers
     expect((await s.call("POST", `/api/approvals/${card!.id}`, { allow: false })).status).toBe(200);
     expect((await running).body).toContain("ASKED Bash deny");
-    // reading is the user's own to allow
-    const r2 = turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "ASK:Read" });
+    // reading outside their folder is an admin's too; planning is the user's own to allow
+    const r2 = turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "ASK:TodoWrite" });
     let c2: { id: string } | undefined;
     for (let i = 0; i < 50 && !c2; i++) {
       await Bun.sleep(100);
-      c2 = ((await s.call("GET", "/api/approvals", undefined, mai)).body as { id: string; tool: string }[]).find((a) => a.tool === "Read");
+      c2 = ((await s.call("GET", "/api/approvals", undefined, mai)).body as { id: string; tool: string }[]).find((a) => a.tool === "TodoWrite");
     }
     expect((await s.call("POST", `/api/approvals/${c2!.id}`, { allow: true }, mai)).status).toBe(200);
-    expect((await r2).body).toContain("ASKED Read allow");
+    expect((await r2).body).toContain("ASKED TodoWrite allow");
+    const { adminAnswers } = await import("../../../server/engines/user-sandbox");
+    for (const tool of ["Read", "Grep", "Glob", "WebSearch", "WebFetch", "Bash", "Write", "Edit", "mcp__x__y"]) expect(adminAnswers(tool)).toBe(true);
   });
   test("a continued chat runs where it started, whatever the client says (review #6)", async () => {
     const r = await turn(mai, { sessionId: maiSession, prompt: "elsewhere?", cwd: "/", workspace: "other", bot: "beta" });
     expect(r.status).toBe(200);
     const proof = await s.call("GET", "/api/proof?limit=5");
     const row = proof.body.find((p: { session: string }) => p.session === maiSession);
-    expect(row.cwd).toEndWith("/bots/alpha");
+    expect(row.cwd).toEndWith("/bots/alpha/.purrbot-users/mai");
   });
   test("each sees only their own in the list; the admin sees both, with the owner", async () => {
     const m = await s.call("GET", "/api/sessions", undefined, mai);
@@ -353,6 +369,40 @@ describe("security review fixes", () => {
     h = { authorization: `Bearer ${(await s.call("POST", "/api/me/tokens", { name: "z" }, c3)).body.token}` };
     expect((await s.call("POST", "/api/me/password", { current: "tok password 34", password: "tok password 56", revokeTokens: true }, c3)).status).toBe(200);
     expect((await s.call("GET", "/api/me", undefined, h)).status).toBe(401);
+  });
+  test("R2 #1 a Bearer that is not a token is 401, never this computer; MCP takes only the header's own identity", async () => {
+    // on 127.0.0.1 (this computer), with mai's cookie and a junk Bearer
+    expect((await s.call("GET", "/api/me", undefined, { cookie: mai.cookie, authorization: "Bearer junk" })).status).toBe(401);
+    expect((await s.call("GET", "/api/me", undefined, { authorization: "Bearer junk" })).status).toBe(401);
+    expect((await s.call("GET", "/api/me", undefined, { authorization: "Basic YTpi" })).status).toBe(401);
+    // MCP with a cookie and no token
+    const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } };
+    const h = { accept: "application/json, text/event-stream" };
+    expect((await s.call("POST", "/mcp", init, { ...h, cookie: mai.cookie })).status).toBe(401);
+    expect((await s.call("POST", "/mcp", init, { ...h, cookie: mai.cookie, authorization: "Bearer junk" })).status).toBe(401);
+    // a stale sign-in cookie on this computer is a signed-out person, not this computer
+    const stale = await s.call("GET", "/api/me", undefined, { cookie: "purrbot_user=nope" });
+    expect(stale.status).toBe(401);
+    expect(stale.headers.get("set-cookie") ?? "").toContain("Max-Age=0");
+  });
+  test("R2 #4 a user's turn never hears what the bot answered an admin", async () => {
+    await turn({}, { workspace: BOT_WS, bot: "beta", cwd: join(s.dir, "bots", "beta"), permissionMode: "default", prompt: "the admin secret plan is X" });
+    const u = await turn(mai, { workspace: BOT_WS, bot: "beta", prompt: "what did the admin say?" });
+    expect(u.body).not.toContain("admin secret plan");
+    // the admin (asking mode) hears mai's line, as quoted data
+    const a = await turn({}, { workspace: BOT_WS, bot: "beta", cwd: join(s.dir, "bots", "beta"), permissionMode: "default", prompt: "and mai?" });
+    expect(a.body).toContain("(mai): you answered");
+  });
+  test("R2 #5 a user's chat writes only in their own folder, not another user's or the bot's", async () => {
+    const { userTurnSettings } = await import("../../../server/engines/user-sandbox");
+    const bot = join(s.dir, "bots", "alpha");
+    const st = JSON.parse(userTurnSettings(join(bot, ".purrbot-users", "ben"), bot));
+    expect(st.sandbox.filesystem.allowWrite.every((w: string) => w.includes("/.purrbot-users/ben"))).toBe(true);
+    expect(st.sandbox.filesystem.denyRead.some((d: string) => d.endsWith("/.purrbot-users/mai"))).toBe(true);
+    expect(await Bun.file(join(bot, ".purrbot-users", ".gitignore")).text()).toBe("*\n");
+  });
+  test("R2 #6 a user cannot type into a live pane", async () => {
+    expect((await s.call("POST", `/api/sessions/${maiSession}/send`, { text: "hi" }, mai)).status).toBe(403);
   });
   test("#7 OpenTelemetry ingest is admins only", async () => {
     expect((await s.call("POST", "/otel/v1/logs", {}, mai)).status).toBe(403);

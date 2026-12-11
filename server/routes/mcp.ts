@@ -157,7 +157,9 @@ export const mcpRoutes = (purr: Purr) =>
       const who = whoOf(request);
       const auth = request.headers.get("authorization") ?? "";
       // MCP is for a token's holder: a personal API token, or the pair token (admin)
-      if (!who || !/^Bearer\s+\S/i.test(auth)) return status(401, { error: "MCP needs Authorization: Bearer <your purrbot API token>" });
+      // the identity is the one identify() resolved FROM this header (a token, or the pair token), never a cookie
+      // beside it: the header goes on to 127.0.0.1 and must mean the same person there (review 2 #1)
+      if (!who || (who.how !== "token" && who.how !== "pair") || !/^Bearer\s+\S/i.test(auth)) return status(401, { error: "MCP needs Authorization: Bearer <your purrbot API token>" });
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const server = mcpServer(`http://127.0.0.1:${purr.port}`, auth, who.role, purr.version);
       await server.connect(transport);

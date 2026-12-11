@@ -33,6 +33,8 @@ export async function startServer(env: Record<string, string> = {}) {
       PURRBOT_PAIR_BASE: "https://purrbot.test.example",
       PURRBOT_TAILNET_USERS: "owner@example.com",
       PURRBOT_CLAUDE: FAKE_CLAUDE,
+      // a stand-in for the server's secrets (tokens, keys): a user's turn must never carry it
+      PURRBOT_TEST_SECRET: "server-secret-do-not-leak",
       ...env,
     },
     stdout: "pipe",
@@ -53,7 +55,7 @@ export async function startServer(env: Record<string, string> = {}) {
     await Bun.sleep(100);
   }
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Answer> => {
-    const init: RequestInit = { method, headers: { ...headers }, redirect: "manual" };
+    const init: RequestInit = { method, headers: { ...headers }, redirect: "manual", timeout: false } as RequestInit;
     if (body !== undefined) {
       init.body = typeof body === "string" ? body : JSON.stringify(body);
       (init.headers as Record<string, string>)["content-type"] ??= "application/json";

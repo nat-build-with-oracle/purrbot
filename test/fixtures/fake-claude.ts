@@ -39,7 +39,9 @@ if (ask) {
   const r = await fetch(`${mcp.PURRBOT_URL}/api/approvals/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ turn: mcp.PURRBOT_TURN, tool: ask, input: { command: "true" } }), timeout: false } as RequestInit);
   asked = ` || ASKED ${ask} ${((await r.json()) as { behavior?: string }).behavior}`;
 }
-const reply = `heard: ${prompt}${asked} || MODE ${mode} || SANDBOX ${sandbox} || SYSTEM || ${append}`;
+// what the turn's environment carries: a secret of the server's own env (PURRBOT_TEST_SECRET), the scrub flag, HOME
+const envLine = `SECRET ${process.env.PURRBOT_TEST_SECRET ? "yes" : "no"} SCRUB ${process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB ?? "-"} HOME ${process.env.HOME}`;
+const reply = `heard: ${prompt}${asked} || MODE ${mode} || SANDBOX ${sandbox} || CWD ${cwd} || ENV ${envLine} || SYSTEM || ${append}`;
 const dir = join(process.env.CLAUDE_CONFIG_DIR!, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
 mkdirSync(dir, { recursive: true });
 const now = new Date().toISOString();

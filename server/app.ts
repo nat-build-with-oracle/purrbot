@@ -10,7 +10,7 @@ import { logProof, turnProof } from "./sessions/proof";
 import { noteOrigin, noteOwner, originFields, originOf } from "./sessions/origin";
 import { whoOf } from "./http/http";
 import { memoryPrompt, remember, speakerLine } from "./sessions/bot-memory";
-import { adminAnswers, userSandbox, userTurnSettings } from "./engines/user-sandbox";
+import { adminAnswers, userSandbox, userTurnEnv, userTurnSettings } from "./engines/user-sandbox";
 import { userPermission } from "./workspaces/config";
 import { deps as roleDeps, ruleFor, unclassified } from "./http/roles";
 import { loadRecall, saveRecall } from "./core/brain";
@@ -375,7 +375,8 @@ async function turn(req: Request, body: TurnRequest) {
   if (!existsSync(asked) || !statSync(asked).isDirectory()) return status(400, { error: `no such folder: ${asked}` });
   // a new session asked for a folder inside a repo starts at the repo's root, so its transcript sits with the repo's
   // other sessions in ~/.claude/projects (session-home.ts); the model is told the folder it was asked for
-  const home = turnHome(asked, body.sessionId ?? undefined);
+  // a user's turn stays in their own scratch folder (roles.ts put it there): never lifted to the repo root
+  const home = userTurn ? { cwd: asked, sub: "" } : turnHome(asked, body.sessionId ?? undefined);
   const cwd = home.cwd;
   if (home.sub) dlog("turn.home", body.sessionId ?? null, { asked, cwd });
 
@@ -443,7 +444,8 @@ async function turn(req: Request, body: TurnRequest) {
     ? fence?.on ? userPermission() : "default"
     : askedMode === "acceptEdits" ? "acceptEdits" : askedMode === "bypassPermissions" ? "bypassPermissions" : "default";
   if (userTurn) {
-    args.extraArgs = fence?.on ? { settings: userTurnSettings(cwd) } : {};
+    args.extraArgs = fence?.on ? { settings: userTurnSettings(cwd, wsBot?.cwd ?? cwd) } : {};
+    env = userTurnEnv(env, cwd);
     dlog("turn.user", body.sessionId ?? null, { who: person!.login, sandbox: fence, permissionMode });
   }
   let sendLive: ((o: unknown) => void) | null = null; // the stream's send, once it starts
@@ -472,7 +474,7 @@ async function turn(req: Request, body: TurnRequest) {
     : "";
   // one bot, many people (bot-memory.ts): who speaks now, and what the bot remembers from everyone's chats
   const speaker = person ? { login: person.login, name: person.user ? person.name : "the admin", role: person.role } : { login: "local", name: "the admin", role: "admin" };
-  const botMemory = wsBot && body.workspace ? [speakerLine(speaker.name, speaker.role), memoryPrompt(body.workspace, wsBot.id, speaker.login, { others: permissionMode !== "bypassPermissions" })].filter(Boolean).join("\n\n") : "";
+  const botMemory = wsBot && body.workspace ? [speakerLine(speaker.name, speaker.role), memoryPrompt(body.workspace, wsBot.id, speaker.login, { others: permissionMode !== "bypassPermissions", forUser: userTurn })].filter(Boolean).join("\n\n") : "";
   const append = [wsBot?.soul, botMemory, recall ? recallPrompt(recall.hits) : "", hubNote, subNote(home, asked)].filter(Boolean).join("\n\n");
   const abort = new AbortController();
   const started = Date.now();
@@ -538,7 +540,8 @@ async function turn(req: Request, body: TurnRequest) {
   if (attachments.length) dlog("turn.attachments", body.sessionId ?? null, attachments.map((a) => ({ path: a.path, mediaType: a.mediaType })));
   const canUse = async (toolName: string, input: Record<string, unknown>, opts: { signal: AbortSignal; suggestions?: unknown[]; toolUseID?: string }) => {
     // a folder's or the server's Skip all never reaches a user's turn (security review #2)
-    if (alwaysAllow.has(toolName) || (id && sessionAllow.get(id)?.has(toolName)) || (!userTurn && folderSkips(cwd))) return { behavior: "allow" as const, updatedInput: input };
+    // a folder's Skip all and the server-wide Always allow never reach a user's turn (security review #2)
+    if ((alwaysAllow.has(toolName) && !(userTurn && adminAnswers(toolName))) || (id && sessionAllow.get(id)?.has(toolName)) || (!userTurn && folderSkips(cwd))) return { behavior: "allow" as const, updatedInput: input };
     const ap = newApproval(id ?? body.sessionId ?? null, toolName, input, cwd, userTurn && adminAnswers(toolName));
     sendLive?.({ type: "approval", id: ap.id, tool: toolName, input, toolUseId: opts.toolUseID, ...(ap.adminOnly ? { forAdmin: true } : {}) });
     dlog("approval.ask", id, { approval: ap.id, tool: toolName });

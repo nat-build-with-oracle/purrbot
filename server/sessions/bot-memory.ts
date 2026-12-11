@@ -54,8 +54,9 @@ export const speakerLine = (name: string, role: string) =>
 const when = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
 // the newest `mine` lines about this person, plus (others) the newest `recent` about other people, oldest first, as
 // quoted data
-export function memoryPrompt(ws: string, bot: string, login: string, o: { others: boolean; mine?: number; recent?: number }): string {
-  const all = readMemory(ws, bot).filter((l) => typeof l.gist === "string");
+// A user's turn never hears what the bot answered an admin (admins' chats are theirs; review 2 #4).
+export function memoryPrompt(ws: string, bot: string, login: string, o: { others: boolean; forUser?: boolean; mine?: number; recent?: number }): string {
+  const all = readMemory(ws, bot).filter((l) => typeof l.gist === "string" && !(o.forUser && l.role === "admin" && l.login !== login));
   const pick = new Set([...all.filter((l) => l.login === login).slice(-(o.mine ?? 15)), ...(o.others ? all.filter((l) => l.login !== login).slice(-(o.recent ?? 10)) : [])]);
   if (!pick.size) return "";
   const lines = all.filter((l) => pick.has(l)).map((l) => `- ${when(l.at)} UTC, with ${gistOf(l.name, 60)} (${l.login}): you answered: ${l.gist}`);

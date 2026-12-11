@@ -50,14 +50,24 @@ export function identify(req: Request, url: URL, ip: string | undefined): Door {
     const u = tokenUser(bearer);
     return u ? { who: asWho(u, "token") } : { res: jsonRes(401, { error: "that API token is not valid (revoked, or its user is blocked)" }) };
   }
+  const token = pairToken();
+  // any other Authorization is wrong, never "nobody, so this computer" (review 2 #1: a junk Bearer next to a user's
+  // cookie, replayed to 127.0.0.1, was admin)
+  const authz = (req.headers.get("authorization") ?? "").trim();
+  if (authz && !(bearer && same(bearer, token))) return { res: jsonRes(401, { error: "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token" }) };
   const sid = cookie(req, "purrbot_user");
   if (sid) {
     const u = sessionUser(sid);
     if (u) return { who: asWho(u, "session") };
-    // a stale cookie falls through (signed out elsewhere, expired): the next steps decide, and the page offers sign-in
+    // a stale cookie (signed out elsewhere, expired) is a person who must sign in again, never "this computer"
+    if (!PUBLIC_PATHS.has(key))
+      return {
+        res: isApi(url)
+          ? jsonRes(401, { error: "signed out: sign in again" }, { "set-cookie": "purrbot_user=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax" })
+          : withHeader(page(401, "Sign in", signInPage()), "set-cookie", "purrbot_user=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"),
+      };
   }
   // 2. the pair token: as before roles, it is the key to everything
-  const token = pairToken();
   const q = url.searchParams.get("pair");
   if (q && same(q, token)) {
     url.searchParams.delete("pair");
@@ -103,6 +113,7 @@ export function identify(req: Request, url: URL, ip: string | undefined): Door {
   };
 }
 
+const withHeader = (r: Response, k: string, v: string) => (r.headers.set(k, v), r);
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 function page(status: number, title: string, body: string) {
   const html = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>purrbot · ${esc(title)}</title>

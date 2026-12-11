@@ -11,6 +11,7 @@
 // HEAD follows GET. The shell (http.ts) runs guard() in onBeforeHandle and filter() in onAfterHandle.
 import type { Who } from "./users";
 import { ownedWhere, ownerOf } from "../sessions/origin";
+import { userScratch } from "../engines/user-sandbox";
 import { userPermission } from "../workspaces/config";
 
 export type Ctx = { who: Who; params: Record<string, string>; query: Record<string, unknown>; body: unknown };
@@ -39,14 +40,16 @@ const turnGuard: Guard = ({ who, body }) => {
     if (!owns(who, String(b.sessionId))) return NOT_YOURS;
     // a continued chat runs where it started, with the bot it started with: never what the client says (review #6)
     const w = ownedWhere(String(b.sessionId));
-    if (!w) return { status: 403, error: "this chat has no recorded bot: start a new chat" };
+    // and only in the person's own scratch folder (a chat from before that rule would write in the bot's folder)
+    if (!w || !w.cwd.includes("/.purrbot-users/")) return { status: 403, error: "this chat has no recorded bot: start a new chat" };
     b.cwd = w.cwd;
     b.workspace = w.ws ?? null;
     b.bot = w.bot ?? null;
   } else {
     const bot = typeof b.workspace === "string" && typeof b.bot === "string" ? deps.bot(b.workspace, b.bot) : undefined;
     if (!bot) return { status: 403, error: "start a chat with one of the team's bots (workspace + bot)" };
-    b.cwd = bot.cwd;
+    // the person's own folder inside the bot's: their writes never become the bot's files (review 2 #5)
+    b.cwd = userScratch(bot.cwd, who.login);
   }
   // the credentials, flags, engine and debug of a turn are the admin's
   for (const k of ["auth", "args", "engine", "debug"]) delete b[k];
@@ -140,7 +143,7 @@ export const ROUTES: Record<string, Rule> = {
   "GET /api/sessions/:id/writer": U("who writes my session", { guard: ownParam }),
   "GET /api/sessions/:id/status": U("what runs my session", { guard: ownParam }),
   "POST /api/sessions/:id/rename": U("rename my session", { guard: ownParam }),
-  "POST /api/sessions/:id/send": U("type into my live session", { guard: ownParam }),
+  "POST /api/sessions/:id/send": A("types into a live herdr pane or terminal, which runs outside any sandbox (review 2 #6)"),
   "POST /api/sessions/:id/open-herdr": A("opens a window on this computer"),
   "POST /api/sessions/:id/summon": A("herdr"),
   "POST /api/sessions/:id/fork-herdr": A("herdr"),
