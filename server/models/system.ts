@@ -86,7 +86,7 @@ export const PoolStatus = t.Object(
   { description: "One warm Claude Code process kept for a session." },
 );
 export const SystemPool = t.Object(
-  { engine: t.String({ description: "config.json engine: cli (default), pool, oneshot, omp", examples: ["cli"] }), warm: t.Array(PoolStatus) },
+  { engine: t.String({ description: "config.json engine: cli (default), pool, oneshot, omp, or an engine plugin's id", examples: ["cli"] }), warm: t.Array(PoolStatus) },
   { description: "The chat engine and the warm processes it keeps." },
 );
 export const SystemOmpWarm = t.Object({ key: t.String(), busy: t.Boolean(), sessions: t.Array(t.String()) }, { description: "One warm omp ACP process." });

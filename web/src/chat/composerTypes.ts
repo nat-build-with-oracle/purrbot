@@ -33,8 +33,8 @@ onUnqueue?: (i: number) => void;
 permission?: Permission;
 onPermission?: (p: Permission) => void;
 footer?: React.ReactNode; // a line of session actions under the composer (herdr)
-engine?: string; // "" = Settings' engine; pool | oneshot | cli | omp
-onEngine?: (e: string) => void; // absent: fixed (an omp session stays omp)
+engine?: string; // "" = Settings' engine; pool | oneshot | cli | omp, or an engine plugin's id
+onEngine?: (e: string) => void; // absent: fixed (an omp or engine-plugin session stays on its engine)
 };
 
 export type ComposerFile = Attachment & { preview?: string };

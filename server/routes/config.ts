@@ -3,8 +3,10 @@ import { Elysia, t } from "elysia";
 import { readConfig, writeConfig } from "../workspaces/config";
 import { dlog, traced } from "../core/debug";
 import { authOptions, parseAuth } from "../core/env";
-import { or, parsers } from "../http/http";
+import { or, parsers, whoOf } from "../http/http";
 import { ompModels } from "../engines/omp";
+import { engineViews } from "../engines/registry";
+import { callPlugin, PluginError, pluginWho } from "../host/plugin-manager";
 import { expandDir } from "../core/paths";
 import { readPrefs, writePrefs } from "../workspaces/prefs";
 import { resetPurrbot } from "../workspaces/workspaces";
@@ -80,6 +82,29 @@ export const configRoutes = (purr: Purr) =>
       response: { 200: t.Array(configModels.ModelOption) },
       detail: { summary: "List omp's models", description: "omp's model roles first, then every chat model `omp models ls` knows. Cached 10 minutes. The picker calls it for folders on the omp engine." },
     }, async () => await traced("omp.models()", {}, () => ompModels()))
+    // the engines a turn can run on (engines/registry.ts): the built-ins, then every engine plugin, on or off
+    .get("/engines", {
+      response: { 200: t.Array(configModels.EngineView) },
+      detail: { summary: "List the engines a turn can run on", description: "claude -p, the SDK warm pool, the SDK one-shot and omp, then every engine plugin found (on or off) and whether it is ready. Settings, the composer and `purrbot engines` list them." },
+    }, () => engineViews())
+    .get("/engines/:id/models", {
+      params: t.Object({ id: t.String({ examples: ["thclaws"] }) }),
+      response: { 200: t.Array(configModels.ModelOption), 404: "ErrorBody", 409: "ErrorBody", 502: "ErrorBody", 504: "ErrorBody" },
+      detail: { summary: "List an engine plugin's models", description: "Asks the running engine plugin (its engine/models call) which models it offers, as provider/id. The picker calls it for folders on that engine. 409 when the plugin is off." },
+    }, async ({ params, request, status }) => {
+      try {
+        const v = await callPlugin<unknown>(params.id, "engine/models", {}, pluginWho(whoOf(request) ?? null), 15_000);
+        return (Array.isArray(v) ? v : []).slice(0, 200).flatMap((m) => {
+          const o = (m ?? {}) as Record<string, unknown>;
+          if (typeof o.value !== "string" || !o.value) return [];
+          return [{ value: o.value.slice(0, 120), displayName: typeof o.displayName === "string" ? o.displayName.slice(0, 120) : o.value.slice(0, 120), ...(typeof o.description === "string" ? { description: o.description.slice(0, 300) } : {}) }];
+        });
+      } catch (e) {
+        if (!(e instanceof PluginError)) throw e;
+        const code = e.status === 404 ? 404 : e.status === 409 ? 409 : e.status === 504 ? 504 : 502;
+        return status(code, { error: e.message });
+      }
+    })
     .get("/models", {
       query: t.Object({
         cwd: t.Optional(cwdQuery),

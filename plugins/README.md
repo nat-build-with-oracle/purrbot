@@ -10,6 +10,7 @@ report.
 | [`mqtt`](mqtt/README.md) | publishes what every live session is doing (needs you, working, idle) to an MQTT broker |
 | [`cloudflare-tunnel`](cloudflare-tunnel/README.md) | a public https address for this purrbot through cloudflared, quick or your own tunnel |
 | [`signin-google`](signin-google/README.md) | a Sign in with Google button: Google proves who someone is, purrbot decides their role |
+| [`thclaws`](thclaws/README.md) | an engine: turns run on thClaws (the `thclaws` CLI) instead of Claude Code, picked per folder or in Settings |
 
 ## Turn one on or off
 
@@ -65,7 +66,8 @@ plugins/hello/
   plugin that is on restarts it.
 - `actions`: buttons in Settings (and `purrbot plugins run <id> <action>`), only while the plugin is on.
 - `provides`: what the plugin is for. `["service"]` (the default) runs beside purrbot; `["signin"]` is a way to sign in
-  (below), with `"signin": {"label": "Sign in with Google", "provider": "google"}` for its button.
+  (below), with `"signin": {"label": "Sign in with Google", "provider": "google"}` for its button; `["engine"]` is a
+  way to run a turn (below), with `"engine": {"label": "thClaws", "acp": "acp.ts"}`.
 - `roles`: who may see and use it; `["admin"]` by default.
 
 **index.ts** uses the plugin library, [`sdk.ts`](sdk.ts):
@@ -119,6 +121,31 @@ definePlugin({
 A call carries the person it is made for (`who`: their id, login, name, role and how they came in), or `null` before
 anyone is signed in. A thrown error is its answer's failure.
 
+An **engine plugin** (`"provides": ["engine"]`) brings an agent that speaks [ACP](https://agentclientprotocol.com)
+(JSON-RPC lines on stdin and stdout, the protocol omp speaks). purrbot runs a turn on it the way it runs omp
+([`server/engines/acp.ts`](../server/engines/acp.ts)): one agent process per folder and credentials, kept warm 5
+minutes, `session/new` or `session/resume`, `session/set_mode` with the turn's permission mode when the agent offers
+it, `session/set_config_option` for a model named `provider/id`, then `session/prompt`; the answer streams back from
+`session/update`. [`thclaws`](thclaws/README.md) is the example.
+
+```json
+"provides": ["engine"],
+"engine": { "label": "thClaws", "acp": "acp.ts", "ownModel": true, "note": "one line for the pickers" }
+```
+
+- `engine.acp`: the agent. A file in the plugin's folder runs with bun (`"acp.ts"`); a list runs as a command
+  (`["my-agent", "--acp"]`). The agent gets the turn's environment (the folder's credentials, a provider's key) plus
+  the plugin's `PURRBOT_PLUGIN_ID`, `PURRBOT_PLUGIN_DATA`, `PURRBOT_PLUGIN_SETTINGS` and `PURRBOT_SECRET_*`.
+- `engine.ownModel` (default true): the engine picks its own model. The model picker asks the plugin for its list
+  (the `engine/models` call: `[{ value: "provider/id", displayName }]`), and keeps that choice apart from Claude's.
+- The plugin's own process only reports (`status`: `on` when the agent can run) and answers `engine/models`.
+- The engine's id is the plugin's id: `purrbot ask . --engine thclaws "hi"`, Settings → Engine, the composer's
+  engine picker, `purrbot engines`. An engine plugin that is off or not ready refuses a turn (409); it never falls
+  back to Claude quietly. A built-in's name (`cli`, `pool`, `oneshot`, `omp`) cannot be taken.
+- purrbot keeps the transcript (`~/.purrbot/projects/<folder>/<session>.jsonl`), so its sessions are in the list and
+  their history opens. They continue on their engine only: no fork, no herdr pane, no terminal.
+- Admins only: a person with role user always runs on `claude -p`, in its sandbox.
+
 A `start` that throws shows its message as the plugin's error. A plugin that runs a minute or more and then crashes is
 started again (at most three times an hour); one that fails as it starts stays off with its error.
 
@@ -137,6 +164,7 @@ JSON lines. purrbot runs `bun <entry>` in the plugin's folder with these in the 
 ```
 purrbot -> plugin (stdin)    {"type":"action","id":1,"action":"wave"}    {"type":"stop"}
                              {"type":"call","id":2,"method":"signin/start","params":{...},"who":null}
+                             {"type":"call","id":3,"method":"engine/models","params":{},"who":{...}}
 plugin -> purrbot (stdout)   {"type":"status","state":"on","summary":"..."}
                              {"type":"result","id":1,"ok":true,"message":"waved"}
                              {"type":"result","id":2,"ok":true,"value":{...}}     (or "ok":false,"error":"...")

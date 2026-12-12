@@ -33,9 +33,21 @@ export const PluginView = t.Object(
     warning: t.Optional(t.String()),
     fields: t.Array(PluginField),
     actions: t.Array(PluginActionDef),
-    provides: t.Array(t.Union([t.Literal("service"), t.Literal("signin")]), { description: "what it is for: service (runs beside purrbot), signin (a way to sign in)" }),
+    provides: t.Array(t.Union([t.Literal("service"), t.Literal("signin"), t.Literal("engine")]), { description: "what it is for: service (runs beside purrbot), signin (a way to sign in), engine (a way to run a turn)" }),
     roles: t.Array(t.Union([t.Literal("admin"), t.Literal("user")]), { description: "who may see and use it" }),
     signin: t.Optional(t.Object({ label: t.String({ examples: ["Sign in with Google"] }), provider: t.String({ examples: ["google"] }) })),
+    engine: t.Optional(
+      t.Object(
+        {
+          label: t.String({ examples: ["thClaws"] }),
+          script: t.Optional(t.String({ description: "its ACP agent: a script in the plugin's folder, run with bun", examples: ["acp.ts"] })),
+          command: t.Optional(t.Array(t.String(), { description: "or a command on the PATH and its arguments", examples: [["gemini", "--experimental-acp"]] })),
+          ownModel: t.Boolean({ description: "it picks its own model: purrbot passes only a model chosen as provider/id" }),
+          note: t.Optional(t.String()),
+        },
+        { description: "provides engine: how purrbot starts its ACP agent" },
+      ),
+    ),
     from: t.Union([t.Literal("library"), t.Literal("home"), t.Literal("missing")], { description: "purrbot's plugins/, ~/.config/purrbot/plugins, or on but not found" }),
     dir: t.Nullable(t.String()),
     on: t.Boolean(),

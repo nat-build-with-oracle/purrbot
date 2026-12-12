@@ -510,6 +510,15 @@ export class Purr {
     set: (req: Body<Api["users"]["signin"]["put"]>, o?: CallOptions) => this.call(o, (f) => this.api.users.signin.put(req, f)),
   };
 
+  // ── engines ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+  readonly engines = {
+    /** claude -p, the SDK pool and one-shot, omp, then every engine plugin (on or off) and whether it is ready */
+    list: (o?: CallOptions) => this.call(o, (f) => this.api.engines.get(f)),
+    /** an engine plugin's models, as provider/id; 409 when the plugin is off */
+    models: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.engines({ id }).models.get(f)),
+  };
+
   // ── brain ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly brain = {

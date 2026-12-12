@@ -874,7 +874,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     sessionId: pick.sessionId,
     model: flags.model === true ? undefined : ((flags.model as string | undefined) ?? (flags.zai ? undefined : bot?.model)),
     auth,
-    // engine: claude -p unless asked (cli | pool | oneshot | omp)
+    // engine: claude -p unless asked (cli | pool | oneshot | omp, or an engine plugin: thclaws ...)
     // talk/chat: the pool engine keeps the process warm between turns of one session (2-3 s a turn instead of 7-12 s)
     engine: typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
@@ -1196,6 +1196,15 @@ if (cmd === "doctor") {
     const next = op === "add" ? [...new Set([...cur, ...emails])] : cur.filter((e) => !emails.includes(e));
     show(await purr.signin.set({ admins: next }));
   } else usage(`signin: no such subcommand ${sub} (show, mode, admins)`);
+} else if (cmd === "engines") {
+  // the engines a turn can run on (server/engines/registry.ts): built in, then engine plugins
+  const r = await purr.engines.list();
+  out(r, () =>
+    printTable(
+      r.map((e) => [e.id, e.label, e.kind === "builtin" ? P.dim("built in") : e.ready ? P.green("ready") : e.on ? P.yellow(e.status ?? "starting") : P.dim("off"), e.note ?? ""]),
+      { head: ["engine", "name", "state", ""], flex: 3 },
+    ),
+  );
 } else if (cmd === "plugins") {
   // the plugin library (plugin-manager.ts): what is there, on and off, settings, buttons. Settings → Plugins is the same.
   type Plug = { id: string; name: string; on: boolean; settings: Record<string, string>; status: { state: string; summary?: string; url?: string; error?: string } };

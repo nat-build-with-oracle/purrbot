@@ -1,0 +1,30 @@
+{
+  "id": "thclaws",
+  "name": "thClaws engine",
+  "version": "1.0.0",
+  "description": "Run purrbot turns on thClaws (the thclaws CLI). Pick thClaws in Settings → Engine, per folder in the composer, or per turn (--engine thclaws). The answer streams in, each tool call shows as it runs, and a thClaws chat continues on thClaws like any other session.",
+  "warning": "thClaws cannot ask before each tool, so the permission mode picks its tools: Ask = read files only, Accept edits = read and edit files, Skip all = every tool (shell, web and the rest). Admins only: a user's turn always runs on claude -p in its sandbox.",
+  "entry": "index.ts",
+  "provides": ["engine"],
+  "roles": ["admin"],
+  "engine": {
+    "label": "thClaws",
+    "acp": "acp.ts",
+    "ownModel": true,
+    "note": "thclaws -p over ACP: streams, tool calls, its own sessions and models. The permission mode picks its tools."
+  },
+  "fields": [
+    {
+      "key": "model",
+      "label": "Model",
+      "placeholder": "zai/glm-5.4",
+      "note": "provider/id for turns that name none. Empty: a turn on a Z.ai provider uses zai/<that provider's model>; otherwise thClaws's own settings decide."
+    },
+    {
+      "key": "bin",
+      "label": "thclaws binary",
+      "placeholder": "/Users/me/.local/bin/thclaws",
+      "note": "Empty: thclaws on the PATH."
+    }
+  ]
+}

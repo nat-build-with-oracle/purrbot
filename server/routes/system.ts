@@ -5,7 +5,7 @@ import type { Server } from "bun";
 import { readAudit } from "../http/audit";
 import { configFile, readConfig } from "../workspaces/config";
 import { parsers, SITES } from "../http/http";
-import { ompWarm } from "../engines/omp-acp";
+import { ompWarm } from "../engines/acp";
 import { isRemote, pairLink, pairQrSvg, pairToken } from "../http/pair";
 import { isWarm, poolStatus, releaseWarm } from "../engines/pool";
 import { ghqRepos } from "../workspaces/repos";

@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dataDir } from "../core/datadir";
+import { isEngineName } from "../engines/engine-name";
 
 export type Prefs = {
   pinnedSessions: string[];
@@ -67,7 +68,8 @@ export function writePrefs(input: unknown): Prefs {
     hiddenSessions: strs(p.hiddenSessions),
     archivedSessions: strs(p.archivedSessions).slice(-2000),
     perm: Object.fromEntries(Object.entries(map(p.perm)).filter(([, v]) => ["default", "acceptEdits", "bypassPermissions"].includes(v))),
-    engine: Object.fromEntries(Object.entries(map(p.engine)).filter(([, v]) => ["pool", "oneshot", "cli", "omp"].includes(v))),
+    // a built-in engine or an engine plugin's id (engines/registry.ts)
+    engine: Object.fromEntries(Object.entries(map(p.engine)).filter(([, v]) => isEngineName(v))),
   };
   if (!existsSync(dirname(prefsFile()))) mkdirSync(dirname(prefsFile()), { recursive: true });
   writeFileSync(`${prefsFile()}.tmp`, JSON.stringify(next, null, 2));

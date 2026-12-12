@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { dataDir } from "../core/datadir";
+import { isEngineName } from "../engines/engine-name";
 
 // A model service Claude Code can talk to besides Claude itself (an Anthropic-compatible door, e.g. Z.ai GLM).
 // The key is never stored here: keyRef is the NAME of a `pass` entry, read at turn time (env.ts envFor).
@@ -18,7 +19,9 @@ export type Config = {
   orphanSeconds?: number; // a terminal nobody watches is ended after this long
   defaultPermission?: string; // "default" (ask) | "acceptEdits" | "bypassPermissions" (skip all) for folders with none set
   providers?: Provider[]; // model services chosen per turn as auth "provider:<id>" (Settings → Providers)
-  engine?: "pool" | "oneshot" | "cli" | "omp"; // cli (default): plain `claude -p` per turn; pool: keep a session's claude warm 5 min after a turn; oneshot: one SDK process per turn
+  // cli (default): plain `claude -p` per turn; pool: keep a session's claude warm 5 min after a turn; oneshot: one SDK
+  // process per turn; omp; or an engine plugin's id (thclaws ...: engines/registry.ts)
+  engine?: string;
   // the permission mode of every turn a person with role user runs (roles.ts); none = ask. Set in
   // Settings > People (PUT /api/users/settings); a user's own permissionMode is ignored
   userPermission?: "default" | "acceptEdits";
@@ -54,7 +57,7 @@ export function writeConfig(input: unknown): Config {
     } else if (k === "providers") {
       if (Array.isArray(v)) next.providers = v.map(cleanProvider).filter((x): x is Provider => x !== null).slice(0, 20);
     } else if (k === "engine") {
-      if (v === "pool" || v === "oneshot" || v === "cli" || v === "omp") next.engine = v;
+      if (isEngineName(v)) next.engine = v;
     } else if (typeof v === "string" && v.trim()) (next as Record<string, string>)[k] = v.trim().slice(0, 1000);
   }
   if (next.claudePath && !existsSync(next.claudePath)) throw new Error(`no such file: ${next.claudePath}`);

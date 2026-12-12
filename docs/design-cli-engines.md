@@ -119,7 +119,7 @@ Both CLIs keep the conversation in a jsonl file named by the session id, and `--
 
 ## Built (2026-11-29): omp over ACP (approval cards + warm process)
 
-- `server/engines/omp-acp.ts`: engine omp now talks ACP to `omp-zai acp` (JSON-RPC on stdio): initialize, `session/new` or
+- `server/engines/omp-acp.ts` (since 2026-12-12 `server/engines/acp.ts`, the ACP client for every ACP engine): engine omp now talks ACP to `omp-zai acp` (JSON-RPC on stdio): initialize, `session/new` or
   `session/resume <id>` (no replay), `session/set_config_option` model / thinking (`zai/glm-5.4:low` is split),
   `session/prompt`; `session/cancel` = Stop. Updates (agent_thought_chunk, agent_message_chunk, tool_call,
   tool_call_update) become SDK-shaped messages.

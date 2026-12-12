@@ -1,7 +1,8 @@
 // The settings a turn runs with, remembered per folder or bot: credentials, model, arguments, permissions, engine.
 import { useEffect, useState } from "react";
-import { type Config, type Permission, type Prefs, type SessionInfo, type WsBot, getAuth, getModels, getOmpModels } from "../lib/api";
+import { type Config, type Permission, type Prefs, type SessionInfo, type WsBot, getAuth, getEngineModels, getModels, getOmpModels } from "../lib/api";
 import { botKeyOf } from "../lib/bots";
+import { ownModel, useEngines } from "../lib/engines";
 import { type Route } from "../lib/lib";
 import { type AppState } from "./useAppState";
 
@@ -39,10 +40,14 @@ export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOp
 
   // model and Claude Code arguments, remembered per bot (Heeler: kind + Arguments field)
   const botKey = cwd ? botKeyOf(cwd).key : "";
-  // omp turns pick omp models (provider/id), kept apart from the Claude choice under "omp:<bot>"
-  const ompEngine = current?.engine === "omp" || (cwd ? (prefs.engine?.[cwd] ?? config.engine) === "omp" : false);
-  const modelKey = ompEngine ? `omp:${botKey}` : botKey;
-  const modelChoice = prefs.model[modelKey] ?? (ompEngine ? "" : (wsBot?.model ?? config.defaultModel ?? "")); // chosen here > the bot's own > Settings default
+  // the engine this folder's turns run on: the session's own (omp, an engine plugin), else the folder's, else Settings'
+  const engines = useEngines();
+  const engineNow = current?.engine || (cwd ? (prefs.engine?.[cwd] ?? config.engine ?? "cli") : "cli");
+  // an engine that picks its own models (omp, thClaws) lists them (provider/id), kept apart from the Claude choice
+  // under "<engine>:<bot>" ("omp:<bot>" as before)
+  const ownEngine = ownModel(engines, engineNow) ? engineNow : "";
+  const modelKey = ownEngine ? `${ownEngine}:${botKey}` : botKey;
+  const modelChoice = prefs.model[modelKey] ?? (ownEngine ? "" : (wsBot?.model ?? config.defaultModel ?? "")); // chosen here > the bot's own > Settings default
   const args = prefs.args[botKey] ?? config.defaultArgs ?? "";
   // permissions, remembered per folder on the server (prefs.perm), so turns started by ⌘J, sync or another bot
   // use the same choice; an older choice kept only in this browser still counts until it is saved there
@@ -74,12 +79,12 @@ export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOp
   useEffect(() => {
     if (!cwd) return setModels(null);
     let stop = false;
-    (ompEngine ? getOmpModels() : getModels(cwd, auth))
+    (ownEngine === "omp" ? getOmpModels() : ownEngine ? getEngineModels(ownEngine) : getModels(cwd, auth))
       .then((m) => !stop && setModels(m))
       .catch(() => !stop && setModels(null));
     return () => {
       stop = true;
     };
-  }, [cwd, auth, ompEngine]);
+  }, [cwd, auth, ownEngine]);
   return { auth, setAuth, modelChoice, args, permission, engineChoice, setEngine, setPermission, setModelChoice, setArgs };
 }
