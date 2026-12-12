@@ -6,7 +6,7 @@
 // folder it was asked for. A resumed session runs where its transcript already is, or Claude Code cannot find it.
 import { appendFileSync, existsSync, mkdirSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 
 /** Claude Code's folder name for a cwd: every char outside [A-Za-z0-9] becomes "-" */
 export function projectDirName(cwd: string): string {
@@ -81,13 +81,21 @@ export interface SessionRecord {
   at?: number;
 }
 
-/** link a non-Claude transcript into ~/.purrbot/projects/<cwd>/ and add the turn to that folder's index.jsonl */
+/** a folder's place in ~/.purrbot/projects (the folder name ~/.claude/projects uses for it) */
+export function purrbotProjectDir(cwd: string): string {
+  return join(purrbotHome(), "projects", projectDirName(realCwd(cwd)));
+}
+
+/**
+ * link a non-Claude transcript into ~/.purrbot/projects/<cwd>/ and add the turn to that folder's index.jsonl. An engine
+ * plugin's transcript is written there by purrbot itself (engine-sessions.ts): it is the file, so it is not linked.
+ */
 export function recordSession(r: SessionRecord): string {
-  const dir = join(purrbotHome(), "projects", projectDirName(realCwd(r.cwd)));
+  const dir = purrbotProjectDir(r.cwd);
   mkdirSync(dir, { recursive: true });
   const claude = r.file?.startsWith(projectsDir()) ?? false;
-  if (r.file && !claude) {
-    const link = join(dir, `${r.session}.jsonl`);
+  const link = join(dir, `${r.session}.jsonl`);
+  if (r.file && !claude && resolve(r.file) !== resolve(link)) {
     let there = false;
     try {
       there = readlinkSync(link) === r.file;

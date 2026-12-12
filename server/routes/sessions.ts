@@ -16,8 +16,11 @@ import { parsers } from "../http/http";
 import { macros, UUID } from "./macros";
 import { scratchRefusal } from "../engines/user-sandbox";
 import type { Purr } from "../app";
+import { engineSessionOf } from "../engines/engine-sessions";
 
 const OMP_NO_FORK = "an omp session: Fork and Run in herdr copy Claude Code transcripts only (not built for omp yet). Open it in Terminal, or keep chatting here.";
+// an engine plugin's session (engine-sessions.ts): purrbot keeps only what the turns streamed, so it cannot be copied
+const noFork = (id: string) => (ompSessionFile(id) ? OMP_NO_FORK : engineSessionOf(id) ? `a ${engineSessionOf(id)!.engine} session: Fork and Run in herdr copy Claude Code transcripts only. Keep chatting here.` : null);
 const id = { match: { id: UUID } };
 
 export const sessionRoutes = (purr: Purr) =>
@@ -151,7 +154,7 @@ export const sessionRoutes = (purr: Purr) =>
       response: { 200: "SessionForkedHerdr", 403: "ErrorBody", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
       detail: { summary: "Fork a session into a new herdr workspace", description: "Copies the transcript to a new session id and starts it with claude --resume in a new herdr workspace, then shows it in WezTerm. The original stays here." },
     }, async ({ purr, params: { id }, body, status }) => {
-      if (ompSessionFile(id)) return status(409, { error: OMP_NO_FORK });
+      if (noFork(id)) return status(409, { error: noFork(id)! });
       const b = { ...body };
       const here = machineName();
       const tSession = b.target?.startsWith(`${here}:`) ? b.target.slice(here.length + 1) : b.hsession;
@@ -196,7 +199,7 @@ export const sessionRoutes = (purr: Purr) =>
       response: { 200: "SessionForked", 404: "ErrorBody", 409: "ErrorBody", 500: "ErrorBody" },
       detail: { summary: "Fork a session", description: "Copies the transcript into a new session id that can continue here at once, even while the original has another writer. The copy keeps the original's workspace tag." },
     }, async ({ purr, params: { id }, body, status }) => {
-      if (ompSessionFile(id)) return status(409, { error: OMP_NO_FORK });
+      if (noFork(id)) return status(409, { error: noFork(id)! });
       const b = body;
       const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === id);
       if (!info) return status(404, { error: "no such session" });

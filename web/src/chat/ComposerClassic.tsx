@@ -1,6 +1,7 @@
 // The Composer in the Classic look.
 import { ArrowUp, Cpu, FileText, FolderOpen, Lock, Paperclip, ShieldOff, SlidersHorizontal, Square, Workflow, X } from "lucide-react";
 import { type ModelOption, type Permission } from "../lib/api";
+import { enginePlugins, engineLabel, useEngines } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { shortPath } from "../lib/util";
 import { Picker } from "../components/ui";
@@ -14,8 +15,12 @@ const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
 };
 
 const ENGINE_LABEL: Record<string, string> = { "": t("Engine: default"), pool: t("SDK pool"), oneshot: t("SDK one-shot"), cli: t("claude -p"), omp: t("omp") };
+// the engines that run Claude Code: with no picker (a pane holds the session) they show nothing; any other engine
+// (omp, an engine plugin) is named, since the session continues on it
+const CLAUDE_ENGINES = new Set(["", "pool", "oneshot", "cli"]);
 
 export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, onModel, args, onArgs, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, head, headNote, aside, machine, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
+  const engines = useEngines();
   return (
     <div className="@container shrink-0 px-6 pb-5">
       <div className="mx-auto max-w-[760px] rounded-2xl border border-line bg-bg shadow-[0_6px_24px_-12px_rgb(0_0_0/0.18)] focus-within:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]">
@@ -174,18 +179,25 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
                 width={330}
                 value={engine}
                 onChange={onEngine}
-                label={ENGINE_LABEL[engine] ?? t("Engine")}
+                label={ENGINE_LABEL[engine] ?? engineLabel(engines, engine)}
                 options={[
                   { value: "", label: t("Settings default"), note: t("Whatever Settings → Engine says (claude -p unless changed)") },
                   { value: "pool", label: t("SDK · warm pool"), note: t("Agent SDK, the process stays 5 min after a turn. Approval cards") },
                   { value: "oneshot", label: t("SDK · one-shot"), note: t("Agent SDK, one process per turn. Approval cards") },
                   { value: "cli", label: t("claude -p"), note: t("The plain claude CLI per turn. Approval cards through a small MCP prompt") },
                   { value: "omp", label: t("omp"), note: t("oh-my-pi over ACP: approval cards, warm 5 min, its own sessions and models") },
+                  // engine plugins that are on (Settings → Plugins), and the folder's own choice even when it is off
+                  ...enginePlugins(engines)
+                    .filter((e) => e.on || e.id === engine)
+                    .map((e) => ({ value: e.id, label: e.label, note: e.ready ? (e.note ?? t("An engine plugin")) : t("Not ready (@status): see Settings → Plugins", { "@status": e.status ?? t("off") }) })),
                 ]}
               />
-            ) : engine === "omp" ? (
-              <span className="flex items-center gap-1.5 pl-1 text-faint" title={t("This session belongs to omp, so it continues with omp")}>
-                <Workflow size={13} /> {t("omp")}
+            ) : !CLAUDE_ENGINES.has(engine) ? (
+              <span
+                className="flex items-center gap-1.5 pl-1 text-faint"
+                title={engine === "omp" ? t("This session belongs to omp, so it continues with omp") : t("This session belongs to @engine, so it continues with @engine", { "@engine": engineLabel(engines, engine) })}
+              >
+                <Workflow size={13} /> {engine === "omp" ? t("omp") : engineLabel(engines, engine)}
               </span>
             ) : null)}
           {onModel ? (

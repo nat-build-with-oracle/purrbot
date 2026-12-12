@@ -51,7 +51,7 @@ function providerProof(auth: string | undefined, env: Record<string, string>) {
 
 // auth: the credentials the turn was asked for (the server's parseAuth of its --auth), so a `provider:<id>` turn is
 // recorded as that provider
-export function turnProof(o: { engine: string; env: Record<string, string>; session: string; turn: string | null; model?: string; claude?: string; auth?: string }) {
+export function turnProof(o: { engine: string; engineName?: string; env: Record<string, string>; session: string; turn: string | null; model?: string; claude?: string; auth?: string }) {
   const base = o.env.ANTHROPIC_BASE_URL;
   let dest = "api.anthropic.com (Claude, default)";
   try {
@@ -60,7 +60,7 @@ export function turnProof(o: { engine: string; env: Record<string, string>; sess
   const argv = childArgv(o.session, o.turn);
   const p = {
     engine: o.engine,
-    engineName: ENGINE_NAME[o.engine] ?? o.engine,
+    engineName: o.engineName ?? ENGINE_NAME[o.engine] ?? o.engine,
     process: argv ? argv.slice(0, 220) : null,
     viaP: argv ? /\sclaude -p\b|^claude -p\b/.test(argv) : o.engine === "cli",
     sdkStdio: argv ? argv.includes("--permission-prompt-tool=stdio") : null,

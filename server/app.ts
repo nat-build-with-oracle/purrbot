@@ -35,7 +35,9 @@ import { startPlugins } from "./host/plugin-manager";
 import { botKeyOf } from "../web/src/lib/bots";
 import { type SyncDeps } from "./core/orchestra";
 import { cliTurn } from "./engines/cli-claude";
-import { ompAcpTurn } from "./engines/omp-acp";
+import { acpTurn, ompAcpTurn } from "./engines/acp";
+import { engineHistory, engineSessionOf, engineTranscript, listEngineSessions, recorded } from "./engines/engine-sessions";
+import { pickEngine } from "./engines/registry";
 import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./engines/omp";
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
 import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
@@ -235,8 +237,10 @@ async function sessionsInner(q: { limit?: number; dir?: string }) {
     : await traced("sdk.listSessions()", { dir: "(all)", limit }, () => listWithoutProbes(limit, async (n) => withCwd(await listSessions({ limit: n })), probeState));
   // omp sessions live in their own store; merged in by time, marked engine: "omp"
   const omp = traced("omp.listSessions()", { dir: dir ?? "(all)" }, () => listOmpSessions(dir ? expandDir(dir) : undefined, limit));
+  // an engine plugin's sessions: the transcripts purrbot keeps for them (engine-sessions.ts), marked with the engine
+  const plugins = traced("engine.listSessions()", { dir: dir ?? "(all)" }, () => listEngineSessions(dir ? expandDir(dir) : undefined, limit));
   // who started each one (origin.ts): what the web's Home and History sort "yours" from the rest by
-  return [...list, ...omp]
+  return [...list, ...omp, ...plugins]
     .sort((a, b) => b.lastModified - a.lastModified)
     .slice(0, limit)
     .map((r) => ({ ...r, ...originFields(r.sessionId) }));
@@ -288,7 +292,7 @@ async function parsedHistory(id: string): Promise<{ version: string | null; out:
 // A session's messages and the version the page sends back (If-None-Match); notModified = that version is current
 // (the route answers 304 with the etag, and sets the etag header on a 200).
 async function history(id: string, ifNoneMatch?: string | null): Promise<{ etag: string | null; notModified: boolean; messages: unknown[] }> {
-  const om = ompHistory(id);
+  const om = ompHistory(id) ?? engineHistory(id);
   if (om) return { etag: null, notModified: false, messages: om.map((m) => ({ role: m.type, uuid: m.uuid, model: m.message.model, blocks: blocks(m.message) })) };
   const { version, out } = await parsedHistory(id);
   const recallVersion = loadRecall(id).length;
@@ -406,26 +410,32 @@ async function turn(req: Request, body: TurnRequest) {
   // engine: "cli" (default, Nat 2026-11-29) runs plain `claude -p` (cli-claude.ts), one process per turn, approvals by
   // permission mode only; "pool" keeps this session's process warm for 5 min after the turn; "oneshot" = one SDK process
   // per turn. A debug turn always runs one-shot (its debug file belongs to one process).
-  // which engine: the turn's own (tests, hub) > an omp session stays omp > the session's Sleep choice > the folder's
-  // (prefs.engine) > Settings. Picked before the model: omp chooses its own model.
+  // which engine: the turn's own (tests, hub) > an omp session stays omp, an engine plugin's stays on that plugin >
+  // the session's Sleep choice > the folder's (prefs.engine) > Settings. Picked before the model: omp and engine
+  // plugins choose their own model. An engine plugin (registry.ts) runs its ACP agent the way omp's runs.
   const cfgEngine =
     body.engine ??
     (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
+    (body.sessionId ? engineSessionOf(body.sessionId)?.engine : undefined) ??
     engineFor(body.sessionId) ?? // the session's Sleep choice (keep.ts): ad hoc = claude -p, short = the warm pool
     engineOfSleep((wsBot ?? memberIn(cwd)?.bot)?.sleep) ?? // else its team file's sleep: for the member in this folder
     readPrefs().engine?.[cwd] ??
     readConfig().engine ??
     "cli"; // plain `claude -p` per turn by default (Nat 2026-11-29: "default to claude -p"); the SDK pool is a choice
   // a user's turn is always `claude -p` (the one engine that takes the sandbox settings)
-  const engine = userTurn ? "cli" : cfgEngine === "omp" ? "omp" : cfgEngine === "cli" ? "cli" : cfgEngine === "oneshot" || body.debug ? "oneshot" : "pool";
+  const picked = userTurn ? { id: "cli" } : pickEngine(cfgEngine, Boolean(body.debug));
+  if ("error" in picked) return status(409, { error: picked.error });
+  const engine = picked.id;
+  const enginePlugin = picked.plugin;
+  const ownModel = engine === "omp" || Boolean(enginePlugin?.ownModel);
   dlog("turn.engine", body.sessionId ?? null, { engine });
   let model = body.model || args.model || wsBot?.model;
   // with no model chosen, Claude Code resumes a session on the model its last answer used. A session that answered on
   // Z.ai (glm-5.4) and now runs on Claude failed with "There's an issue with the selected model (glm-5.4)" (fah-fun,
   // 2026-11-29), and the other way round would too. Pick the credentials' own default instead.
-  // omp picks its own model, as before: it gets only a model chosen for this turn.
-  const onClaude = engine !== "omp" && !env.ANTHROPIC_BASE_URL;
-  if (!model && body.sessionId && engine !== "omp") {
+  // omp and engine plugins pick their own model, as before: they get only a model chosen for this turn.
+  const onClaude = !ownModel && !enginePlugin && !env.ANTHROPIC_BASE_URL;
+  if (!model && body.sessionId && !ownModel && !enginePlugin) {
     const last = lastModel(cwd, body.sessionId);
     // on Claude: a session that never answered, one from another provider, or one last answered by Fable nobody chose in
     // purrbot continues on the model purrbot names (startModel), never on Claude Code's own default (it could be Fable)
@@ -603,7 +613,15 @@ async function turn(req: Request, body: TurnRequest) {
   const warmKey = JSON.stringify({ cwd, permissionMode, auth: body.auth ?? "", append, extra: args.extraArgs, bot: wsBot?.id ?? "" });
   let warm: Warm | null = null;
   let q: AsyncIterable<SDKMessage>;
-  if (engine === "omp") {
+  if (enginePlugin) {
+    // an engine plugin's ACP agent (registry.ts, acp.ts); purrbot keeps the transcript (engine-sessions.ts)
+    q = recorded(
+      engine,
+      cwd,
+      prompt,
+      acpTurn({ engine, label: enginePlugin.label, cmd: enginePlugin.cmd, extraEnv: enginePlugin.env, model: model ?? undefined, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null }),
+    );
+  } else if (engine === "omp") {
     // ACP (approval cards, warm 5 min) by default; PURRBOT_OMP_PRINT=1 falls back to plain omp -p
     q = process.env.PURRBOT_OMP_PRINT
       ? ompTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, append, signal: abort.signal, onStderr, log: body.sessionId ?? null })
@@ -677,7 +695,7 @@ async function turn(req: Request, body: TurnRequest) {
             if (turnSession.size > 500) turnSession.delete(turnSession.keys().next().value!);
             send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version });
             {
-              const pr = turnProof({ engine, env, session: m.session_id, turn: turnId, model: m.model, claude: m.claude_code_version, auth: parseAuth(body.auth) });
+              const pr = turnProof({ engine, ...(enginePlugin ? { engineName: `${enginePlugin.label} · engine plugin (ACP)` } : {}), env, session: m.session_id, turn: turnId, model: m.model, claude: m.claude_code_version, auth: parseAuth(body.auth) });
               dlog("turn.proof", m.session_id, pr);
               logProof({ ...pr, session: m.session_id, cwd, ...(home.sub ? { asked } : {}) });
             }
@@ -706,7 +724,7 @@ async function turn(req: Request, body: TurnRequest) {
               remember(body.workspace, wsBot.id, { ...speaker, session: m.session_id, answered: String((m as { result?: unknown }).result ?? "") });
             // ~/.purrbot/projects/<repo>/: an omp transcript is linked there, and every engine's turn goes in its index
             try {
-              recordSession({ engine, session: m.session_id, cwd, file: engine === "omp" ? ompSessionFile(m.session_id) : claudeFile(cwd, m.session_id), model: model ?? undefined, dest: env.ANTHROPIC_BASE_URL ? new URL(env.ANTHROPIC_BASE_URL).host : "claude" });
+              recordSession({ engine, session: m.session_id, cwd, file: engine === "omp" ? ompSessionFile(m.session_id) : enginePlugin ? engineTranscript(cwd, m.session_id) : claudeFile(cwd, m.session_id), model: model ?? undefined, dest: env.ANTHROPIC_BASE_URL ? new URL(env.ANTHROPIC_BASE_URL).host : "claude" });
             } catch (e) {
               dlog("turn.purrbot-home.error", m.session_id, { message: (e as Error).message });
             }
@@ -939,6 +957,8 @@ async function wakeSession(id: string, o: { hsession?: string; show?: boolean; p
   const w = sessionWriter(id);
   if (w) return { ok: false, status: 409, error: w.by === "chat" ? "a chat turn is running: wake it when it ends" : `the ${w.by} view is writing this session: close it first` };
   if (ompSessionFile(id)) return { ok: false, status: 409, error: "an omp session: only Claude Code sessions run in herdr" };
+  const own = engineSessionOf(id);
+  if (own) return { ok: false, status: 409, error: `a ${own.engine} session: only Claude Code sessions run in herdr` };
   const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id);
   if (!info?.cwd) return { ok: false, status: 404, error: "no such session" };
   const theirs = scratchRefusal(info.cwd);
@@ -1196,6 +1216,8 @@ function termData(q: URLSearchParams): TermSocketData | TermRefusal {
   const refuse = (status: number, error: string): TermRefusal => ({ status, error });
   const sessionId = q.get("session");
   if (sessionId && !/^[0-9a-f-]{36}$/.test(sessionId)) return refuse(400, "bad session id");
+  const own = sessionId ? engineSessionOf(sessionId) : null;
+  if (own) return refuse(409, `a ${own.engine} session: it continues in chat only, not in a terminal`);
   const cwd = expandDir(q.get("cwd") ?? undefined);
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return refuse(400, `no such folder: ${cwd}`);
   const theirs = scratchRefusal(cwd);

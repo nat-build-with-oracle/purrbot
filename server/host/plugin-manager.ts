@@ -13,6 +13,9 @@
 //       service  runs beside purrbot (MQTT, the tunnel): the default
 //       signin   a way to sign in (Google): purrbot calls signin/start and signin/finish, it answers who the person
 //                is; purrbot alone decides what they may do (server/routes/signin.ts, users.ts identityUser)
+//       engine   a way to run a turn (thClaws): plugin.json "engine" names an ACP agent, purrbot starts it per folder
+//                and talks ACP to it (server/engines/acp.ts, registry.ts); admins only, a user's turn stays on
+//                claude -p in its sandbox
 //   - who may see and use it, plugin.json "roles" (default ["admin"]); every call carries the person it is made for
 //     ("who": { id, login, name, role, how }, or null before anyone is signed in)
 //   - purrbot -> plugin {"type":"call","id":7,"method":"signin/start","params":{...},"who":{...}}
@@ -27,7 +30,7 @@ import { baseEnv, readPass } from "../core/env";
 
 export type Field = { key: string; label: string; type: "text" | "pass"; placeholder?: string; note?: string };
 export type Action = { id: string; label: string; note?: string };
-export type Provides = "service" | "signin";
+export type Provides = "service" | "signin" | "engine";
 export type PluginRole = "admin" | "user";
 export type Manifest = {
   id: string;
@@ -41,7 +44,12 @@ export type Manifest = {
   provides: Provides[];
   roles: PluginRole[];
   signin?: { label: string; provider: string }; // provides signin: the button's words, and whose accounts it proves
+  // provides engine: its name in pickers, and its ACP agent: a script in the plugin's folder run with bun, or a command
+  // on the PATH (["gemini", "--experimental-acp"]); ownModel = it picks its own model (purrbot passes only provider/id)
+  engine?: { label: string; script?: string; command?: string[]; ownModel: boolean; note?: string };
 };
+// a running engine plugin, as a turn needs it (enginePlugins())
+export type EnginePlugin = { id: string; label: string; ready: boolean; ownModel: boolean; note?: string; status: string; cmd: string[]; env: Record<string, string> };
 // the person a call is made for: a Who without the user record (no hashes ever reach a plugin)
 export type PluginWho = { id: string; login: string; name: string; role: PluginRole; how: string } | null;
 export type Status = {
@@ -67,6 +75,7 @@ type Found = Manifest & { dir: string; from: "library" | "home"; entryPath: stri
 type Run = {
   proc: ReturnType<typeof Bun.spawn>;
   signin?: Manifest["signin"]; // its sign-in button, read once when it starts (the sign-in page never reads the disk)
+  engine?: { label: string; ownModel: boolean; note?: string; cmd: string[]; env: Record<string, string> }; // its ACP agent, as a turn starts it
   status: Status;
   log: string[];
   since: number;
@@ -115,12 +124,25 @@ export function readManifest(dir: string, raw: unknown): Manifest {
     const aid = text(x.id, 40) ?? "";
     return ID.test(aid) ? [{ id: aid, label: text(x.label, 60) ?? aid, note: text(x.note, 200) }] : [];
   });
-  const provides = [...new Set((Array.isArray(o.provides) ? o.provides : []).filter((x): x is Provides => x === "service" || x === "signin"))];
+  const provides = [...new Set((Array.isArray(o.provides) ? o.provides : []).filter((x): x is Provides => x === "service" || x === "signin" || x === "engine"))];
   const roles = [...new Set((Array.isArray(o.roles) ? o.roles : []).filter((x): x is PluginRole => x === "admin" || x === "user"))];
   const name = text(o.name, 60) ?? id;
   const sx = (o.signin ?? {}) as Record<string, unknown>;
   const provider = text(sx.provider, 40);
   const signin = provides.includes("signin") ? { label: text(sx.label, 60) ?? `Sign in with ${name}`, provider: provider && ID.test(provider) ? provider : id } : undefined;
+  let engine: Manifest["engine"];
+  if (provides.includes("engine")) {
+    const ex = (o.engine ?? {}) as Record<string, unknown>;
+    const label = text(ex.label, 40) ?? name;
+    const base = { label, ownModel: ex.ownModel !== false, ...(text(ex.note, 300) ? { note: text(ex.note, 300) } : {}) };
+    if (typeof ex.acp === "string") {
+      const script = text(ex.acp, 200)!;
+      if (relative(dir, resolve(dir, script)).startsWith("..")) throw new Error(`plugin.json in ${dir}: engine.acp must stay inside the plugin's folder`);
+      engine = { ...base, script };
+    } else if (Array.isArray(ex.acp) && ex.acp.length && ex.acp.length <= 12 && ex.acp.every((a) => typeof a === "string" && a.length > 0 && a.length <= 300)) {
+      engine = { ...base, command: ex.acp as string[] };
+    } else throw new Error(`plugin.json in ${dir}: an engine needs engine.acp, a script in its folder ("acp.ts") or a command (["agent", "--acp"])`);
+  }
   return {
     id,
     name,
@@ -133,6 +155,7 @@ export function readManifest(dir: string, raw: unknown): Manifest {
     provides: provides.length ? provides : ["service"],
     roles: roles.length ? roles : ["admin"],
     ...(signin ? { signin } : {}),
+    ...(engine ? { engine } : {}),
   };
 }
 
@@ -232,6 +255,7 @@ async function lines(stream: ReadableStream<Uint8Array> | null, each: (line: str
 }
 
 const pluginData = (id: string) => dataDir("plugin-data", id);
+const OWN_ENV = new Set(["PURRBOT_PLUGIN_ID", "PURRBOT_PLUGIN_DATA", "PURRBOT_PLUGIN_SETTINGS"]);
 
 function start(p: Found, settings: Record<string, string>, key: string) {
   const env: Record<string, string> = {};
@@ -255,7 +279,18 @@ function start(p: Found, settings: Record<string, string>, key: string) {
   }
   mkdirSync(pluginData(p.id), { recursive: true });
   const proc = Bun.spawn([process.execPath, p.entryPath], { cwd: p.dir, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-  const run: Run = { proc, signin: p.signin, status: { state: "starting" }, log: [], since: Date.now(), key, stopping: false, pending: new Map(), done: Promise.resolve() };
+  // an engine's ACP agent gets the plugin's own variables (id, data folder, settings, secrets) on top of a turn's env
+  const engine = p.engine
+    ? {
+        label: p.engine.label,
+        ownModel: p.engine.ownModel,
+        ...(p.engine.note ? { note: p.engine.note } : {}),
+        cmd: p.engine.script ? [process.execPath, resolve(p.dir, p.engine.script)] : p.engine.command!,
+        // its own three and its secrets; never the server's own PURRBOT_* (PURRBOT_PLUGIN_DIRS starts the same way)
+        env: Object.fromEntries(Object.entries(env).filter(([k]) => OWN_ENV.has(k) || k.startsWith("PURRBOT_SECRET_"))),
+      }
+    : undefined;
+  const run: Run = { proc, signin: p.signin, engine, status: { state: "starting" }, log: [], since: Date.now(), key, stopping: false, pending: new Map(), done: Promise.resolve() };
   runs.set(p.id, run);
   after.delete(p.id);
   void lines(proc.stdout as ReadableStream<Uint8Array>, (l) => onLine(run, l));
@@ -447,6 +482,16 @@ export function signinButtons(): { id: string; label: string; provider: string }
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 export const signinPlugin = (id: string) => discover().find((p) => p.id === id && p.signin);
+
+// the engine plugins that are running, from memory (a turn never reads the disk): ready = its status says "on"
+export function enginePlugins(): EnginePlugin[] {
+  return [...runs]
+    .flatMap(([id, r]) => (r.engine ? [{ id, label: r.engine.label, ready: r.status.state === "on", ownModel: r.engine.ownModel, ...(r.engine.note ? { note: r.engine.note } : {}), status: r.status.summary ?? r.status.error ?? r.status.state, cmd: r.engine.cmd, env: r.engine.env }] : []))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+export const enginePlugin = (id: string) => enginePlugins().find((e) => e.id === id);
+// every engine plugin found, on or off (Settings and the pickers list them; reads the plugin folders)
+export const engineLibrary = () => discover().filter((p) => p.engine);
 
 // purrbot is stopping on purpose: let every plugin stop cleanly (they also stop on their own when stdin closes)
 export async function stopPlugins() {

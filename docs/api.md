@@ -149,6 +149,8 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | POST | /api/brain/search | `{cwd, q, k?}` | `{hits, ms}` |
 | GET | /api/brain/graph | `cwd` | real layout (points, links) |
 | GET | /api/models, /api/auth | `cwd`, `auth` | model and credential options |
+| GET | /api/engines | | the engines a turn can run on: `cli`, `pool`, `oneshot`, `omp`, then every engine plugin (on or off) with `ready`, `ownModel`, `status` (admins) |
+| GET | /api/engines/:id/models | | an engine plugin's own models (`provider/id`), from its `engine/models` call; 409 when it is off (admins) |
 | GET/PUT | /api/config, /api/prefs | | settings |
 | GET | /api/plugin-library | | `{plugins, dirs, machine}`: every plugin found, its switch, settings, status and log |
 | PUT | /api/plugin-library/:id | `{on?, settings?}` | turns it on or off and/or saves its settings (checked against its plugin.json), at once |
@@ -168,6 +170,11 @@ purrbot; MQTT and the Cloudflare tunnel ship with purrbot this way. Switches and
 `"plugins"`, written only through `PUT /api/plugin-library/:id` (Settings' own Save leaves them alone). A `pass` field
 holds the name of a pass entry; purrbot reads it at start and hands the value to the plugin in its environment.
 How to write one: [`plugins/README.md`](../plugins/README.md).
+
+An engine plugin (`"provides": ["engine"]`) adds an engine under its id: `POST /api/turn` with `engine: "<id>"` (or a
+folder, a session or Settings set to it) runs the turn on its ACP agent, and answers 409 when the plugin is off or not
+ready. purrbot keeps those sessions' transcripts, so `GET /api/sessions` lists them (`engine: "<id>"`) and
+`GET /api/sessions/:id` opens them; fork, summon and the terminal answer 409 for them.
 
 Not the same as `GET /api/plugins` / `POST /api/plugins/:name`: those call maw plugins (CLI handlers) on demand,
 allowed by `PURRBOT_PLUGINS`.

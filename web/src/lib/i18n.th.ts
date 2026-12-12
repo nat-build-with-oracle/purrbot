@@ -1329,4 +1329,10 @@ export const TH: Record<string, string> = {
   "Nothing yet.": "ยังไม่มี",
   "@n token": "@n token",
   "@n passkey": "@n passkey",
+  // engines as plugins (2026-12-12)
+  "An engine plugin": "engine จากปลั๊กอิน",
+  "Not ready (@status): see Settings → Plugins": "ยังไม่พร้อม (@status) ดูที่ ตั้งค่า → Plugins",
+  "off": "ปิดอยู่",
+  "This session belongs to @engine, so it continues with @engine": "session นี้เป็นของ @engine เลยคุยต่อด้วย @engine",
+  "@engine · turn it on in Plugins first": "@engine · เปิดในหน้า Plugins ก่อน",
 };

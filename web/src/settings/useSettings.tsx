@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type AuthOptions, type Config, getAuth, getConfig, getModels, type ModelOption, putConfig } from "../lib/api";
+import { enginePlugins, useEngines } from "../lib/engines";
 import { LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "../lib/look";
 import { hosted } from "../lib/host";
 import { type Info, type Sec } from "./parts";
@@ -68,13 +69,21 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
     }
   };
 
-  // the choices every look offers
+  // the choices every look offers. Engine plugins follow the four built in; one that is not ready cannot be picked
+  // (every turn would be refused) unless it already is the engine
+  const engines = enginePlugins(useEngines());
+  const pluginEngines = engines.map((e) => (
+    <option key={e.id} value={e.id} disabled={!e.ready && cfg.engine !== e.id}>
+      {e.ready ? e.label : t("@engine · turn it on in Plugins first", { "@engine": e.label })}
+    </option>
+  ));
   const engineOptions = (
     <>
       <option value="pool">{t("Warm pool · 5 min (Agent SDK)")}</option>
       <option value="oneshot">{t("One-shot · one process per turn")}</option>
       <option value="cli">{t("claude -p · the plain CLI per turn (default)")}</option>
       <option value="omp">{t("omp · oh-my-pi over ACP (approval cards, warm 5 min, its own sessions and models)")}</option>
+      {pluginEngines}
     </>
   );
   // the newer looks' select is narrow: short names that fit closed (Classic keeps the long ones above)
@@ -84,6 +93,7 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
       <option value="oneshot">{t("One-shot per turn")}</option>
       <option value="cli">{t("claude -p (default)")}</option>
       <option value="omp">omp · oh-my-pi</option>
+      {pluginEngines}
     </>
   );
   const modelOptions = (

@@ -35,7 +35,7 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
           </p>
         </CRow>
         <CRow label={t("Engine")} note={t("How a chat turn runs Claude Code. Warm pool skips the start on the next turn.")} dot={changed("engine")}>
-          <SelectBox aria-label={t("Engine")} className={`${cBox(changed("engine"))} pl-3`} value={cfg.engine ?? "cli"} onChange={(e) => set("engine", e.target.value as "pool" | "oneshot" | "cli" | "omp")}>
+          <SelectBox aria-label={t("Engine")} className={`${cBox(changed("engine"))} pl-3`} value={cfg.engine ?? "cli"} onChange={(e) => set("engine", e.target.value)}>
             {engineOptions}
           </SelectBox>
         </CRow>

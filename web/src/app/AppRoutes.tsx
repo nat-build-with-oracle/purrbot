@@ -260,7 +260,7 @@ export function AppRoutes(p: Props) {
             footer={
               sessionId ? (
                 <>
-                {!locked && (
+                {!locked && !current?.engine && (
                 <ConfirmButton
                   onConfirm={() => forkHere(sessionId)}
                   confirm={t("Fork → new session? click again")}
@@ -273,8 +273,9 @@ export function AppRoutes(p: Props) {
                 )}
                 {/* Sleep (Nat 2026-12-07): ad hoc / short / long run, in place of Summon (long run = the old Summon,
                     now kept awake across restarts) */}
-                {current?.engine !== "omp" && <SleepPicker sessionId={sessionId} cwd={cwd} buttonClass={footBtn} />}
-                {!(locked && liveWriter?.by === "herdr") && (
+                {/* an omp or engine-plugin session (current.engine) continues in chat only: no sleep, no herdr, no fork */}
+                {!current?.engine && <SleepPicker sessionId={sessionId} cwd={cwd} buttonClass={footBtn} />}
+                {!current?.engine && !(locked && liveWriter?.by === "herdr") && (
                 <button
                   type="button"
                   onClick={() =>
@@ -318,8 +319,9 @@ export function AppRoutes(p: Props) {
             onUnqueue={(i) => setQueue((q) => q.filter((_, j) => j !== i))}
             permission={permission}
             onPermission={setPermission}
-            engine={current?.engine === "omp" ? "omp" : engineChoice}
-            onEngine={current?.engine === "omp" || liveWriter ? undefined : setEngine}
+            // a session that belongs to an engine (omp, an engine plugin) continues on it: shown, not picked
+            engine={current?.engine || engineChoice}
+            onEngine={current?.engine || liveWriter ? undefined : setEngine}
             onStop={() => {
               const cur = turn.current;
               if (cur) stopTurn({ turnId: cur.id, sessionId: cur.sessionId }).catch(() => {});

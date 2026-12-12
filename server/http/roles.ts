@@ -215,6 +215,8 @@ export const ROUTES: Record<string, Rule> = {
   "POST /api/reset": A("reset"),
   "GET /api/auth": A("credentials"),
   "GET /api/omp/models": A("omp"),
+  "GET /api/engines": A("engines"),
+  "GET /api/engines/:id/models": A("engines"),
   "GET /api/plugin-library": A("plugins"),
   "PUT /api/plugin-library/:id": A("plugins"),
   "POST /api/plugin-library/:id/action/:action": A("plugins"),

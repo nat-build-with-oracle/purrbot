@@ -618,6 +618,18 @@ export const COMMANDS: Command[] = [
 
   // ── Server
   {
+    name: "engines",
+    group: "Server",
+    summary: "the engines a turn can run on: claude -p, the SDK pool and one-shot, omp, and engine plugins (thClaws)",
+    usage: ["engines"],
+    notes: [
+      "An engine plugin (plugin.json provides engine) brings an ACP agent; purrbot runs it the way it runs omp. Turn it on with purrbot plugins on <id>, then pick it in Settings → Engine, per folder in the composer, or per turn (--engine <id>).",
+      "Engine plugins are for admins: a user's turn always runs on claude -p, in its sandbox.",
+      "A folder set to an engine plugin that is off gets a clear refusal, never a quiet answer on Claude.",
+    ],
+    examples: ["purrbot engines", "purrbot plugins on thclaws", "purrbot ask . --engine thclaws \"hi\""],
+  },
+  {
     name: "plugins",
     group: "Server",
     summary: "the plugin library (MQTT, a Cloudflare tunnel...): list, turn on or off, settings, buttons",

@@ -10,7 +10,7 @@ import type { PluginLibrary as PluginLibrarySchema, PluginField as PluginFieldSc
 export type { Session as SessionInfo, Block, HistoryMessage, Writer, KeepView } from "../../../server/models/sessions";
 export type { TurnEvent, TurnBlock } from "../../../server/models/chat";
 export type { UploadedFile as Attachment } from "../../../server/models/chat";
-export type { Config, Provider, Prefs, AuthOptions, ModelOption } from "../../../server/models/config";
+export type { Config, Provider, Prefs, AuthOptions, ModelOption, EngineView } from "../../../server/models/config";
 // GET /api/brain answers BrainInfo (the status plus the notes a rebuild would add); PUT answers the plain status
 export type { BrainInfo as BrainStatus, BrainBuildEvent } from "../../../server/models/brain";
 export type { HerdrAgent } from "../../../server/models/herdr";
@@ -78,6 +78,9 @@ export async function runTurn(body: TurnRequest, onEvent: (e: TurnEvent) => void
 
 export const getModels = (cwd: string, auth: string) => ok(api.api.models.get({ query: { cwd, auth } }));
 export const getOmpModels = () => ok(api.api.omp.models.get());
+// the engines a turn can run on (built in, then engine plugins), and an engine plugin's own models (provider/id)
+export const getEngines = () => ok(api.api.engines.get());
+export const getEngineModels = (id: string) => ok(api.api.engines({ id }).models.get());
 export const getPrefs = () => ok(api.api.prefs.get());
 export const putPrefs = (p: Parameters<typeof api.api.prefs.put>[0]) => ok(api.api.prefs.put(p));
 

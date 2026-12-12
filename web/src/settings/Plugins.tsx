@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, ExternalLink, KeyRound, LoaderCircle } from "lucide-react";
 import { getPlugins, runPluginAction, setPlugin, type PluginInfo, type PluginLibrary } from "../lib/api";
+import { loadEngines } from "../lib/engines";
 import { DOT, TONE } from "../lib/lib";
 import { LOOK } from "../lib/look";
 import { copyText } from "../lib/util";
@@ -31,6 +32,11 @@ export function usePlugins() {
     const t = setInterval(() => void load(), busy ? 1000 : 4000);
     return () => clearInterval(t);
   }, [load, busy]);
+  // an engine plugin switched on or off, or come up: the engine pickers ask again
+  const engines = lib?.plugins.filter((p) => p.provides?.includes("engine")).map((p) => `${p.id}:${p.on}:${p.status.state}`).join(",") ?? "";
+  useEffect(() => {
+    if (engines) void loadEngines(true);
+  }, [engines]);
   return { lib, error, load };
 }
 

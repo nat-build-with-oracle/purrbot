@@ -42,7 +42,7 @@ export const Config = t.Object(
     orphanSeconds: t.Optional(t.Number({ description: "a terminal nobody watches ends after this many seconds (5-3600)", examples: [30] })),
     defaultPermission: t.Optional(t.String({ description: "default | acceptEdits | bypassPermissions" })),
     userPermission: t.Optional(t.Union([t.Literal("default"), t.Literal("acceptEdits")], { description: "every turn of a person with role user runs in this mode (none: default = ask); set in Settings > People" })),
-    engine: t.Optional(t.String({ description: "pool | oneshot | cli | omp", examples: ["cli"] })),
+    engine: t.Optional(t.String({ description: "pool | oneshot | cli | omp, or an engine plugin's id (GET /api/engines)", examples: ["cli"] })),
     providers: t.Optional(t.Array(Provider)),
     plugins: t.Optional(t.Record(t.String(), ConfigPlugin, { description: "the plugin library's switches, by plugin id" })),
   },
@@ -163,6 +163,21 @@ export const ModelOption = t.Object(
 );
 export type ModelOption = UnwrapSchema<typeof ModelOption>;
 
+export const EngineView = t.Object(
+  {
+    id: t.String({ description: "what config.json, a folder's prefs and a turn name it by", examples: ["cli"] }),
+    label: t.String({ examples: ["claude -p"] }),
+    kind: t.Union([t.Literal("builtin"), t.Literal("plugin")], { description: "built into purrbot, or an engine plugin (plugin.json provides engine)" }),
+    ready: t.Boolean({ description: "a turn can run on it now (a plugin: on, and its status says on)" }),
+    ownModel: t.Boolean({ description: "it picks its own model; purrbot passes only a model chosen as provider/id" }),
+    note: t.Optional(t.String()),
+    on: t.Optional(t.Boolean({ description: "a plugin: turned on in Settings → Plugins" })),
+    status: t.Optional(t.String({ description: "a plugin: what it last said", examples: ["thclaws 0.158.0"] })),
+  },
+  { description: "One engine a turn can run on (engines/registry.ts)." },
+);
+export type EngineView = UnwrapSchema<typeof EngineView>;
+
 export const ConfigReset = t.Object(
   {
     backup: t.Nullable(t.String({ description: "the folder the files moved to, null when nothing was there" })),
@@ -171,4 +186,4 @@ export const ConfigReset = t.Object(
   { description: "What a reset moved aside. Nothing is deleted." },
 );
 
-export const configModels = { Config, Provider, ConfigPlugin, Prefs, AuthOptions, ModelOption, ConfigReset };
+export const configModels = { Config, Provider, ConfigPlugin, Prefs, AuthOptions, ModelOption, EngineView, ConfigReset };

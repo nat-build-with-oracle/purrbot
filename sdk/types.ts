@@ -82,6 +82,10 @@ export type PluginLibrary = Out<Purr["plugins"]["list"]>;
 export type SetPluginRequest = In<Purr["plugins"]["update"], 1>;
 export type PluginActionResult = Out<Purr["plugins"]["run"]>;
 
+// ── engines ──
+export type { EngineView } from "../server/models/config";
+export type EngineModels = Out<Purr["engines"]["models"]>;
+
 // ── brain ──
 export type { BrainStatus, BrainInfo, BrainBuildEvent, BrainBuilt as BrainBuildResult, BrainSearch as BrainSearchResult, Recall as BrainHit } from "../server/models/brain";
 export type BrainBuildRequest = In<Purr["brain"]["build"]>;

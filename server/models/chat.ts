@@ -29,7 +29,7 @@ export const TurnRequest = t.Object(
     bot: optStr("the workspace bot this turn is", ["alpha"]),
     permissionMode: optStr("default (ask) | acceptEdits | bypassPermissions; anything else is default. None: the folder's choice, then Settings", ["acceptEdits"]),
     turnId: optStr("the caller's id for the turn (first 64 chars), so Stop finds it before the session id exists", ["turn-demo-1"]),
-    engine: optStr("cli | pool | oneshot | omp (anything else is pool). None: the session's, the folder's, Settings', cli", ["cli"]),
+    engine: optStr("cli | pool | oneshot | omp, or an engine plugin's id (GET /api/engines; one that is off answers 409). Any other name is pool. None: the session's, the folder's, Settings', cli", ["cli"]),
     origin: optStr("who is typing: human (the web composer, the iOS app, a person on Discord) or agent (the CLI, the SDK, rooms, helpers). None or anything else: agent. Recorded per session (GET /api/sessions origin)", ["human"]),
     via: optStr("the client, for the record ([a-z0-9:_-], up to 40)", ["web"]),
   },
@@ -44,8 +44,8 @@ export const TurnWriter = t.Object({
   hsession: t.Optional(t.Nullable(t.String())),
 });
 export const TurnRejected = t.Object(
-  { error: t.String({ examples: ["this session is being written by herdr pane w1:p2"] }), writer: TurnWriter },
-  { description: "409 before any stream: another writer has this session." },
+  { error: t.String({ examples: ["this session is being written by herdr pane w1:p2"] }), writer: t.Optional(TurnWriter) },
+  { description: "409 before any stream: another writer has this session (writer says who), or the turn's engine is an engine plugin that is off or not ready (no writer)." },
 );
 export type TurnRejected = UnwrapSchema<typeof TurnRejected>;
 
@@ -136,7 +136,7 @@ const nstr = (o?: { description?: string; examples?: unknown[] }) => t.Optional(
 export const ProofRow = t.Object(
   {
     at: t.Number({ description: "ms since epoch", examples: [1765445400000] }),
-    engine: t.Optional(t.String({ description: "pool, oneshot, cli, omp ...", examples: ["pool"] })),
+    engine: t.Optional(t.String({ description: "pool, oneshot, cli, omp, or an engine plugin's id", examples: ["pool"] })),
     engineName: t.Optional(t.String({ examples: ["Claude Agent SDK · query() (warm pool)"] })),
     process: nstr({ description: "the claude child's argv (no env), at most 220 chars; null when none was found", examples: ["claude --output-format stream-json --resume 11111111-2222-3333-4444-555555555555"] }),
     viaP: t.Optional(t.Boolean({ description: "it ran as claude -p" })),

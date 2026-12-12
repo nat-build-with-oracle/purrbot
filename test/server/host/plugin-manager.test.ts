@@ -54,6 +54,11 @@ definePlugin({
 });
 `,
 );
+// an engine plugin: its process only reports; its ACP agent (acp.ts) is what a turn starts
+mkdirSync(join(lib, "engy"), { recursive: true });
+writeFileSync(join(lib, "engy", "plugin.json"), JSON.stringify({ id: "engy", name: "Engy", entry: "index.ts", provides: ["engine"], engine: { acp: "acp.ts", note: "a test engine" } }));
+writeFileSync(join(lib, "engy", "index.ts"), `import { definePlugin } from ${JSON.stringify(SDK)};\ndefinePlugin({ start(ctx) { ctx.status({ state: "on", summary: "engy 1.0" }); } });\n`);
+writeFileSync(join(lib, "engy", "acp.ts"), "");
 // not plugins: a folder without plugin.json, and one whose id breaks the rules
 mkdirSync(join(lib, "notes"), { recursive: true });
 mkdirSync(join(lib, "bad"), { recursive: true });
@@ -83,7 +88,7 @@ afterAll(async () => {
 
 describe("the plugin library", () => {
   test("finds plugin folders, skips what is not one", () => {
-    expect(pm.pluginViews().map((v) => v.id)).toEqual(["fake", "signer"]);
+    expect(pm.pluginViews().map((v) => v.id)).toEqual(["engy", "fake", "signer"]);
     expect(one()).toMatchObject({ name: "Fake", from: "library", on: false, status: { state: "off" } });
     expect(() => pm.readManifest("/x", { id: "Bad Id!" })).toThrow(/lowercase/);
     expect(() => pm.readManifest("/x", { id: "ok", entry: "../../etc/passwd" })).toThrow(/inside/);
@@ -160,6 +165,30 @@ describe("the plugin library", () => {
     await pm.setPlugin("signer", { on: false });
     expect(pm.signinButtons()).toEqual([]);
     await expect(pm.callPlugin("signer", "whoami", {}, null)).rejects.toThrow(/is off/);
+  });
+
+  test("an engine plugin names its ACP agent: a script inside its folder, or a command", () => {
+    expect(() => pm.readManifest("/x", { id: "e", provides: ["engine"] })).toThrow(/an engine needs engine.acp/);
+    expect(() => pm.readManifest("/x", { id: "e", provides: ["engine"], engine: { acp: "../../bin/sh" } })).toThrow(/inside the plugin's folder/);
+    expect(() => pm.readManifest("/x", { id: "e", provides: ["engine"], engine: { acp: [] } })).toThrow(/an engine needs engine.acp/);
+    expect(pm.readManifest("/x", { id: "e", name: "E", provides: ["engine"], engine: { acp: "acp.ts" } }).engine).toEqual({ label: "E", script: "acp.ts", ownModel: true });
+    expect(pm.readManifest("/x", { id: "e", provides: ["engine"], engine: { acp: ["agent", "--acp"], label: "Agent", ownModel: false } }).engine).toEqual({ label: "Agent", command: ["agent", "--acp"], ownModel: false });
+    // an engine block on a plugin that does not provide engine is ignored
+    expect(pm.readManifest("/x", { id: "e", engine: { acp: "acp.ts" } }).engine).toBeUndefined();
+  });
+
+  test("a running engine plugin: its ACP agent's command and only the plugin's own variables", async () => {
+    expect(pm.engineLibrary().map((p) => p.id)).toEqual(["engy"]);
+    expect(pm.enginePlugins()).toEqual([]);
+    await pm.setPlugin("engy", { on: true, settings: {} });
+    await until(() => pm.enginePlugin("engy")?.ready === true);
+    const e = pm.enginePlugin("engy")!;
+    expect(e).toMatchObject({ id: "engy", label: "Engy", ready: true, ownModel: true, note: "a test engine", status: "engy 1.0" });
+    expect(e.cmd).toEqual([process.execPath, join(lib, "engy", "acp.ts")]);
+    expect(Object.keys(e.env).sort()).toEqual(["PURRBOT_PLUGIN_DATA", "PURRBOT_PLUGIN_ID", "PURRBOT_PLUGIN_SETTINGS"]);
+    expect(pm.pluginViews().find((x) => x.id === "engy")).toMatchObject({ provides: ["engine"], engine: { label: "Engy", script: "acp.ts", ownModel: true } });
+    await pm.setPlugin("engy", { on: false });
+    expect(pm.enginePlugin("engy")).toBeUndefined();
   });
 
   test("a plugin goes when purrbot goes: its stdin closes and it exits", async () => {
