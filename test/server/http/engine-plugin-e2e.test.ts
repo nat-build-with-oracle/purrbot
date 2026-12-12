@@ -2,11 +2,13 @@
 // plugin (plugins/thclaws) with a stand-in thclaws (test/fixtures/fake-thclaws.ts). The plugin is listed while it is
 // off, a turn on it is refused until it is on, and then a turn runs on it, is kept by purrbot (sessions list, history),
 // continues on the same engine with thclaws's own session, and stays out of Claude-only places (herdr, terminal, fork).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "./test-server";
+// 20 s a test, set here at the top: see test-server.ts for why a file that starts a test server needs it
+setDefaultTimeout(20_000);
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 let s: Awaited<ReturnType<typeof startServer>>;
@@ -70,13 +72,18 @@ describe("an engine plugin", () => {
   }, 20_000);
 
   let session = "";
+  let firstModel = "";
   test("a turn runs on it: init, the tool, the answer, a result", async () => {
     const r = await s.call("POST", "/api/turn", { prompt: "hello thclaws", cwd, engine: "thclaws", permissionMode: "acceptEdits" });
     expect(r.status).toBe(200);
     const ev = events(r.text);
     const init = ev.find((e) => e.type === "init")!;
     session = init.sessionId;
+    firstModel = init.model;
     expect(session).toMatch(/^[0-9a-f-]{36}$/);
+    // the model the agent named when the session opened, never the engine's label
+    expect(firstModel).toBeTruthy();
+    expect(firstModel).not.toBe("thClaws");
     expect(init.claudeCode).toBe("thClaws acp");
     expect(ev.filter((e) => e.type === "delta").map((e) => e.text).join("")).toBe("สวัสดี first: hello thclaws\n");
     const tool = ev.find((e) => e.type === "assistant" && e.blocks.some((b: Ev) => b.type === "tool_use"));
@@ -108,6 +115,21 @@ describe("an engine plugin", () => {
     expect(ev.find((e) => e.type === "init")?.sessionId).toBe(session);
     expect(ev.filter((e) => e.type === "delta").map((e) => e.text).join("")).toContain("again (sess-fake0001): ");
     expect(runs().at(-1)!.args).toContain("--resume");
+  }, 30_000);
+
+  // m5, 12 Dec: the second turn of a live session said "thClaws" where the first said zai/glm-5.4. The warm process
+  // already had the session open, so it skipped session/resume, and nothing named the model.
+  test("a warm session keeps naming its model: the one it opened with, then one a turn set", async () => {
+    const modelOf = async (body: Record<string, unknown>) => {
+      const r = await s.call("POST", "/api/turn", { cwd, sessionId: session, ...body });
+      expect(r.status).toBe(200);
+      return events(r.text).find((e) => e.type === "init")?.model;
+    };
+    expect(await modelOf({ prompt: "which model?" })).toBe(firstModel);
+    expect(await modelOf({ prompt: "switch", model: "zai/glm-test" })).toBe("zai/glm-test");
+    expect(await modelOf({ prompt: "still that one?" })).toBe("zai/glm-test");
+    // and thClaws ran on it, with no model in the turn
+    expect(runs().at(-1)!.args).toEqual(expect.arrayContaining(["-m", "zai/glm-test"]));
   }, 30_000);
 
   test("Claude-only places refuse it: fork, herdr", async () => {
