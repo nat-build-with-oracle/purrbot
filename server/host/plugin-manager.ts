@@ -116,6 +116,9 @@ export function discover(): Found[] {
         const m = readManifest(dir, JSON.parse(readFileSync(pj, "utf8")));
         const entryPath = resolve(dir, m.entry);
         if (!existsSync(entryPath) || out.some((x) => x.id === m.id)) continue; // first one found wins
+        // one plugin per proxy provider, so switching it off closes that way and nothing else keeps it open
+        const twin = m.signin?.kind === "proxy" ? out.find((x) => x.signin?.kind === "proxy" && x.signin.provider === m.signin!.provider) : undefined;
+        if (twin) throw new Error(`the ${m.signin!.provider} sign-in is ${twin.id} already: one plugin per proxy provider`);
         out.push({ ...m, dir, entryPath, from: i === 0 ? "library" : "home" });
       } catch (e) {
         // said once per folder, not on every listing

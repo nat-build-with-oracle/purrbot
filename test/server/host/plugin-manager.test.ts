@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -66,6 +66,9 @@ writeFileSync(
   JSON.stringify({ id: "tailnetish", name: "Tailnetish", entry: "index.ts", provides: ["signin"], defaultOn: true, signin: { kind: "proxy", label: "Tailnet login", provider: "tailnet" } }),
 );
 writeFileSync(join(lib, "tailnetish", "index.ts"), `import { definePlugin } from ${JSON.stringify(SDK)};\ndefinePlugin({ start(ctx) { ctx.status({ state: "on", summary: "proxy" }); } });\n`);
+// a second plugin for the same proxy provider: never a plugin (the first one found is that way in)
+cpSync(join(lib, "tailnetish"), join(lib, "tailnetish2"), { recursive: true });
+writeFileSync(join(lib, "tailnetish2", "plugin.json"), JSON.stringify({ id: "tailnetish2", provides: ["signin"], signin: { kind: "proxy", provider: "tailnet" } }));
 // not plugins: a folder without plugin.json, and one whose id breaks the rules
 mkdirSync(join(lib, "notes"), { recursive: true });
 mkdirSync(join(lib, "bad"), { recursive: true });
@@ -96,7 +99,7 @@ afterAll(async () => {
 
 describe("the plugin library", () => {
   test("finds plugin folders, skips what is not one", () => {
-    expect(pm.pluginViews().map((v) => v.id)).toEqual(["engy", "fake", "signer", "tailnetish"]);
+    expect(pm.pluginViews().map((v) => v.id)).toEqual(["engy", "fake", "signer", "tailnetish"]); // not tailnetish2: tailnet is taken
     expect(one()).toMatchObject({ name: "Fake", from: "library", on: false, status: { state: "off" } });
     expect(() => mf.readManifest("/x", { id: "Bad Id!" })).toThrow(/lowercase/);
     expect(() => mf.readManifest("/x", { id: "ok", entry: "../../etc/passwd" })).toThrow(/inside/);
@@ -185,6 +188,12 @@ describe("the plugin library", () => {
     expect(v()).toMatchObject({ on: true, defaultOn: true, signin: { kind: "proxy", provider: "tailnet" }, status: { state: "on" } });
     expect(pm.proxyProvidersOn()).toEqual(["tailnet"]);
     expect(pm.signinButtons().map((b) => b.id)).not.toContain("tailnetish");
+    // saving without a switch keeps it on, and leaves the switch unsaid (it is on by default, not by a saved true)
+    await pm.setPlugin("tailnetish", { settings: {} });
+    await pm.setPlugin("tailnetish", {});
+    expect(readConfig().plugins?.tailnetish).toEqual({ settings: {} });
+    expect(v().on).toBe(true);
+    expect(pm.proxyProvidersOn()).toEqual(["tailnet"]);
     await pm.setPlugin("tailnetish", { on: false });
     expect(v()).toMatchObject({ on: false, status: { state: "off" } });
     expect(pm.proxyProvidersOn()).toEqual([]);

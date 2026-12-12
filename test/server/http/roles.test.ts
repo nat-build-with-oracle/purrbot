@@ -159,6 +159,9 @@ describe("tailnet sign-in is a plugin, on until turned off", () => {
     expect(lib).toMatchObject({ provides: ["signin"], on: true, defaultOn: true, signin: { kind: "proxy", provider: "tailnet" } });
     const st = (await s.call("GET", "/api/users/signin")).body.plugins.find((p: { id: string }) => p.id === "signin-tailnet");
     expect(st).toMatchObject({ kind: "proxy", on: true, ready: true, waysBack: [] });
+    // a save without a switch leaves it on (it ships on; nothing saved said otherwise)
+    expect((await s.call("PUT", "/api/plugin-library/signin-tailnet", { settings: {} })).body).toMatchObject({ on: true });
+    expect((await s.call("PUT", "/api/plugin-library/signin-tailnet", {})).body).toMatchObject({ on: true });
     const page = await s.call("GET", "/", undefined, REMOTE);
     expect(page.status).toBe(401);
     expect(page.text).not.toContain("/api/auth/signin/signin-tailnet");
@@ -188,6 +191,9 @@ describe("tailnet sign-in is a plugin, on until turned off", () => {
     const no = await s.call("PUT", "/api/plugin-library/signin-tailnet", { on: false }, visitor);
     expect(no.status).toBe(409);
     expect(no.body.error).toContain("the way you came in");
+    expect((await s.call("GET", "/api/me", undefined, visitor)).body).toMatchObject({ role: "admin", how: "tailnet" });
+    // nor by a save without a switch (it used to save on: false)
+    expect((await s.call("PUT", "/api/plugin-library/signin-tailnet", { settings: {} }, visitor)).body).toMatchObject({ on: true });
     expect((await s.call("GET", "/api/me", undefined, visitor)).body).toMatchObject({ role: "admin", how: "tailnet" });
     // switching it on, or a plugin that is not their way in, stays theirs to change
     expect((await s.call("PUT", "/api/plugin-library/signin-tailnet", { on: true }, visitor)).status).toBe(200);
