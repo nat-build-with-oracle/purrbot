@@ -1,0 +1,13 @@
+{
+  "id": "signin-tailnet",
+  "name": "Tailnet sign-in",
+  "version": "1.0.0",
+  "description": "People on this tailnet come in by their tailnet login: tailscale serve names who is asking, so there is no password and no button. A login purrbot has not seen waits until an admin approves it (Settings → People). The tailnet owner is admin in every sign-in mode, with this plugin on or off.",
+  "warning": "Off: a tailnet login is no longer a way in, and people sign in another way (name and password, Google, a passkey). It works only through tailscale serve, never through a Cloudflare tunnel.",
+  "entry": "index.ts",
+  "provides": ["signin"],
+  "roles": ["admin"],
+  "defaultOn": true,
+  "signin": { "kind": "proxy", "label": "Tailnet login", "provider": "tailnet" },
+  "actions": [{ "id": "check", "label": "Check", "note": "Is purrbot served on the tailnet, and who owns this node" }]
+}

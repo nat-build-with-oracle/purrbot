@@ -9,6 +9,11 @@ export const PluginField = t.Object({
   placeholder: t.Optional(t.String()),
   note: t.Optional(t.String()),
 });
+// how a sign-in plugin proves who someone is (plugin-manager.ts SigninKind)
+export const SigninKind = t.Union([t.Literal("redirect"), t.Literal("proxy")], {
+  description: "redirect: a button on the sign-in page, the browser goes to the provider and back (Google); proxy: a front proxy names the person on every request (tailnet)",
+});
+export type SigninKind = UnwrapSchema<typeof SigninKind>;
 export const PluginActionDef = t.Object({ id: t.String({ examples: ["restart"] }), label: t.String(), note: t.Optional(t.String()) });
 
 export const PluginStatus = t.Object(
@@ -35,7 +40,8 @@ export const PluginView = t.Object(
     actions: t.Array(PluginActionDef),
     provides: t.Array(t.Union([t.Literal("service"), t.Literal("signin"), t.Literal("engine")]), { description: "what it is for: service (runs beside purrbot), signin (a way to sign in), engine (a way to run a turn)" }),
     roles: t.Array(t.Union([t.Literal("admin"), t.Literal("user")]), { description: "who may see and use it" }),
-    signin: t.Optional(t.Object({ label: t.String({ examples: ["Sign in with Google"] }), provider: t.String({ examples: ["google"] }) })),
+    defaultOn: t.Optional(t.Boolean({ description: "a plugin that ships with purrbot and is on until turned off (tailnet sign-in)" })),
+    signin: t.Optional(t.Object({ kind: SigninKind, label: t.String({ examples: ["Sign in with Google"] }), provider: t.String({ examples: ["google"] }) })),
     engine: t.Optional(
       t.Object(
         {

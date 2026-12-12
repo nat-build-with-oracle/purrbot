@@ -20,7 +20,9 @@ import { clientIp, cookie, esc, page } from "../http/identity";
 import { isRemote, servedBase } from "../http/pair";
 import { closed, EMAIL, envMode, isSigninMode, open, setSignin, SigninError, signinAdmins, signinMode, waysOf } from "../http/signin";
 import { identityUser, sessionCookie, startSession, type Identity } from "../http/users";
-import { callPlugin, discover, signinButtons, signinPlugin } from "../host/plugin-manager";
+import { callPlugin, discover, pluginOn, proxyProvidersOn, signinButtons, signinPlugin } from "../host/plugin-manager";
+import { proxyWayOff } from "../http/signin-proxy";
+import { SigninKind } from "../models/plugins";
 import { commonModels } from "../models/common";
 import { readConfig } from "../workspaces/config";
 import type { Purr } from "../app";
@@ -80,15 +82,16 @@ const SigninSettings = t.Object({
   mode: Mode,
   from: t.Union([t.Literal("env"), t.Literal("config"), t.Literal("default")], { description: "env: PURRBOT_SIGNIN fixes it where purrbot starts" }),
   admins: t.Array(t.String(), { description: "e-mails a sign-in plugin makes admin" }),
-  ways: t.Array(t.String(), { description: "the ways in the mode leaves open, besides the owner's (this computer, pair, tailnet owner)" }),
+  ways: t.Array(t.String(), { description: "the ways in the mode leaves open, besides the owner's (this computer, pair, tailnet owner); tailnet logins only while the tailnet sign-in plugin is on" }),
   plugins: t.Array(
     t.Object({
       id: t.String({ examples: ["signin-google"] }),
       name: t.String(),
       label: t.String(),
+      kind: SigninKind,
       on: t.Boolean(),
-      ready: t.Boolean({ description: "on and says it is set up: its button is on the sign-in page" }),
-      waysBack: t.Array(t.String(), { description: "the redirect addresses to register at the provider: this browser's, the tailnet one, this computer's" }),
+      ready: t.Boolean({ description: "redirect: on and says it is set up, its button is on the sign-in page; proxy: on" }),
+      waysBack: t.Array(t.String(), { description: "the redirect addresses to register at the provider: this browser's, the tailnet one, this computer's (none for a proxy)" }),
     }),
   ),
 });
@@ -101,10 +104,14 @@ export const signinRoutes = (purr: Purr) => {
       mode: signinMode(),
       from: (envMode() ? "env" : isSigninMode(c.signin?.mode) ? "config" : "default") as "env" | "config" | "default",
       admins: signinAdmins(),
-      ways: waysOf(),
-      plugins: discover()
-        .filter((p) => p.signin)
-        .map((p) => ({ id: p.id, name: p.name, label: p.signin!.label, on: c.plugins?.[p.id]?.on === true, ready: ready.has(p.id), waysBack: waysBack(req, ip, purr.port, p.id) })),
+      ways: waysOf().filter((w) => !proxyWayOff(w, proxyProvidersOn())),
+      plugins: discover().flatMap((p) => {
+        if (!p.signin) return [];
+        const on = pluginOn(p, c.plugins?.[p.id]);
+        // a proxy sign-in (tailnet) has no button and no way back: its proxy names the person on every request
+        const proxy = p.signin.kind === "proxy";
+        return [{ id: p.id, name: p.name, label: p.signin.label, kind: p.signin.kind, on, ready: proxy ? on : ready.has(p.id), waysBack: proxy ? [] : waysBack(req, ip, purr.port, p.id) }];
+      }),
     };
   };
   return new Elysia({ name: "purr/signin", prefix: "/api", tags: ["People"] })

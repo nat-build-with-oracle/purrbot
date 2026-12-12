@@ -43,7 +43,8 @@ export type Who = { id: string; login: string; name: string; role: "admin" | "us
 
 export type Plugin = {
   start(ctx: Context): void | Promise<void>;
-  // the methods purrbot calls (plugin.json "provides" says which: a signin plugin has signin/start and signin/finish);
+  // the methods purrbot calls (plugin.json "provides" says which: a redirect sign-in plugin has signin/start and
+  // signin/finish; a proxy one, tailnet logins, has none: purrbot reads the request itself);
   // the returned value is the answer, a thrown error its failure (the message is shown)
   calls?: Record<string, (params: Record<string, unknown>, who: Who, ctx: Context) => unknown | Promise<unknown>>;
   stop?(ctx: Context): void | Promise<void>;

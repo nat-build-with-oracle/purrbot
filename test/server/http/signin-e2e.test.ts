@@ -1,7 +1,7 @@
 // A sign-in plugin and the sign-in modes end to end, on a whole test server (test-server.ts: own port and data) with a
 // stand-in provider: the browser goes out with a state, comes back with it, and purrbot alone decides who that is.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cookieOf, REMOTE, startServer } from "./test-server";
@@ -10,6 +10,9 @@ setDefaultTimeout(20_000);
 
 const SDK = join(import.meta.dir, "..", "..", "..", "plugins", "sdk.ts");
 const lib = mkdtempSync(join(tmpdir(), "purr-signin-lib-"));
+// the real tailnet sign-in, as purrbot ships it (on until turned off), beside the stand-in provider below
+cpSync(join(SDK, "..", "signin-tailnet"), join(lib, "signin-tailnet"), { recursive: true });
+cpSync(SDK, join(lib, "sdk.ts"));
 mkdirSync(join(lib, "fake-signin"));
 writeFileSync(join(lib, "fake-signin", "plugin.json"), JSON.stringify({ id: "fake-signin", name: "Fake ID", entry: "index.ts", provides: ["signin"], signin: { label: "Sign in with Fake ID", provider: "fakeid" } }));
 // the stand-in provider: the code IS the person ("mai" -> mai@example.com); "unverified" has no verified e-mail
@@ -58,7 +61,15 @@ describe("a sign-in plugin", () => {
 
   test("Settings shows the way back to register at the provider", async () => {
     const r = await s.call("GET", "/api/users/signin");
-    expect(r.body).toMatchObject({ mode: "everything", from: "default", admins: [], plugins: [{ id: "fake-signin", on: true, ready: true }] });
+    expect(r.body).toMatchObject({
+      mode: "everything",
+      from: "default",
+      admins: [],
+      plugins: [
+        { id: "fake-signin", kind: "redirect", on: true, ready: true },
+        { id: "signin-tailnet", kind: "proxy", on: true, ready: true, waysBack: [] },
+      ],
+    });
     expect(r.body.plugins[0].waysBack).toEqual([
       `http://127.0.0.1:${s.port}/api/auth/signin/fake-signin/callback`,
       "https://purrbot.test.example/api/auth/signin/fake-signin/callback",

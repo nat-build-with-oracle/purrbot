@@ -11,56 +11,51 @@
 //   - a plugin ends when purrbot does: its stdin closes, and plugins/sdk.ts exits on that, even after a kill -9
 //   - what a plugin is for, plugin.json "provides" (Nat 2026-12-12, after reading how ARRA made everything a plugin):
 //       service  runs beside purrbot (MQTT, the tunnel): the default
-//       signin   a way to sign in (Google): purrbot calls signin/start and signin/finish, it answers who the person
-//                is; purrbot alone decides what they may do (server/routes/signin.ts, users.ts identityUser)
+//       signin   a way to sign in, of one of two kinds (plugin.json "signin": { "kind" }; SigninKind below):
+//                  redirect  the browser goes to the provider and back (Google): purrbot calls signin/start and
+//                            signin/finish, the plugin answers who the person is (server/routes/signin.ts)
+//                  proxy     a front proxy names the person on every request (tailnet): purrbot reads the request
+//                            itself, with code per provider (server/http/signin-proxy.ts); the plugin turns it on/off
+//                purrbot alone decides what a person may do (users.ts identityUser / tailnetUser, the sign-in mode)
 //       engine   a way to run a turn (thClaws): plugin.json "engine" names an ACP agent, purrbot starts it per folder
 //                and talks ACP to it (server/engines/acp.ts, registry.ts); admins only, a user's turn stays on
 //                claude -p in its sandbox
+//   - on until turned off, plugin.json "defaultOn": true: only for a plugin that ships with purrbot (plugins/), so a
+//     way in that purrbot always had (tailnet logins) stays open after it became a plugin; a folder dropped in
+//     ~/.config/purrbot/plugins never starts itself
 //   - who may see and use it, plugin.json "roles" (default ["admin"]); every call carries the person it is made for
 //     ("who": { id, login, name, role, how }, or null before anyone is signed in)
 //   - purrbot -> plugin {"type":"call","id":7,"method":"signin/start","params":{...},"who":{...}}
 //     plugin -> purrbot {"type":"result","id":7,"ok":true,"value":{...}} (or "ok":false,"error":"...")
 //
+// plugin.json itself, its types and the one reader of it (readManifest), is plugin-manifest.ts.
 // Not to be mixed up with plugins.ts: that one calls maw plugins (CLI handlers) on demand, through GET/POST /api/plugins.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { readConfig, setPluginConfig, type PluginConfig } from "../workspaces/config";
 import { dataDir } from "../core/datadir";
 import { baseEnv, readPass } from "../core/env";
+import { readManifest, text, type EngineSpec, type Manifest, type SigninSpec } from "./plugin-manifest";
+import type { Status, Who as PluginWho } from "../../plugins/sdk";
 
-export type Field = { key: string; label: string; type: "text" | "pass"; placeholder?: string; note?: string };
-export type Action = { id: string; label: string; note?: string };
-export type Provides = "service" | "signin" | "engine";
-export type PluginRole = "admin" | "user";
-export type Manifest = {
+// the plugin protocol's own types (plugins/sdk.ts): one copy, shared with the plugins
+export type { PluginWho, Status };
+
+// a button on the sign-in page: a redirect sign-in plugin that is on and ready
+export interface SigninButton extends Pick<SigninSpec, "label" | "provider"> {
   id: string;
-  name: string;
-  version?: string;
-  description?: string;
-  warning?: string;
-  entry: string;
-  fields: Field[];
-  actions: Action[];
-  provides: Provides[];
-  roles: PluginRole[];
-  signin?: { label: string; provider: string }; // provides signin: the button's words, and whose accounts it proves
-  // provides engine: its name in pickers, and its ACP agent: a script in the plugin's folder run with bun, or a command
-  // on the PATH (["gemini", "--experimental-acp"]); ownModel = it picks its own model (purrbot passes only provider/id)
-  engine?: { label: string; script?: string; command?: string[]; ownModel: boolean; note?: string };
-};
+}
+// an engine plugin's ACP agent, as a turn starts it
+export interface EngineRun extends Pick<EngineSpec, "label" | "ownModel" | "note"> {
+  cmd: string[];
+  env: Record<string, string>;
+}
 // a running engine plugin, as a turn needs it (enginePlugins())
-export type EnginePlugin = { id: string; label: string; ready: boolean; ownModel: boolean; note?: string; status: string; cmd: string[]; env: Record<string, string> };
-// the person a call is made for: a Who without the user record (no hashes ever reach a plugin)
-export type PluginWho = { id: string; login: string; name: string; role: PluginRole; how: string } | null;
-export type Status = {
-  state: "off" | "starting" | "on" | "error";
-  summary?: string;
-  url?: string;
-  error?: string;
-  facts?: { label: string; value: string }[];
-  copy?: string;
-  actions?: string[];
-};
+export interface EnginePlugin extends EngineRun {
+  id: string;
+  ready: boolean;
+  status: string;
+}
 export type PluginView = Omit<Manifest, "entry"> & {
   from: "library" | "home" | "missing"; // purrbot's plugins/, ~/.config/purrbot/plugins, or on in config.json but not found
   dir: string | null;
@@ -74,8 +69,8 @@ export type PluginView = Omit<Manifest, "entry"> & {
 type Found = Manifest & { dir: string; from: "library" | "home"; entryPath: string };
 type Run = {
   proc: ReturnType<typeof Bun.spawn>;
-  signin?: Manifest["signin"]; // its sign-in button, read once when it starts (the sign-in page never reads the disk)
-  engine?: { label: string; ownModel: boolean; note?: string; cmd: string[]; env: Record<string, string> }; // its ACP agent, as a turn starts it
+  signin?: SigninSpec; // its sign-in kind and button, read once when it starts (the sign-in page never reads the disk)
+  engine?: EngineRun; // its ACP agent, as a turn starts it
   status: Status;
   log: string[];
   since: number;
@@ -85,8 +80,6 @@ type Run = {
   done: Promise<void>;
 };
 
-const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 const REF = /^[\w.\/-]{1,80}$/;
 const LOG_LINES = 60;
 
@@ -97,68 +90,13 @@ export const pluginDirs = (): string[] => {
 };
 
 const runs = new Map<string, Run>();
+let proxiesOn: string[] | null = null; // the proxy sign-in providers that are on: identity.ts asks on every request
 const after = new Map<string, { status: Status; log: string[] }>(); // the last word of a plugin that stopped
 const restarts = new Map<string, number[]>();
 let host = { port: 4747, machine: "local" };
 let seq = 0;
 
 // ── finding plugins ──────────────────────────────────────────────────────────────────────────────────────────────────
-const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
-
-// a plugin.json as read from disk -> a manifest, or the reason it is not one
-export function readManifest(dir: string, raw: unknown): Manifest {
-  const o = (raw ?? {}) as Record<string, unknown>;
-  const id = text(o.id, 40) ?? "";
-  if (!ID.test(id)) throw new Error(`plugin.json in ${dir}: id must be lowercase letters, digits and -`);
-  const entry = text(o.entry, 200) ?? "index.ts";
-  const entryPath = resolve(dir, entry);
-  if (relative(dir, entryPath).startsWith("..")) throw new Error(`plugin.json in ${dir}: entry must stay inside the plugin's folder`);
-  const fields: Field[] = (Array.isArray(o.fields) ? o.fields : []).flatMap((f) => {
-    const x = (f ?? {}) as Record<string, unknown>;
-    const key = text(x.key, 40) ?? "";
-    if (!KEY.test(key)) return [];
-    return [{ key, label: text(x.label, 60) ?? key, type: x.type === "pass" ? "pass" : "text", placeholder: text(x.placeholder, 120), note: text(x.note, 300) } satisfies Field];
-  });
-  const actions: Action[] = (Array.isArray(o.actions) ? o.actions : []).flatMap((a) => {
-    const x = (a ?? {}) as Record<string, unknown>;
-    const aid = text(x.id, 40) ?? "";
-    return ID.test(aid) ? [{ id: aid, label: text(x.label, 60) ?? aid, note: text(x.note, 200) }] : [];
-  });
-  const provides = [...new Set((Array.isArray(o.provides) ? o.provides : []).filter((x): x is Provides => x === "service" || x === "signin" || x === "engine"))];
-  const roles = [...new Set((Array.isArray(o.roles) ? o.roles : []).filter((x): x is PluginRole => x === "admin" || x === "user"))];
-  const name = text(o.name, 60) ?? id;
-  const sx = (o.signin ?? {}) as Record<string, unknown>;
-  const provider = text(sx.provider, 40);
-  const signin = provides.includes("signin") ? { label: text(sx.label, 60) ?? `Sign in with ${name}`, provider: provider && ID.test(provider) ? provider : id } : undefined;
-  let engine: Manifest["engine"];
-  if (provides.includes("engine")) {
-    const ex = (o.engine ?? {}) as Record<string, unknown>;
-    const label = text(ex.label, 40) ?? name;
-    const base = { label, ownModel: ex.ownModel !== false, ...(text(ex.note, 300) ? { note: text(ex.note, 300) } : {}) };
-    if (typeof ex.acp === "string") {
-      const script = text(ex.acp, 200)!;
-      if (relative(dir, resolve(dir, script)).startsWith("..")) throw new Error(`plugin.json in ${dir}: engine.acp must stay inside the plugin's folder`);
-      engine = { ...base, script };
-    } else if (Array.isArray(ex.acp) && ex.acp.length && ex.acp.length <= 12 && ex.acp.every((a) => typeof a === "string" && a.length > 0 && a.length <= 300)) {
-      engine = { ...base, command: ex.acp as string[] };
-    } else throw new Error(`plugin.json in ${dir}: an engine needs engine.acp, a script in its folder ("acp.ts") or a command (["agent", "--acp"])`);
-  }
-  return {
-    id,
-    name,
-    version: text(o.version, 20),
-    description: text(o.description, 600),
-    warning: text(o.warning, 400),
-    entry,
-    fields,
-    actions,
-    provides: provides.length ? provides : ["service"],
-    roles: roles.length ? roles : ["admin"],
-    ...(signin ? { signin } : {}),
-    ...(engine ? { engine } : {}),
-  };
-}
-
 const warned = new Set<string>();
 export function discover(): Found[] {
   const out: Found[] = [];
@@ -178,6 +116,9 @@ export function discover(): Found[] {
         const m = readManifest(dir, JSON.parse(readFileSync(pj, "utf8")));
         const entryPath = resolve(dir, m.entry);
         if (!existsSync(entryPath) || out.some((x) => x.id === m.id)) continue; // first one found wins
+        // one plugin per proxy provider, so switching it off closes that way and nothing else keeps it open
+        const twin = m.signin?.kind === "proxy" ? out.find((x) => x.signin?.kind === "proxy" && x.signin.provider === m.signin!.provider) : undefined;
+        if (twin) throw new Error(`the ${m.signin!.provider} sign-in is ${twin.id} already: one plugin per proxy provider`);
         out.push({ ...m, dir, entryPath, from: i === 0 ? "library" : "home" });
       } catch (e) {
         // said once per folder, not on every listing
@@ -342,9 +283,10 @@ export function applyPlugins(): Promise<void> {
 async function applyNow() {
   const cfg = readConfig().plugins ?? {};
   const found = discover();
+  proxiesOn = proxiesOf(found, cfg);
   for (const p of found) {
     const c = cfg[p.id];
-    const want = c?.on === true;
+    const want = pluginOn(p, c);
     const settings = pick(p, c?.settings);
     const key = JSON.stringify(settings);
     const run = runs.get(p.id);
@@ -354,6 +296,12 @@ async function applyNow() {
   }
   for (const id of [...runs.keys()]) if (!found.some((p) => p.id === id)) await stop(id);
 }
+
+// on: what config.json says, else plugin.json's defaultOn, and that only for a plugin that ships with purrbot (a folder
+// dropped in ~/.config/purrbot/plugins never starts itself)
+export const pluginOn = (p: Pick<Found, "from" | "defaultOn">, c: PluginConfig | undefined): boolean => c?.on ?? (p.from === "library" && p.defaultOn === true);
+const proxiesOf = (found: Found[], cfg: Record<string, PluginConfig>): string[] =>
+  found.flatMap((p) => (p.signin?.kind === "proxy" && pluginOn(p, cfg[p.id]) ? [p.signin.provider] : []));
 
 // only the settings plugin.json declares
 const pick = (p: Manifest, s: Record<string, string> | undefined) => Object.fromEntries(p.fields.flatMap((f) => (s?.[f.key] ? [[f.key, s[f.key]]] : [])));
@@ -370,7 +318,7 @@ function view(p: Found, c: PluginConfig | undefined): PluginView {
   const last = after.get(p.id);
   return {
     ...m,
-    on: c?.on === true,
+    on: pluginOn(p, c),
     settings: pick(p, c?.settings),
     status: run?.status ?? last?.status ?? { state: "off" },
     log: [...(run?.log ?? last?.log ?? [])],
@@ -472,16 +420,19 @@ export async function callPlugin<T = unknown>(id: string, method: string, params
 }
 
 // a Who as a plugin may see it: no user record, so no password hash, token or passkey ever leaves purrbot
-export const pluginWho = (who: { id: string; login: string; name: string; role: PluginRole; how: string } | null): PluginWho =>
-  who ? { id: who.id, login: who.login, name: who.name, role: who.role, how: who.how } : null;
+export const pluginWho = (who: PluginWho): PluginWho => (who ? { id: who.id, login: who.login, name: who.name, role: who.role, how: who.how } : null);
 
-// the sign-in plugins that are on and say they are ready: the buttons on the sign-in page
-export function signinButtons(): { id: string; label: string; provider: string }[] {
+// the redirect sign-in plugins that are on and say they are ready: the buttons on the sign-in page (a proxy sign-in has
+// no button: its proxy names the person on every request)
+export function signinButtons(): SigninButton[] {
   return [...runs]
-    .flatMap(([id, r]) => (r.signin && r.status.state === "on" ? [{ id, label: r.signin.label, provider: r.signin.provider }] : []))
+    .flatMap(([id, r]) => (r.signin?.kind === "redirect" && r.status.state === "on" ? [{ id, label: r.signin.label, provider: r.signin.provider }] : []))
     .sort((a, b) => a.id.localeCompare(b.id));
 }
-export const signinPlugin = (id: string) => discover().find((p) => p.id === id && p.signin);
+export const signinPlugin = (id: string) => discover().find((p) => p.id === id && p.signin?.kind === "redirect");
+// the proxy sign-in providers that are on (tailnet), from memory: identity.ts asks on every request, so no disk read
+// after the first (applyPlugins keeps it current when a plugin is switched)
+export const proxyProvidersOn = (): string[] => (proxiesOn ??= proxiesOf(discover(), readConfig().plugins ?? {}));
 
 // the engine plugins that are running, from memory (a turn never reads the disk): ready = its status says "on"
 export function enginePlugins(): EnginePlugin[] {

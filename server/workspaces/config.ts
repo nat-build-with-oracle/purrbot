@@ -73,11 +73,14 @@ export function writeConfig(input: unknown): Config {
   return save(next);
 }
 
-// one plugin's switch and/or settings (plugin-manager.ts checks them against the plugin's plugin.json first)
+// one plugin's switch and/or settings (plugin-manager.ts checks them against the plugin's plugin.json first). No switch
+// in the patch and none saved: it stays unsaid, so the plugin's default holds (pluginOn: a plugin that ships on, tailnet
+// sign-in, is not turned off by saving its settings)
 export function setPluginConfig(id: string, patch: PluginConfig): Config {
   const cur = readConfig();
   const was = cur.plugins?.[id] ?? {};
-  const one: PluginConfig = { on: patch.on ?? was.on ?? false, settings: patch.settings ?? was.settings ?? {} };
+  const on = patch.on ?? was.on;
+  const one: PluginConfig = { ...(on === undefined ? {} : { on }), settings: patch.settings ?? was.settings ?? {} };
   return save({ ...cur, plugins: { ...cur.plugins, [id]: one } });
 }
 
