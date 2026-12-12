@@ -80,6 +80,7 @@ chmodSync(join(bin, "pass"), 0o755);
 process.env.PATH = `${bin}:${process.env.PATH}`;
 
 const pm = await import("../../../server/host/plugin-manager");
+const mf = await import("../../../server/host/plugin-manifest");
 const { writeConfig, readConfig } = await import("../../../server/workspaces/config");
 await pm.startPlugins({ port: 4791, machine: "testbox" });
 
@@ -97,8 +98,8 @@ describe("the plugin library", () => {
   test("finds plugin folders, skips what is not one", () => {
     expect(pm.pluginViews().map((v) => v.id)).toEqual(["engy", "fake", "signer", "tailnetish"]);
     expect(one()).toMatchObject({ name: "Fake", from: "library", on: false, status: { state: "off" } });
-    expect(() => pm.readManifest("/x", { id: "Bad Id!" })).toThrow(/lowercase/);
-    expect(() => pm.readManifest("/x", { id: "ok", entry: "../../etc/passwd" })).toThrow(/inside/);
+    expect(() => mf.readManifest("/x", { id: "Bad Id!" })).toThrow(/lowercase/);
+    expect(() => mf.readManifest("/x", { id: "ok", entry: "../../etc/passwd" })).toThrow(/inside/);
   });
 
   test("on: its own process, its settings and pass value handed over, its status and log shown", async () => {
@@ -153,23 +154,23 @@ describe("the plugin library", () => {
   });
 
   test("plugin.json says what a plugin provides and who may use it: service and admins unless it says more", () => {
-    expect(pm.readManifest("/x", { id: "plain" })).toMatchObject({ provides: ["service"], roles: ["admin"] });
-    expect(pm.readManifest("/x", { id: "plain" }).signin).toBeUndefined();
+    expect(mf.readManifest("/x", { id: "plain" })).toMatchObject({ provides: ["service"], roles: ["admin"] });
+    expect(mf.readManifest("/x", { id: "plain" }).signin).toBeUndefined();
     const v = pm.pluginViews().find((x) => x.id === "signer")!;
     expect(v).toMatchObject({ provides: ["signin"], roles: ["admin", "user"], signin: { label: "Sign in with Signer", provider: "signer" } });
   });
 
   test("a sign-in plugin is a redirect (the default) or a proxy, and a proxy names a provider purrbot checks itself", () => {
-    expect(pm.readManifest("/x", { id: "s", provides: ["signin"] }).signin).toEqual({ kind: "redirect", label: "Sign in with s", provider: "s" });
-    expect(pm.readManifest("/x", { id: "t", provides: ["signin"], signin: { kind: "proxy", provider: "tailnet" } }).signin).toEqual({ kind: "proxy", label: "Sign in with t", provider: "tailnet" });
+    expect(mf.readManifest("/x", { id: "s", provides: ["signin"] }).signin).toEqual({ kind: "redirect", label: "Sign in with s", provider: "s" });
+    expect(mf.readManifest("/x", { id: "t", provides: ["signin"], signin: { kind: "proxy", provider: "tailnet" } }).signin).toEqual({ kind: "proxy", label: "Sign in with t", provider: "tailnet" });
     // which header to trust is purrbot's code: a plugin.json cannot make one up
-    expect(() => pm.readManifest("/x", { id: "t", provides: ["signin"], signin: { kind: "proxy", provider: "x-user" } })).toThrow(/names a provider purrbot checks itself \(tailnet\), not "x-user"/);
-    expect(() => pm.readManifest("/x", { id: "t", provides: ["signin"], signin: { kind: "oauth" } })).toThrow(/"redirect" or "proxy"/);
+    expect(() => mf.readManifest("/x", { id: "t", provides: ["signin"], signin: { kind: "proxy", provider: "x-user" } })).toThrow(/names a provider purrbot checks itself \(tailnet\), not "x-user"/);
+    expect(() => mf.readManifest("/x", { id: "t", provides: ["signin"], signin: { kind: "oauth" } })).toThrow(/"redirect" or "proxy"/);
   });
 
   test("defaultOn: on until turned off, and only for a plugin that ships with purrbot", () => {
-    expect(pm.readManifest("/x", { id: "d", defaultOn: true }).defaultOn).toBe(true);
-    expect(pm.readManifest("/x", { id: "d", defaultOn: "yes" }).defaultOn).toBeUndefined();
+    expect(mf.readManifest("/x", { id: "d", defaultOn: true }).defaultOn).toBe(true);
+    expect(mf.readManifest("/x", { id: "d", defaultOn: "yes" }).defaultOn).toBeUndefined();
     expect(pm.pluginOn({ from: "library", defaultOn: true }, undefined)).toBe(true);
     expect(pm.pluginOn({ from: "library", defaultOn: true }, { on: false })).toBe(false);
     expect(pm.pluginOn({ from: "library", defaultOn: true }, { settings: {} })).toBe(true);
@@ -207,13 +208,13 @@ describe("the plugin library", () => {
   });
 
   test("an engine plugin names its ACP agent: a script inside its folder, or a command", () => {
-    expect(() => pm.readManifest("/x", { id: "e", provides: ["engine"] })).toThrow(/an engine needs engine.acp/);
-    expect(() => pm.readManifest("/x", { id: "e", provides: ["engine"], engine: { acp: "../../bin/sh" } })).toThrow(/inside the plugin's folder/);
-    expect(() => pm.readManifest("/x", { id: "e", provides: ["engine"], engine: { acp: [] } })).toThrow(/an engine needs engine.acp/);
-    expect(pm.readManifest("/x", { id: "e", name: "E", provides: ["engine"], engine: { acp: "acp.ts" } }).engine).toEqual({ label: "E", script: "acp.ts", ownModel: true });
-    expect(pm.readManifest("/x", { id: "e", provides: ["engine"], engine: { acp: ["agent", "--acp"], label: "Agent", ownModel: false } }).engine).toEqual({ label: "Agent", command: ["agent", "--acp"], ownModel: false });
+    expect(() => mf.readManifest("/x", { id: "e", provides: ["engine"] })).toThrow(/an engine needs engine.acp/);
+    expect(() => mf.readManifest("/x", { id: "e", provides: ["engine"], engine: { acp: "../../bin/sh" } })).toThrow(/inside the plugin's folder/);
+    expect(() => mf.readManifest("/x", { id: "e", provides: ["engine"], engine: { acp: [] } })).toThrow(/an engine needs engine.acp/);
+    expect(mf.readManifest("/x", { id: "e", name: "E", provides: ["engine"], engine: { acp: "acp.ts" } }).engine).toEqual({ label: "E", script: "acp.ts", ownModel: true });
+    expect(mf.readManifest("/x", { id: "e", provides: ["engine"], engine: { acp: ["agent", "--acp"], label: "Agent", ownModel: false } }).engine).toEqual({ label: "Agent", command: ["agent", "--acp"], ownModel: false });
     // an engine block on a plugin that does not provide engine is ignored
-    expect(pm.readManifest("/x", { id: "e", engine: { acp: "acp.ts" } }).engine).toBeUndefined();
+    expect(mf.readManifest("/x", { id: "e", engine: { acp: "acp.ts" } }).engine).toBeUndefined();
   });
 
   test("a running engine plugin: its ACP agent's command and only the plugin's own variables", async () => {

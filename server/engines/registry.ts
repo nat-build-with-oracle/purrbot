@@ -2,7 +2,7 @@
 // in; an engine plugin (plugin.json "provides": ["engine"], plugin-manager.ts) adds its ACP agent under the plugin's id,
 // and acp.ts runs it the way it runs omp. app.ts turn() asks pickEngine() once per turn; Settings, the composer and the
 // CLI list engineViews(). A person's turn (role user) never gets here: it always runs on claude -p, in its sandbox.
-import { engineLibrary, enginePlugin, enginePlugins, type EnginePlugin } from "../host/plugin-manager";
+import { engineLibrary, enginePlugin, enginePlugins, pluginOn, type EnginePlugin } from "../host/plugin-manager";
 import { readConfig } from "../workspaces/config";
 
 export const BUILTIN_ENGINES = ["cli", "pool", "oneshot", "omp"] as const;
@@ -36,7 +36,7 @@ export function engineViews(): EngineView[] {
     .filter((p) => !isBuiltin(p.id))
     .map((p) => {
       const r = running.get(p.id);
-      return { id: p.id, label: p.engine!.label, kind: "plugin", ready: Boolean(r?.ready), ownModel: p.engine!.ownModel, ...(p.engine!.note ? { note: p.engine!.note } : {}), on: cfg[p.id]?.on === true, status: r?.status ?? "off" };
+      return { id: p.id, label: p.engine!.label, kind: "plugin", ready: Boolean(r?.ready), ownModel: p.engine!.ownModel, ...(p.engine!.note ? { note: p.engine!.note } : {}), on: pluginOn(p, cfg[p.id]), status: r?.status ?? "off" };
     });
   return [...BUILTIN_ENGINES.map((id) => ({ id, kind: "builtin" as const, ready: true, ...BUILTIN[id] })), ...plugins];
 }
