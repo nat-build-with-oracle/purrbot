@@ -602,6 +602,7 @@ export const COMMANDS: Command[] = [
       "admins: e-mails that come in as admins the first time they sign in with Google (or while they wait); anyone else waits for approval (purrbot users). After that, purrbot users decides.",
       "PURRBOT_SIGNIN=<mode> where purrbot starts wins over this, and then the mode cannot be changed here.",
       "Google sign-in is the signin-google plugin: purrbot plugins set signin-google clientId=<id> clientSecret=<pass entry>, then purrbot plugins on signin-google. Register the addresses `purrbot signin` prints as its redirect URIs.",
+      "Tailnet logins are the signin-tailnet plugin, on until turned off: `purrbot plugins off signin-tailnet` sends a tailnet visitor to the sign-in page. The tailnet owner gets in either way.",
     ],
     examples: ["purrbot signin", "purrbot signin mode nopassword", "purrbot signin admins add nat@example.com"],
   },

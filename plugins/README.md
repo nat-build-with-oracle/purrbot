@@ -10,6 +10,7 @@ report.
 | [`mqtt`](mqtt/README.md) | publishes what every live session is doing (needs you, working, idle) to an MQTT broker |
 | [`cloudflare-tunnel`](cloudflare-tunnel/README.md) | a public https address for this purrbot through cloudflared, quick or your own tunnel |
 | [`signin-google`](signin-google/README.md) | a Sign in with Google button: Google proves who someone is, purrbot decides their role |
+| [`signin-tailnet`](signin-tailnet/README.md) | tailnet logins as a way in (on until turned off): tailscale serve names who is asking, purrbot decides their role |
 | [`thclaws`](thclaws/README.md) | an engine: turns run on thClaws (the `thclaws` CLI) instead of Claude Code, picked per folder or in Settings |
 
 ## Turn one on or off
@@ -66,8 +67,10 @@ plugins/hello/
   plugin that is on restarts it.
 - `actions`: buttons in Settings (and `purrbot plugins run <id> <action>`), only while the plugin is on.
 - `provides`: what the plugin is for. `["service"]` (the default) runs beside purrbot; `["signin"]` is a way to sign in
-  (below), with `"signin": {"label": "Sign in with Google", "provider": "google"}` for its button; `["engine"]` is a
-  way to run a turn (below), with `"engine": {"label": "thClaws", "acp": "acp.ts"}`.
+  (below), with `"signin": {"kind": "redirect", "label": "Sign in with Google", "provider": "google"}`; `["engine"]`
+  is a way to run a turn (below), with `"engine": {"label": "thClaws", "acp": "acp.ts"}`.
+- `defaultOn`: `true` = on until someone turns it off. Only for a plugin that ships in purrbot's own `plugins/` (tailnet
+  sign-in, a way in purrbot always had); a folder dropped in `~/.config/purrbot/plugins` never starts itself.
 - `roles`: who may see and use it; `["admin"]` by default.
 
 **index.ts** uses the plugin library, [`sdk.ts`](sdk.ts):
@@ -104,9 +107,17 @@ definePlugin({
 | `api(path)` | purrbot's own API as this computer, e.g. `ctx.api("/api/session-states")` |
 | `machine`, `port`, `purrbot`, `dataDir` | this machine's name, purrbot's port and address, a folder the plugin may keep files in |
 
-A **sign-in plugin** (`"provides": ["signin"]`) adds `calls`, the methods purrbot calls. It answers who someone is,
-never what they may do: purrbot's users and roles decide that ([`signin-google`](signin-google/README.md) is the
-example).
+A **sign-in plugin** (`"provides": ["signin"]`) answers who someone is, never what they may do: purrbot's users and
+roles decide that. It is one of two kinds, `"signin": {"kind": ...}`:
+
+- `redirect` (the default; [`signin-google`](signin-google/README.md)): a button on the sign-in page. The browser goes to
+  the provider and comes back with a code, and purrbot calls the plugin's two methods, below.
+- `proxy` ([`signin-tailnet`](signin-tailnet/README.md)): a front proxy names the person on every request. No button
+  and no calls: purrbot reads the request itself with its own code per provider
+  ([`server/http/signin-proxy.ts`](../server/http/signin-proxy.ts)), since which header to trust is purrbot's decision.
+  `"provider"` must be one purrbot knows (`tailnet`); the plugin switches that way on and off and reports its state.
+
+A redirect plugin adds `calls`, the methods purrbot calls:
 
 ```ts
 definePlugin({

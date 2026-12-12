@@ -150,6 +150,59 @@ describe("pending tailnet logins", () => {
   });
 });
 
+describe("tailnet sign-in is a plugin, on until turned off", () => {
+  const visitor = { ...REMOTE, "tailscale-user-login": "later@example.com" };
+  const owner = { ...REMOTE, "tailscale-user-login": "owner@example.com" };
+  const known = async (login: string) => (await s.call("GET", "/api/users")).body.some((u: { login: string }) => u.login === login);
+  test("it ships on, as a proxy sign-in: no button on the sign-in page, no redirect addresses", async () => {
+    const lib = (await s.call("GET", "/api/plugin-library")).body.plugins.find((p: { id: string }) => p.id === "signin-tailnet");
+    expect(lib).toMatchObject({ provides: ["signin"], on: true, defaultOn: true, signin: { kind: "proxy", provider: "tailnet" } });
+    const st = (await s.call("GET", "/api/users/signin")).body.plugins.find((p: { id: string }) => p.id === "signin-tailnet");
+    expect(st).toMatchObject({ kind: "proxy", on: true, ready: true, waysBack: [] });
+    const page = await s.call("GET", "/", undefined, REMOTE);
+    expect(page.status).toBe(401);
+    expect(page.text).not.toContain("/api/auth/signin/signin-tailnet");
+  });
+  test("off: a tailnet login is no way in (the sign-in page, nobody waiting); the owner stays admin", async () => {
+    expect((await s.call("PUT", "/api/plugin-library/signin-tailnet", { on: false })).status).toBe(200);
+    const page = await s.call("GET", "/", undefined, visitor);
+    expect(page.status).toBe(401);
+    expect(page.text).toContain("Sign in");
+    expect(page.text).not.toContain("Waiting for approval");
+    expect((await s.call("GET", "/api/me", undefined, visitor)).status).toBe(401);
+    expect(await known("later@example.com")).toBe(false);
+    expect((await s.call("GET", "/api/me", undefined, owner)).body).toMatchObject({ role: "admin", how: "tailnet" });
+    expect((await s.call("GET", "/api/users/signin")).body.ways).not.toContain("tailnet");
+  });
+  test("on again: the same login waits for approval", async () => {
+    expect((await s.call("PUT", "/api/plugin-library/signin-tailnet", { on: true })).status).toBe(200);
+    const page = await s.call("GET", "/", undefined, visitor);
+    expect(page.status).toBe(403);
+    expect(page.text).toContain("Waiting for approval");
+    expect(await known("later@example.com")).toBe(true);
+    expect((await s.call("GET", "/api/users/signin")).body.ways).toContain("tailnet");
+  });
+  test("an admin who came in by a tailnet login cannot switch it off (locked out); the tailnet owner can", async () => {
+    const u = (await s.call("GET", "/api/users")).body.find((x: { login: string }) => x.login === "later@example.com");
+    expect((await s.call("PUT", `/api/users/${u.id}`, { status: "approved", role: "admin" })).body).toMatchObject({ status: "approved", role: "admin" });
+    const no = await s.call("PUT", "/api/plugin-library/signin-tailnet", { on: false }, visitor);
+    expect(no.status).toBe(409);
+    expect(no.body.error).toContain("the way you came in");
+    expect((await s.call("GET", "/api/me", undefined, visitor)).body).toMatchObject({ role: "admin", how: "tailnet" });
+    // switching it on, or a plugin that is not their way in, stays theirs to change
+    expect((await s.call("PUT", "/api/plugin-library/signin-tailnet", { on: true }, visitor)).status).toBe(200);
+    expect((await s.call("PUT", "/api/plugin-library/signin-tailnet", { on: false }, owner)).status).toBe(200);
+    expect((await s.call("GET", "/api/me", undefined, visitor)).status).toBe(401);
+    expect((await s.call("PUT", "/api/plugin-library/signin-tailnet", { on: true })).status).toBe(200);
+    expect((await s.call("GET", "/api/me", undefined, visitor)).body).toMatchObject({ role: "admin", how: "tailnet" });
+  });
+  test("never through a Cloudflare tunnel, which passes any header a visitor sends", async () => {
+    const tunnel = { "cf-ray": "8f-test", "cf-connecting-ip": "203.0.113.9", "tailscale-user-login": "tunnel@example.com" };
+    expect((await s.call("GET", "/api/me", undefined, tunnel)).status).toBe(401);
+    expect(await known("tunnel@example.com")).toBe(false);
+  });
+});
+
 describe("a user's sessions", () => {
   test("a new chat needs a team bot, and runs in that bot's folder", async () => {
     expect((await turn(mai, { cwd: "/" })).status).toBe(403);
@@ -581,6 +634,13 @@ describe("purrbot users (CLI)", () => {
     expect((await cli(["users", "permission", "acceptEdits"])).out).toContain("acceptEdits");
     expect((await cli(["users", "permission", "default"])).code).toBe(0);
     expect((await cli(["users", "permission", "bypassPermissions"])).code).toBe(2);
+  });
+  test("purrbot signin shows tailnet sign-in as on, with nothing to register", async () => {
+    const r = await cli(["signin"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Tailnet sign-in (signin-tailnet): on");
+    expect(r.out).toContain("no button, nothing to register");
+    expect(r.out).not.toMatch(/signin-tailnet[\s\S]*redirect URIs/);
   });
   test("a user's token cannot", async () => {
     const r = await cli(["users"], { PURRBOT_TOKEN: ben.authorization.slice(7) });

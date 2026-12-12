@@ -1,14 +1,28 @@
 // Settings > People > Sign-in (admins): how people get in (server/http/signin.ts), the e-mails a sign-in plugin makes
-// admin, and each sign-in plugin (Google) with the addresses to register at its provider. The server refuses a mode
-// that would lock out the person who asks (409), and says why; this card shows that answer.
+// admin, and each sign-in plugin: a redirect one (Google) with the addresses to register at its provider, a proxy one
+// (tailnet logins, server/http/signin-proxy.ts) with nothing to register. The server refuses a mode that would lock
+// out the person who asks (409), and says why; this card shows that answer.
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { t } from "../lib/i18n";
-import { setSignin, type Signin, type SigninMode } from "../lib/people";
+import { setSignin, type Signin, type SigninMode, type SigninPluginRow } from "../lib/people";
 import { Tick } from "../workspace/WorkspaceControls";
 import { cBox, CCard, CRow } from "./parts";
 
 const btn = "h-[34px] shrink-0 rounded-[9px] border border-line px-3 text-[13.5px] leading-[18px] hover:bg-raise disabled:opacity-50";
+const faint = "text-[12.5px] leading-4 text-faint";
+
+// the note beside a sign-in plugin's name; the one proxy provider purrbot checks is the tailnet (signin-proxy.ts)
+const pluginNote = (p: SigninPluginRow) =>
+  p.kind === "proxy"
+    ? p.on
+      ? t("On: people on this tailnet come in by their tailnet login.")
+      : t("Off: a tailnet login gets the sign-in page. Turn it on in Plugins.")
+    : p.ready
+      ? t("Its button is on the sign-in page.")
+      : p.on
+        ? t("On, but not set up: fill in its settings in Plugins.")
+        : t("Off: turn it on in Plugins.");
 
 export function SigninCard({ st, onSaved, onError }: { st: Signin; onSaved: (s: Signin) => void; onError: (e: string | null) => void }) {
   const [email, setEmail] = useState("");
@@ -56,11 +70,19 @@ export function SigninCard({ st, onSaved, onError }: { st: Signin; onSaved: (s: 
         ))}
       </CRow>
       {st.plugins.map((p) => (
-        <CRow key={p.id} label={p.name} note={p.ready ? t("Its button is on the sign-in page.") : p.on ? t("On, but not set up: fill in its settings in Plugins.") : t("Off: turn it on in Plugins.")}>
-          <p className="text-[12.5px] leading-4 text-faint">{t("Redirect URIs to register at the provider:")}</p>
-          {p.waysBack.map((w) => (
-            <input key={w} readOnly aria-label={t("Redirect URI")} className={`${cBox(false, true)} w-full px-3`} value={w} onFocus={(e) => e.target.select()} />
-          ))}
+        <CRow key={p.id} label={p.name} note={pluginNote(p)}>
+          {p.kind === "proxy" ? (
+            <p className={faint}>
+              {t("No button and nothing to register: Tailscale names the person on every request. A new login waits for an admin's approval, except under Owner only. The tailnet owner is admin with it on or off.")}
+            </p>
+          ) : (
+            <>
+              <p className={faint}>{t("Redirect URIs to register at the provider:")}</p>
+              {p.waysBack.map((w) => (
+                <input key={w} readOnly aria-label={t("Redirect URI")} className={`${cBox(false, true)} w-full px-3`} value={w} onFocus={(e) => e.target.select()} />
+              ))}
+            </>
+          )}
           <a href="#/settings?s=plugins" className="text-[13px] leading-4 text-ginger underline-offset-2 hover:underline">
             {t("Open Plugins")}
           </a>

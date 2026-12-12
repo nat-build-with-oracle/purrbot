@@ -1279,6 +1279,10 @@ export const TH: Record<string, string> = {
   "Its button is on the sign-in page.": "ปุ่มของมันอยู่ในหน้าเข้าระบบแล้ว",
   "On, but not set up: fill in its settings in Plugins.": "เปิดอยู่ แต่ยังไม่ได้ตั้งค่า ไปกรอกในหน้า Plugins",
   "Off: turn it on in Plugins.": "ปิดอยู่ เปิดได้ในหน้า Plugins",
+  "On: people on this tailnet come in by their tailnet login.": "เปิดอยู่ คนใน tailnet นี้เข้าได้ด้วย login ผ่าน tailnet ของตัวเอง",
+  "Off: a tailnet login gets the sign-in page. Turn it on in Plugins.": "ปิดอยู่ login ผ่าน tailnet จะเจอหน้าเข้าระบบ เปิดได้ในหน้า Plugins",
+  "No button and nothing to register: Tailscale names the person on every request. A new login waits for an admin's approval, except under Owner only. The tailnet owner is admin with it on or off.":
+    "ไม่มีปุ่ม ไม่ต้องลงทะเบียนอะไร Tailscale บอกชื่อคนมากับทุกคำขอ login ใหม่รอ admin อนุมัติ ยกเว้นในโหมดเจ้าของเท่านั้น เจ้าของ tailnet เป็น admin เสมอ ไม่ว่าจะเปิดหรือปิด",
   "Redirect URIs to register at the provider:": "Redirect URI ที่ต้องลงทะเบียนไว้กับผู้ให้บริการ:",
   "Redirect URI": "Redirect URI",
   "Open Plugins": "เปิดหน้า Plugins",

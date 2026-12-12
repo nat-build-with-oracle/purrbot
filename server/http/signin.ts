@@ -28,7 +28,7 @@ export const MODE_WORDS: Record<SigninMode, string> = {
   nopassword: "no password",
   everything: "everything",
 };
-const WAY_WORDS: Record<Way, string> = {
+export const WAY_WORDS: Record<Way, string> = {
   password: "name and password",
   invite: "invite links",
   passkey: "passkeys",

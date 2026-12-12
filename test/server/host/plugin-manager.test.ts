@@ -59,6 +59,13 @@ mkdirSync(join(lib, "engy"), { recursive: true });
 writeFileSync(join(lib, "engy", "plugin.json"), JSON.stringify({ id: "engy", name: "Engy", entry: "index.ts", provides: ["engine"], engine: { acp: "acp.ts", note: "a test engine" } }));
 writeFileSync(join(lib, "engy", "index.ts"), `import { definePlugin } from ${JSON.stringify(SDK)};\ndefinePlugin({ start(ctx) { ctx.status({ state: "on", summary: "engy 1.0" }); } });\n`);
 writeFileSync(join(lib, "engy", "acp.ts"), "");
+// a proxy sign-in that ships on, like tailnet logins: no calls, purrbot reads the request itself
+mkdirSync(join(lib, "tailnetish"), { recursive: true });
+writeFileSync(
+  join(lib, "tailnetish", "plugin.json"),
+  JSON.stringify({ id: "tailnetish", name: "Tailnetish", entry: "index.ts", provides: ["signin"], defaultOn: true, signin: { kind: "proxy", label: "Tailnet login", provider: "tailnet" } }),
+);
+writeFileSync(join(lib, "tailnetish", "index.ts"), `import { definePlugin } from ${JSON.stringify(SDK)};\ndefinePlugin({ start(ctx) { ctx.status({ state: "on", summary: "proxy" }); } });\n`);
 // not plugins: a folder without plugin.json, and one whose id breaks the rules
 mkdirSync(join(lib, "notes"), { recursive: true });
 mkdirSync(join(lib, "bad"), { recursive: true });
@@ -88,7 +95,7 @@ afterAll(async () => {
 
 describe("the plugin library", () => {
   test("finds plugin folders, skips what is not one", () => {
-    expect(pm.pluginViews().map((v) => v.id)).toEqual(["engy", "fake", "signer"]);
+    expect(pm.pluginViews().map((v) => v.id)).toEqual(["engy", "fake", "signer", "tailnetish"]);
     expect(one()).toMatchObject({ name: "Fake", from: "library", on: false, status: { state: "off" } });
     expect(() => pm.readManifest("/x", { id: "Bad Id!" })).toThrow(/lowercase/);
     expect(() => pm.readManifest("/x", { id: "ok", entry: "../../etc/passwd" })).toThrow(/inside/);
@@ -150,6 +157,38 @@ describe("the plugin library", () => {
     expect(pm.readManifest("/x", { id: "plain" }).signin).toBeUndefined();
     const v = pm.pluginViews().find((x) => x.id === "signer")!;
     expect(v).toMatchObject({ provides: ["signin"], roles: ["admin", "user"], signin: { label: "Sign in with Signer", provider: "signer" } });
+  });
+
+  test("a sign-in plugin is a redirect (the default) or a proxy, and a proxy names a provider purrbot checks itself", () => {
+    expect(pm.readManifest("/x", { id: "s", provides: ["signin"] }).signin).toEqual({ kind: "redirect", label: "Sign in with s", provider: "s" });
+    expect(pm.readManifest("/x", { id: "t", provides: ["signin"], signin: { kind: "proxy", provider: "tailnet" } }).signin).toEqual({ kind: "proxy", label: "Sign in with t", provider: "tailnet" });
+    // which header to trust is purrbot's code: a plugin.json cannot make one up
+    expect(() => pm.readManifest("/x", { id: "t", provides: ["signin"], signin: { kind: "proxy", provider: "x-user" } })).toThrow(/names a provider purrbot checks itself \(tailnet\), not "x-user"/);
+    expect(() => pm.readManifest("/x", { id: "t", provides: ["signin"], signin: { kind: "oauth" } })).toThrow(/"redirect" or "proxy"/);
+  });
+
+  test("defaultOn: on until turned off, and only for a plugin that ships with purrbot", () => {
+    expect(pm.readManifest("/x", { id: "d", defaultOn: true }).defaultOn).toBe(true);
+    expect(pm.readManifest("/x", { id: "d", defaultOn: "yes" }).defaultOn).toBeUndefined();
+    expect(pm.pluginOn({ from: "library", defaultOn: true }, undefined)).toBe(true);
+    expect(pm.pluginOn({ from: "library", defaultOn: true }, { on: false })).toBe(false);
+    expect(pm.pluginOn({ from: "library", defaultOn: true }, { settings: {} })).toBe(true);
+    expect(pm.pluginOn({ from: "home", defaultOn: true }, undefined)).toBe(false);
+    expect(pm.pluginOn({ from: "home" }, { on: true })).toBe(true);
+    expect(pm.pluginOn({ from: "library" }, undefined)).toBe(false);
+  });
+
+  test("a proxy sign-in that ships on runs with no config, is never a button, and switches its provider", async () => {
+    const v = () => pm.pluginViews().find((x) => x.id === "tailnetish")!;
+    await until(() => v().status.state === "on");
+    expect(v()).toMatchObject({ on: true, defaultOn: true, signin: { kind: "proxy", provider: "tailnet" }, status: { state: "on" } });
+    expect(pm.proxyProvidersOn()).toEqual(["tailnet"]);
+    expect(pm.signinButtons().map((b) => b.id)).not.toContain("tailnetish");
+    await pm.setPlugin("tailnetish", { on: false });
+    expect(v()).toMatchObject({ on: false, status: { state: "off" } });
+    expect(pm.proxyProvidersOn()).toEqual([]);
+    await pm.setPlugin("tailnetish", { on: true });
+    expect(pm.proxyProvidersOn()).toEqual(["tailnet"]);
   });
 
   test("a call carries the person it is for, never their user record, and its answer comes back", async () => {

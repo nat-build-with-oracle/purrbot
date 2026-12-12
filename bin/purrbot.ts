@@ -1178,6 +1178,11 @@ if (cmd === "doctor") {
       console.log(`open: this computer, a paired device, the tailnet owner${r.ways.length ? `, ${r.ways.map((w) => WAY[w] ?? w).join(", ")}` : ""}`);
       console.log(`admins by e-mail: ${r.admins.length ? r.admins.join(", ") : P.dim("none (everyone who signs in with Google waits for approval)")}`);
       for (const p of r.plugins) {
+        if (p.kind === "proxy") {
+          console.log(`\n${p.name} (${p.id}): ${p.on ? P.green("on") : P.dim("off")}`);
+          console.log(p.on ? "  a tailnet login comes in by itself (a new one waits for approval): no button, nothing to register" : P.dim("  a tailnet login gets the sign-in page: purrbot plugins on " + p.id));
+          continue;
+        }
         console.log(`\n${p.name} (${p.id}): ${p.ready ? P.green("ready") : p.on ? P.yellow("on, not set up") : P.dim("off")}`);
         console.log(`  redirect URIs to register at the provider:\n${p.waysBack.map((w) => `    ${w}`).join("\n")}`);
       }

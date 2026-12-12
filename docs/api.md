@@ -153,11 +153,11 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | GET | /api/engines/:id/models | | an engine plugin's own models (`provider/id`), from its `engine/models` call; 409 when it is off (admins) |
 | GET/PUT | /api/config, /api/prefs | | settings |
 | GET | /api/plugin-library | | `{plugins, dirs, machine}`: every plugin found, its switch, settings, status and log |
-| PUT | /api/plugin-library/:id | `{on?, settings?}` | turns it on or off and/or saves its settings (checked against its plugin.json), at once |
+| PUT | /api/plugin-library/:id | `{on?, settings?}` | turns it on or off and/or saves its settings (checked against its plugin.json), at once; 409 when it is the sign-in you came in by (tailnet sign-in, for a tailnet login) |
 | POST | /api/plugin-library/:id/action/:action | | `{ok, message}`: one of its buttons, answered by the running plugin (409 when off) |
 | GET | /api/auth/signin/:id | | public: a sign-in plugin's way out (302 to its provider, with a one-time state in a cookie) |
 | GET | /api/auth/signin/:id/callback | `code`, `state` | public: the way back; signs the person in (302 to /), or a page: waiting for approval, blocked, expired |
-| GET | /api/users/signin | | admins: `{mode, from, admins, ways, plugins}`: the sign-in mode, the e-mails a sign-in plugin makes admin, each sign-in plugin's redirect URIs |
+| GET | /api/users/signin | | admins: `{mode, from, admins, ways, plugins}`: the sign-in mode, the e-mails a sign-in plugin makes admin, each sign-in plugin (`kind` redirect: Google, with its redirect URIs; `kind` proxy: tailnet logins) |
 | PUT | /api/users/signin | `{mode?, admins?}` | admins: 409 when PURRBOT_SIGNIN fixes the mode or the new mode would close the way the caller came in |
 | GET | /api/session-states | | every live session: `{session, state: need\|work\|idle, title, bot, cwd, pane, hsession}` |
 | WS | /api/term | `session`, `cwd`, `model`, `args`, `auth`, `pane` | the Terminal view (PTY) |

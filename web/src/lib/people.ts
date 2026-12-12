@@ -19,6 +19,7 @@ export const removePerson = (id: string) => ok(api.api.users({ id }).delete());
 export const userSettings = () => ok(api.api.users.settings.get());
 export const setUserPermission = (userPermission: "default" | "acceptEdits" | null) => ok(api.api.users.settings.put({ userPermission }));
 export type Signin = Awaited<ReturnType<typeof signinSettings>>;
+export type SigninPluginRow = Signin["plugins"][number];
 export type SigninMode = Signin["mode"];
 export const signinSettings = () => ok(api.api.users.signin.get());
 export const setSignin = (b: { mode?: SigninMode; admins?: string[] }) => ok(api.api.users.signin.put(b));

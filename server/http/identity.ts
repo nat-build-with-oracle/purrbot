@@ -5,15 +5,18 @@
 //   2. ?pair=<token> link, the pair cookie or Bearer <pair token>                -> admin, as before
 //   3. this computer (loopback, no proxy headers)                                -> admin ("local")
 //   4. tailnet login through tailscale serve (never via Cloudflare): owner and PURRBOT_TAILNET_USERS -> admin, as
-//      before; a login in users.json -> that user (pending: the waiting page; blocked: refused); a new login -> pending
+//      before, in every mode. Any other login only while a proxy sign-in plugin vouches for it (signin-proxy.ts; the
+//      tailnet sign-in plugin, on until turned off): a login in users.json -> that user (pending: the waiting page;
+//      blocked: refused); a new login -> pending. With the plugin off they sign in another way (5, 6)
 //   5. the sign-in routes (/api/auth/*) answer anyone; an ?invite= link shows the set-password page
 //   6. anything else: the sign-in page (HTML) or 401 { error } (API)
 // A wrong or revoked token is a 401 even from this computer: a client that sends one meant to be someone.
 // The sign-in mode (signin.ts) closes ways in 1, 4 and 5: owner = only 2, 3 and the tailnet owner, as before roles.
 import { pairToken, isRemote, tailnetTrusted, viaCloudflare } from "./pair";
-import { asWho, inviteUser, sessionUser, tailnetUser, tokenUser, type Who } from "./users";
+import { asWho, inviteUser, sessionUser, tokenUser, type Who } from "./users";
 import { closed, MODE_WORDS, open, signinMode } from "./signin";
-import { signinButtons } from "../host/plugin-manager";
+import { proxySignin, type ProxySignin } from "./signin-proxy";
+import { proxyProvidersOn, signinButtons } from "../host/plugin-manager";
 import { timingSafeEqual } from "node:crypto";
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -42,6 +45,9 @@ export const isPublic = (key: string) => PUBLIC_PATHS.has(key) || SIGNIN_PATH.te
 const PENDING_PATHS = new Set(["GET /api/me", "HEAD /api/me", "POST /api/auth/logout"]);
 
 export type Door = { who: Who | null; res?: undefined; pending?: boolean } | { res: Response; who?: undefined };
+
+// the proxy sign-ins that are on (the tailnet sign-in plugin): the ways in step 4 after the owner's door
+const proxiesOn = (): ProxySignin[] => proxyProvidersOn().flatMap((p) => proxySignin(p) ?? []);
 
 const isApi = (url: URL) => url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws") || url.pathname === "/mcp" || url.pathname.startsWith("/openapi");
 const jsonRes = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -89,32 +95,35 @@ export function identify(req: Request, url: URL, ip: string | undefined): Door {
   if ((bearer && same(bearer, token)) || same(cookie(req, "purrbot_pair"), token)) return { who: { id: "pair", login: "pair", name: "Paired device", role: "admin", how: "pair" } };
   // 3. this computer
   if (!remote) return { who: { id: "local", login: "local", name: "This computer", role: "admin", how: "local" } };
-  // 4. a tailnet login, only through tailscale serve (a Cloudflare tunnel passes any header a visitor sends)
+  // 4. the tailnet owner, only through tailscale serve (a Cloudflare tunnel passes any header a visitor sends): an
+  //    owner's door, open in every mode and with the tailnet sign-in plugin on or off
   if (!viaCloudflare(req)) {
     const admin = tailnetTrusted(req);
     if (admin) return { who: { id: admin, login: admin, name: admin, role: "admin", how: "tailnet" } };
-    const login = (req.headers.get("tailscale-user-login") ?? "").trim().toLowerCase();
-    if (login) {
-      if (!open("tailnet")) {
-        if (isPublic(key)) return { who: null };
-        return {
-          res: isApi(url)
-            ? jsonRes(403, { error: `${closed("tailnet")}: only its owner gets in` })
-            : page(403, "Owner only", `<p>This purrbot is for its owner only, and <b>${esc(login)}</b> is not its owner.</p>`),
-        };
-      }
-      const u = tailnetUser(login);
-      if (!u) return { res: isApi(url) ? jsonRes(429, { error: "too many logins wait for approval: ask the admin" }) : page(429, "Try later", "<p>Too many people are waiting for approval here. Ask the admin.</p>") };
-      if (u.status === "approved") return { who: asWho(u, "tailnet") };
-      if (u.status === "pending" && PENDING_PATHS.has(key)) return { who: asWho(u, "tailnet"), pending: true };
+  }
+  //    then a login a proxy sign-in that is on vouches for (tailnet logins): that person, or the waiting page
+  for (const proxy of proxiesOn()) {
+    const login = proxy.login(req);
+    if (!login) continue;
+    if (!open(proxy.way)) {
       if (isPublic(key)) return { who: null };
-      const blocked = u.status === "blocked";
       return {
         res: isApi(url)
-          ? jsonRes(403, { error: blocked ? "blocked: ask the admin" : "waiting for approval", status: u.status })
-          : page(403, blocked ? "Not allowed" : "Waiting for approval", blocked ? `<p>${esc(u.login)} may not use this purrbot. Ask its admin.</p>` : `<p>Hello <b>${esc(u.login)}</b>. The admin of this purrbot has been asked to let you in.</p><p>This page opens purrbot by itself once you are approved.</p><script>setInterval(async()=>{const r=await fetch('/api/me');if(r.ok){const d=await r.json();if(d.status==='approved')location.reload()}},5000)</script>`),
+          ? jsonRes(403, { error: `${closed(proxy.way)}: only its owner gets in` })
+          : page(403, "Owner only", `<p>This purrbot is for its owner only, and <b>${esc(login)}</b> is not its owner.</p>`),
       };
     }
+    const u = proxy.user(login);
+    if (!u) return { res: isApi(url) ? jsonRes(429, { error: "too many logins wait for approval: ask the admin" }) : page(429, "Try later", "<p>Too many people are waiting for approval here. Ask the admin.</p>") };
+    if (u.status === "approved") return { who: asWho(u, proxy.how) };
+    if (u.status === "pending" && PENDING_PATHS.has(key)) return { who: asWho(u, proxy.how), pending: true };
+    if (isPublic(key)) return { who: null };
+    const blocked = u.status === "blocked";
+    return {
+      res: isApi(url)
+        ? jsonRes(403, { error: blocked ? "blocked: ask the admin" : "waiting for approval", status: u.status })
+        : page(403, blocked ? "Not allowed" : "Waiting for approval", blocked ? `<p>${esc(u.login)} may not use this purrbot. Ask its admin.</p>` : `<p>Hello <b>${esc(u.login)}</b>. The admin of this purrbot has been asked to let you in.</p><p>This page opens purrbot by itself once you are approved.</p><script>setInterval(async()=>{const r=await fetch('/api/me');if(r.ok){const d=await r.json();if(d.status==='approved')location.reload()}},5000)</script>`),
+    };
   }
   // 5. signing in
   if (isPublic(key)) return { who: null };
