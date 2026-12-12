@@ -1,9 +1,11 @@
 // Roles end to end, on a whole test server (test-server.ts: own port, own data, fake claude): who gets in, what a
 // user may call, that a user sees and touches only their own sessions, and that admins are unchanged.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cookieOf, REMOTE, startServer } from "./test-server";
+// 20 s a test, set here at the top: see test-server.ts for why a file that starts a test server needs it
+setDefaultTimeout(20_000);
 
 let s: Awaited<ReturnType<typeof startServer>>;
 let mai: Record<string, string>; // a user, by sign-in cookie, from a phone

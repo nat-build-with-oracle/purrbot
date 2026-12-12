@@ -5,6 +5,12 @@
 //   const s = await startServer();
 //   const r = await s.call("GET", "/api/me", undefined, { cookie: "purrbot_user=..." });
 //   await s.stop();
+//
+// A file that starts one calls setDefaultTimeout(20_000) at its top level. When a test runs past its time, bun kills
+// the processes the file started ("killed 1 dangling process"), this server among them, and every test after it in
+// the file fails at once (m5 under a load of 25 to 37, 2026-12-12: one turn past bun's 5 s took 36 and 39 tests with
+// it). Bun 1.4.5 reads the default when a test is registered: set in test/preload.ts it reached one test file of a
+// run, set in beforeAll or as `timeout` in bunfig.toml none.
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";

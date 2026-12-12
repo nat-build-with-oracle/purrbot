@@ -2,11 +2,13 @@
 // plugin (plugins/thclaws) with a stand-in thclaws (test/fixtures/fake-thclaws.ts). The plugin is listed while it is
 // off, a turn on it is refused until it is on, and then a turn runs on it, is kept by purrbot (sessions list, history),
 // continues on the same engine with thclaws's own session, and stays out of Claude-only places (herdr, terminal, fork).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "./test-server";
+// 20 s a test, set here at the top: see test-server.ts for why a file that starts a test server needs it
+setDefaultTimeout(20_000);
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 let s: Awaited<ReturnType<typeof startServer>>;

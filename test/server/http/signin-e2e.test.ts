@@ -1,10 +1,12 @@
 // A sign-in plugin and the sign-in modes end to end, on a whole test server (test-server.ts: own port and data) with a
 // stand-in provider: the browser goes out with a state, comes back with it, and purrbot alone decides who that is.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cookieOf, REMOTE, startServer } from "./test-server";
+// 20 s a test, set here at the top: see test-server.ts for why a file that starts a test server needs it
+setDefaultTimeout(20_000);
 
 const SDK = join(import.meta.dir, "..", "..", "..", "plugins", "sdk.ts");
 const lib = mkdtempSync(join(tmpdir(), "purr-signin-lib-"));
