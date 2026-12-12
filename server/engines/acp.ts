@@ -30,6 +30,7 @@ type Proc = {
   ready: Promise<void>;
   sessions: Set<string>; // sessions opened in this process
   modes: Map<string, Modes>; // per session: the permission modes the agent offers, and the one it is in
+  models: Map<string, string>; // per session: the model the agent named when it opened, or the one a turn set since
   loadSession: boolean; // initialize said it can session/load
   muted: boolean; // a session/load is replaying the history: not this turn's words
   dead: boolean;
@@ -54,7 +55,7 @@ function open(key: string, t: AcpTurn): Proc {
     throw new Error(`${t.label}: could not start ${t.cmd[0]}: ${(e as Error).message}`);
   }
   const onStderr = t.onStderr;
-  const pr: Proc = { key, engine: t.engine, label: t.label, p: { stdin: { write: (s: string) => void p.stdin.write(s) }, kill: () => p.kill() }, pending: new Map(), onNote: null, next: 0, busy: false, timer: null, ready: Promise.resolve(), sessions: new Set(), modes: new Map(), loadSession: false, muted: false, dead: false };
+  const pr: Proc = { key, engine: t.engine, label: t.label, p: { stdin: { write: (s: string) => void p.stdin.write(s) }, kill: () => p.kill() }, pending: new Map(), onNote: null, next: 0, busy: false, timer: null, ready: Promise.resolve(), sessions: new Set(), modes: new Map(), models: new Map(), loadSession: false, muted: false, dead: false };
   (async () => {
     const dec = new TextDecoder();
     let rest = "";
@@ -236,12 +237,17 @@ export async function* acpTurn(t: AcpTurn): AsyncGenerator<SDKMessage> {
       P.sessions.add(session);
       const offered = res.result?.modes as { currentModeId?: string; availableModes?: { id?: string }[] } | undefined;
       if (offered?.availableModes) P.modes.set(session, { current: offered.currentModeId ?? null, ids: new Set(offered.availableModes.map((m) => String(m.id))) });
-      modelName = t.model?.includes("/") ? t.model.split(":")[0] : (res.result?.models?.currentModelId as string | undefined);
+      // a session this process already has open answers without session/resume, so nothing names the model: the one
+      // remembered from when it opened, or from the last turn that set one, is still the model answering
+      const named = res.result?.models?.currentModelId as string | undefined;
+      if (named) P.models.set(session, named);
+      modelName = t.model?.includes("/") ? t.model.split(":")[0] : P.models.get(session);
       push({ type: "system", subtype: "init", session_id: session, cwd: t.cwd, model: t.engine === "omp" ? "omp" : (modelName ?? t.label), claude_code_version: `${t.label} acp`, tools: [], mcp_servers: [], permissionMode: t.permissionMode, apiKeySource: "none", slash_commands: [], output_style: "default", uuid: crypto.randomUUID() });
       if (t.model?.includes("/")) {
         const [model, thinking] = t.model.split(":");
         const a = await rpc(P, "session/set_config_option", { sessionId: session, configId: "model", value: model });
         if (a.error) t.onStderr(`model ${model}: ${a.error.data?.details ?? a.error.message}`);
+        else P.models.set(session, model);
         if (thinking) await rpc(P, "session/set_config_option", { sessionId: session, configId: "thinking", value: thinking });
       }
       // the turn's permission mode, when the agent offers a mode by that id
