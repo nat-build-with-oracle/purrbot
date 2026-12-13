@@ -149,6 +149,27 @@ export const SessionReleased = t.Object({
   pane: t.Optional(t.String()),
   note: t.Optional(t.String()),
 });
+const AskOption = t.Object({
+  n: t.Number({ examples: [1] }),
+  label: t.String({ examples: ["Switch automatically"] }),
+  sub: t.Optional(t.String({ description: "the grey line under it" })),
+  text: t.Optional(t.Boolean({ description: "a \"Type something else\" choice: it takes words" })),
+});
+export const SessionAsk = t.Object(
+  {
+    pane: t.Optional(t.String()),
+    hsession: t.Optional(t.String()),
+    ask: t.Nullable(
+      t.Object({
+        question: t.Array(t.String(), { description: "the menu's heading and question lines" }),
+        options: t.Array(AskOption),
+        cursor: t.Number({ description: "the option the cursor is on" }),
+      }),
+    ),
+  },
+  { description: "the Claude Code menu a session's herdr pane waits at (model switch, permission, trust); ask null: none" },
+);
+export const SessionAsked = t.Object({ did: t.String({ examples: ["choose 2", "cancel"] }), label: t.Optional(t.String()), pane: t.String() });
 export const SessionStatus = t.Object(
   {
     kind: t.String({ description: "pane (a herdr pane holds it) or turn (the last turn's proof)", examples: ["turn"] }),
@@ -183,4 +204,6 @@ export const sessionModels = {
   SessionFiled,
   SessionReleased,
   SessionStatus,
+  SessionAsk,
+  SessionAsked,
 };

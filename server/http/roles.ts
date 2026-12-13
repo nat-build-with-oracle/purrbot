@@ -154,6 +154,8 @@ export const ROUTES: Record<string, Rule> = {
   "POST /api/sessions/:id/open-herdr": A("opens a window on this computer"),
   "POST /api/sessions/:id/summon": A("herdr"),
   "POST /api/sessions/:id/fork-herdr": A("herdr"),
+  "GET /api/sessions/:id/ask": A("reads a herdr pane's screen"),
+  "POST /api/sessions/:id/ask": A("presses keys in a herdr pane, which runs outside any sandbox"),
   "POST /api/sessions/:id/fork": A("copies a transcript"),
   "POST /api/sessions/:id/file": A("files a session under a team bot"),
   "POST /api/sessions/:id/release": A("herdr"),
