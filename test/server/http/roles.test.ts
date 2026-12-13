@@ -354,6 +354,7 @@ describe("a user's sessions", () => {
       ["GET", `/api/sessions/${id}/meta`],
       ["GET", `/api/sessions/${id}/writer`],
       ["GET", `/api/sessions/${id}/status`],
+      ["GET", `/api/sessions/${id}/health`],
       ["POST", `/api/sessions/${id}/rename`, { title: "mine now" }],
       ["POST", `/api/sessions/${id}/send`, { text: "hi" }],
       ["POST", `/api/sessions/${id}/fork`, {}],
@@ -373,6 +374,18 @@ describe("a user's sessions", () => {
     }
     // an old session nobody owns is the admins' only
     expect((await s.call("GET", "/api/sessions/11111111-2222-3333-4444-555555555555", undefined, mai)).status).toBe(403);
+  });
+  test("a person checks their own chat's health: transcript checks only, no screen, no pane (Nat 13 Dec)", async () => {
+    const r = await s.call("GET", `/api/sessions/${maiSession}/health?lines=20`, undefined, mai);
+    expect(r.status).toBe(200);
+    expect(r.body.checks.length).toBeGreaterThan(0);
+    expect(r.body.checks.every((c: { from: string }) => c.from === "transcript")).toBe(true);
+    for (const k of ["screen", "pane", "hsession", "status"]) expect(r.body[k]).toBeUndefined();
+    expect(["ok", "warn", "bad"]).toContain(r.body.level);
+    // another person's chat stays theirs
+    expect((await s.call("GET", `/api/sessions/${benSession}/health`, undefined, mai)).status).toBe(403);
+    // the admin is unchanged
+    expect((await s.call("GET", `/api/sessions/${maiSession}/health`)).status).toBe(200);
   });
   test("the session lists of live state carry only their own", async () => {
     for (const p of ["/api/working", "/api/session-states", "/api/approvals"]) {

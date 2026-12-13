@@ -155,7 +155,19 @@ export const ROUTES: Record<string, Rule> = {
   "POST /api/sessions/:id/summon": A("herdr"),
   "POST /api/sessions/:id/fork-herdr": A("herdr"),
   "GET /api/sessions/:id/ask": A("reads a herdr pane's screen"),
-  "GET /api/sessions/:id/health": A("reads a session's transcript and its herdr pane's screen"),
+  // a person checks their own chat too (Nat 2026-12-13: "User ธรรมดาก็ควรจะ health check ได้ด้วยนะ ไม่งั้นมันก็ไม่รู้ดิ
+  // ว่ามันพัง"): their own session's transcript checks, never a herdr pane's screen or where it runs (the admin's machine)
+  "GET /api/sessions/:id/health": U("why my session may not answer (transcript checks, no screen)", {
+    guard: (c) => ownParam(c) ?? void (c.query.lines = 0),
+    filter: (v) => {
+      if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+      const { screen: _screen, pane: _pane, hsession: _hsession, status: _status, checks, ...rest } = v as Record<string, unknown>;
+      // only what the transcript says: a check read from the screen or herdr names the pane, and the level follows
+      const kept = (Array.isArray(checks) ? checks : []).filter((c) => (c as { from?: string }).from === "transcript") as { level: string }[];
+      const level = kept.some((c) => c.level === "bad") ? "bad" : kept.some((c) => c.level === "warn") ? "warn" : "ok";
+      return { ...rest, level, checks: kept };
+    },
+  }),
   "POST /api/sessions/:id/ask": A("presses keys in a herdr pane, which runs outside any sandbox"),
   "POST /api/sessions/:id/fork": A("copies a transcript"),
   "POST /api/sessions/:id/file": A("files a session under a team bot"),
