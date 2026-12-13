@@ -24,6 +24,11 @@ as Server-Sent Events, and one error type, `PurrError` (`http` with the server's
 `purrbot <command> --help`, `-h`) prints its usage, notes, flags and examples; `purrbot help --json` prints all of it
 for scripts and agents. The list lives in `bin/cli/commands.ts`, and the argument parser reads the same list.
 
+Outside commands work the way git's do (`bin/cli/outside.ts`): an executable named `purrbot-<name>` on PATH runs as
+`purrbot <name> ...`, with every word after the name passed as typed and its exit code returned; `purrbot help <name>`
+runs it with `--help`, and `purrbot help` lists them under "From PATH". purrbot's own commands always win. Oracle
+Chat's CLI is one: `ln -s <oracle-chat>/bin/oc.ts ~/.local/bin/purrbot-oc`, then `purrbot oc ls`.
+
 ```
 Chat & sessions   ask · talk · chat · sessions · peek · active · stop · open
 Bots & teams      ws · bots · add · send · hey · reply · tree · sync · report · move · file · brain · recall

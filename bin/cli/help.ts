@@ -2,6 +2,7 @@
 import type { Flag, FlagSpec } from "./args";
 import { COMMANDS, GLOBAL, GROUPS, type Command } from "./commands";
 import { displayWidth, padEnd, type Paint } from "./format";
+import type { OutsideCommand } from "./outside";
 
 export type HelpCtx = {
   version: string;
@@ -9,6 +10,7 @@ export type HelpCtx = {
   urlFromEnv: boolean; // PURRBOT_URL set
   workspace: string; // --ws in effect
   width: number; // columns to wrap at
+  outside?: OutsideCommand[]; // purrbot-<name> programs on PATH, run as `purrbot <name>` (bin/cli/outside.ts)
 };
 
 // words into lines of at most `width` columns, each line after the first indented
@@ -74,6 +76,10 @@ export function renderOverview(p: Paint, ctx: HelpCtx): string {
       const [first, ...rest] = wrap(c.summary, ctx.width, pad);
       lines.push(`  ${p.cyan(padEnd(c.name, col))}  ${first}${rest.length ? "" : extra}`, ...rest.map((r, i) => (i === rest.length - 1 ? r + extra : r)));
     }
+  }
+  if (ctx.outside?.length) {
+    lines.push("", p.bold("From PATH"));
+    for (const o of ctx.outside) lines.push(`  ${p.cyan(padEnd(o.name, col))}  ${p.dim(`runs ${o.path}`)}`);
   }
   const ex: [string, string][] = [
     ["purrbot doctor", "is everything wired up?"],
@@ -142,5 +148,6 @@ export function helpJson(ctx: HelpCtx) {
     globalFlags: flagJson(GLOBAL),
     groups: GROUPS,
     commands: COMMANDS.map(commandJson),
+    outside: ctx.outside ?? [],
   };
 }
