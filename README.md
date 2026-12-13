@@ -31,6 +31,7 @@ agent (`PURRBOT_URL`, default `http://127.0.0.1:4747`):
 purrbot help              # every command, grouped; purrbot help <cmd> for one
 purrbot doctor            # read-only check: server, version, data, claude, herdr, peers
 purrbot ask ./repo "what changed today?" --dry
+purrbot oc ls             # any purrbot-<name> on PATH runs as purrbot <name> (here Oracle Chat's oc)
 ```
 
 `--json` gives machine output; exits are 0 ok, 1 error, 2 usage, 3 a turn that gave up on an API error (`ask`). The CLI section of `docs/api.md` has the rest.

@@ -29,6 +29,7 @@ import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
 import { ago, closest, colorEnabled, fit, humanBytes, paint, table } from "./cli/format";
 import { commandJson, helpJson, named, PROG, renderCommand, renderOverview, usageLines } from "./cli/help";
+import { outsideCommand, outsideCommands } from "./cli/outside";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
 // a server on another machine: folders named on the command line are on that machine, not this one
@@ -1045,6 +1046,16 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   return r;
 }
 
+// outside commands, git-style (bin/cli/outside.ts): `purrbot oc ls` runs `purrbot-oc ls` from PATH, every word after
+// the command passed as typed; purrbot's own commands (and help, version) always win
+const isOwn = (name: string) => Boolean(findCommand(name)) || name === "help" || name === "version";
+const outside = outsideCommand(typed, isOwn);
+if (outside) {
+  const argv = process.argv.slice(2);
+  const child = Bun.spawn([outside, ...argv.slice(argv.indexOf(typed!) + 1)], { stdio: ["inherit", "inherit", "inherit"] });
+  process.exit(await child.exited);
+}
+
 // version, help, and what the parser found wrong: answered before anything talks to the server
 const helpCtx = () => ({
   version: VERSION,
@@ -1052,6 +1063,7 @@ const helpCtx = () => ({
   urlFromEnv: Boolean(process.env.PURRBOT_URL),
   workspace: wsId(),
   width: process.stdout.isTTY ? Math.max(60, process.stdout.columns ?? 100) : 100,
+  outside: outsideCommands(process.env.PATH, isOwn),
 });
 if (flags.version || typed === "version") {
   out({ version: VERSION, bun: Bun.version }, () => console.log(`${PROG} ${VERSION} ${P.dim(`(bun ${Bun.version})`)}`));
@@ -1062,6 +1074,9 @@ if (flags.help || typed === "help" || typed === undefined) {
   const topic = typed === "help" ? pos[1] : typed;
   const c = findCommand(topic);
   if (topic && !c) {
+    // help for an outside command is its own: purrbot help oc = purrbot-oc --help
+    const o = outsideCommand(topic, isOwn);
+    if (o) process.exit(await Bun.spawn([o, "--help"], { stdio: ["inherit", "inherit", "inherit"] }).exited);
     const near = closest(topic, commandNames());
     usage(`no command "${topic}"${near ? ` (did you mean ${near}?)` : ""}`, null);
   }
