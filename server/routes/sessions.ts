@@ -17,6 +17,7 @@ import { macros, UUID } from "./macros";
 import { scratchRefusal } from "../engines/user-sandbox";
 import type { Purr } from "../app";
 import { engineSessionOf } from "../engines/engine-sessions";
+import { keysFor, parseAsk } from "../herdr/ask-menu";
 
 const OMP_NO_FORK = "an omp session: Fork and Run in herdr copy Claude Code transcripts only (not built for omp yet). Open it in Terminal, or keep chatting here.";
 // an engine plugin's session (engine-sessions.ts): purrbot keeps only what the turns streamed, so it cannot be copied
@@ -308,5 +309,56 @@ export const sessionRoutes = (purr: Purr) =>
       const p = readProofs(400).find((x) => x.session === id);
       const ctx = p?.cwd ? purr.lastContext(p.cwd, id) : null;
       return { kind: "turn", engine: p?.engineName ?? p?.engine ?? null, dest: p?.dest ?? null, model: p?.model ?? null, creds: p?.creds ?? [], ctx, at: p?.at ?? null };
-    });
+    })
+    // A pane stopped at a Claude Code menu (model switch, permission, trust): the menu, so a chat can show it (Paper S35)
+    .get("/:id/ask", {
+      ...id,
+      response: { 200: "SessionAsk" },
+      detail: { summary: "Show the menu a session's pane waits at", description: "The herdr pane that holds the session, when it is blocked at a menu: its question and choices. ask: null when nothing waits." },
+    }, async ({ params: { id } }) => {
+      const at = await askOf(id);
+      return at ? { pane: at.pane, hsession: at.hsession, ask: at.menu } : { ask: null };
+    })
+    .post("/:id/ask", {
+      ...id,
+      parse: "strict",
+      body: t.Object({
+        choose: t.Optional(t.Number({ description: "the option's number as the menu shows it", examples: [2] })),
+        text: t.Optional(t.String({ description: "words for a \"Type something else\" choice, typed after it is picked" })),
+        cancel: t.Optional(t.Boolean({ description: "true: press Esc instead" })),
+      }),
+      response: { 200: "SessionAsked", 400: "ErrorBody", 409: "ErrorBody" },
+      detail: { summary: "Answer the menu a session's pane waits at", description: "Moves the cursor to the choice and presses Enter (or Esc). 409 when the pane no longer waits at a menu, or the choice is not on it." },
+    }, async ({ params: { id }, body, status }) => {
+      const at = await askOf(id);
+      if (!at) return status(409, { error: "the pane is not waiting at a menu (anymore)" });
+      const key = (keys: string[]) => Bun.spawnSync(["herdr", ...herdrArgs(at.hsession), "pane", "send-keys", at.pane, ...keys], { env: herdrEnv(), timeout: 4000 });
+      if (body.cancel) {
+        key(["esc"]);
+        dlog("session.ask", id, { pane: at.pane, did: "esc" });
+        return { did: "cancel", pane: at.pane };
+      }
+      const opt = at.menu.options.find((o) => o.n === body.choose);
+      if (!opt) return status(400, { error: `no choice ${body.choose ?? "(none)"} on this menu` });
+      key(keysFor(at.menu, opt.n));
+      const words = body.text?.trim();
+      if (opt.text && words) {
+        Bun.spawnSync(["herdr", ...herdrArgs(at.hsession), "pane", "send-text", at.pane, words], { env: herdrEnv(), timeout: 4000 });
+        key(["Enter"]);
+      }
+      dlog("session.ask", id, { pane: at.pane, did: `choose ${opt.n}` });
+      return { did: `choose ${opt.n}`, label: opt.label, pane: at.pane };
+    })
 
+
+/** the menu the pane holding a session waits at, read off its screen; null when no pane holds it or it waits at none */
+async function askOf(id: string) {
+  const live = (await herdrAgentsAsync()).find((a) => a.sessionId === id);
+  if (!live || live.status !== "blocked") return null;
+  const rp = Bun.spawn(["herdr", ...herdrArgs(live.hsession), "pane", "read", live.pane, "--source", "visible"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });
+  const rt = setTimeout(() => rp.kill(), 4000);
+  const out = await new Response(rp.stdout).text();
+  clearTimeout(rt);
+  const menu = parseAsk(out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""));
+  return menu ? { pane: live.pane, hsession: live.hsession, menu } : null;
+}
