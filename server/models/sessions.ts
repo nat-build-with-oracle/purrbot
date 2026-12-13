@@ -169,6 +169,27 @@ export const SessionAsk = t.Object(
   },
   { description: "the Claude Code menu a session's herdr pane waits at (model switch, permission, trust); ask null: none" },
 );
+const HealthCheck = t.Object({
+  key: t.String({ description: "quota, login, model, menu, context, stalled, update", examples: ["quota"] }),
+  level: t.String({ description: "ok, warn or bad", examples: ["bad"] }),
+  text: t.String({ examples: ["5-hour limit reached · resets 7pm (Asia/Bangkok)"] }),
+  vars: t.Optional(t.Record(t.String(), t.String(), { description: "the text's pieces, for a client that writes its own words" })),
+  from: t.String({ description: "where the proof was read: transcript, screen or herdr" }),
+  proof: t.String({ description: "the line the check was decided on, as read" }),
+  at: t.Optional(t.String({ description: "when that line was written (ISO)" })),
+});
+export const SessionHealth = t.Object(
+  {
+    level: t.String({ description: "the worst check: ok, warn or bad" }),
+    checks: t.Array(HealthCheck),
+    pane: t.Optional(t.String({ description: "the herdr pane that holds the session" })),
+    hsession: t.Optional(t.String()),
+    status: t.Optional(t.String({ description: "herdr's agent_status for that pane" })),
+    screen: t.Optional(t.Array(t.String(), { description: "the pane's last screen lines (lines=N), when a pane holds it" })),
+    at: t.String({ description: "when the checks ran (ISO)" }),
+  },
+  { description: "why a session may not answer: each check with its proof (Oracle Chat Paper S41)" },
+);
 export const SessionAsked = t.Object({ did: t.String({ examples: ["choose 2", "cancel"] }), label: t.Optional(t.String()), pane: t.String() });
 export const SessionStatus = t.Object(
   {
@@ -206,4 +227,5 @@ export const sessionModels = {
   SessionStatus,
   SessionAsk,
   SessionAsked,
+  SessionHealth,
 };

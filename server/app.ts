@@ -1134,6 +1134,7 @@ const purr = {
   folderSkips,
   paneModel,
   lastContext,
+  findTranscript,
   cwdOfSession,
   host: HOST,
   port: PORT,
