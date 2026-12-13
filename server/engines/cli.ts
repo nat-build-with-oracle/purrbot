@@ -53,3 +53,9 @@ export function parseArgs(text: string | null | undefined): ParsedArgs {
   }
   return parsed;
 }
+
+/** ask Claude Code for summarized thinking (--thinking-display summarized) unless the arguments already choose a display.
+ *  Its default display leaves each thinking block's text empty (2026-12-13: 31,032 of 33,619 recent blocks on m5). */
+export function withThinkingSummary(extra: Record<string, string | null>): Record<string, string | null> {
+  return "thinking-display" in extra ? extra : { "thinking-display": "summarized", ...extra };
+}

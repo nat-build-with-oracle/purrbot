@@ -25,7 +25,7 @@ import { fillCwd } from "./sessions/session-cwd";
 import { claudeFile, recordSession, subNote, turnHome } from "./sessions/session-home";
 import { warmRepos } from "./workspaces/repos";
 import { approvalHook, closeWarm, openWarm, parkWarm, poolLog, releaseWarm, takeWarm, warmTurn, type Warm } from "./engines/pool";
-import { parseArgs } from "./engines/cli";
+import { parseArgs, withThinkingSummary } from "./engines/cli";
 import { brainSearch, brainStatus, type Recall, recallPrompt } from "./core/brain";
 import { readConfig } from "./workspaces/config";
 import { dataDir } from "./core/datadir";
@@ -464,6 +464,9 @@ async function turn(req: Request, body: TurnRequest) {
     env = userTurnEnv(env, cwd);
     dlog("turn.user", body.sessionId ?? null, { who: person?.login ?? "local", scratch: scratch?.login ?? null, sandbox: fence, permissionMode });
   }
+  // thinking comes back as words: Claude Code's default display sends the thinking blocks empty (only a signature), so
+  // every "thinking" row on the page opened blank (Nat 2026-12-13, Oracle Chat). Typed arguments still win.
+  if (onClaude) args.extraArgs = withThinkingSummary(args.extraArgs);
   // review 4 #2: a fenced turn's disk, processes and time (user-limits.ts). One at a time per person; leftovers of
   // their last turn are swept first; a folder over its cap refuses until an admin clears it.
   const slot = userTurn ? `fence:${scratch?.login || person?.login || cwd}` : null;
