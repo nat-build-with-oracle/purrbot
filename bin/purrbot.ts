@@ -865,6 +865,23 @@ function apiTrail(file: string): ApiTrail | null {
   return t;
 }
 
+/** wait while a chat turn holds the session (up to --minutes, default 10); return at once for any other writer */
+async function untilFree(session: string): Promise<void> {
+  const limit = Date.now() + Number(flags.minutes ?? 10) * 60_000;
+  let told = false;
+  while (Date.now() < limit) {
+    const w = await purr.sessions.writer(session).catch(() => null);
+    if (w?.writer?.by !== "chat") return;
+    if (!told) {
+      told = true;
+      note(`· ${session.slice(0, 8)} is answering another turn: waiting for it to end, then sending (up to ${flags.minutes ?? 10} min; --no-wait to refuse)\n`);
+      // the turn that runs this is that turn: it never ends while this waits in front of it
+      if (process.env.PURRBOT_SESSION === session) note("· that turn is yours: run this in the background (... &) and end your turn, or it waits until the time is up\n");
+    }
+    await Bun.sleep(2_000);
+  }
+}
+
 async function turn(t: Target, text: string, pick: Pick, print: "text" | "events" | "none" | "chat", signal?: AbortSignal, onEvent?: (e: Record<string, any>) => void): Promise<TurnResult> {
   const { cwd, bot, ws } = t;
   // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
@@ -1457,7 +1474,12 @@ if (cmd === "doctor") {
       process.exit(fail ? 3 : answer && !answer.text ? 1 : 0);
     }
   }
-  const r = await turn(t, text, await pickSession(t), asJson ? "none" : flags.ndjson ? "events" : "text");
+  const pick = await pickSession(t);
+  // the session is answering another turn of the chat (purrbot takes one turn at a time): wait for it to end and send
+  // then, instead of failing with "being written by chat" (Odin, 2026-12-13: self-tests #5 and #6 were refused while
+  // its own turn ran). A terminal or herdr pane holding it is refused as before; --no-wait refuses at once.
+  if (pick.sessionId && !t.remote && !flags.dry && !flags["no-wait"]) await untilFree(pick.sessionId);
+  const r = await turn(t, text, pick, asJson ? "none" : flags.ndjson ? "events" : "text");
   // --json: one object at the end (target, how, session, engine, reply, where checked + reported, timing)
   if (asJson) console.log(JSON.stringify({ ...r, streamed: undefined, dry: Boolean(flags.dry) }, null, 2));
   // 3: the turn gave up on an API error (its reply is Claude Code's error line); 1: any other turn that did not succeed
