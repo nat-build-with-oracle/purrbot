@@ -5,6 +5,7 @@
 // - `--json` prints JSONL events: thread.started {thread_id} (= the session id), turn.started, item.started /
 //   item.completed {item: agent_message | reasoning | command_execution | file_change | mcp_tool_call | web_search |
 //   todo_list | error}, turn.completed {usage}, turn.failed {error.message}, and a top-level error {message}.
+//   (Some versions name them thread.resumed and item.created: read as the same.)
 //   An item of type "error" is a warning ("ignoring 1 unrecognized configuration setting"), not the end of the turn.
 // - Not logged in: no JSON at all, stderr "Error: Not logged in. Run `codex login` or set CODEX_API_KEY." and exit 1.
 // - Sessions: $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl (CODEX_HOME defaults to ~/.codex); the first
@@ -216,7 +217,7 @@ function parser(plan: DirectArgvPlan): DirectParser {
       } catch {
         return [];
       }
-      if (e.type === "thread.started") {
+      if (e.type === "thread.started" || e.type === "thread.resumed") {
         session = e.thread_id ?? session;
         return [{ type: "init", sessionId: session, model: plan.model ?? "codex default", cwd: plan.cwd, claudeCode: "" }];
       }
@@ -224,7 +225,7 @@ function parser(plan: DirectArgvPlan): DirectParser {
         turns++;
         return [];
       }
-      if (e.type === "item.started" && e.item) {
+      if ((e.type === "item.started" || e.type === "item.created") && e.item) {
         const t = toolUse(e.item);
         return t ? [{ type: "phase", phase: "tool", tool: (t as { name: string }).name }, { type: "assistant", blocks: [t] }] : e.item.type === "reasoning" ? [{ type: "phase", phase: "thinking" }] : [];
       }
