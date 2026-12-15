@@ -18,6 +18,8 @@ import { scratchRefusal } from "../engines/user-sandbox";
 import type { Purr } from "../app";
 import { engineSessionOf } from "../engines/engine-sessions";
 import { keysFor, parseAsk } from "../herdr/ask-menu";
+import { checkHealth, screenTail, worstOf } from "../sessions/health";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 
 const OMP_NO_FORK = "an omp session: Fork and Run in herdr copy Claude Code transcripts only (not built for omp yet). Open it in Terminal, or keep chatting here.";
 // an engine plugin's session (engine-sessions.ts): purrbot keeps only what the turns streamed, so it cannot be copied
@@ -310,6 +312,42 @@ export const sessionRoutes = (purr: Purr) =>
       const ctx = p?.cwd ? purr.lastContext(p.cwd, id) : null;
       return { kind: "turn", engine: p?.engineName ?? p?.engine ?? null, dest: p?.dest ?? null, model: p?.model ?? null, creds: p?.creds ?? [], ctx, at: p?.at ?? null };
     })
+    // why a session may not answer (Oracle Chat Paper S41): quota, login, model, a menu, context, a stall; each check
+    // with the line it was decided on. A pane that holds the session also gives its screen's last lines (lines=N).
+    .get("/:id/health", {
+      ...id,
+      query: t.Object({ lines: t.Optional(t.Numeric({ minimum: 0, maximum: 200, description: "how many screen lines to return (default 0)" })) }),
+      response: { 200: "SessionHealth" },
+      detail: { summary: "Check why a session may not answer", description: "Reads the end of the session's transcript and, when a herdr pane holds it, that pane's screen. Each check: ok / warn / bad, its text, and its proof (the line read, and from where)." },
+    }, async ({ purr, params: { id }, query }) => {
+      const live = (await herdrAgentsAsync()).find((a) => a.sessionId === id) ?? null;
+      const screen = live ? await paneScreen(live.hsession, live.pane) : null;
+      const f = purr.findTranscript(id);
+      let text: string | null = null;
+      let mtimeMs: number | null = null;
+      if (f) {
+        const st = statSync(f);
+        mtimeMs = st.mtimeMs;
+        const fd = openSync(f, "r");
+        try {
+          const len = Math.min(st.size, 400_000);
+          const buf = Buffer.alloc(len);
+          readSync(fd, buf, 0, len, st.size - len);
+          text = buf.toString("utf8");
+        } finally {
+          closeSync(fd);
+        }
+      }
+      const checks = checkHealth({ transcript: text, mtimeMs, now: Date.now(), agent: live, screen });
+      const n = query.lines ?? 0;
+      return {
+        level: worstOf(checks),
+        checks,
+        ...(live ? { pane: live.pane, hsession: live.hsession, status: live.status } : {}),
+        ...(screen !== null && n > 0 ? { screen: screenTail(screen, n) } : {}),
+        at: new Date().toISOString(),
+      };
+    })
     // A pane stopped at a Claude Code menu (model switch, permission, trust): the menu, so a chat can show it (Paper S35)
     .get("/:id/ask", {
       ...id,
@@ -350,6 +388,15 @@ export const sessionRoutes = (purr: Purr) =>
       return { did: `choose ${opt.n}`, label: opt.label, pane: at.pane };
     })
 
+
+/** a pane's visible screen, ANSI codes removed; null when it cannot be read */
+async function paneScreen(hsession: string, pane: string): Promise<string | null> {
+  const rp = Bun.spawn(["herdr", ...herdrArgs(hsession), "pane", "read", pane, "--source", "visible"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });
+  const rt = setTimeout(() => rp.kill(), 4000);
+  const out = await new Response(rp.stdout).text();
+  clearTimeout(rt);
+  return (await rp.exited) === 0 ? out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "") : null;
+}
 
 /** the menu the pane holding a session waits at, read off its screen; null when no pane holds it or it waits at none */
 async function askOf(id: string) {
