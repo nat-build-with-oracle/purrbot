@@ -62,7 +62,8 @@ const TURN: FlagSpec = {
   ndjson: f("bool", "every server event as it streams, one JSON object per line"),
   verbose: f("bool", "with --json: keep the plan lines on stderr"),
   wait: f("bool", "talk: wait until the open agent is idle, then for its answer, and print it"),
-  minutes: f("number", "how long --wait waits (default 10)", "<n>"),
+  minutes: f("number", "how long --wait waits, and how long ask waits for a busy session (default 10)", "<n>"),
+  "no-wait": f("bool", "ask: a session busy with another chat turn is refused at once, not waited for"),
   live: hide(f("bool", "= talk")),
 };
 const hidden = (spec: FlagSpec): FlagSpec => Object.fromEntries(Object.entries(spec).map(([k, v]) => [k, hide(v)]));
@@ -81,6 +82,7 @@ export const COMMANDS: Command[] = [
       "A target is a workspace bot (id or name, with --ws), a folder path (./repo, ~/x, /abs), or an oracle name `maw locate` knows (neo, laris-co/drdo-oracle). A bare name is tried as an oracle first, then as a folder here.",
       "Output: the reply on stdout; the plan, session, timing and transcript file on stderr. --json prints one object when the turn ends (ok, target, how, session, engine, model, reply, where, steps, costUsd); --ndjson prints every server event.",
       "A session open in a herdr pane never gets a second writer: use talk (types into that pane), or ask without --resume.",
+      "A session busy with another chat turn (one turn at a time) is waited for, then the message goes: up to --minutes (10). --no-wait refuses at once. Asking your own session from inside its turn ($PURRBOT_SESSION) waits behind that turn: run it in the background and end the turn.",
       "A turn that gave up on an API error (a 429 that stayed after its retries, a limit: Claude Code writes its own error line as the reply) is no success: exit 3, and --json has ok false, subtype error_api and error. retries and lastError (\"429 1302\") are in --json for every turn, so a slow turn that did answer (exit 0) can be told from one that gave up.",
     ],
     examples: ['purrbot ask neo "what changed today?"', 'purrbot ask ./my-repo "summarise the README" --json', 'purrbot ask neo "run the tests" --resume --trace'],
