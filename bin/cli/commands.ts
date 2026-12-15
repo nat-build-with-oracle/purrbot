@@ -40,7 +40,7 @@ const PICK: FlagSpec = {
 };
 const RUN: FlagSpec = {
   model: f("value", "the model for this turn", "<model>"),
-  engine: f("value", "how the turn runs (ask: cli; talk and chat: pool, warm between turns)", "<cli|pool|oneshot|omp>"),
+  engine: f("value", "how the turn runs (ask: cli; talk and chat: pool, warm between turns). With --direct or purrbot-lite: claude (default), codex or thclaws, each its own CLI in the folder", "<cli|pool|oneshot|omp|codex|thclaws>"),
   auth: f("value", "which credentials", "<server|folder|token:<n>|provider:<id>>"),
   zai: f("bool", "the Z.ai GLM provider (= --auth provider:zai)"),
   edits: f("bool", "permission: Accept edits"),
@@ -84,7 +84,7 @@ export const COMMANDS: Command[] = [
       "A target is a workspace bot (id or name, with --ws), a folder path (./repo, ~/x, /abs), or an oracle name `maw locate` knows (neo, laris-co/drdo-oracle). A bare name is tried as an oracle first, then as a folder here.",
       "Output: the reply on stdout; the plan, session, timing and transcript file on stderr. --json prints one object when the turn ends (ok, target, how, session, engine, model, reply, where, steps, costUsd); --ndjson prints every server event.",
       "A session open in a herdr pane never gets a second writer: use talk (types into that pane), or ask without --resume.",
-      "No server (or --direct): the turn runs here as `claude -p --resume <id>` in the folder (its .envrc through direnv), and resumes the folder's newest session that no herdr pane holds (--session <id> or --new to choose). A server that does not answer falls back to this with one line on stderr; --no-direct keeps the hard failure. purrbot-lite (PURRBOT_URL=http://127.0.0.1:4749) runs the same turn as a server.",
+      "No server (or --direct): the turn runs here as `claude -p --resume <id>` in the folder (its .envrc through direnv), and resumes the folder's newest session that no herdr pane holds (--session <id> or --new to choose). --engine codex runs `codex exec resume <id> --json` instead (--ask = read-only sandbox, --edits = workspace-write, --skip = no sandbox), --engine thclaws runs `thclaws -p --resume <id>`; each resumes its own sessions of that folder. A server that does not answer falls back to this with one line on stderr; --no-direct keeps the hard failure. purrbot-lite (PURRBOT_URL=http://127.0.0.1:4749) runs the same turn as a server.",
       "A session busy with another chat turn (one turn at a time) is waited for, then the message goes: up to --minutes (10). --no-wait refuses at once. Asking your own session from inside its turn ($PURRBOT_SESSION) waits behind that turn: run it in the background and end the turn.",
       "A turn that gave up on an API error (a 429 that stayed after its retries, a limit: Claude Code writes its own error line as the reply) is no success: exit 3, and --json has ok false, subtype error_api and error. retries and lastError (\"429 1302\") are in --json for every turn, so a slow turn that did answer (exit 0) can be told from one that gave up.",
     ],

@@ -1,24 +1,26 @@
-// One direct turn: talk to a sleeping Claude Code session with no purrbot server at all (Nat, 2026-12-15).
+// One direct turn: talk to a sleeping session with no purrbot server at all (Nat, 2026-12-15).
 //
 // m5 rebooted and the full server did not come back, so `purrbot ask` / `talk` / `maw purr` all died with "no purrbot
-// server answers". A sleeping session needs no server: Claude Code files it under
-// ~/.claude/projects/<the folder's real path, every char outside A-Za-z0-9 as "-">/<id>.jsonl, and
-// `cd <folder> && claude -p --resume <id>` continues it. This module does only that, and streams the same TurnEvent
-// lines the full server's POST /api/turn sends, so the CLI prints a direct turn with its usual code.
+// server answers". A sleeping session needs no server: its engine files it on disk, and the engine's own CLI continues
+// it (`claude -p --resume <id>`, `codex exec resume <id>`, `thclaws -p --resume <id>`). This module runs that through
+// the engine's DirectEngine (engines.ts) and streams the same TurnEvent lines the full server's POST /api/turn sends,
+// so the CLI prints a direct turn with its usual code. Claude Code is the engine when none is named.
 //
 // Used in process by `purrbot ask|talk --direct` (and as the fallback when the server does not answer), and over HTTP
-// by purrbot-lite (bin/purrbot-lite.ts). Nothing else is here: no pool, no queue, no approvals, no plugins.
+// by purrbot-lite (bin/purrbot-lite.ts). Nothing else is here: no pool, no queue, no approvals, no plugins' processes.
 //
-// Two writers on one .jsonl split a session, so a session a herdr pane holds is refused (talk types into that pane
-// when the server is up). The folder's own credentials come from its .envrc (direnv exec), else the caller's env.
-import { existsSync, readdirSync, statSync } from "node:fs";
+// Two writers on one transcript split a session, so a session someone holds (a herdr pane) is refused (talk types into
+// that pane when the server is up). The folder's own credentials come from its .envrc (direnv exec), else the caller's
+// env, without what ties a process to a terminal or a Claude Code session (core/env.ts baseEnv).
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { TurnEvent } from "../models/chat";
 import type { HerdrAgent } from "../herdr/herdr";
 import { herdrAgentsAsync } from "../herdr/herdr";
 import { baseEnv } from "../core/env";
-import { blocks } from "../engines/turn-blocks";
-import { claudeDir, claudeFile, gitRoot, realCwd } from "../sessions/session-home";
+import { realCwd } from "../sessions/session-home";
+import type { DirectArgvPlan, DirectEngine, DirectHolder, DirectPermission, DirectSession } from "./engines";
+import { directEngine, directEngines } from "./engines";
 
 /** what one direct turn is asked to do */
 export type DirectRequest = {
@@ -28,35 +30,34 @@ export type DirectRequest = {
   session?: string | null;
   prompt: string;
   model?: string | null;
-  /** bypassPermissions | acceptEdits | default; none: the folder's own Claude Code settings */
+  /** bypassPermissions | acceptEdits | default; none: the engine's own settings */
   permissionMode?: string | null;
+  /** claude (none), codex, thclaws, or an alias (cli, pool ...) */
+  engine?: string | null;
 };
 
 /** a direct turn, checked and ready to run */
-export type DirectPlan = {
-  /** where claude runs: the folder's real path, or the repo root a subfolder's session is filed under */
-  cwd: string;
-  session: string | null;
-  prompt: string;
-  model: string | null;
-  permissionMode: string | null;
+export interface DirectPlan extends DirectArgvPlan {
+  engine: DirectEngine;
   /** the argv, direnv exec in front when the folder has an .envrc */
   argv: string[];
+  stdin: string;
+  output: "lines" | "chunks";
   /** the folder's .envrc is used (direnv exec) */
   direnv: boolean;
-};
+}
 
 /** why a direct turn was not started */
-export type DirectRefusalKind = "pane" | "no-folder" | "no-session" | "no-claude" | "empty";
+export type DirectRefusalKind = "pane" | "no-folder" | "no-session" | "no-bin" | "no-engine" | "empty";
 export class DirectRefused extends Error {
   readonly kind: DirectRefusalKind;
-  /** the pane holding the session, for kind "pane" */
-  readonly pane?: HerdrAgent;
-  constructor(kind: DirectRefusalKind, message: string, pane?: HerdrAgent) {
+  /** who holds the session, for kind "pane" */
+  readonly holder?: DirectHolder;
+  constructor(kind: DirectRefusalKind, message: string, holder?: DirectHolder) {
     super(message);
     this.name = "DirectRefused";
     this.kind = kind;
-    this.pane = pane;
+    this.holder = holder;
   }
 }
 
@@ -66,74 +67,55 @@ export async function herdrPanes(): Promise<HerdrAgent[]> {
   return herdrAgentsAsync().catch(() => []);
 }
 
-/** the pane writing this session, if one is */
-export async function paneHolding(session: string, panes?: HerdrAgent[]): Promise<HerdrAgent | undefined> {
-  return (panes ?? (await herdrPanes())).find((a) => a.sessionId === session);
+/** the engine a name means, or a refusal naming the ones there are */
+export async function engineOrRefuse(name?: string | null): Promise<DirectEngine> {
+  const e = await directEngine(name);
+  if (e) return e;
+  const ids = (await directEngines()).map((x) => x.id);
+  throw new DirectRefused("no-engine", `no direct engine "${name}": ${ids.join(", ")}`);
 }
 
-/** one session file of a folder */
-export type FolderSession = { sessionId: string; file: string; mtime: number };
+/** a folder's sessions of an engine, newest first */
+export const folderSessions = (folder: string, engine: DirectEngine): DirectSession[] => engine.sessions(folder);
 
-/** a folder's sessions, newest first, from Claude Code's own files (no server, no SDK) */
-export function folderSessions(folder: string): FolderSession[] {
-  const dir = claudeDir(folder);
-  let names: string[];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return [];
-  }
-  const out: FolderSession[] = [];
-  for (const n of names) {
-    if (!n.endsWith(".jsonl")) continue;
-    const file = join(dir, n);
-    try {
-      out.push({ sessionId: n.slice(0, -6), file, mtime: statSync(file).mtimeMs });
-    } catch {}
-  }
-  return out.sort((a, b) => b.mtime - a.mtime);
+/** the newest session of a folder that nobody holds, or undefined */
+export async function newestSession(folder: string, engine: DirectEngine, panes: HerdrAgent[]): Promise<DirectSession | undefined> {
+  for (const s of engine.sessions(folder)) if (!(await engine.heldBy(s.sessionId, panes))) return s;
+  return undefined;
 }
 
-/** the newest session of a folder that no herdr pane holds, or undefined */
-export function newestSession(folder: string, held: Set<string>): FolderSession | undefined {
-  return folderSessions(folder).find((s) => !held.has(s.sessionId));
-}
+/** the folder a session of this folder runs in, or null when it is not this folder's */
+export const sessionHome = (folder: string, session: string, engine: DirectEngine): string | null => engine.sessionHome(folder, session);
 
-/** where a session's transcript is: under the folder, or under its repo root (a subfolder's session, session-home.ts) */
-export function sessionHome(folder: string, session: string): string | null {
-  const real = realCwd(folder);
-  if (existsSync(claudeFile(real, session))) return real;
-  const root = gitRoot(real);
-  return root && existsSync(claudeFile(root, session)) ? root : null;
-}
+/** a holder as one line: "herdr laris-co w1:p1" */
+export const holderText = (h: DirectHolder) =>
+  h.by === "herdr" ? `herdr ${h.hsession ?? "default"} ${h.pane ?? "?"}` : h.by === "process" ? `a live claude process (pid ${h.pid}) outside herdr` : "another purrbot-lite turn";
 
-/** the claude binary a direct turn runs: PURRBOT_CLAUDE, else `claude` on PATH */
-export const claudeBin = () => process.env.PURRBOT_CLAUDE || Bun.which("claude") || null;
+const PERMISSIONS: DirectPermission[] = ["bypassPermissions", "acceptEdits", "default"];
 
 /** check a request and decide how it runs; throws DirectRefused when it may not */
 export async function planDirect(req: DirectRequest, panes?: HerdrAgent[]): Promise<DirectPlan> {
   const prompt = req.prompt.trim();
   if (!prompt) throw new DirectRefused("empty", "empty prompt");
   if (!existsSync(req.folder)) throw new DirectRefused("no-folder", `no such folder: ${req.folder}`);
-  const bin = claudeBin();
-  if (!bin) throw new DirectRefused("no-claude", "no claude on PATH (set PURRBOT_CLAUDE to its path)");
+  const engine = await engineOrRefuse(req.engine);
+  const bin = engine.bin();
+  if (!bin) throw new DirectRefused("no-bin", `${engine.available().error ?? `no ${engine.id} binary`} (${engine.label})`);
   let cwd = realCwd(req.folder);
   const session = req.session || null;
   if (session) {
-    const pane = await paneHolding(session, panes);
-    if (pane)
-      throw new DirectRefused("pane", `session ${session} is open in herdr ${pane.hsession ?? "default"} ${pane.pane}: two writers would split it. Use talk (types into that pane while the server is up), or start a new session`, pane);
-    const home = sessionHome(req.folder, session);
-    if (!home) throw new DirectRefused("no-session", `no session ${session} in ${cwd} (looked in ${claudeDir(cwd)})`);
+    const holder = await engine.heldBy(session, panes ?? (await herdrPanes()));
+    if (holder)
+      throw new DirectRefused("pane", `session ${session} is open in ${holderText(holder)}: two writers would split it. Use talk (types into that pane while the server is up), or start a new session`, holder);
+    const home = engine.sessionHome(req.folder, session);
+    if (!home) throw new DirectRefused("no-session", `no ${engine.id} session ${session} in ${cwd}`);
     cwd = home;
   }
-  const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
-  if (session) args.push("--resume", session);
-  if (req.model) args.push("--model", req.model);
-  if (req.permissionMode === "bypassPermissions") args.push("--dangerously-skip-permissions");
-  else if (req.permissionMode === "acceptEdits") args.push("--permission-mode", "acceptEdits");
+  const permissionMode = PERMISSIONS.includes(req.permissionMode as DirectPermission) ? (req.permissionMode as DirectPermission) : null;
+  const base: DirectArgvPlan = { bin, cwd, session, prompt, model: req.model ?? null, permissionMode };
+  const cmd = engine.argv(base);
   const direnv = existsSync(join(cwd, ".envrc")) && Boolean(Bun.which("direnv"));
-  return { cwd, session, prompt, model: req.model ?? null, permissionMode: req.permissionMode ?? null, argv: [...(direnv ? ["direnv", "exec", cwd] : []), bin, ...args], direnv };
+  return { ...base, engine, argv: [...(direnv ? ["direnv", "exec", cwd] : []), ...cmd.argv], stdin: cmd.stdin, output: cmd.output, direnv };
 }
 
 /** the env a direct turn runs with: the caller's, without what ties a process to a terminal or a Claude Code session */
@@ -141,81 +123,73 @@ export function directEnv(): Record<string, string> {
   return baseEnv();
 }
 
-// Claude Code's own error line ("Not logged in · Please run /login", a 429 after its retries): an assistant message
-// with isApiErrorMessage true. It is no answer (memory: claude-code-api-error-lines)
-type StreamAssistant = { type: "assistant"; isApiErrorMessage?: boolean; error?: string; message?: unknown };
-
-/** run a planned turn: claude's stream-json as TurnEvents. A claude that exits before its result ends with an error event */
+/** run a planned turn: the engine's output as TurnEvents. An engine that exits before its result ends with an error */
 export async function* runDirect(plan: DirectPlan, signal?: AbortSignal): AsyncGenerator<TurnEvent> {
   const p = Bun.spawn(plan.argv, { cwd: plan.cwd, env: directEnv(), stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const parse = plan.engine.parse(plan);
   const stop = () => {
     try {
       p.kill("SIGINT");
     } catch {}
   };
   signal?.addEventListener("abort", stop);
-  p.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: plan.prompt }, parent_tool_use_id: null }) + "\n");
+  p.stdin.write(plan.stdin);
   p.stdin.end();
-  const errText = new Response(p.stderr).text();
-  const dec = new TextDecoder();
-  let rest = "";
-  let sawResult = false;
-  let apiError = false;
-  const convert = (line: string): TurnEvent[] => {
-    let m: Record<string, any>;
-    try {
-      m = JSON.parse(line);
-    } catch {
-      return [];
-    }
-    if (m.type === "system" && m.subtype === "init") return [{ type: "init", sessionId: m.session_id, model: m.model ?? "", cwd: m.cwd ?? plan.cwd, claudeCode: m.claude_code_version ?? "" }];
-    if (m.type === "stream_event") {
-      const e = m.event as { type: string; delta?: { type: string; text?: string; thinking?: string }; content_block?: { type: string; name?: string } };
-      if (e.type === "content_block_delta" && e.delta?.type === "text_delta") return [{ type: "delta", text: e.delta.text ?? "" }];
-      if (e.type === "content_block_delta" && e.delta?.type === "thinking_delta") return [{ type: "thinking_delta", text: e.delta.thinking ?? "" }];
-      if (e.type === "content_block_start" && e.content_block?.type === "thinking") return [{ type: "phase", phase: "thinking" }];
-      if (e.type === "content_block_start" && e.content_block?.type === "text") return [{ type: "phase", phase: "writing" }];
-      if (e.type === "content_block_start" && e.content_block?.type === "tool_use") return [{ type: "phase", phase: "tool", tool: e.content_block.name }];
-      return [];
-    }
-    if (m.type === "assistant" || m.type === "user") {
-      if (m.type === "assistant" && ((m as StreamAssistant).isApiErrorMessage === true || typeof (m as StreamAssistant).error === "string")) apiError = true;
-      return [{ type: m.type, blocks: blocks(m.message) as never }];
-    }
-    if (m.type === "result") {
-      sawResult = true;
-      return [
-        {
-          type: "result",
-          // a turn whose reply is Claude Code's error line gave up: error_api, as the CLI's transcript check says too
-          subtype: apiError ? "error_api" : String(m.subtype ?? "success"),
-          isError: apiError || Boolean(m.is_error),
-          sessionId: m.session_id,
-          ms: m.duration_ms ?? 0,
-          turns: m.num_turns ?? 0,
-          costUsd: m.total_cost_usd ?? 0,
-          denied: (m.permission_denials ?? []).map((d: { tool_name: string }) => d.tool_name),
-        },
-      ];
-    }
-    return [];
+  // stdout and stderr are read side by side; their events meet in one queue, in the order they came
+  const queue: TurnEvent[] = [];
+  let wake: (() => void) | null = null;
+  const push = (es: TurnEvent[]) => {
+    if (!es.length) return;
+    queue.push(...es);
+    wake?.();
   };
-  try {
-    for await (const chunk of p.stdout) {
+  const tail: string[] = [];
+  const readLines = async (stream: ReadableStream<Uint8Array>, each: (line: string) => void) => {
+    const dec = new TextDecoder();
+    let rest = "";
+    for await (const chunk of stream) {
       const lines = (rest + dec.decode(chunk, { stream: true })).split("\n");
       rest = lines.pop() ?? "";
-      for (const line of lines) if (line.trim()) yield* convert(line);
+      for (const l of lines) if (l.trim()) each(l);
     }
-    if (rest.trim()) yield* convert(rest);
+    if (rest.trim()) each(rest);
+  };
+  const out =
+    plan.output === "lines"
+      ? readLines(p.stdout, (l) => push(parse.stdout(l)))
+      : (async () => {
+          const dec = new TextDecoder();
+          for await (const chunk of p.stdout) push(parse.stdout(dec.decode(chunk, { stream: true })));
+        })();
+  const err = readLines(p.stderr, (l) => {
+    tail.push(l);
+    if (tail.length > 30) tail.shift();
+    push(parse.stderr(l));
+  });
+  let finished = false;
+  let read = false;
+  const all = Promise.all([out, err]).finally(() => {
+    finished = true;
+    wake?.();
+  });
+  try {
+    while (true) {
+      while (queue.length) yield queue.shift()!;
+      if (finished) break;
+      await new Promise<void>((r) => (wake = r));
+      wake = null;
+    }
+    await all;
+    while (queue.length) yield queue.shift()!;
+    read = true;
   } finally {
     signal?.removeEventListener("abort", stop);
-    if (p.exitCode === null && !sawResult) stop();
+    // the reader left before the output ended (Ctrl-C, a client that went away): the engine stops too
+    if (!read && p.exitCode === null) stop();
   }
   const code = await p.exited;
-  if (!sawResult && !signal?.aborted) {
-    const tail = (await errText).trim().split("\n").slice(-3).join(" · ");
-    yield { type: "error", message: `claude -p exited with code ${code} before a result${tail ? `: ${tail}` : ""}` };
-  }
+  if (signal?.aborted) return;
+  yield* parse.end(code, tail);
 }
 
 /** plan and run in one call; a refusal comes back as one error event */

@@ -19,13 +19,15 @@ export interface SigninSpec {
 }
 // plugin.json "engine" (provides engine): its name in pickers, and its ACP agent: a script in the plugin's folder run
 // with bun, or a command on the PATH (["gemini", "--experimental-acp"]); ownModel = it picks its own model (purrbot
-// passes only provider/id)
+// passes only provider/id); direct = a module in the plugin's folder that exports a direct engine (server/lite/engines.ts:
+// a turn with no purrbot server, `purrbot ask --direct --engine <id>`)
 export interface EngineSpec {
   label: string;
   script?: string;
   command?: string[];
   ownModel: boolean;
   note?: string;
+  direct?: string;
 }
 export type Manifest = {
   id: string;
@@ -88,7 +90,9 @@ export function readManifest(dir: string, raw: unknown): Manifest {
   if (provides.includes("engine")) {
     const ex = (o.engine ?? {}) as Record<string, unknown>;
     const label = text(ex.label, 40) ?? name;
-    const base = { label, ownModel: ex.ownModel !== false, ...(text(ex.note, 300) ? { note: text(ex.note, 300) } : {}) };
+    const direct = text(ex.direct, 200);
+    if (direct && relative(dir, resolve(dir, direct)).startsWith("..")) throw new Error(`plugin.json in ${dir}: engine.direct must stay inside the plugin's folder`);
+    const base = { label, ownModel: ex.ownModel !== false, ...(text(ex.note, 300) ? { note: text(ex.note, 300) } : {}), ...(direct ? { direct } : {}) };
     if (typeof ex.acp === "string") {
       const script = text(ex.acp, 200)!;
       if (relative(dir, resolve(dir, script)).startsWith("..")) throw new Error(`plugin.json in ${dir}: engine.acp must stay inside the plugin's folder`);

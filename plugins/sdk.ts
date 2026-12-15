@@ -15,6 +15,11 @@
 // Anything else the plugin prints (console.log, a stack trace) lands in its log in Settings. When purrbot stops, the
 // plugin's stdin closes and the plugin stops with it: a plugin never outlives purrbot, even after a kill -9.
 
+// A direct engine (plugin.json "engine": {"direct": "direct.ts"}): a module exporting `engine`, which runs a turn with
+// no purrbot server (purrbot ask --direct --engine <id>, purrbot-lite). Its interface lives with the runner.
+export type { DirectArgvPlan, DirectAvailability, DirectCommand, DirectEngine, DirectHolder, DirectParser, DirectPermission, DirectSession } from "../server/lite/engines";
+export type { TurnEvent } from "../server/models/chat";
+
 export type Status = {
   state: "starting" | "on" | "error" | "off";
   summary?: string; // one line under the plugin's name
