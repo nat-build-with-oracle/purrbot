@@ -29,8 +29,23 @@ export function userSandbox(): { on: boolean; why: string } {
   if (forced === "0") return { on: false, why: "turned off (PURRBOT_USER_SANDBOX=0)" };
   if (forced === "1") return { on: true, why: "turned on (PURRBOT_USER_SANDBOX=1)" };
   if (platform() === "darwin") return existsSync("/usr/bin/sandbox-exec") ? { on: true, why: "macOS Seatbelt" } : { on: false, why: "no /usr/bin/sandbox-exec" };
-  if (platform() === "linux") return Bun.which("bwrap") && Bun.which("socat") ? { on: true, why: "Linux bubblewrap" } : { on: false, why: "Linux without bwrap + socat (apt-get install bubblewrap socat)" };
+  if (platform() === "linux") return Bun.which("bwrap") && Bun.which("socat") ? bwrapStarts() : { on: false, why: "Linux without bwrap + socat (apt-get install bubblewrap socat)" };
   return { on: false, why: `no sandbox on ${platform()}` };
+}
+
+// bwrap on PATH is not a working sandbox: Ubuntu 24's AppArmor (kernel.apparmor_restrict_unprivileged_userns=1) stops
+// it from making a user namespace, Claude Code then refuses to start (failIfUnavailable) and every user's turn died in
+// half a second as "the oracle could not answer" (white, 2026-12-14). So start it once, the way the sandbox does, and
+// remember the answer: when it cannot start, user turns take the no-sandbox road (every command asks an admin).
+let bwrapSeen: { on: boolean; why: string } | null = null;
+export function bwrapStarts(): { on: boolean; why: string } {
+  if (bwrapSeen) return bwrapSeen;
+  const r = Bun.spawnSync(["bwrap", "--ro-bind", "/", "/", "--unshare-user", "--unshare-net", "--", "true"], { stdout: "ignore", stderr: "pipe" });
+  const err = r.stderr.toString().trim().split("\n")[0] ?? "";
+  bwrapSeen = r.exitCode === 0
+    ? { on: true, why: "Linux bubblewrap" }
+    : { on: false, why: `Linux bubblewrap cannot start (${err || `exit ${r.exitCode}`}); on Ubuntu add bubblewrap's AppArmor profile (/etc/apparmor.d/bwrap with userns), then restart purrbot` };
+  return bwrapSeen;
 }
 
 // the only tools a user's turn has (--tools), and the ones denied outright besides
