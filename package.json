@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "bin": {
-    "purrbot": "bin/purrbot.ts"
+    "purrbot": "bin/purrbot.ts",
+    "purrbot-lite": "bin/purrbot-lite.ts"
   },
   "exports": {
     "./sdk": "./sdk/index.ts",

@@ -36,6 +36,12 @@ purrbot oc ls             # any purrbot-<name> on PATH runs as purrbot <name> (h
 
 `--json` gives machine output; exits are 0 ok, 1 error, 2 usage, 3 a turn that gave up on an API error (`ask`). The CLI section of `docs/api.md` has the rest.
 
+With no server, `ask` and `talk` still reach a sleeping oracle: `--direct` (or the automatic fallback when the server
+does not answer; `--no-direct` turns it off) runs `claude -p --resume <id>` in the folder from the CLI itself, on the
+folder's newest session that no herdr pane holds, with the folder's `.envrc` through direnv. `purrbot-lite`
+(`bin/purrbot-lite.ts`, 127.0.0.1:4749 or `PURRBOT_LITE_PORT`) is the same turn as a tiny server with only
+`GET /api/info` and `POST /api/turn`: `PURRBOT_URL=http://127.0.0.1:4749 purrbot ask neo "..."`.
+
 `maw purr` is the same CLI as a maw plugin (`maw plugin install nat-build-with-oracle/purrbot`; `maw/README.md`). Both
 reach the server only through the purr SDK (`sdk/`), a typed client of the HTTP API that any program can use
 (`sdk/README.md`).

@@ -64,6 +64,8 @@ const TURN: FlagSpec = {
   wait: f("bool", "talk: wait until the open agent is idle, then for its answer, and print it"),
   minutes: f("number", "how long --wait waits, and how long ask waits for a busy session (default 10)", "<n>"),
   "no-wait": f("bool", "ask: a session busy with another chat turn is refused at once, not waited for"),
+  direct: f("bool", "no server: run claude -p --resume in the folder from this CLI (the folder's newest session no herdr pane holds; --new for a fresh one)"),
+  "no-direct": f("bool", "when the server does not answer, fail (exit 1) instead of falling back to --direct"),
   live: hide(f("bool", "= talk")),
 };
 const hidden = (spec: FlagSpec): FlagSpec => Object.fromEntries(Object.entries(spec).map(([k, v]) => [k, hide(v)]));
@@ -82,10 +84,11 @@ export const COMMANDS: Command[] = [
       "A target is a workspace bot (id or name, with --ws), a folder path (./repo, ~/x, /abs), or an oracle name `maw locate` knows (neo, laris-co/drdo-oracle). A bare name is tried as an oracle first, then as a folder here.",
       "Output: the reply on stdout; the plan, session, timing and transcript file on stderr. --json prints one object when the turn ends (ok, target, how, session, engine, model, reply, where, steps, costUsd); --ndjson prints every server event.",
       "A session open in a herdr pane never gets a second writer: use talk (types into that pane), or ask without --resume.",
+      "No server (or --direct): the turn runs here as `claude -p --resume <id>` in the folder (its .envrc through direnv), and resumes the folder's newest session that no herdr pane holds (--session <id> or --new to choose). A server that does not answer falls back to this with one line on stderr; --no-direct keeps the hard failure. purrbot-lite (PURRBOT_URL=http://127.0.0.1:4749) runs the same turn as a server.",
       "A session busy with another chat turn (one turn at a time) is waited for, then the message goes: up to --minutes (10). --no-wait refuses at once. Asking your own session from inside its turn ($PURRBOT_SESSION) waits behind that turn: run it in the background and end the turn.",
       "A turn that gave up on an API error (a 429 that stayed after its retries, a limit: Claude Code writes its own error line as the reply) is no success: exit 3, and --json has ok false, subtype error_api and error. retries and lastError (\"429 1302\") are in --json for every turn, so a slow turn that did answer (exit 0) can be told from one that gave up.",
     ],
-    examples: ['purrbot ask neo "what changed today?"', 'purrbot ask ./my-repo "summarise the README" --json', 'purrbot ask neo "run the tests" --resume --trace'],
+    examples: ['purrbot ask neo "what changed today?"', 'purrbot ask ./my-repo "summarise the README" --json', 'purrbot ask neo "run the tests" --resume --trace', 'purrbot ask neo "what word?" --direct'],
   },
   {
     name: "talk",
@@ -98,6 +101,7 @@ export const COMMANDS: Command[] = [
       "An agent open in herdr in that folder gets the message typed into its pane (maw hey), with your pane as the reply address. None open: an ad-hoc turn. Busy: ad hoc too, unless --wait, which waits until it is idle, then waits for its answer (read from its transcript) and prints it.",
       "Ad hoc, talk continues its last session in that folder (remembered in ~/.config/purrbot/cli.json) on the warm pool engine: about 2 s a turn after the first. --new starts a fresh one.",
       "It says where the message went: herdr session, pane, session id.",
+      "No server (or --direct): typing into a pane needs the server, so talk asks the folder's talk session, else its newest session no herdr pane holds, as `claude -p --resume` here. --no-direct fails instead.",
     ],
     examples: ['purrbot talk neo "what are you on?" --wait', 'purrbot talk mycelium "pull main and run the tests" --dry', 'purrbot talk ./my-repo "hello" --new'],
   },
