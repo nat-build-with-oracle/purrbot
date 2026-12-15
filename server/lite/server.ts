@@ -1,14 +1,16 @@
 // purrbot-lite: the smallest purrbot server (Nat, 2026-12-15). It answers only what `purrbot ask` and `talk` need to
 // run a turn: GET /api/info (lite: true) and POST /api/turn, the same request and NDJSON stream as the full server.
-// Each turn is a direct turn (server/lite/turn.ts): `claude -p --resume <id>` in the folder, its .envrc through direnv.
+// Each turn is a direct turn (server/lite/turn.ts) on the engine the request names (engine: claude when none, codex,
+// thclaws ...: server/lite/engines.ts), e.g. `claude -p --resume <id>` in the folder, its .envrc through direnv.
 // No UI, no plugins, no pool, no queue, no approvals, no sessions list: the CLI reads those from this machine itself
 // when it sees lite: true.
 import { hostname } from "node:os";
 import type { TurnRequest } from "../models/chat";
 import { DirectRefused, planDirect, runDirect } from "./turn";
+import { directEngineViews, type DirectEngineView } from "./engines";
 
 /** what GET /api/info answers on purrbot-lite */
-export type LiteInfo = { lite: true; machine: string; version: string; claude: string | null; pid: number };
+export type LiteInfo = { lite: true; machine: string; version: string; claude: string | null; pid: number; engines: DirectEngineView[] };
 
 /** the sessions a lite turn is writing now: a second turn on one of them is refused (one writer per .jsonl) */
 const busy = new Set<string>();
@@ -20,7 +22,7 @@ export function liteHandler(version: string): (req: Request) => Promise<Response
   return async (req) => {
     const u = new URL(req.url);
     if (req.method === "GET" && u.pathname === "/api/info") {
-      const info: LiteInfo = { lite: true, machine: hostname().split(".")[0], version, claude: process.env.PURRBOT_CLAUDE || Bun.which("claude") || null, pid: process.pid };
+      const info: LiteInfo = { lite: true, machine: hostname().split(".")[0], version, claude: process.env.PURRBOT_CLAUDE || Bun.which("claude") || null, pid: process.pid, engines: await directEngineViews() };
       return json(info);
     }
     if (req.method === "POST" && u.pathname === "/api/turn") {
@@ -35,11 +37,11 @@ export function liteHandler(version: string): (req: Request) => Promise<Response
       if (session && busy.has(session)) return json({ error: `session ${session} is answering another lite turn`, writer: { by: "lite" } }, 409);
       let plan;
       try {
-        plan = await planDirect({ folder: body.cwd.replace(/^~(?=\/|$)/, process.env.HOME ?? "~"), session, prompt: body.prompt ?? "", model: body.model && body.model !== "default" ? body.model : null, permissionMode: body.permissionMode });
+        plan = await planDirect({ folder: body.cwd.replace(/^~(?=\/|$)/, process.env.HOME ?? "~"), session, prompt: body.prompt ?? "", model: body.model && body.model !== "default" ? body.model : null, permissionMode: body.permissionMode, engine: body.engine });
       } catch (e) {
         if (!(e instanceof DirectRefused)) throw e;
-        if (e.kind === "pane") return json({ error: e.message, writer: { by: "herdr", pane: e.pane?.pane ?? null, hsession: e.pane?.hsession ?? null } }, 409);
-        return json({ error: e.message }, e.kind === "no-claude" ? 500 : 400);
+        if (e.kind === "pane") return json({ error: e.message, writer: { by: e.holder?.by ?? "herdr", pane: e.holder?.pane ?? null, hsession: e.holder?.hsession ?? null } }, 409);
+        return json({ error: e.message }, e.kind === "no-bin" ? 500 : 400);
       }
       if (session) busy.add(session);
       const abort = new AbortController();
