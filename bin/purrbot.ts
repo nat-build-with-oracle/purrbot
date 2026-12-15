@@ -909,7 +909,8 @@ async function untilFree(session: string): Promise<void> {
   const limit = Date.now() + Number(flags.minutes ?? 10) * 60_000;
   let told = false;
   while (Date.now() < limit) {
-    const w = await purr.sessions.writer(session).catch(() => null);
+    // the quiet client: a server without this route (older, a stand-in) means "no chat turn to wait for", never exit 1
+    const w = await quiet.sessions.writer(session).catch(() => null);
     if (w?.writer?.by !== "chat") return;
     if (!told) {
       told = true;
@@ -961,7 +962,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     how: pick.how, session: pick.sessionId ?? "", engine: body.engine, model: body.model ?? null, auth: auth ?? null,
     on: local === "direct" ? "this machine (direct, no server)" : base === BASE && !REMOTE ? "this machine" : new URL(base).host, reply: "", file: "", where: null, steps: [],
   };
-  if (local && auth) note(`· --auth/--zai/a bot token are not used by ${local === "direct" ? "a direct turn" : "purrbot-lite"}: the folder's .envrc, else this shell's env, signs it in\n`);
+  if (local && auth) note(`· --auth/--zai/a bot token are not used by ${local === "direct" ? "a direct turn" : "purrbot-lite"}: the folder's .envrc, else ${local === "direct" ? "this shell's" : "purrbot-lite's"} env, signs it in\n`);
   if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${local ? `the folder's .envrc, else ${local === "lite" ? "purrbot-lite's env" : "this shell"}` : (auth ?? "server default")} · on ${r.on}\n`);
   if (flags.dry) {
     note("· dry run: nothing sent\n");
