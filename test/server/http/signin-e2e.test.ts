@@ -96,6 +96,17 @@ describe("a sign-in plugin", () => {
     expect(await via({ ...REMOTE, "x-forwarded-host": "localhost:4747" })).toBe("https://purrbot.test.example/api/auth/signin/fake-signin/callback");
   });
 
+  test("through Cloudflare and a gateway that rewrites Host, the way back is the name the visitor typed (X-Original-Host)", async () => {
+    const via = async (headers: Record<string, string>) => {
+      const r = await s.call("GET", "/api/auth/signin/fake-signin", undefined, headers);
+      return r.status === 302 ? new URL(r.headers.get("location")!).searchParams.get("back") : r.status;
+    };
+    const behind = { ...REMOTE, "x-forwarded-host": "purr.tailnet.example", "x-original-host": "chat.example.com" };
+    expect(await via({ ...behind, "cf-ray": "test-BKK" })).toBe("https://chat.example.com/api/auth/signin/fake-signin/callback");
+    // without Cloudflare's headers X-Original-Host is not read
+    expect(await via(behind)).toBe("https://purr.tailnet.example/api/auth/signin/fake-signin/callback");
+  });
+
   test("the provider's refusal is shown in purrbot's words, never text from the address", async () => {
     const out = await goOut();
     const r = await s.call("GET", `/api/auth/signin/fake-signin/callback?state=${out.state}&error=${encodeURIComponent("Call 555 to unlock <b>now</b>")}`, undefined, { ...REMOTE, cookie: out.cookie });

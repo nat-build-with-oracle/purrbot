@@ -17,7 +17,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { parsers, whoOf } from "../http/http";
 import { audit } from "../http/audit";
 import { clientIp, cookie, esc, page } from "../http/identity";
-import { isRemote, servedBase } from "../http/pair";
+import { isRemote, servedBase, viaCloudflare } from "../http/pair";
 import { closed, EMAIL, envMode, isSigninMode, open, setSignin, SigninError, signinAdmins, signinMode, waysOf } from "../http/signin";
 import { identityUser, sessionCookie, startSession, type Identity } from "../http/users";
 import { callPlugin, discover, pluginOn, proxyProvidersOn, signinButtons, signinPlugin } from "../host/plugin-manager";
@@ -53,8 +53,12 @@ const callbackPath = (plugin: string) => `/api/auth/signin/${plugin}/callback`;
 // Where the provider sends the browser back: the address this browser used. On this computer http://localhost:<port>;
 // from anywhere else https://<the name it came by> (tailscale serve and cloudflared keep the Host header), else
 // PURRBOT_PAIR_BASE. Never the `tailscale serve status` lookup: that blocks the server, and this route is public.
+// Behind Cloudflare -> a gateway Kong -> tailscale serve, Host and X-Forwarded-Host are rewritten to the tailnet name; the
+// gateway passes the name the visitor typed in X-Original-Host (laris-co/gateway-oracle). Read it only on a request that
+// came through Cloudflare. A forged value is no risk: Google sends a code only to an address registered with it.
 export function wayBack(req: Request, ip: string | undefined, port: number, plugin: string): string | null {
-  const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").trim().toLowerCase();
+  const typed = viaCloudflare(req) ? req.headers.get("x-original-host") : null;
+  const host = (typed ?? req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").trim().toLowerCase();
   if (!isRemote(req, ip)) return host === `localhost:${port}` || host === `127.0.0.1:${port}` ? `http://${host}${callbackPath(plugin)}` : null;
   if (PUBLIC_HOST.test(host) && !/^localhost(:|$)/.test(host) && !/^\d+\.\d+\.\d+\.\d+(:\d+)?$/.test(host)) return `https://${host}${callbackPath(plugin)}`;
   const forced = process.env.PURRBOT_PAIR_BASE?.trim().replace(/\/+$/, "");
