@@ -208,6 +208,26 @@ test("a stale herdr label does not refuse a Claude session: the pane's live clau
   expect(old.code).toBe(1);
 }, 60_000);
 
+test("a Claude session a live claude writes with no herdr label naming it (a terminal) is refused too", async () => {
+  const dir = folder();
+  const a = JSON.parse((await purr(["ask", dir, "first", "--direct", "--json"])).out);
+  // the registry entry of a live process (this test runner's pid stands in for a terminal's claude)
+  mkdirSync(join(claudeHome, "sessions"), { recursive: true });
+  const entry = join(claudeHome, "sessions", `${process.pid}.json`);
+  writeFileSync(entry, JSON.stringify({ pid: process.pid, sessionId: a.session, cwd: dir, kind: "interactive" }));
+  try {
+    const no = await purr(["ask", dir, "second", "--direct", "--session", a.session]);
+    expect(no.code).toBe(1);
+    expect(no.err).toContain(`a live claude process (pid ${process.pid}) outside herdr: two writers would split it`);
+    // and the newest free session is another one: a new session starts
+    const fresh = JSON.parse((await purr(["ask", dir, "third", "--direct", "--json"])).out);
+    expect(fresh.how).toBe("new session");
+    expect(fresh.session).not.toBe(a.session);
+  } finally {
+    rmSync(entry);
+  }
+}, 60_000);
+
 test("purrbot-lite runs a turn on the engine the request names, and lists its engines", async () => {
   const dir = folder();
   const lite = Bun.spawn([process.execPath, join(root, "bin", "purrbot-lite.ts"), "--port", "0"], { cwd: root, env: env(), stdout: "pipe", stderr: "pipe" });

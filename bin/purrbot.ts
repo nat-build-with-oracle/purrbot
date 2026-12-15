@@ -1124,7 +1124,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
         // ran: cli | api.anthropic.com (Claude, default) | claude-opus-5-5 | ANTHROPIC_AUTH_TOKEN, and "provider zai2"
         // after the model when the turn ran as a provider
         (r.ran ? `\n· ran: ${[r.ran.engine, r.ran.dest, r.ran.model, r.ran.provider ? `provider ${r.ran.provider}` : "", r.ran.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
-        `\n· session ${r.session}\n· file ${r.file.replace(homedir(), "~")}\n· continue: purrbot ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}\n`,
+        `\n· session ${r.session}\n· file ${r.file.replace(homedir(), "~")}\n· continue: purrbot ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}${local && localEngine && localEngine.id !== "claude" ? ` --engine ${localEngine.id}` : ""}\n`,
     );
   }
   return r;

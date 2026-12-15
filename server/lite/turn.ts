@@ -88,7 +88,8 @@ export async function newestSession(folder: string, engine: DirectEngine, panes:
 export const sessionHome = (folder: string, session: string, engine: DirectEngine): string | null => engine.sessionHome(folder, session);
 
 /** a holder as one line: "herdr laris-co w1:p1" */
-export const holderText = (h: DirectHolder) => (h.by === "herdr" ? `herdr ${h.hsession ?? "default"} ${h.pane ?? "?"}` : "another purrbot-lite turn");
+export const holderText = (h: DirectHolder) =>
+  h.by === "herdr" ? `herdr ${h.hsession ?? "default"} ${h.pane ?? "?"}` : h.by === "process" ? `a live claude process (pid ${h.pid}) outside herdr` : "another purrbot-lite turn";
 
 const PERMISSIONS: DirectPermission[] = ["bypassPermissions", "acceptEdits", "default"];
 

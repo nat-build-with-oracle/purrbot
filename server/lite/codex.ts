@@ -218,7 +218,7 @@ function parser(plan: DirectArgvPlan): DirectParser {
       }
       if (e.type === "thread.started") {
         session = e.thread_id ?? session;
-        return [{ type: "init", sessionId: session, model: plan.model ?? "", cwd: plan.cwd, claudeCode: "" }];
+        return [{ type: "init", sessionId: session, model: plan.model ?? "codex default", cwd: plan.cwd, claudeCode: "" }];
       }
       if (e.type === "turn.started") {
         turns++;

@@ -44,9 +44,12 @@ export interface DirectSession {
 
 /** who writes a session now: a second writer would split it */
 export interface DirectHolder {
-  by: "herdr" | "lite";
+  /** a herdr pane, a live process seen with no pane (a terminal), or another purrbot-lite turn */
+  by: "herdr" | "process" | "lite";
   pane?: string;
   hsession?: string;
+  /** the writing process, when known */
+  pid?: number;
 }
 
 /** a checked turn, as an engine builds its command from it */

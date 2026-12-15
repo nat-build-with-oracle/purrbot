@@ -60,10 +60,10 @@ export function claudeSessionHome(folder: string, session: string): string | nul
 /** the process-info shape herdr answers (only the fields read here) */
 type PaneProcesses = { result?: { process_info?: { foreground_process_group_id?: number; shell_pid?: number; foreground_processes?: { pid: number }[] } } };
 /** Claude Code's registry entry of one live process (only the fields read here) */
-type RegistryEntry = { pid?: number; sessionId?: string };
+type RegistryEntry = { pid?: number; sessionId?: string; cwd?: string };
 
-/** the sessions the live Claude Code processes of a pane write, from their registry entries; null: none to read */
-export async function paneClaudeSessions(pane: HerdrAgent): Promise<string[] | null> {
+/** the pids of a pane's processes (herdr pane process-info), or null when herdr does not say */
+async function paneProcesses(pane: HerdrAgent): Promise<number[] | null> {
   if (!Bun.which("herdr")) return null;
   let info: PaneProcesses;
   try {
@@ -77,7 +77,14 @@ export async function paneClaudeSessions(pane: HerdrAgent): Promise<string[] | n
     return null;
   }
   const pi = info.result?.process_info;
-  const pids = new Set<number>([...(pi?.foreground_processes ?? []).map((x) => x.pid), pi?.foreground_process_group_id ?? 0, pi?.shell_pid ?? 0].filter((x) => x > 0));
+  if (!pi) return null;
+  return [...new Set<number>([...(pi.foreground_processes ?? []).map((x) => x.pid), pi.foreground_process_group_id ?? 0, pi.shell_pid ?? 0].filter((x) => x > 0))];
+}
+
+/** the sessions the live Claude Code processes of a pane write, from their registry entries; null: none to read */
+export async function paneClaudeSessions(pane: HerdrAgent): Promise<string[] | null> {
+  const pids = await paneProcesses(pane);
+  if (!pids) return null;
   const found: string[] = [];
   for (const pid of pids) {
     try {
@@ -88,11 +95,43 @@ export async function paneClaudeSessions(pane: HerdrAgent): Promise<string[] | n
   return found.length ? found : null;
 }
 
+/** a live Claude Code process writing this session, from its registry entry (the label may name another one) */
+export function registryHolder(session: string): { pid: number; cwd: string | null } | null {
+  let names: string[];
+  try {
+    names = readdirSync(join(configDir(), "sessions")).filter((n) => /^\d+\.json$/.test(n));
+  } catch {
+    return null;
+  }
+  for (const n of names) {
+    try {
+      const r = JSON.parse(readFileSync(join(configDir(), "sessions", n), "utf8")) as RegistryEntry;
+      if (r.sessionId !== session || !r.pid || `${r.pid}.json` !== n) continue;
+      try {
+        process.kill(r.pid, 0);
+        return { pid: r.pid, cwd: r.cwd ?? null };
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "EPERM") return { pid: r.pid, cwd: r.cwd ?? null }; // alive, another user's
+      }
+    } catch {}
+  }
+  return null;
+}
+
 /** the pane writing this Claude session, if one really is (the label checked against its live process) */
 export async function claudeHolder(session: string, panes: HerdrAgent[]): Promise<HerdrAgent | undefined> {
   for (const p of panes.filter((a) => a.sessionId === session)) {
     const live = await paneClaudeSessions(p);
     if (!live || live.includes(session)) return p;
+  }
+  return undefined;
+}
+
+/** the herdr pane a process runs in, by asking each pane for its processes (only when a live claude was found) */
+async function paneOfPid(pid: number, panes: HerdrAgent[]): Promise<HerdrAgent | undefined> {
+  for (const p of panes) {
+    const info = await paneProcesses(p);
+    if (info?.includes(pid)) return p;
   }
   return undefined;
 }
@@ -166,7 +205,13 @@ export const claudeEngine: DirectEngine = {
   sessionFile: (cwd, session) => claudeFile(cwd, session),
   async heldBy(session, panes): Promise<DirectHolder | null> {
     const p = await claudeHolder(session, panes);
-    return p ? { by: "herdr", pane: p.pane, hsession: p.hsession } : null;
+    if (p) return { by: "herdr", pane: p.pane, hsession: p.hsession };
+    // no pane labelled with it, yet a live claude writes it (a pane whose label went stale the other way, a terminal)
+    const live = registryHolder(session);
+    if (!live) return null;
+    // which pane, when one runs it: only the panes in its folder are asked for their processes
+    const inPane = await paneOfPid(live.pid, panes.filter((a) => !live.cwd || a.cwd === live.cwd));
+    return inPane ? { by: "herdr", pane: inPane.pane, hsession: inPane.hsession, pid: live.pid } : { by: "process", pid: live.pid };
   },
   argv(plan): DirectCommand {
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
