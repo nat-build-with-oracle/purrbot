@@ -30,7 +30,8 @@ import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
 import { ago, closest, colorEnabled, fit, humanBytes, paint, table } from "./cli/format";
 import { commandJson, helpJson, named, PROG, renderCommand, renderOverview, usageLines } from "./cli/help";
 import { outsideCommand, outsideCommands } from "./cli/outside";
-import { directTurn, herdrPanes, newestSession, sessionHome } from "../server/lite/turn";
+import { directTurn, DirectRefused, engineOrRefuse, herdrPanes, holderText, newestSession, sessionHome } from "../server/lite/turn";
+import type { DirectEngine } from "../server/lite/engines";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
 // a server on another machine: folders named on the command line are on that machine, not this one
@@ -114,6 +115,22 @@ const quiet = purr.with({ onError: undefined });
 // itself runs here too (server/lite/turn.ts). null: the full server answers everything, as before.
 type LocalMode = "direct" | "lite" | null;
 let local: LocalMode = null;
+// the engine of a direct or lite turn (server/lite/engines.ts): --engine codex | thclaws | claude (cli, pool ...: Claude)
+let localEngine: DirectEngine | null = null;
+async function useLocalEngine(): Promise<DirectEngine> {
+  if (localEngine) return localEngine;
+  try {
+    localEngine = await engineOrRefuse(typeof flags.engine === "string" ? flags.engine : null);
+  } catch (e) {
+    if (e instanceof DirectRefused) die(e.message);
+    throw e;
+  }
+  return localEngine;
+}
+// what a local turn reports as its engine: "direct" / "lite" for Claude (as before engines), "direct:codex" for others
+const localEngineName = () => (localEngine && localEngine.id !== "claude" ? `${local}:${localEngine.id}` : String(local));
+// talk remembers its session per folder; another engine's session per folder and engine (a Claude id means nothing to Codex)
+const talkKey = (bot: Target["bot"], cwd: string) => `${base0(bot)}|${cwd}${local && localEngine && localEngine.id !== "claude" ? `|${localEngine.id}` : ""}`;
 // the Claude Code agents open in herdr: from the server, or read here when there is none
 const herdrList = (fresh = false): Promise<LiveAgent[]> => (local ? herdrPanes() : purr.herdr.agents(fresh ? { fresh } : undefined));
 async function soft<T extends { error?: string }>(call: (p: Purr) => Promise<unknown>): Promise<T> {
@@ -677,24 +694,24 @@ type Pick = { sessionId?: string; how: string };
 // is to reach a SLEEPING oracle, so a plain ask resumes the folder's newest session too: --session <id> picks one,
 // --new starts fresh. A session a herdr pane holds is never taken (two writers split a .jsonl).
 async function pickLocal(t: Target): Promise<Pick> {
+  const engine = await useLocalEngine();
   const panes = await herdrPanes();
-  const held = new Set(panes.map((a) => a.sessionId));
   const given = typeof flags.session === "string" ? flags.session : undefined;
   if (given) {
-    const p = panes.find((a) => a.sessionId === given);
-    if (p) die(`session ${given} is open in herdr ${p.hsession ?? "default"} ${p.pane}: two writers would split it`, `talk types into that pane once the server is up · without one, ask another session (--new, or none for the newest free one)`);
+    const h = await engine.heldBy(given, panes);
+    if (h) die(`session ${given} is open in ${holderText(h)}: two writers would split it`, `talk types into that pane once the server is up · without one, ask another session (--new, or none for the newest free one)`);
     return { sessionId: given, how: "resume (--session)" };
   }
   if (flags.new || flags.fresh) return { how: "new session" };
   if (flags.live) {
-    const last = cfg().talk?.[`${base0(t.bot)}|${t.cwd}`];
-    if (last && held.has(last)) note(`· last talk session ${last.slice(0, 8)} is open in a herdr pane: typing into it needs the server, so another session answers\n`);
-    else if (last && sessionHome(t.cwd, last)) {
+    const last = cfg().talk?.[talkKey(t.bot, t.cwd)];
+    if (last && (await engine.heldBy(last, panes))) note(`· last talk session ${last.slice(0, 8)} is open in a herdr pane: typing into it needs the server, so another session answers\n`);
+    else if (last && sessionHome(t.cwd, last, engine)) {
       note(`· continuing session ${last} (--new for a fresh one)\n`);
       return { sessionId: last, how: "continue talk session" };
     }
   }
-  const newest = newestSession(t.cwd, held);
+  const newest = await newestSession(t.cwd, engine, panes);
   if (newest) {
     const inPane = panes.filter((a) => inFolder(t.cwd)(a.cwd)).map((a) => `${a.hsession ?? "default"} ${a.pane}`);
     note(`· resuming the newest session in this folder no pane holds: ${newest.sessionId} (${new Date(newest.mtime).toISOString().slice(0, 16).replace("T", " ")} UTC; --new for a fresh one)${inPane.length ? ` · open in herdr, not used: ${inPane.join(", ")}` : ""}\n`);
@@ -934,8 +951,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     auth,
     // engine: claude -p unless asked (cli | pool | oneshot | omp, or an engine plugin: thclaws ...)
     // talk/chat: the pool engine keeps the process warm between turns of one session (2-3 s a turn instead of 7-12 s)
-    // direct (no server) and purrbot-lite run every turn as claude -p --resume: no engines to choose from
-    engine: local ? local : typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
+    // direct (no server) and purrbot-lite: the direct engine (--engine codex | thclaws, else Claude's claude -p --resume)
+    engine: local ? localEngineName() : typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
     ...(t.permissionMode ? { permissionMode: t.permissionMode } : flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
@@ -984,7 +1001,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   // direct: the turn runs here (server/lite/turn.ts), the same TurnEvent lines a server streams
   const events =
     local === "direct"
-      ? directTurn({ folder: cwd, session: pick.sessionId, prompt: body.prompt, model: body.model, permissionMode: (body as { permissionMode?: string }).permissionMode }, signal)
+      ? directTurn({ folder: cwd, session: pick.sessionId, prompt: body.prompt, model: body.model, permissionMode: (body as { permissionMode?: string }).permissionMode, engine: localEngine?.id }, signal)
       : quietStop(purrAt(base).turn(body as TurnRequest, { signal }));
   for await (const e of events as AsyncIterable<Record<string, any>>) {
     if (e.type === "init" && typeof e.cwd === "string") ranIn = e.cwd;
@@ -1055,7 +1072,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       // overwrite talk's (a discord turn, --stateless included, replaced the session `purrbot talk` would continue)
       if (flags.live && id && cmd !== "discord") {
         const c = cfg();
-        c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
+        c.talk = { ...(c.talk ?? {}), [talkKey(bot, cwd)]: id };
         saveCfg(c);
       }
       // proof of what really ran: engine | endpoint | model | which provider and key, written by the server for this turn
@@ -1065,7 +1082,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       // Claude Code files a session under the real path of the folder it ran in (/tmp/x is /private/tmp/x on macOS, so
       // -private-tmp-x), and its init message reports that path. Without one, the folder the server ran in stands in
       // (a new session asked for a subfolder starts at the repo root, session-home.ts), resolved on this machine only
-      r.file = turnFile({ initCwd: ranIn, cwd: pr?.cwd ?? cwd, here: base === BASE }, id);
+      // another direct engine (codex, thclaws) keeps its transcript its own way: it says where
+      r.file = local && localEngine && localEngine.id !== "claude" ? (localEngine.sessionFile(ranIn ?? cwd, id) ?? "") : turnFile({ initCwd: ranIn, cwd: pr?.cwd ?? cwd, here: base === BASE }, id);
     } else if (e.type === "error") {
       r.error = e.message;
       if (print === "text") die(e.message);
@@ -1075,7 +1093,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   r.reply = (streamed || whole).trim();
   r.streamed = Boolean(streamed);
   // what the API did in this turn, from the transcript when it is on this machine: a turn that gave up is no success
-  const trail = r.subtype && r.session ? apiTrail(ranIn ? transcriptFile(ranIn, r.session) : r.file) : null;
+  // (a Claude Code transcript only: another engine's error_api comes from its own output)
+  const trail = r.subtype && r.session && !(local && localEngine && localEngine.id !== "claude") ? apiTrail(ranIn ? transcriptFile(ranIn, r.session) : r.file) : null;
   if (trail) {
     r.retries = trail.retries;
     r.lastError = trail.lastError;
