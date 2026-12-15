@@ -30,6 +30,7 @@ import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
 import { ago, closest, colorEnabled, fit, humanBytes, paint, table } from "./cli/format";
 import { commandJson, helpJson, named, PROG, renderCommand, renderOverview, usageLines } from "./cli/help";
 import { outsideCommand, outsideCommands } from "./cli/outside";
+import { directTurn, herdrPanes, newestSession, sessionHome } from "../server/lite/turn";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
 // a server on another machine: folders named on the command line are on that machine, not this one
@@ -108,6 +109,13 @@ let keepAlive = false;
 // like a purr call, but an error comes back as { error } instead of ending the process (the Discord bridge must live
 // on; a check that may fail). The call runs on a client without cliFail
 const quiet = purr.with({ onError: undefined });
+// No server to ask (ask/talk --direct, or the server did not answer), or a purrbot-lite server (it runs turns only):
+// the lookups a turn needs (herdr panes, the folder's sessions) are read on this machine, and with "direct" the turn
+// itself runs here too (server/lite/turn.ts). null: the full server answers everything, as before.
+type LocalMode = "direct" | "lite" | null;
+let local: LocalMode = null;
+// the Claude Code agents open in herdr: from the server, or read here when there is none
+const herdrList = (fresh = false): Promise<LiveAgent[]> => (local ? herdrPanes() : purr.herdr.agents(fresh ? { fresh } : undefined));
 async function soft<T extends { error?: string }>(call: (p: Purr) => Promise<unknown>): Promise<T> {
   try {
     const d = await call(quiet);
@@ -214,7 +222,7 @@ function notThisOracle(ref: string, near: string[]): never {
 async function liveByLabel(ref: string): Promise<LiveAgent[]> {
   const want = squash(ref.split("/").pop() ?? ref);
   if (!want) return [];
-  const all = await purr.herdr.agents().catch(() => [] as LiveAgent[]);
+  const all = await herdrList().catch(() => [] as LiveAgent[]);
   return all.filter((a) => a.cwd && [a.workspace, a.name].some((n) => n && squash(n) === want));
 }
 async function findByName(ref: string): Promise<Oracle | null> {
@@ -227,7 +235,7 @@ async function findByName(ref: string): Promise<Oracle | null> {
     const parts = path.split("/");
     return { name: parts.at(-1)!.replace(/-oracle$/, ""), org: parts.at(-2) ?? "", repo: parts.at(-1)!, local_path: path, via };
   };
-  const live = (await purr.herdr.agents().catch(() => [] as LiveAgent[])).filter((a) => a.cwd && squash(a.cwd.split("/").pop()!) === want);
+  const live = (await herdrList().catch(() => [] as LiveAgent[])).filter((a) => a.cwd && squash(a.cwd.split("/").pop()!) === want);
   const liveDirs = keep([...new Set(live.map((a) => a.cwd!))]);
   if (liveDirs.length === 1) {
     const a = live.find((x) => x.cwd === liveDirs[0])!;
@@ -275,7 +283,7 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   if (oracle && slug && !isSlug(oracle.local_path, slug, { fallback: { owner: oracle.org.toLowerCase(), repo: squash(oracle.repo) } })) notThisOracle(ref, [oracle.local_path]);
   if (oracle) {
     // maw's checkout has nothing open, but a herdr workspace with that name runs the oracle in another folder: use it
-    const all = await purr.herdr.agents().catch(() => [] as LiveAgent[]);
+    const all = await herdrList().catch(() => [] as LiveAgent[]);
     if (!all.some((a) => inFolder(oracle.local_path)(a.cwd))) {
       const byLabel = await liveByLabel(ref);
       const dirs = [...new Set(byLabel.map((a) => a.cwd!))].filter((d) => !slug || isSlug(d, slug));
@@ -459,7 +467,7 @@ const IDLE = new Set(["idle", "done"]);
 // the agents open in herdr. fresh: past the server's 3 s cache, for a decision: a pane closed a moment ago is still in the
 // cache, and talk planned "open + idle", typed into the closed pane and died on "not live" (#84). An older server
 // ignores ?fresh=1 and answers from its cache, as before.
-const liveAgents = (fresh = false) => purr.herdr.agents({ fresh });
+const liveAgents = (fresh = false) => (local ? herdrPanes() : purr.herdr.agents({ fresh }));
 // a folder as asked, or its real path: herdr and Claude Code report the real one (on macOS /tmp is /private/tmp), so
 // talk asked through the link never matched its open pane or its sessions (#85). The target stays the folder as asked
 // (#51). A folder on another machine is not resolved here.
@@ -665,7 +673,38 @@ async function target(ref: string): Promise<Target> {
 }
 
 type Pick = { sessionId?: string; how: string };
+// No server's session list (direct, or purrbot-lite): the session is picked from Claude Code's own files here. The point
+// is to reach a SLEEPING oracle, so a plain ask resumes the folder's newest session too: --session <id> picks one,
+// --new starts fresh. A session a herdr pane holds is never taken (two writers split a .jsonl).
+async function pickLocal(t: Target): Promise<Pick> {
+  const panes = await herdrPanes();
+  const held = new Set(panes.map((a) => a.sessionId));
+  const given = typeof flags.session === "string" ? flags.session : undefined;
+  if (given) {
+    const p = panes.find((a) => a.sessionId === given);
+    if (p) die(`session ${given} is open in herdr ${p.hsession ?? "default"} ${p.pane}: two writers would split it`, `talk types into that pane once the server is up · without one, ask another session (--new, or none for the newest free one)`);
+    return { sessionId: given, how: "resume (--session)" };
+  }
+  if (flags.new || flags.fresh) return { how: "new session" };
+  if (flags.live) {
+    const last = cfg().talk?.[`${base0(t.bot)}|${t.cwd}`];
+    if (last && held.has(last)) note(`· last talk session ${last.slice(0, 8)} is open in a herdr pane: typing into it needs the server, so another session answers\n`);
+    else if (last && sessionHome(t.cwd, last)) {
+      note(`· continuing session ${last} (--new for a fresh one)\n`);
+      return { sessionId: last, how: "continue talk session" };
+    }
+  }
+  const newest = newestSession(t.cwd, held);
+  if (newest) {
+    const inPane = panes.filter((a) => inFolder(t.cwd)(a.cwd)).map((a) => `${a.hsession ?? "default"} ${a.pane}`);
+    note(`· resuming the newest session in this folder no pane holds: ${newest.sessionId} (${new Date(newest.mtime).toISOString().slice(0, 16).replace("T", " ")} UTC; --new for a fresh one)${inPane.length ? ` · open in herdr, not used: ${inPane.join(", ")}` : ""}\n`);
+    return { sessionId: newest.sessionId, how: "resume newest session in folder" };
+  }
+  if (flags.resume) die(`no session yet in ${t.cwd} that no herdr pane holds: drop --resume to start one`);
+  return { how: "new session" };
+}
 async function pickSession(t: Target): Promise<Pick> {
+  if (local) return pickLocal(t);
   const { cwd, bot } = t;
   const ours = inFolder(cwd, Boolean(bot?.machine));
   // one fresh look at herdr for every decision here: a pane closed a moment ago must not refuse its own session or start
@@ -894,7 +933,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     auth,
     // engine: claude -p unless asked (cli | pool | oneshot | omp, or an engine plugin: thclaws ...)
     // talk/chat: the pool engine keeps the process warm between turns of one session (2-3 s a turn instead of 7-12 s)
-    engine: typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
+    // direct (no server) and purrbot-lite run every turn as claude -p --resume: no engines to choose from
+    engine: local ? local : typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
     ...(t.permissionMode ? { permissionMode: t.permissionMode } : flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
@@ -919,9 +959,10 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     ok: false, mode: "adhoc",
     target: { ref: t.ref, kind: t.kind, name: t.name, cwd, machine: bot?.machine ?? whereOf(cwd).machine },
     how: pick.how, session: pick.sessionId ?? "", engine: body.engine, model: body.model ?? null, auth: auth ?? null,
-    on: base === BASE && !REMOTE ? "this machine" : new URL(base).host, reply: "", file: "", where: null, steps: [],
+    on: local === "direct" ? "this machine (direct, no server)" : base === BASE && !REMOTE ? "this machine" : new URL(base).host, reply: "", file: "", where: null, steps: [],
   };
-  if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${auth ?? "server default"} · on ${r.on}\n`);
+  if (local && auth) note(`· --auth/--zai/a bot token are not used by ${local === "direct" ? "a direct turn" : "purrbot-lite"}: the folder's .envrc, else this shell's env, signs it in\n`);
+  if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${local ? `the folder's .envrc, else ${local === "lite" ? "purrbot-lite's env" : "this shell"}` : (auth ?? "server default")} · on ${r.on}\n`);
   if (flags.dry) {
     note("· dry run: nothing sent\n");
     return { ...r, ok: true };
@@ -939,14 +980,19 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   let ranIn: string | undefined; // the cwd of the init message: the real path of the folder Claude Code ran in
   const dbg = new AbortController();
   signal?.addEventListener("abort", () => dbg.abort());
-  for await (const e of quietStop(purrAt(base).turn(body as TurnRequest, { signal })) as AsyncIterable<Record<string, any>>) {
+  // direct: the turn runs here (server/lite/turn.ts), the same TurnEvent lines a server streams
+  const events =
+    local === "direct"
+      ? directTurn({ folder: cwd, session: pick.sessionId, prompt: body.prompt, model: body.model, permissionMode: (body as { permissionMode?: string }).permissionMode }, signal)
+      : quietStop(purrAt(base).turn(body as TurnRequest, { signal }));
+  for await (const e of events as AsyncIterable<Record<string, any>>) {
     if (e.type === "init" && typeof e.cwd === "string") ranIn = e.cwd;
     if (print === "events") console.log(JSON.stringify(e));
     onEvent?.(e);
     if (trace) {
       if (e.type === "init") {
         tw(`${at()} ${cyanC("init")} ${dimC(`session ${e.sessionId} · ${e.model ?? "?"} · claude code ${e.claudeCode ?? "?"} · ${e.cwd ?? cwd}`)}\n`);
-        if (flags.debug) void debugTail(e.sessionId, base, tw, dbg.signal, nl);
+        if (flags.debug && !local) void debugTail(e.sessionId, base, tw, dbg.signal, nl);
       } else if (e.type === "recall") tw(`${at()} ${cyanC("recall")} ${dimC(`${e.hits.length} notes in ${e.ms} ms: ${e.hits.map((h: { where: string }) => h.where).slice(0, 4).join(", ")}`)}\n`);
       else if (e.type === "phase" && e.phase === "thinking") tw(`${nl()}${at()} ${cyanC("thinking")}\n`);
       else if (e.type === "thinking_delta" && e.text) tw(italC(e.text));
@@ -1012,7 +1058,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
         saveCfg(c);
       }
       // proof of what really ran: engine | endpoint | model | which provider and key, written by the server for this turn
-      const pr = (await purrAt(base).proof({ limit: 50 }).catch(() => [] as ProofRow[])).find((x) => x.session === id);
+      // (direct and purrbot-lite keep no proof log)
+      const pr = local ? undefined : (await purrAt(base).proof({ limit: 50 }).catch(() => [] as ProofRow[])).find((x) => x.session === id);
       r.ran = pr ? { engine: pr.engine, dest: pr.dest, model: pr.model, creds: pr.creds, provider: pr.provider ?? null, keyRef: pr.keyRef ?? null } : null;
       // Claude Code files a session under the real path of the folder it ran in (/tmp/x is /private/tmp/x on macOS, so
       // -private-tmp-x), and its init message reports that path. Without one, the folder the server ran in stands in
@@ -1061,6 +1108,23 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     );
   }
   return r;
+}
+
+// Which way ask/talk runs: --direct, else a look at the server (GET /api/info, 3 s). purrbot-lite says lite: true. No
+// server answering here falls back to direct with one line on stderr, unless --no-direct (then the old hard failure)
+// or the server is another machine's (its folders are there, not here).
+async function localMode(): Promise<LocalMode> {
+  if (flags.direct) return "direct";
+  try {
+    const info = (await quiet.info({ timeout: 3000 })) as { lite?: boolean };
+    return info?.lite === true ? "lite" : null;
+  } catch (e) {
+    if (!(e instanceof PurrError) || e.kind === "http") return null; // a server that answered: it decides the rest
+    // only a server that is not there: one that is slow (timeout) may be running a turn on that very session
+    if (e.kind !== "unreachable" || flags["no-direct"] || REMOTE) cliFail(e);
+    process.stderr.write(PE.dim(`purrbot: no purrbot server answers at ${BASE}: running direct (claude -p --resume in the folder, here) · --no-direct to fail instead\n`));
+    return "direct";
+  }
 }
 
 // outside commands, git-style (bin/cli/outside.ts): `purrbot oc ls` runs `purrbot-oc ls` from PATH, every word after
@@ -1446,12 +1510,14 @@ if (cmd === "doctor") {
 } else if (cmd === "ask") {
   if (!pos[1] || !pos[2]) usage(`${typed} needs a target and a message`);
   const text = pos.slice(2).join(" ");
+  local = await localMode();
   const t = await target(pos[1]);
   // --live (purrbot talk): a session already open in herdr in this folder hears it in its own pane (maw hey), not a
   // second session beside it
   // --session <id> of a session open in a pane here: that pane, not the folder's first (two panes in one folder)
-  const paneSession = typeof flags.session === "string" && flags.live && !t.remote ? (await liveAgents(true)).find((a) => a.sessionId === flags.session && inFolder(t.cwd)(a.cwd))?.sessionId : undefined;
-  if (flags.live && !flags.new && (!flags.session || paneSession) && !flags.resume && !t.remote) {
+  const paneSession = typeof flags.session === "string" && flags.live && !t.remote && !local ? (await liveAgents(true)).find((a) => a.sessionId === flags.session && inFolder(t.cwd)(a.cwd))?.sessionId : undefined;
+  // (typing into a pane goes through the server: with none, or purrbot-lite, talk asks a session no pane holds)
+  if (flags.live && !flags.new && (!flags.session || paneSession) && !flags.resume && !t.remote && !local) {
     const sent = await talkLive(t.cwd, text, t.askWhere, t.name, paneSession);
     if (sent) {
       // --wait: also wait for the answer, read from that session's transcript (the Discord bridge does the same), so a
@@ -1478,7 +1544,7 @@ if (cmd === "doctor") {
   // the session is answering another turn of the chat (purrbot takes one turn at a time): wait for it to end and send
   // then, instead of failing with "being written by chat" (Odin, 2026-12-13: self-tests #5 and #6 were refused while
   // its own turn ran). A terminal or herdr pane holding it is refused as before; --no-wait refuses at once.
-  if (pick.sessionId && !t.remote && !flags.dry && !flags["no-wait"]) await untilFree(pick.sessionId);
+  if (pick.sessionId && !t.remote && !flags.dry && !flags["no-wait"] && !local) await untilFree(pick.sessionId);
   const r = await turn(t, text, pick, asJson ? "none" : flags.ndjson ? "events" : "text");
   // --json: one object at the end (target, how, session, engine, reply, where checked + reported, timing)
   if (asJson) console.log(JSON.stringify({ ...r, streamed: undefined, dry: Boolean(flags.dry) }, null, 2));

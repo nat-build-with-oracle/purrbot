@@ -35,6 +35,7 @@ import { startPlugins } from "./host/plugin-manager";
 import { botKeyOf } from "../web/src/lib/bots";
 import { type SyncDeps } from "./core/orchestra";
 import { cliTurn } from "./engines/cli-claude";
+import { blocks } from "./engines/turn-blocks";
 import { acpTurn, ompAcpTurn } from "./engines/acp";
 import { engineHistory, engineSessionOf, engineTranscript, listEngineSessions, recorded } from "./engines/engine-sessions";
 import { pickEngine } from "./engines/registry";
@@ -106,36 +107,6 @@ let CLAUDE_VERSION: string | null = null;
 function refreshClaude() {
   CLAUDE = readConfig().claudePath || process.env.PURRBOT_CLAUDE || Bun.which("claude") || undefined;
   CLAUDE_VERSION = CLAUDE ? Bun.spawnSync([CLAUDE, "--version"], { stdout: "pipe" }).stdout.toString().trim().split(" ")[0] : null;
-}
-
-type Block = { type: string; text?: string; name?: string; input?: unknown; content?: unknown; thinking?: string; id?: string; tool_use_id?: string; is_error?: boolean };
-
-// Turn an Anthropic message body into small blocks the page can draw.
-function blocks(message: unknown): Block[] {
-  const content = (message as { content?: unknown })?.content;
-  if (typeof content === "string") return [{ type: "text", text: content }];
-  if (!Array.isArray(content)) return [];
-  return content.map((b: Block) => {
-    if (b.type === "text") return { type: "text", text: b.text };
-    if (b.type === "thinking") return { type: "thinking", text: b.thinking };
-    if (b.type === "tool_use") return { type: "tool_use", id: b.id, name: b.name, input: b.input };
-    if (b.type === "image") return imageBlock(b as unknown as { source?: { type?: string; media_type?: string; data?: string } });
-    if (b.type === "tool_result") {
-      const c = b.content;
-      const images = Array.isArray(c) ? c.filter((x: Block) => x.type === "image").map((x) => imageBlock(x as never)).filter((x) => x.src) : [];
-      const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((x: Block) => x.text ?? "").join("\n") : "";
-      return { type: "tool_result", toolUseId: b.tool_use_id, isError: Boolean(b.is_error), text: text.slice(0, 4000), images };
-    }
-    return { type: b.type };
-  });
-}
-
-// An image block for the page: a data URL when small enough to inline (4 MB of base64), else a note.
-function imageBlock(b: { source?: { type?: string; media_type?: string; data?: string } }) {
-  const src = b.source;
-  if (src?.type === "base64" && src.data && src.data.length < 4 * 1024 * 1024)
-    return { type: "image", src: `data:${src.media_type ?? "image/png"};base64,${src.data}` };
-  return { type: "image", src: null, note: src?.type === "base64" ? "image too large to show" : "image" };
 }
 
 function json(body: unknown, status = 200) {

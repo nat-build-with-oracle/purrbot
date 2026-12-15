@@ -97,7 +97,8 @@ test("#85: talk through a link finds the pane open in the folder's real path, wi
   expect(o.pane).toBe("w1:p1");
   expect(o.session).toBe(session);
   expect(r.err).not.toContain("no agent open");
-  expect(r.seen[0]).toBe("GET /api/herdr?fresh=1"); // the decision is not taken from the server's 3 s cache
+  // the decision is not taken from the server's 3 s cache (GET /api/info first: ask/talk look whether a server answers)
+  expect(r.seen.filter((x) => x !== "GET /api/info")[0]).toBe("GET /api/herdr?fresh=1");
 }, 60_000);
 
 test("#85: with no pane, talk through a link resumes the folder's newest session, not a new one", async () => {
