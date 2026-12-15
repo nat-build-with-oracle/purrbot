@@ -10,6 +10,7 @@
   "engine": {
     "label": "thClaws",
     "acp": "acp.ts",
+    "direct": "direct.ts",
     "ownModel": true,
     "note": "thclaws -p over ACP: streams, tool calls, its own sessions and models. The permission mode picks its tools."
   },
