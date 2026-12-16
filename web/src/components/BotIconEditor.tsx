@@ -12,6 +12,7 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
   const { ids, refresh } = useIdentities();
   const id = ids[botKey];
   const [open, setOpen] = useState(false);
+  const [toLeft, setToLeft] = useState(false);
   const [scope, setScope] = useState<"repo" | "local">("repo");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,16 +47,21 @@ export function BotIconEditor({ botKey, folder }: { botKey: string; folder: stri
     <div ref={box} className="relative">
       <button
         type="button"
-        onClick={() => setOpen(!open)}
+        onClick={(e) => {
+          // open toward the side with room: the box is 300 px wide and must not run off the page or under the sidebar
+          const r = e.currentTarget.getBoundingClientRect();
+          setToLeft(r.left + 300 > window.innerWidth - 16);
+          setOpen(!open);
+        }}
         aria-expanded={open}
         className={NEW_FRAME ? siteBtn(open) : "flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium hover:bg-side"}
       >
         <ImagePlus size={15} strokeWidth={LOOK === "purple" ? 2 : NEW_FRAME ? 1.7 : 2} className={NEW_FRAME ? "" : "text-soft"} /> {t("Icon")}
       </button>
       {open && (
-        // the Claude look puts the bot's buttons on their own row at the left, so the box opens to the right
+        // opens to the right of the button unless that would leave the page (measured on open)
         <div
-          className={`absolute z-20 mt-2 w-[300px] rounded-xl border border-line bg-bg p-4 text-[13px] shadow-[0_12px_32px_-12px_rgb(0_0_0/0.3)] ${NEW_FRAME && LOOK !== "purple" ? "left-0" : "right-0"}`}
+          className={`absolute z-20 mt-2 w-[300px] rounded-xl border border-line bg-bg p-4 text-[13px] shadow-[0_12px_32px_-12px_rgb(0_0_0/0.3)] ${toLeft ? "right-0" : "left-0"}`}
         >
           <div className="flex items-center">
             <p className="font-semibold">{t("Bot icon")}</p>
