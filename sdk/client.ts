@@ -342,6 +342,11 @@ export class Purr {
   async proof(q: Query<Api["proof"]["get"]> = {}, o?: CallOptions) {
     return this.call(o, (f) => this.api.proof.get({ query: q, ...f }));
   }
+  /** every timed turn (#146), newest first: queued / started / first output / ended, so wait, wake, work, cost and
+   *  tokens, joined across hops by trace. A user gets their own sessions' turns only */
+  timings(q: Query<Api["timings"]["get"]> = {}, o?: CallOptions) {
+    return this.call(o, (f) => this.api.timings.get({ query: q, ...f }));
+  }
   /** the sessions whose first turn was asked for this folder while running at its repo root. An absolute path: no "~" */
   startedFor(dir: string, o?: CallOptions) {
     return this.call(o, (f) => this.api.proof.started.get({ query: { dir }, ...f }));

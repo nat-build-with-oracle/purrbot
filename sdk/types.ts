@@ -62,7 +62,8 @@ export type ApprovalAnswerRequest = In<Purr["approvals"]["answer"], 1>;
 export type ApprovalAnswerResult = Out<Purr["approvals"]["answer"]>;
 export type UploadQuery = In<Purr["upload"], 1>;
 export type ProofQuery = In<Purr["proof"]>;
-export type { ProofRow } from "../server/models/chat";
+export type { ProofRow, Timing, TimingRow, TurnTokens } from "../server/models/chat";
+export type TimingsQuery = In<Purr["timings"]>;
 export type ProofStartedResult = Out<Purr["startedFor"]>;
 // GET /api/debug is Server-Sent Events, outside the route's schema: each frame is the server's DebugEvent
 export type { DebugEvent } from "../server/core/debug";
