@@ -104,12 +104,13 @@ export function BotPage({
       <BotSessions
         key={w.worktree ?? "(root)"}
         title={only ? (live.length ? t("Other sessions") : t("Sessions")) : (w.worktree ?? t("Main checkout"))}
-        note={only ? t("on this computer") : w.worktree ? t("worktree") : t("main checkout")}
+        note={only ? t("on this computer") : w.worktree ? (w.gone ? t("worktree · removed") : t("worktree")) : t("main checkout")}
         sessions={rest}
         prefs={prefs}
         onPin={onPin}
         action={
-          <a
+          // a removed worktree has no folder to start in: no New here
+          w.gone ? undefined : <a
             href={`#/new?cwd=${encodeURIComponent(cwd)}`}
             title={t("New chat in @path", { "@path": shortPath(cwd) })}
             className={

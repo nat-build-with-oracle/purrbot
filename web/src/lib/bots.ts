@@ -65,7 +65,8 @@ export function groupByBot(list: SessionInfo[]): Group[] {
     // a new session starts in the repo itself when we have seen it, else where the newest session ran
     const root = g.sessions.find((s) => !placeOf(s.cwd).worktree);
     g.folder = root?.cwd ?? placeOf(g.sessions[0]?.cwd).repo;
-    g.worktrees = new Set(g.sessions.map((s) => placeOf(s.cwd).worktree).filter(Boolean)).size;
+    // only worktrees still on disk count; a removed one keeps its sessions in the list, marked removed (folder-gone.ts)
+    g.worktrees = new Set(g.sessions.filter((s) => !s.gone).map((s) => placeOf(s.cwd).worktree).filter(Boolean)).size;
   }
   return [...map.values()].sort((a, b) => b.last - a.last);
 }
@@ -78,15 +79,19 @@ export const worktreeOf = (cwd: string | null = "") => placeOf(cwd).worktree;
 export const isScratchFolder = (p = "") => /^(?:\/private)?\/tmp\/|^\/opt\/tmp\/|^\/var\/folders\/|\/\.purrbot-bots\/demo\//.test(p);
 
 // Sessions of one bot, grouped by worktree (repo root first), each group newest first.
-export function byWorktree(sessions: SessionInfo[]): { worktree: string | null; sessions: SessionInfo[] }[] {
+export type WorktreeGroup = { worktree: string | null; sessions: SessionInfo[]; gone: boolean };
+export function byWorktree(sessions: SessionInfo[]): WorktreeGroup[] {
   const map = new Map<string | null, SessionInfo[]>();
   for (const s of sessions) {
     const w = worktreeOf(s.cwd);
     map.set(w, [...(map.get(w) ?? []), s]);
   }
   return [...map.entries()]
-    .map(([worktree, list]) => ({ worktree, sessions: list }))
-    .sort((a, b) => (a.worktree === null ? -1 : b.worktree === null ? 1 : b.sessions[0].lastModified - a.sessions[0].lastModified));
+    .map(([worktree, list]) => ({ worktree, sessions: list, gone: worktree !== null && list.every((s) => s.gone) }))
+    // repo root first, then worktrees on disk, then removed ones; newest first inside each
+    .sort((a, b) =>
+      a.worktree === null ? -1 : b.worktree === null ? 1 : Number(a.gone) - Number(b.gone) || b.sessions[0].lastModified - a.sessions[0].lastModified,
+    );
 }
 
 // Pins written before bots existed hold folder paths; read them as bot keys.
