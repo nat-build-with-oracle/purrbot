@@ -1350,4 +1350,8 @@ export const TH: Record<string, string> = {
   "@shown of @all sessions · @projects projects": "@shown จาก @all session · @projects โปรเจกต์",
   "Every session on this machine: whose it is, which project and which folder it ran in. Click a row to open the chat.": "ทุก session ในเครื่องนี้ ว่าเป็นของใคร อยู่โปรเจกต์ไหน รันในโฟลเดอร์ไหน กดแถวเพื่อเปิดแชต",
   "last used @ago": "ใช้ล่าสุด @ago",
+  "updated @n s ago": "อัปเดต @n วินาทีที่แล้ว",
+  "updated @n min ago": "อัปเดต @n นาทีที่แล้ว",
+  "updated @when": "อัปเดตเมื่อ @when",
+  "refreshing…": "กำลังโหลดใหม่…",
 };

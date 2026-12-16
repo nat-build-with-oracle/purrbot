@@ -145,10 +145,13 @@ export const ROUTES: Record<string, Rule> = {
     guard: ({ query }) => void ((query.__want = Number(query.limit ?? 50) || 50), (query.limit = 5000)),
     filter: (v, who, c) => (Array.isArray(v) ? (onlyOwn("sessionId")(v, who) as unknown[]).slice(0, Number(c.query.__want) || 50) : v),
   }),
-  // the Sessions page: the same cut, the whole list read first (a user's rows may be few among many)
+  // the Sessions page: the snapshot's rows cut to the user's own, then to the limit they asked for
   "GET /api/sessions/table": U("my sessions only, with project and folder", {
-    guard: ({ query }) => void ((query.__want = Math.min(Number(query.limit ?? 1000) || 1000, 5000)), (query.limit = 5000)),
-    filter: (v, who, c) => (Array.isArray(v) ? (onlyOwn("sessionId")(v, who) as unknown[]).slice(0, Number(c.query.__want) || 1000) : v),
+    guard: ({ query }) => void ((query.__want = Number(query.limit ?? 1000) || 1000), delete query.limit),
+    filter: (v, who, c) => {
+      const s = v as { rows?: unknown[] } | null;
+      return s && Array.isArray(s.rows) ? { ...s, rows: (onlyOwn("sessionId")(s.rows, who) as unknown[]).slice(0, Number(c.query.__want) || 1000) } : v;
+    },
   }),
   "GET /api/sessions/:id": U("read my session", { guard: ownParam }),
   "GET /api/sessions/:id/meta": U("my session's title", { guard: ownParam }),

@@ -3,8 +3,13 @@
 // project: a header row per project, then its sessions newest first. Filters: who, project, and a text search on the
 // id's start or the title. A row opens the chat, as the sidebar's History does. A person with role user sees their own
 // sessions only (roles.ts). Coded first; the Paper design comes after ("implement first, fine-tune in Paper later").
-import { useEffect, useMemo, useState } from "react";
-import { listSessionTable, type SessionTableRow } from "../lib/api";
+//
+// Fast first, fresh after (Nat 2026-12-16): the last answer is kept in this browser and drawn on the first paint; the
+// server answers from its own snapshot at once (sessions/table-cache.ts) and, when that is stale, a second call waits for
+// the rebuild. Fresh rows are swapped in with the row at the top of the view held where it was. Pointing at a row loads
+// its chat in the background, so a click opens it at once (lib/api.ts cachedHistory).
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { listSessionTable, prefetchSession, type SessionTableRow, type SessionTableSnapshot } from "../lib/api";
 import { ago } from "../lib/util";
 import { t } from "../lib/i18n";
 
@@ -42,30 +47,95 @@ export const dateTime = (ms?: number) =>
   ms ? new Date(ms).toLocaleString(undefined, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-";
 
 const open = (id: string) => (location.hash = `#/s/${id}`);
+
+// this browser's copy of the last answer (one per server: localStorage is per origin)
+const KEY = "purrbot-sessions-table";
+const STALE_MS = 30_000;
+export function readCachedTable(): SessionTableSnapshot | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as SessionTableSnapshot | null;
+    return s && Array.isArray(s.rows) && typeof s.builtAt === "number" ? s : null;
+  } catch {
+    return null;
+  }
+}
+const keepTable = (s: SessionTableSnapshot) => {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ builtAt: s.builtAt, rows: s.rows }));
+  } catch {} // full or blocked: the page still works, only the next first paint waits
+};
+/** "updated 12 s ago" */
+export const updatedAgo = (builtAt: number, now: number) => {
+  const s = Math.max(0, Math.round((now - builtAt) / 1000));
+  return s < 60 ? t("updated @n s ago", { "@n": s }) : s < 3600 ? t("updated @n min ago", { "@n": Math.floor(s / 60) }) : t("updated @when", { "@when": dateTime(builtAt) });
+};
 const CELL = "border border-line px-3 py-2 align-top text-[13px] leading-[18px]";
 const HEAD = "border border-line px-3 py-2 text-left text-[12px] leading-4 font-medium text-mute";
 const FIELD = "h-9 rounded-[10px] border border-line bg-bg px-3 text-[13px] leading-4 text-ink outline-none focus:border-ginger";
 
 export function SessionsPage() {
-  const [rows, setRows] = useState<SessionTableRow[] | null>(null);
+  const [snap, setSnap] = useState<SessionTableSnapshot | null>(readCachedTable);
+  const rows = snap?.rows ?? null;
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now);
   const [f, setF] = useState<SessionFilters>(ALL);
+  const scroller = useRef<HTMLDivElement>(null);
+  // the row at the top of the view before fresh rows come in, and where it was: put back after they are drawn
+  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const live = useRef(true);
+  const take = (s: SessionTableSnapshot) => {
+    if (!live.current) return;
+    const box = scroller.current;
+    if (box && box.scrollTop > 0) {
+      const top = box.getBoundingClientRect().top;
+      const row = [...box.querySelectorAll<HTMLElement>("[data-sid]")].find((el) => el.offsetParent && el.getBoundingClientRect().bottom > top);
+      anchor.current = row ? { id: row.dataset.sid!, top: row.getBoundingClientRect().top } : null;
+    }
+    setSnap(s);
+    setError(null);
+    keepTable(s);
+  };
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    anchor.current = null;
+    const box = scroller.current;
+    if (!a || !box) return;
+    const row = [...box.querySelectorAll<HTMLElement>(`[data-sid="${a.id}"]`)].find((el) => el.offsetParent);
+    if (row) box.scrollTop += row.getBoundingClientRect().top - a.top;
+  }, [snap]);
+  const refresh = async () => {
+    setBusy(true);
+    try {
+      take(await listSessionTable(true));
+    } catch (e) {
+      if (live.current) setError(String((e as Error)?.message ?? e));
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  };
   useEffect(() => {
-    let live = true;
+    live.current = true;
+    // the server's snapshot at once; a second call waits for its rebuild when it was stale
     listSessionTable()
-      .then((r) => live && setRows(r))
-      .catch((e) => live && setError(String((e as Error)?.message ?? e)));
+      .then((s) => {
+        take(s);
+        if (s.refreshing || Date.now() - s.builtAt > STALE_MS) void refresh();
+      })
+      .catch((e) => live.current && setError(String((e as Error)?.message ?? e)));
+    const tick = setInterval(() => setNow(Date.now()), 5000);
     return () => {
-      live = false;
+      live.current = false;
+      clearInterval(tick);
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const whos = useMemo(() => [...new Set((rows ?? []).map((r) => r.who))].sort(), [rows]);
   const projects = useMemo(() => groupByProject(rows ?? []).map((g) => ({ project: g.project, name: g.name })), [rows]);
   const groups = useMemo(() => groupByProject(filterRows(rows ?? [], f)), [rows, f]);
   const shown = groups.reduce((n, g) => n + g.rows.length, 0);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[1200px] flex-col gap-5 px-8 pt-9 pb-12 max-sm:px-3 max-sm:pt-5">
         <div className="flex flex-col gap-1.5">
           <h2 className="page-title text-[34px] leading-10">{t("Sessions")}</h2>
@@ -100,9 +170,15 @@ export function SessionsPage() {
           <span className="text-[13px] leading-4 text-mute tabular">
             {rows ? t("@shown of @all sessions · @projects projects", { "@shown": shown, "@all": rows.length, "@projects": groups.length }) : ""}
           </span>
+          <span className="ml-auto flex items-center gap-2">
+            {snap && <span className="text-[13px] leading-4 text-faint tabular">{busy ? t("refreshing…") : error ? error : updatedAgo(snap.builtAt, now)}</span>}
+            <button type="button" onClick={() => void refresh()} disabled={busy} className="h-9 rounded-[10px] border border-line px-3 text-[13px] leading-4 text-ink hover:bg-code disabled:opacity-50">
+              {t("Refresh")}
+            </button>
+          </span>
         </div>
 
-        {error ? (
+        {error && !rows ? (
           <p className="text-[14px] leading-5 text-[#c2410c]">{error}</p>
         ) : !rows ? (
           <p className="text-[14px] leading-5 text-mute">{t("Loading…")}</p>
@@ -132,10 +208,14 @@ export function SessionsPage() {
                     </th>
                   </tr>
                   {g.rows.map((r) => (
-                    <tr key={r.sessionId} onClick={() => open(r.sessionId)} className="cursor-pointer even:bg-code/50 hover:bg-ginger-wash">
+                    <tr key={r.sessionId} data-sid={r.sessionId} onClick={() => open(r.sessionId)} onPointerEnter={() => prefetchSession(r.sessionId)} className="cursor-pointer even:bg-code/50 hover:bg-ginger-wash">
                       <td className={`${CELL} whitespace-nowrap text-mute tabular`}>{dateTime(r.createdAt)}</td>
                       <td className={`${CELL} ${r.whoKind === "unknown" ? "text-faint" : ""}`}>{r.who}</td>
-                      <td className={`${CELL} font-mono text-[12px] break-all text-mute`}>{r.folder}</td>
+                      <td className={`${CELL} font-mono text-[12px] text-mute`}>
+                        <span className="line-clamp-2 break-all" title={r.cwd ?? r.folder}>
+                          {r.folder}
+                        </span>
+                      </td>
                       <td className={CELL}>
                         <a href={`#/s/${r.sessionId}`} onClick={(e) => e.stopPropagation()} className="line-clamp-2 text-ink hover:underline">
                           {r.title || t("(untitled)")}
@@ -163,7 +243,7 @@ export function SessionsPage() {
                     {g.name} <span className="font-normal text-faint tabular">· {g.rows.length}</span>
                   </p>
                   {g.rows.map((r) => (
-                    <a key={r.sessionId} href={`#/s/${r.sessionId}`} className="flex flex-col gap-1 border-b border-line px-3 py-2.5 last:border-b-0 even:bg-code/50">
+                    <a key={r.sessionId} data-sid={r.sessionId} href={`#/s/${r.sessionId}`} onPointerDown={() => prefetchSession(r.sessionId)} className="flex flex-col gap-1 border-b border-line px-3 py-2.5 last:border-b-0 even:bg-code/50">
                       <span className="line-clamp-2 text-[14px] leading-5 text-ink">{r.title || t("(untitled)")}</span>
                       <span className="text-[12px] leading-4 text-mute">
                         {r.who} · <span className="font-mono">{r.folder}</span> · {r.engine}

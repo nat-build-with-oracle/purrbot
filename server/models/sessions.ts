@@ -52,6 +52,17 @@ export const SessionTableRow = t.Object(
   { description: "One row of the Sessions page." },
 );
 export type SessionTableRow = UnwrapSchema<typeof SessionTableRow>;
+// GET /api/sessions/table: the rows and when they were built (sessions/table-cache.ts keeps it, answers from it at once)
+export const SessionTableSnapshot = t.Object(
+  {
+    builtAt: t.Number({ description: "ms since epoch: when these rows were read" }),
+    buildMs: t.Optional(t.Number({ description: "ms that read took" })),
+    refreshing: t.Optional(t.Boolean({ description: "true: the rows are older than 30 s and a rebuild runs now; ask again with refresh=1 to wait for it" })),
+    rows: t.Array(SessionTableRow),
+  },
+  { description: "The Sessions page's table, newest first." },
+);
+export type SessionTableSnapshot = UnwrapSchema<typeof SessionTableSnapshot>;
 // the who part of a row (sessions/table.ts sessionWho)
 export type SessionWho = Pick<SessionTableRow, "who" | "whoKind" | "via">;
 
@@ -234,6 +245,7 @@ export const SessionStatus = t.Object(
 export const sessionModels = {
   Session,
   SessionTableRow,
+  SessionTableSnapshot,
   Block,
   HistoryMessage,
   Writer,
