@@ -1,7 +1,7 @@
 // Sessions: the list, one session's history, and what can be done to one (rename, fork, file, summon into herdr,
 // release, keep, status). Server state comes in as `purr` (server.ts), everything else from its own module.
 import { Elysia, t } from "elysia";
-import { forkSession, listSessions, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
+import { forkSession, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { dlog, traced } from "../core/debug";
 import { herdrEnv, machineName, paneResume } from "../core/env";
 import { herdrAgents, herdrAgentsAsync, herdrArgs, herdrSessions, runInHerdr, showInWezterm, spaceLabel } from "../herdr/herdr";
@@ -157,7 +157,7 @@ export const sessionRoutes = (purr: Purr) =>
       const b = body;
       const r = await purr.wakeSession(id, { hsession: b.hsession, show: b.show });
       if (!r.ok) return r.status === 403 ? status(403, { error: r.error }) : r.status === 404 ? status(404, { error: r.error }) : r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });
-      const cwd = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
+      const cwd = (await sessionIndexOf(purr).get(id))?.cwd ?? undefined;
       setKeep(id, { sleep: "longrun", cwd, hsession: r.hsession, pane: r.pane, state: r.summoned === "already" ? "awake" : "waking", note: `awake in herdr ${r.hsession} ${r.pane}`, at: new Date().toISOString(), tries: [], ...(typeof b.quietMin === "number" ? { quietMin: b.quietMin || undefined } : {}) });
       const { ok: _ok, ...rest } = r;
       return { ...rest, sessionId: id, sleep: "longrun" };
@@ -186,7 +186,7 @@ export const sessionRoutes = (purr: Purr) =>
       if (b.target && !b.target.startsWith(`${here}:`))
         return status(409, { error: `another machine (${b.target}): the session's transcript must travel there first. Not built in purrbot yet; for now ask that machine's agent or use the herdr board's fork.` });
       if (tSession) b.hsession = tSession;
-      const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id);
+      const info = await sessionIndexOf(purr).get(id);
       if (!info?.cwd) return status(404, { error: "no such session" });
       const theirs = scratchRefusal(info.cwd);
       if (theirs) return status(403, { error: theirs });
@@ -224,7 +224,7 @@ export const sessionRoutes = (purr: Purr) =>
     }, async ({ purr, params: { id }, body, status }) => {
       if (noFork(id)) return status(409, { error: noFork(id)! });
       const b = body;
-      const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === id);
+      const info = await sessionIndexOf(purr).get(id);
       if (!info) return status(404, { error: "no such session" });
       try {
         const r = await forkSession(id, { ...(info.cwd ? { dir: info.cwd } : {}), ...(b.title ? { title: b.title.slice(0, 120) } : {}) });
@@ -247,7 +247,7 @@ export const sessionRoutes = (purr: Purr) =>
     }, async ({ purr, params: { id }, body, status }) => {
       const b = body;
       if (purr.sessionWriter(id)) return status(409, { error: "this session is running somewhere; file it when it is idle" });
-      const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === id);
+      const info = await sessionIndexOf(purr).get(id);
       const hit = info?.cwd ? botForPath(info.cwd, b.workspace && b.workspace !== "local" ? b.workspace : undefined) : null;
       if (!hit) return status(404, { error: "no team workspace has this oracle as a bot" });
       await tagSession(id, sessionTag(hit.workspace, hit.bot.id));
@@ -294,7 +294,7 @@ export const sessionRoutes = (purr: Purr) =>
     }, async ({ purr, params: { id }, body, status }) => {
       const b = body;
       if (b.sleep != null && !SLEEPS.includes(b.sleep as Sleep)) return status(400, { error: `sleep must be one of ${SLEEPS.join(", ")}, or null` });
-      const cwd = b.cwd || keepOf(id)?.cwd || (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
+      const cwd = b.cwd || keepOf(id)?.cwd || ((await sessionIndexOf(purr).get(id))?.cwd ?? undefined);
       if (b.sleep === "longrun") {
         const r = await purr.wakeSession(id, { hsession: b.hsession, show: false });
         if (!r.ok) return r.status === 404 ? status(404, { error: r.error }) : r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });

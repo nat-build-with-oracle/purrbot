@@ -7,11 +7,14 @@
 //   get(id)         one session, fresh: Claude Code's own getSessionInfo() for that id, in the folder the index knows
 //                   (about 2 ms; 120 ms when the folder is not known), the index's row for an omp or engine plugin row
 //   builtAt         when the snapshot was read
+//   touch(ids)      transcripts that were written (sessions/watch.ts, fs.watch on ~/.claude/projects): those rows only
+//                   are read again by id and the list re-sorted; no full rescan
+//   listDir(dir)    one folder's sessions, straight from the SDK (one folder is cheap); here so every lookup has one door
 // One rebuild at a time; callers that come while it runs share it. A rebuild is the whole list again (the SDK has no
-// "changed since"): checking 58,000 transcripts' mtimes alone takes ~460 ms on m5, so it is not done on any request;
-// get() is where freshness by id is cheap. Used by GET /api/sessions/table and GET /api/sessions/:id/meta; the other
-// listSessions({ limit: 3000 }) lookups can move to get() later.
-import { getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
+// "changed since"): checking 58,000 transcripts' mtimes alone takes ~460 ms on m5, so it is never done on a request.
+// With the watcher on, the snapshot is kept fresh by touch() and a full rebuild runs at most every few minutes.
+import { getSessionInfo, listSessions, type ListSessionsOptions } from "@anthropic-ai/claude-agent-sdk";
+import { fillCwd } from "./session-cwd";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { dataDir } from "../core/datadir";
@@ -27,12 +30,16 @@ export type SessionLookup = (id: string, dir?: string) => Promise<Partial<Sessio
 export type SessionIndexOptions = { file?: () => string; staleMs?: number; now?: () => number; lookup?: SessionLookup };
 
 const sdkLookup: SessionLookup = async (id, dir) => (await getSessionInfo(id, dir ? { dir } : undefined).catch(() => undefined)) ?? null;
+// a lookup's answer over the index's row: only the fields it has (a transcript with a long first line has no cwd in the
+// SDK's answer; the index's row has it from session-cwd.ts)
+const defined = (o: Partial<Session>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null)) as Partial<Session>;
 
 export class SessionIndex {
   private mem: { path: string; snap: IndexSnapshot } | null = null;
   private running: Promise<IndexSnapshot> | null = null;
   private readonly file: () => string;
-  private readonly staleMs: number;
+  /** ms before a list() rebuilds behind its answer; raised while the watcher keeps the rows fresh */
+  staleMs: number;
   private readonly now: () => number;
   private readonly lookup: SessionLookup;
 
@@ -94,9 +101,36 @@ export class SessionIndex {
     const row = this.snapshot()?.rows.find((r) => r.sessionId === id);
     const info = (row?.cwd ? await this.lookup(id, row.cwd) : null) ?? (await this.lookup(id));
     if (!info) return row;
-    const fresh = { ...row, ...info, sessionId: id } as Session;
+    let fresh = { ...row, ...defined(info), sessionId: id } as Session;
+    if (!fresh.cwd) [fresh] = fillCwd([fresh]);
     if (row && this.mem) this.mem.snap.rows[this.mem.snap.rows.indexOf(row)] = fresh; // memory only; the disk copy waits for the next rebuild
     return fresh;
+  }
+
+  /** the session that has this id, or the one whose id starts with it (an 8-letter short id), from the snapshot */
+  byPrefix(prefix: string): Session | undefined {
+    return this.snapshot()?.rows.find((r) => r.sessionId.startsWith(prefix));
+  }
+
+  /** transcripts written since: read those rows again and put the list back in order (new ones go in) */
+  async touch(ids: string[]): Promise<Session[]> {
+    const snap = this.snapshot();
+    if (!snap || !this.mem) return [];
+    const got: Session[] = [];
+    for (const id of new Set(ids)) {
+      const had = snap.rows.some((r) => r.sessionId === id);
+      const s = await this.get(id);
+      if (!s) continue;
+      if (!had) snap.rows.push(s);
+      got.push(s);
+    }
+    if (got.length) snap.rows.sort((a, b) => b.lastModified - a.lastModified);
+    return got;
+  }
+
+  /** one folder's sessions, newest first (the SDK reads only that folder's transcripts) */
+  listDir(dir: string, o: Omit<ListSessionsOptions, "dir"> = {}): Promise<Session[]> {
+    return listSessions({ ...o, dir }).then((rows) => rows as Session[]);
   }
 
   private save(snap: IndexSnapshot) {
@@ -110,8 +144,13 @@ export class SessionIndex {
   }
 }
 
-// one index per server object (app.ts's purr): the routes that read sessions share it
+// one index per server object (app.ts's purr, which registers its own): the routes that read sessions share it. A test's
+// fake purr gets one built from its sessions().
 const indexes = new WeakMap<object, SessionIndex>();
+let shared: SessionIndex | null = null;
+export const registerSessionIndex = (owner: object, ix: SessionIndex) => void (indexes.set(owner, ix), (shared = ix));
+/** the server's index, for modules that have no `purr` (orchestra.ts, herdr/): the SDK's whole list when none was registered */
+export const theSessionIndex = (): SessionIndex => (shared ??= new SessionIndex(() => listSessions({ limit: 3000 }).then((r) => r as Session[])));
 export function sessionIndexOf(owner: { sessions: (q: { limit?: number }) => Promise<Session[]> }, rows = 1000): SessionIndex {
   let ix = indexes.get(owner);
   if (!ix) indexes.set(owner, (ix = new SessionIndex(() => owner.sessions({ limit: rows }))));

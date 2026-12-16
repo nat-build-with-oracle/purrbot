@@ -100,3 +100,17 @@ test("get: fresh by id in the folder the index knows, else anywhere, else the in
   expect((await r.ix.get(A))?.customTitle).toBe("renamed");
   expect(await r.ix.get("99999999-2222-3333-4444-555555555555")).toBeUndefined();
 });
+
+test("touch: a written session is read again by id and moved to its place; a new one goes in", async () => {
+  const r = rig();
+  r.setRows([row(A, "one"), row(B, "two")]);
+  await r.ix.list();
+  r.known.set(`${B}@/x/demo`, { summary: "two, later", lastModified: 9 });
+  const C = "33333333-2222-3333-4444-555555555555";
+  r.known.set(`${C}@`, { summary: "brand new", lastModified: 5, cwd: "/x/new" });
+  const got = await r.ix.touch([B, C, B]);
+  expect(got.map((x) => x.sessionId)).toEqual([B, C]);
+  const l = await r.ix.list();
+  expect(l.rows.map((x) => [x.sessionId, x.summary])).toEqual([[B, "two, later"], [C, "brand new"], [A, "one"]]);
+  expect(r.builds()).toBe(1); // no rescan
+});

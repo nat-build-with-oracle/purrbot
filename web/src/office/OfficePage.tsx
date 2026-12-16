@@ -6,6 +6,8 @@
 // working, waiting) plus GET /api/keep for the Sleep choices. The three.js scene loads on demand (runOffice.ts); the
 // list stands in when there is no WebGL, and on request.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { Box, Info, List, Maximize2, Orbit, Pause, X } from "lucide-react";
 import type { HerdrAgent, SessionInfo, Workspace } from "../lib/api";
 import { botKeyOf } from "../lib/bots";
@@ -60,24 +62,20 @@ function usePalette() {
   return p;
 }
 
-// each session's Sleep choice (keep.ts), every 15 s; a server without /api/keep just has none
+// each session's Sleep choice (keep.ts); a server without /api/keep just has none
+const KEEP_EVENTS: BusEventType[] = ["agents.changed"];
 function useKeep(on: boolean) {
   const [keep, setKeep] = useState<Record<string, KeepEntry> | null>(null);
-  useEffect(() => {
-    if (!on) return;
-    let alive = true;
-    const load = () =>
-      fetch("/api/keep")
+  // again when a pane moves (the keeper wakes and sleeps panes: bus agents.changed), on focus and a slow safety poll
+  useLive(
+    KEEP_EVENTS,
+    () =>
+      void fetch("/api/keep")
         .then((r) => (r.ok ? r.json() : null))
-        .then((k) => alive && setKeep(k && typeof k === "object" && !Array.isArray(k) && !("error" in k) ? (k as Record<string, KeepEntry>) : null))
-        .catch(() => {});
-    void load();
-    const timer = setInterval(load, 15_000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [on]);
+        .then((k) => setKeep(k && typeof k === "object" && !Array.isArray(k) && !("error" in k) ? (k as Record<string, KeepEntry>) : null))
+        .catch(() => {}),
+    { enabled: on },
+  );
   return keep;
 }
 

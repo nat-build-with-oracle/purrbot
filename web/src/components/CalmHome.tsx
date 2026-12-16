@@ -1,7 +1,9 @@
 // Home (Nat 2026-12-11: "too much, too messy"): what needs you, then your own chats, then a quiet way to everything
 // else. It answers "do I have to do anything, and where was I?"; the full views (every bot, every chat on the machine)
 // are one link away and unchanged. New chat lives in the sidebar, once.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { setData, useData } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { type HerdrAgent, type SessionInfo, answerApproval, getWaitingInfo } from "../lib/api";
 import { needsYou, titleOf } from "../lib/lib";
 import { isMine, openedHere } from "../lib/mine";
@@ -10,20 +12,12 @@ import { SiteSessionRow } from "./Home";
 
 type Waiting = Awaited<ReturnType<typeof getWaitingInfo>>[number];
 const YOURS = 5;
+const ASK_EVENTS: BusEventType[] = ["approvals.changed"];
 
 export function CalmHome({ sessions, error, herdr }: { sessions: SessionInfo[] | null; error: string | null; herdr: HerdrAgent[] }) {
-  // the permission cards waiting (the bell shows the same); polled while Home is open
-  const [asks, setAsks] = useState<Waiting[]>([]);
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      getWaitingInfo()
-        .then((a) => alive && setAsks(a))
-        .catch(() => {});
-    load();
-    const iv = setInterval(load, 5000);
-    return () => ((alive = false), clearInterval(iv));
-  }, []);
+  // the permission cards waiting (the bell shows the same); again when the bus says a card came or went
+  const { data: asks = [] } = useData<Waiting[]>("approvals", getWaitingInfo, { on: ASK_EVENTS });
+  const setAsks = (f: (l: Waiting[]) => Waiting[]) => setData("approvals", f(asks));
   const answer = (id: string, allow: boolean) => answerApproval(id, allow).then(() => setAsks((l) => l.filter((a) => a.id !== id)), (e) => alert((e as Error).message));
   // herdr panes stopped at a question (blocked) whose session is not already a card above
   const blocked = herdr.filter((a) => needsYou(a) && !asks.some((x) => x.session === a.sessionId));

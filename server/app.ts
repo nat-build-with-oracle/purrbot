@@ -8,6 +8,9 @@
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { logProof, turnProof } from "./sessions/proof";
 import { noteOrigin, noteOwner, originFields, originOf } from "./sessions/origin";
+import { registerSessionIndex, SessionIndex } from "./sessions/index";
+import { watchSessions } from "./sessions/watch";
+import { emit } from "./core/bus";
 import { whoOf } from "./http/http";
 import { memoryPrompt, remember, speakerLine } from "./sessions/bot-memory";
 import { fencePrefix, freeTurnSlot, overDisk, sweepFenced, takeTurnSlot, userLimits } from "./engines/user-limits";
@@ -49,6 +52,7 @@ import { expandDir } from "./core/paths";
 import { sessionRoutes } from "./routes/sessions";
 import { herdrRoutes } from "./routes/herdr";
 import { systemRoutes } from "./routes/system";
+import { eventRoutes } from "./routes/events";
 import { configRoutes } from "./routes/config";
 import { pluginRoutes } from "./routes/plugins";
 import { roomRoutes } from "./routes/rooms";
@@ -194,8 +198,17 @@ export function lastModel(cwd: string, sessionId: string): string | null {
 }
 
 const probeState = { rowsPerChat: 1 }; // rows it took to reach a full page of real chats last time (probe-sessions.ts)
+// The list across all folders comes from the session index (sessions/index.ts): kept between calls, fresh by the
+// transcript watcher (sessions/watch.ts). A folder's own list is still read as asked (the SDK reads one folder only).
+const INDEX_ROWS = 3000;
+export const sessionIndex = new SessionIndex(() => sessionsInner({ limit: INDEX_ROWS }));
 async function sessions(q: { limit?: number; dir?: string } = {}) {
-  return traced("sessions()", {}, () => sessionsInner(q));
+  if (q.dir) return traced("sessions()", { dir: q.dir }, () => sessionsInner(q));
+  return traced("sessions(index)", {}, async () => {
+    const snap = await sessionIndex.list();
+    // who started each one is read now (origins.json is cached by mtime), so it is never older than the rows
+    return snap.rows.slice(0, q.limit ?? 50).map((r) => ({ ...r, ...originFields(r.sessionId) }));
+  });
 }
 async function sessionsInner(q: { limit?: number; dir?: string }) {
   const dir = q.dir || undefined;
@@ -298,6 +311,7 @@ const approvals = new Map<string, Approval>();
 function newApproval(session: string | null, tool: string, input: unknown, cwd = "", adminOnly = false): Approval {
   const ap = { id: crypto.randomUUID(), session, cwd, tool, input, at: Date.now(), ...(adminOnly ? { adminOnly } : {}), resolve: () => {} } as Approval;
   approvals.set(ap.id, ap);
+  emit({ type: "approvals.changed", ids: session ? [session] : [] });
   return ap;
 }
 function waitApproval(ap: Approval, signal: AbortSignal) {
@@ -305,6 +319,7 @@ function waitApproval(ap: Approval, signal: AbortSignal) {
     const done = (a: { allow: boolean; always?: boolean; reason?: string }) => {
       clearTimeout(timer);
       approvals.delete(ap.id);
+      emit({ type: "approvals.changed", ids: ap.session ? [ap.session] : [] });
       resolve(a);
     };
     ap.resolve = done;
@@ -633,7 +648,11 @@ async function turn(req: Request, body: TurnRequest) {
     );
 
   let id = body.sessionId ?? null;
-  if (id) chatBusy.add(id);
+  if (id) {
+    chatBusy.add(id);
+    emit({ type: "turn.started", id });
+    emit({ type: "working.changed", ids: [...chatBusy] });
+  }
   // a fenced turn's wall clock: stopped like Stop (its process group goes with it, cli-claude.ts)
   const wallClock = userTurn
     ? setTimeout(() => {
@@ -663,7 +682,11 @@ async function turn(req: Request, body: TurnRequest) {
             dlog("sdk.stream_event", id, { event: ev.type, index: ev.index, delta: ev.delta?.type, text: ev.delta?.text ?? ev.delta?.thinking ?? ev.delta?.partial_json });
           } else dlog(`sdk.${m.type}${"subtype" in m && m.subtype ? `.${m.subtype}` : ""}`, id ?? ("session_id" in m ? (m.session_id ?? null) : null), m);
           if (m.type === "system" && m.subtype === "init") {
-            if (!id) chatBusy.add((id = m.session_id));
+            if (!id) {
+              chatBusy.add((id = m.session_id));
+              emit({ type: "turn.started", id });
+              emit({ type: "working.changed", ids: [...chatBusy] });
+            }
             turns.set(m.session_id, abort);
             turnSession.set(turnId, m.session_id);
             if (turnSession.size > 500) turnSession.delete(turnSession.keys().next().value!);
@@ -730,7 +753,11 @@ async function turn(req: Request, body: TurnRequest) {
         if (wsBot && id && !body.sessionId)
           await tagSession(id, sessionTag(body.workspace!, wsBot.id)).catch((e) => dlog("turn.tag-failed", id, String(e)));
         if (warm) (turnFailed ? closeWarm(warm, "turn failed") : parkWarm(warm));
-        if (id) chatBusy.delete(id);
+        if (id) {
+          chatBusy.delete(id);
+          emit({ type: "turn.ended", id });
+          emit({ type: "working.changed", ids: [...chatBusy] });
+        }
         if (wallClock) clearTimeout(wallClock);
         freeSlot();
         turns.delete(turnId);
@@ -934,7 +961,7 @@ async function wakeSession(id: string, o: { hsession?: string; show?: boolean; p
   if (ompSessionFile(id)) return { ok: false, status: 409, error: "an omp session: only Claude Code sessions run in herdr" };
   const own = engineSessionOf(id);
   if (own) return { ok: false, status: 409, error: `a ${own.engine} session: only Claude Code sessions run in herdr` };
-  const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id);
+  const info = await sessionIndex.get(id);
   if (!info?.cwd) return { ok: false, status: 404, error: "no such session" };
   const theirs = scratchRefusal(info.cwd);
   if (theirs) return { ok: false, status: 403, error: theirs };
@@ -1083,10 +1110,13 @@ settleTasks();
 refreshClaude();
 poolLog((kind, session, data) => dlog(kind, session, data));
 
-// a session's folder never changes: remember it (listSessions over 3000 transcripts is the slow part)
+// a session's folder never changes: remember it (the index's lookup by id, sessions/index.ts)
 const cwdBySession = new Map<string, string>();
 async function cwdOfSession(id: string) {
-  if (!cwdBySession.has(id)) for (const x of await listSessions({ limit: 3000 })) if (x.cwd) cwdBySession.set(x.sessionId, x.cwd);
+  if (!cwdBySession.has(id)) {
+    const cwd = (await sessionIndex.get(id))?.cwd;
+    if (cwd) cwdBySession.set(id, cwd);
+  }
   return cwdBySession.get(id);
 }
 
@@ -1134,6 +1164,13 @@ const purr = {
   termData,
 };
 export type Purr = typeof purr;
+// the routes' session lookups (routes/sessions.ts sessionIndexOf) use this server's index
+registerSessionIndex(purr, sessionIndex);
+// transcripts written and herdr panes that move are told on the bus (sessions/watch.ts); PURRBOT_WATCH=0 turns it off
+if (process.env.PURRBOT_WATCH !== "0") {
+  const w = watchSessions(sessionIndex);
+  dlog("watch.start", null, { transcripts: w.transcripts });
+}
 
 // The whole HTTP app: its type is what the web and sdk clients see through Eden (`import type { App }`), and what
 // /openapi documents. `.listen()` stays separate so the type is the app's, not the listening server's.
@@ -1141,6 +1178,7 @@ export const app = shell({ machine: HOST_NAME, websocket: termHandlers })
   .use(sessionRoutes(purr))
   .use(herdrRoutes(purr))
   .use(systemRoutes(purr))
+  .use(eventRoutes())
   .use(configRoutes(purr))
   .use(pluginRoutes(purr))
   .use(roomRoutes(purr))

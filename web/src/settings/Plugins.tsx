@@ -2,6 +2,8 @@
 // or off at once, and, opened, its settings, its buttons, what it reports and its log. Drawn from plugin.json and the
 // plugin's own status (plugin-manager.ts): nothing here knows MQTT or Cloudflare by name.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { Check, ChevronRight, Copy, ExternalLink, KeyRound, LoaderCircle } from "lucide-react";
 import { getPlugins, runPluginAction, setPlugin, type PluginInfo, type PluginLibrary } from "../lib/api";
 import { loadEngines } from "../lib/engines";
@@ -16,6 +18,8 @@ const DOTS = { on: DOT.idle, starting: DOT.work, error: DOT.need, off: DOT.rest 
 const TONES = { on: TONE.idle, starting: TONE.work, error: TONE.need, off: TONE.rest } as const;
 
 // the list, polled: quickly while something is starting, slowly otherwise
+const EVENTS: BusEventType[] = ["plugins.changed"];
+
 export function usePlugins() {
   const [lib, setLib] = useState<PluginLibrary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,11 +31,8 @@ export function usePlugins() {
     [],
   );
   const busy = lib?.plugins.some((p) => p.status.state === "starting" || (p.on && p.status.state === "off")) ?? false;
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), busy ? 1000 : 4000);
-    return () => clearInterval(t);
-  }, [load, busy]);
+  // a plugin's run state or log is told on the bus (host/plugin-manager.ts); while one is starting, a 2 s look as well
+  useLive(EVENTS, () => void load(), { safetyMs: busy ? 2000 : undefined });
   // an engine plugin switched on or off, or come up: the engine pickers ask again
   const engines = lib?.plugins.filter((p) => p.provides?.includes("engine")).map((p) => `${p.id}:${p.on}:${p.status.state}`).join(",") ?? "";
   useEffect(() => {

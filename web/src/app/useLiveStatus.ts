@@ -1,5 +1,8 @@
-// Which sessions are working or waiting (polled every 5 s), with the bell's notes and the toasts they leave.
-import { useCallback, useEffect, useRef, useState } from "react";
+// Which sessions are working or waiting (fetched when the bus says so, lib/data.ts useLive), with the bell's notes and
+// the toasts they leave.
+import { useCallback, useRef, useState } from "react";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { type SessionInfo, getHerdr, getWaitingInfo, getWorking } from "../lib/api";
 import { botKeyOf } from "../lib/bots";
 import { botName, titleOf } from "../lib/lib";
@@ -9,8 +12,13 @@ import { loadNotes, saveNotes, type Note } from "../components/Notifications";
 import { plain } from "./helpers";
 import { type AppState } from "./useAppState";
 
+// herdr panes (watch.ts looks every 3 s while a page listens), turns, permission cards
+const AGENT_EVENTS: BusEventType[] = ["agents.changed"];
+const WORKING_EVENTS: BusEventType[] = ["working.changed", "agents.changed"];
+const APPROVAL_EVENTS: BusEventType[] = ["approvals.changed"];
+
 export function useLiveStatus({ sessions, setHerdr }: { sessions: SessionInfo[] | null; setHerdr: AppState["setHerdr"] }) {
-  // which sessions are live in herdr panes (Heeler's Console idea) and which a purrbot turn is writing: every 5 s
+  // which sessions are live in herdr panes (Heeler's Console idea) and which a purrbot turn is writing
   const [working, setWorking] = useState<string[]>([]);
   // sessions waiting for the human (an approval card): their dot becomes "!" and a short chime plays once
   const [waiting, setWaiting] = useState<string[]>([]);
@@ -60,33 +68,32 @@ export function useLiveStatus({ sessions, setHerdr }: { sessions: SessionInfo[] 
   }, []);
   const [toasts, setToasts] = useState<Note[]>([]);
   const waitInfo = useRef<{ session: string | null; cwd?: string; tool: string }[]>([]);
-  useEffect(() => {
-    const tick = () => (
-      getHerdr().then(setHerdr).catch(() => {}),
-      getWorking()
-        .then((w) => {
-          // a session that was being written and is not any more: its turn ended
-          if (wasWorking.current) addNotes([...wasWorking.current].filter((x) => !w.includes(x)), "done");
-          wasWorking.current = new Set(w);
-          setWorking(w);
-        })
-        .catch(() => {}),
-      getWaitingInfo()
-        .then((info) => ((waitInfo.current = info), [...new Set(info.map((x) => x.session).filter((x): x is string => Boolean(x)))]))
-        .then((w) => {
-          const fresh = w.filter((x) => !heard.current.has(x));
-          heard.current = new Set(w);
-          if (fresh.length) {
-            if (fresh.some((x) => !onScreen(x) && firstChime(x))) chime();
-            addNotes(fresh, "waiting");
-          }
-          setWaiting(w);
-        })
-        .catch(() => {})
-    );
-    tick();
-    const t = setInterval(tick, 5000);
-    return () => clearInterval(t);
-  }, []);
+  // each list is fetched again when the server's bus says it changed (lib/bus.ts), on focus, and on a slow safety poll
+  useLive(AGENT_EVENTS, () => void getHerdr().then(setHerdr).catch(() => {}), { gapMs: 3000 });
+  useLive(WORKING_EVENTS, () =>
+    void getWorking()
+      .then((w) => {
+        // a session that was being written and is not any more: its turn ended
+        if (wasWorking.current) addNotes([...wasWorking.current].filter((x) => !w.includes(x)), "done");
+        wasWorking.current = new Set(w);
+        setWorking(w);
+      })
+      .catch(() => {}),
+    { gapMs: 3000 },
+  );
+  useLive(APPROVAL_EVENTS, () =>
+    void getWaitingInfo()
+      .then((info) => ((waitInfo.current = info), [...new Set(info.map((x) => x.session).filter((x): x is string => Boolean(x)))]))
+      .then((w) => {
+        const fresh = w.filter((x) => !heard.current.has(x));
+        heard.current = new Set(w);
+        if (fresh.length) {
+          if (fresh.some((x) => !onScreen(x) && firstChime(x))) chime();
+          addNotes(fresh, "waiting");
+        }
+        setWaiting(w);
+      })
+      .catch(() => {}),
+  );
   return { working, waiting, notes, setNotes, toasts, setToasts };
 }

@@ -6,6 +6,8 @@
 // The newer looks make it the Live board of their Paper designs: a card for every agent alive in a herdr pane, the ones
 // that are not (asleep bots, stopped sessions, machines that do not answer) under it, the full herdr tree folded at the end.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { ChevronRight, Copy, ExternalLink, Monitor } from "lucide-react";
 import { showHerdr, type WsBot } from "../lib/api";
 import { BotAvatar } from "./identity";
@@ -15,6 +17,8 @@ import { go } from "../lib/lib";
 import { type Agent, type Space, type Sess, type MapData, dot, agentsOf, cmdOf, count } from "../herdr/model";
 import { LiveBoard } from "../herdr/LiveBoard";
 import { t } from "../lib/i18n";
+
+const EVENTS: BusEventType[] = ["agents.changed", "working.changed"];
 
 export function HerdrPage() {
   const { ws } = useWorkspace();
@@ -45,11 +49,9 @@ export function HerdrPage() {
       setLoading(false);
     }
   }, []);
-  useEffect(() => {
-    void load(false);
-    const timer = setInterval(() => void load(true), 15000);
-    return () => clearInterval(timer);
-  }, [load]);
+  // the first read may be the cached map; then a live one whenever a pane's agent moves (bus agents.changed)
+  useEffect(() => void load(false), [load]);
+  useLive(EVENTS, (e) => e && void load(true));
 
   const say = (k: string, v: string) => {
     setNote((n) => ({ ...n, [k]: v }));

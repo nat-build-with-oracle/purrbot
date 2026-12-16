@@ -5,6 +5,8 @@
 // The newer looks follow their Paper designs: Purple under the Settings | Your data | Proof tabs, the counts beside the
 // check; the Claude look four quiet counts, the check in one row, then every turn.
 import { useEffect, useState } from "react";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { BotAvatar } from "./identity";
 import { SelectBox } from "./SettingsPage";
 import { t } from "../lib/i18n";
@@ -50,6 +52,8 @@ const ClaudeChip = ({ tone, title, children }: { tone: keyof typeof CLAUDE_CHIP;
 // every PONG in the check's output stands out: that is the answer each engine must give
 const withPong = (s: string, cls: string) => s.split(/(PONG)/).map((part, i) => (part === "PONG" ? <b key={i} className={cls}>PONG</b> : part));
 
+const EVENTS: BusEventType[] = ["proof.changed"];
+
 export function ProofPage() {
   const [rows, setRows] = useState<P[] | null>(null);
   const [token, setToken] = useState("");
@@ -57,11 +61,10 @@ export function ProofPage() {
   const [run, setRun] = useState<{ busy: boolean; output?: string; ok?: boolean }>({ busy: false });
   const load = () => fetch("/api/proof?limit=300").then((r) => r.json()).then(setRows).catch(() => setRows([]));
   useEffect(() => {
-    load();
     fetch("/api/auth").then((r) => r.json()).then((a) => setTokens(a.tokens ?? [])).catch(() => {});
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
   }, []);
+  // a new proof row is told on the bus (sessions/proof.ts logProof); on focus and a slow safety poll too
+  useLive(EVENTS, () => void load());
   const check = async () => {
     setRun({ busy: true });
     const r = await fetch("/api/proof/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(token ? { token } : {}) }).then((x) => x.json()).catch((e) => ({ ok: false, output: String(e) }));
