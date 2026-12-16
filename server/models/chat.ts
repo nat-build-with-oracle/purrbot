@@ -32,6 +32,9 @@ export const TurnRequest = t.Object(
     engine: optStr("cli | pool | oneshot | omp, or an engine plugin's id (GET /api/engines; one that is off answers 409). Any other name is pool. None: the session's, the folder's, Settings', cli", ["cli"]),
     origin: optStr("who is typing: human (the web composer, the iOS app, a person on Discord) or agent (the CLI, the SDK, rooms, helpers). None or anything else: agent. Recorded per session (GET /api/sessions origin)", ["human"]),
     via: optStr("the client, for the record ([a-z0-9:_-], up to 40)", ["web"]),
+    trace: optStr("the caller's id for this message across every hop (Oracle Chat's queue, this turn, the answer): [A-Za-z0-9._:-], up to 64. None: purrbot makes one and returns it in init", ["oc-20261216-ab12cd"]),
+    from: optStr("who the message is from, by name, for timings ([\\w.@:-], up to 40); a user's turn is always the user's login", ["iss"]),
+    queuedAt: t.Optional(t.Nullable(t.Number({ description: "ms since epoch the caller queued this message (wait = start - queuedAt in timings)", examples: [1765860000000] }))),
   },
   { description: "One chat turn: start a new session or resume one." },
 );
@@ -64,10 +67,22 @@ export const TurnBlock = t.Union(
 );
 export type TurnBlock = UnwrapSchema<typeof TurnBlock>;
 
+// the tokens of one turn, as the engine reports them (0 when it does not say)
+export const TurnTokens = t.Object(
+  {
+    in: t.Number({ description: "input tokens, not cached" }),
+    out: t.Number({ description: "output tokens" }),
+    cacheRead: t.Number({ description: "input tokens read from the prompt cache" }),
+    cacheWrite: t.Number({ description: "input tokens written to the prompt cache" }),
+  },
+  { description: "Tokens of one turn." },
+);
+export type TurnTokens = UnwrapSchema<typeof TurnTokens>;
+
 export const TurnEvent = t.Union(
   [
     t.Object({ type: t.Literal("recall"), ms: t.Number(), hits: t.Array(t.Object({ where: t.String(), score: t.Number(), text: t.String() })) }),
-    t.Object({ type: t.Literal("init"), sessionId: t.String(), model: t.String(), cwd: t.String(), claudeCode: t.String() }),
+    t.Object({ type: t.Literal("init"), sessionId: t.String(), model: t.String(), cwd: t.String(), claudeCode: t.String(), trace: t.Optional(t.String({ description: "this message's trace id (the caller's, or one purrbot made)" })) }),
     t.Object({ type: t.Literal("delta"), text: t.String() }),
     t.Object({ type: t.Literal("thinking_delta"), text: t.String() }),
     t.Object({ type: t.Literal("phase"), phase: t.Union([t.Literal("thinking"), t.Literal("writing"), t.Literal("tool")]), tool: t.Optional(t.String()) }),
@@ -84,6 +99,8 @@ export const TurnEvent = t.Union(
       turns: t.Number(),
       costUsd: t.Number(),
       denied: t.Optional(t.Array(t.String())),
+      apiMs: t.Optional(t.Number({ description: "time spent in API calls, when the engine says" })),
+      tokens: t.Optional(TurnTokens),
     }),
     t.Object({ type: t.Literal("error"), message: t.String() }),
   ],
@@ -150,9 +167,87 @@ export const ProofRow = t.Object(
     session: t.Optional(t.String({ examples: ["11111111-2222-3333-4444-555555555555"] })),
     cwd: t.Optional(t.String({ description: "where the turn ran", examples: ["/home/you/Code/demo-app"] })),
     asked: t.Optional(t.String({ description: "the folder it was asked for, when not where it ran (#68)", examples: ["/home/you/Code/demo-app/web"] })),
+    trace: t.Optional(t.String({ description: "the message's trace id (#146)", examples: ["oc-20261216-ab12cd"] })),
+    direct: t.Optional(t.Boolean({ description: "a direct turn (purrbot ask --direct, purrbot-lite): no server ran it" })),
+    // the turn's end, folded in from its end row (TimingRow) when it has one
+    startedAt: t.Optional(t.Number({ description: "ms since epoch the turn started" })),
+    firstTokenAt: t.Optional(t.Nullable(t.Number({ description: "ms since epoch of the engine's first output" }))),
+    endedAt: t.Optional(t.Number({ description: "ms since epoch the turn ended" })),
+    durationMs: t.Optional(t.Nullable(t.Number({ description: "the engine's own duration" }))),
+    apiMs: t.Optional(t.Nullable(t.Number({ description: "time in API calls, when the engine says" }))),
+    costUsd: t.Optional(t.Nullable(t.Number())),
+    tokens: t.Optional(t.Nullable(TurnTokens)),
+    numTurns: t.Optional(t.Nullable(t.Number())),
+    ok: t.Optional(t.Boolean()),
+    error: t.Optional(t.Nullable(t.String({ description: "the kind of failure only, never its text", examples: ["error_api"] }))),
   },
-  { additionalProperties: true, description: "What one turn really ran: engine, process, destination, credential names, model." },
+  { additionalProperties: true, description: "What one turn really ran: engine, process, destination, credential names, model, and (#146) when it started, answered and ended." },
 );
 export type ProofRow = UnwrapSchema<typeof ProofRow>;
 
-export const chatModels = { Attachment, TurnRequest, TurnRejected, TurnEvent, TurnStopped, ApprovalPending, ApprovalAskAnswer, UploadedFile, ProofRow };
+// ── timings (#146): every hop of one message, joined by its trace ──
+export const TurnErrorKind = t.String({ description: "why a turn failed, as a kind: the engine's result subtype (error_api, error_max_turns, error_during_execution), stopped, exception, no-result", examples: ["error_api"] });
+// The end row of a turn in proof-log.jsonl ({ kind: "end" }), written when its stream ends. Names and numbers only:
+// never the prompt, the answer or an error's text.
+export const TimingRow = t.Object(
+  {
+    kind: t.Literal("end"),
+    at: t.Number({ description: "ms since epoch the row was written (= endedAt)" }),
+    trace: t.String(),
+    session: t.Nullable(t.String()),
+    engine: t.String({ examples: ["cli"] }),
+    model: t.Nullable(t.String()),
+    cwd: t.String(),
+    asked: t.Optional(t.String()),
+    direct: t.Optional(t.Boolean()),
+    queuedAt: t.Nullable(t.Number({ description: "when the caller queued it (TurnRequest.queuedAt)" })),
+    startedAt: t.Number(),
+    firstTokenAt: t.Nullable(t.Number()),
+    endedAt: t.Number(),
+    durationMs: t.Nullable(t.Number()),
+    apiMs: t.Nullable(t.Number()),
+    costUsd: t.Nullable(t.Number()),
+    tokens: t.Nullable(TurnTokens),
+    numTurns: t.Nullable(t.Number()),
+    ok: t.Boolean(),
+    error: t.Nullable(TurnErrorKind),
+    origin: t.Nullable(t.String({ description: "human | agent" })),
+    via: t.Nullable(t.String()),
+    from: t.Nullable(t.String()),
+    login: t.Nullable(t.String({ description: "the signed-in person who ran it; local for the admin's own" })),
+  },
+  { description: "The end of one turn: its stamps, cost and tokens (#146)." },
+);
+export type TimingRow = UnwrapSchema<typeof TimingRow>;
+
+// one turn as GET /api/timings answers it: the stamps and what they mean
+export const Timing = t.Object(
+  {
+    trace: t.String(),
+    session: t.Nullable(t.String()),
+    oracle: t.String({ description: "the folder's name (where it was asked for)", examples: ["lisa-oracle"] }),
+    engine: t.String(),
+    model: t.Nullable(t.String()),
+    from: t.Nullable(t.String()),
+    via: t.Nullable(t.String()),
+    direct: t.Boolean(),
+    queuedAt: t.Nullable(t.Number()),
+    startedAt: t.Number(),
+    firstTokenAt: t.Nullable(t.Number()),
+    endedAt: t.Number(),
+    waitMs: t.Nullable(t.Number({ description: "startedAt - queuedAt: how long it waited in the caller's queue" })),
+    wakeMs: t.Nullable(t.Number({ description: "firstTokenAt - startedAt: waking the session up to its first output" })),
+    workMs: t.Nullable(t.Number({ description: "endedAt - firstTokenAt: the work after that" })),
+    totalMs: t.Number({ description: "endedAt - (queuedAt or startedAt)" }),
+    apiMs: t.Nullable(t.Number()),
+    costUsd: t.Nullable(t.Number()),
+    tokens: t.Nullable(TurnTokens),
+    numTurns: t.Nullable(t.Number()),
+    ok: t.Boolean(),
+    error: t.Nullable(t.String()),
+  },
+  { description: "One message's turn, timed (#146): wait, wake, work, cost." },
+);
+export type Timing = UnwrapSchema<typeof Timing>;
+
+export const chatModels = { Attachment, TurnRequest, TurnRejected, TurnEvent, TurnStopped, ApprovalPending, ApprovalAskAnswer, UploadedFile, ProofRow, TurnTokens, TimingRow, Timing };

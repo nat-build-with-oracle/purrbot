@@ -21,6 +21,7 @@ import { blocks } from "../engines/turn-blocks";
 import { claudeDir, claudeFile, gitRoot, realCwd } from "../sessions/session-home";
 import type { DirectArgvPlan, DirectCommand, DirectEngine, DirectHolder, DirectParser, DirectSession } from "./engines";
 import { availability } from "./engine-kit";
+import { tokensOf } from "../sessions/timings";
 
 /** the claude binary a direct turn runs: PURRBOT_CLAUDE, else `claude` on PATH */
 export const claudeBin = () => process.env.PURRBOT_CLAUDE || Bun.which("claude") || null;
@@ -180,6 +181,8 @@ function parser(plan: DirectArgvPlan): DirectParser {
             turns: m.num_turns ?? 0,
             costUsd: m.total_cost_usd ?? 0,
             denied: (m.permission_denials ?? []).map((d: { tool_name: string }) => d.tool_name),
+            ...(m.duration_api_ms ? { apiMs: m.duration_api_ms } : {}),
+            ...(tokensOf(m.usage) ? { tokens: tokensOf(m.usage)! } : {}),
           },
         ];
       }

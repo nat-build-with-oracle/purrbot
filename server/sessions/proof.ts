@@ -85,10 +85,12 @@ import { join } from "path";
 import { dataDir } from "../core/datadir";
 import { realCwd } from "./session-home";
 import type { ProofRow } from "../models/chat";
+import { foldEnds, isEndRow } from "./timings";
 const proofLog = () => dataDir("proof-log.jsonl");
 // asked: the folder the turn was asked for, when it is not where it ran (a subfolder of a repo starts at the repo root,
 // session-home.ts): `talk <repo>/sub` finds the sessions that folder started among the root's (#68)
-export function logProof(p: ReturnType<typeof turnProof> & { session: string; cwd: string; asked?: string }) {
+// trace: the message's trace id (#146), so its end row (timings.ts TurnClock) folds into this one
+export function logProof(p: ReturnType<typeof turnProof> & { session: string; cwd: string; asked?: string; trace?: string }) {
   try {
     appendFileSync(proofLog(), JSON.stringify({ at: Date.now(), ...p }) + "\n");
   } catch {}
@@ -105,6 +107,7 @@ export function sessionsStartedFor(dir: string): string[] {
     if (!l) continue;
     try {
       const r = JSON.parse(l) as { session?: unknown; asked?: unknown };
+      if (isEndRow(r)) continue; // a turn's end row (#146) says nothing of where it was asked
       if (typeof r.session === "string" && !first.has(r.session)) first.set(r.session, typeof r.asked === "string" ? r.asked : null);
     } catch {}
   }
@@ -113,10 +116,13 @@ export function sessionsStartedFor(dir: string): string[] {
   return [...first].filter(([, a]) => a !== null && is(a)).map(([s]) => s);
 }
 
+// newest first, each turn's end row (#146) folded into its start row: twice the lines are read, so a turn whose end
+// is among them finds its start
 export function readProofs(limit = 200): ProofRow[] {
   if (!existsSync(proofLog())) return [];
   const lines = readFileSync(proofLog(), "utf8").trim().split("\n").filter(Boolean);
-  return lines.slice(-limit).reverse().map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const rows = lines.slice(-limit * 2).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((r) => r && typeof r === "object");
+  return foldEnds(rows).slice(-limit).reverse();
 }
 // the 4-way check (scripts/prove-engine.ts) run against this server: two engines x server env / one maw token
 export async function runProof(port: number, token?: string) {

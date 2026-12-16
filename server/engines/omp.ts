@@ -15,7 +15,9 @@ const ROOT = join(homedir(), ".omp", "agent", "sessions");
 export const ompBin = () => Bun.which("omp-zai") ?? Bun.which("omp") ?? "omp"; // omp-zai: omp on Z.ai GLM, key from pass
 
 type OmpBlock = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown };
-type OmpMessage = { role: string; content?: OmpBlock[] | string; toolCallId?: string; isError?: boolean; model?: string; usage?: { cost?: { total?: number } } };
+type OmpMessage = { role: string; content?: OmpBlock[] | string; toolCallId?: string; isError?: boolean; model?: string; usage?: OmpUsage };
+// what omp reports a message used (only the fields read here)
+type OmpUsage = { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number } };
 
 // one omp message as the SDK's {type, message} (Claude content blocks)
 export function ompToSdk(m: OmpMessage): { type: "assistant" | "user"; message: { role: string; content: unknown[]; model?: string } } | null {
@@ -77,6 +79,7 @@ export async function* ompTurn(t: OmpTurn): AsyncGenerator<SDKMessage> {
   })();
   const started = Date.now();
   let session = t.resume ?? "", model = "", turns = 0, cost = 0, ended = false, block = 0;
+  const used = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }; // the turn's tokens, summed over its messages
   const ev = (event: unknown) => ({ type: "stream_event", event, session_id: session, parent_tool_use_id: null, uuid: crypto.randomUUID() }) as unknown as SDKMessage;
   const dec = new TextDecoder();
   let rest = "";
@@ -106,13 +109,14 @@ export async function* ompTurn(t: OmpTurn): AsyncGenerator<SDKMessage> {
           turns++;
           model = d.message.model ?? model;
           cost += d.message.usage?.cost?.total ?? 0;
+          for (const k of ["input", "output", "cacheRead", "cacheWrite"] as const) used[k] += d.message.usage?.[k] ?? 0;
         }
         if (d.message.role === "user") continue; // the page already shows what was typed
         const m = ompToSdk(d.message);
         if (m) yield { ...m, session_id: session, parent_tool_use_id: null, uuid: crypto.randomUUID() } as unknown as SDKMessage;
       } else if (d.type === "agent_end") {
         ended = true;
-        yield { type: "result", subtype: "success", session_id: session, duration_ms: Date.now() - started, duration_api_ms: 0, num_turns: turns, total_cost_usd: cost, is_error: false, result: "", usage: {}, permission_denials: [], uuid: crypto.randomUUID() } as unknown as SDKMessage;
+        yield { type: "result", subtype: "success", session_id: session, duration_ms: Date.now() - started, duration_api_ms: 0, num_turns: turns, total_cost_usd: cost, is_error: false, result: "", usage: used, permission_denials: [], uuid: crypto.randomUUID() } as unknown as SDKMessage;
       }
     }
   }

@@ -44,7 +44,7 @@ import { settleTasks, type BotTurn } from "./workspaces/rooms";
 import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
 import { shell } from "./http/http";
 import { status } from "elysia";
-import type { TurnRequest } from "./models/chat";
+import type { TurnEvent, TurnRequest } from "./models/chat";
 import { expandDir } from "./core/paths";
 import { sessionRoutes } from "./routes/sessions";
 import { herdrRoutes } from "./routes/herdr";
@@ -56,6 +56,7 @@ import { teamRoutes } from "./routes/team";
 import { brainRoutes } from "./routes/brain";
 import { chatRoutes } from "./routes/chat";
 import { debugRoutes } from "./routes/debug";
+import { timingRoutes } from "./routes/timings";
 import { orchestraRoutes } from "./routes/orchestra";
 import { staticRoutes } from "./routes/static";
 import { termRoutes } from "./routes/term";
@@ -84,6 +85,7 @@ function gitWhere(cwd: string) {
 import { botForPath, getWorkspace, longRunMembers, memberIn, sessionTag } from "./workspaces/workspaces";
 import { readPrefs } from "./workspaces/prefs";
 import { contentFor } from "./sessions/uploads";
+import { tokensOf, TurnClock } from "./sessions/timings";
 import { endAll, type TermSocketData, termHandlers, termRunning, termType } from "./herdr/terminals";
 
 const HOST = "127.0.0.1";
@@ -342,6 +344,7 @@ export const turnSession = new Map<string, string>();
 
 // the route (routes/chat.ts) validated the body against TurnRequest; early refusals are status() answers in its map
 async function turn(req: Request, body: TurnRequest) {
+  const arrived = Date.now(); // timings (#146): the turn starts when its request comes in
   const prompt = (body.prompt ?? "").trim();
   // who runs this turn (identity.ts): a person with role user runs fenced in (user-sandbox.ts), every turn
   const person = whoOf(req);
@@ -484,6 +487,8 @@ async function turn(req: Request, body: TurnRequest) {
   const append = [wsBot?.soul, botMemory, recall ? recallPrompt(recall.hits) : "", hubNote, subNote(home, asked)].filter(Boolean).join("\n\n");
   const abort = new AbortController();
   const started = Date.now();
+  // every hop of this message, stamped (#146): the end row goes in proof-log next to the start row, by trace
+  const clock = new TurnClock({ trace: body.trace, engine, cwd, ...(home.sub ? { asked } : {}), queuedAt: body.queuedAt, from: userTurn ? person?.login : body.from, via: body.via, origin: originOf(body.origin), login: speaker.login, at: arrived });
   const debugOn = Boolean(body.debug);
   if (debugOn) Object.assign(env, otelEnv(PORT));
   // the hub: a bot that runs `purrbot send` inside this turn is named by its turn (its session id is known
@@ -645,6 +650,7 @@ async function turn(req: Request, body: TurnRequest) {
   const stream = new ReadableStream({
     async start(ctrl) {
       const send = (o: unknown) => {
+        clock.see(o as TurnEvent);
         if (detached) return;
         try {
           ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
@@ -667,11 +673,11 @@ async function turn(req: Request, body: TurnRequest) {
             turns.set(m.session_id, abort);
             turnSession.set(turnId, m.session_id);
             if (turnSession.size > 500) turnSession.delete(turnSession.keys().next().value!);
-            send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version });
+            send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version, trace: clock.trace });
             {
               const pr = turnProof({ engine, ...(enginePlugin ? { engineName: `${enginePlugin.label} · engine plugin (ACP)` } : {}), env, session: m.session_id, turn: turnId, model: m.model, claude: m.claude_code_version, auth: parseAuth(body.auth) });
               dlog("turn.proof", m.session_id, pr);
-              logProof({ ...pr, session: m.session_id, cwd, ...(home.sub ? { asked } : {}) });
+              logProof({ ...pr, session: m.session_id, cwd, ...(home.sub ? { asked } : {}), trace: clock.trace });
             }
             noteOrigin(m.session_id, originOf(body.origin), body.via);
             // a person's new chat is theirs (roles.ts): only they and the admins see it
@@ -702,6 +708,7 @@ async function turn(req: Request, body: TurnRequest) {
             } catch (e) {
               dlog("turn.purrbot-home.error", m.session_id, { message: (e as Error).message });
             }
+            const usage = tokensOf((m as { usage?: unknown }).usage);
             send({
               type: "result",
               subtype: m.subtype,
@@ -711,6 +718,8 @@ async function turn(req: Request, body: TurnRequest) {
               turns: m.num_turns,
               costUsd: m.total_cost_usd,
               denied: m.permission_denials?.map((d) => d.tool_name),
+              ...("duration_api_ms" in m && m.duration_api_ms ? { apiMs: m.duration_api_ms } : {}),
+              ...(usage ? { tokens: usage } : {}),
             });
           }
         }
@@ -725,6 +734,7 @@ async function turn(req: Request, body: TurnRequest) {
           if (debugRest.trim()) dlog("claude.debug", id, debugRest);
         }
         dlog("turn.end", id, { ms: Date.now() - started, debugFile });
+        clock.end({ stopped: abort.signal.aborted, failed: turnFailed });
         // a new session started for a workspace bot is tagged, so that workspace lists it (after the turn: one writer)
         if (wsBot && id && !body.sessionId)
           await tagSession(id, sessionTag(body.workspace!, wsBot.id)).catch((e) => dlog("turn.tag-failed", id, String(e)));
@@ -1151,6 +1161,7 @@ export const app = shell({ machine: HOST_NAME, websocket: termHandlers })
   .use(signinRoutes(purr))
   .use(mcpRoutes(purr))
   .use(debugRoutes)
+  .use(timingRoutes)
   .use(termRoutes(purr))
   .use(staticRoutes(PUBLIC))
   // HEAD answers like GET without the body (the old router read most paths for any method)
