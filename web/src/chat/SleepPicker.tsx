@@ -29,7 +29,7 @@ export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string
         .then((v) => shown.current === want && setK(v))
         .catch(() => {});
     },
-    { key: `${sessionId}|${cwd}`, match: (e) => e.type === "agents.changed" || ("ids" in e && e.ids.includes(sessionId)) },
+    { key: `${sessionId}|${cwd}`, match: (e) => ("ids" in e && e.ids.includes(sessionId)) },
   );
   if (!k) return null;
   const quiet = k.keep?.sleep === "longrun" ? k.keep.quietMin : undefined;

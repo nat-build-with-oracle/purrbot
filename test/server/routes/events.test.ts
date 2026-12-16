@@ -36,9 +36,10 @@ describe("/api/events", () => {
     expect(eventFor({ type: "working.changed", ids: [ID, MINE] }, mai)).toEqual({ type: "working.changed", ids: [MINE] });
     expect(eventFor({ type: "turn.ended", id: MINE }, mai)).toEqual({ type: "turn.ended", id: MINE });
     expect(eventFor({ type: "turn.started", id: ID }, mai)).toBeNull();
-    for (const type of ["agents.changed", "tasks.changed", "plugins.changed", "audit.changed"] as const) expect(eventFor({ type }, mai)).toBeNull();
+    for (const type of ["tasks.changed", "plugins.changed", "audit.changed"] as const) expect(eventFor({ type }, mai)).toBeNull();
+    expect(eventFor({ type: "agents.changed", ids: [MINE] }, mai)).toBeNull();
     expect(eventFor({ type: "rooms.changed", room: "r1" }, mai)).toBeNull();
     // an admin hears everything as it is
-    expect(eventFor({ type: "agents.changed" }, admin)).toEqual({ type: "agents.changed" });
+    expect(eventFor({ type: "agents.changed", ids: [ID] }, admin)).toEqual({ type: "agents.changed", ids: [ID] });
   });
 });

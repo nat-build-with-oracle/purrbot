@@ -26,6 +26,8 @@ export function eventFor(e: BusEvent, who: Who | null): BusEvent | null {
     }
     case "working.changed":
       return { ...e, ids: mine(e.ids) };
+    case "agents.changed":
+      return null; // herdr panes are the admins' page
     case "turn.started":
     case "turn.ended":
       return owns(who, e.id) ? e : null;
@@ -41,7 +43,7 @@ export const eventRoutes = () =>
       detail: {
         summary: "Listen for changes (Server-Sent Events)",
         description:
-          'One stream of small events, one JSON object per `data:` line: sessions.changed {ids}, turn.started / turn.ended {id}, working.changed {ids}, approvals.changed {ids}, agents.changed, rooms.changed {room}, tasks.changed, plugins.changed, proof.changed {ids}, audit.changed. A page fetches a route again when an event names its data. First event: {type:"hello"}; a ": ping" comment every 15 s. A user hears only about their own sessions.',
+          'One stream of small events, one JSON object per `data:` line: sessions.changed {ids}, turn.started / turn.ended {id}, working.changed {ids}, approvals.changed {ids}, agents.changed {ids}, rooms.changed {room}, tasks.changed, plugins.changed, proof.changed {ids}, audit.changed. A page fetches a route again when an event names its data. First event: {type:"hello"}; a ": ping" comment every 15 s. A user hears only about their own sessions.',
       },
     },
     ({ request }) => {

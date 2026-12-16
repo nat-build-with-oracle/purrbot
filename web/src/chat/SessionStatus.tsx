@@ -29,7 +29,7 @@ export function SessionStatus({ id }: { id: string }) {
         .then((d) => shown.current === want && setSt(d))
         .catch(() => {});
     },
-    { key: id, match: (e) => e.type === "agents.changed" || ("ids" in e && e.ids.includes(id)) || ("id" in e && e.id === id) },
+    { key: id, match: (e) => ("ids" in e && e.ids.includes(id)) || ("id" in e && e.id === id) },
   );
   if (!st) return null;
   return <ClassicStatus st={st} id={id} />;

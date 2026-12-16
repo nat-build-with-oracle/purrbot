@@ -7,7 +7,8 @@
 //   sessions.changed  the transcript watcher (sessions/watch.ts): ids whose transcript was written
 //   turn.started / turn.ended, working.changed   app.ts turn(): a purrbot chat turn began or ended
 //   approvals.changed app.ts: a permission card was made or answered
-//   agents.changed    sessions/watch.ts: the herdr panes' agents changed (looked at every few seconds while a page listens)
+//   agents.changed    sessions/watch.ts: herdr panes' agents changed (looked at every few seconds while a page listens);
+//                     ids = the sessions whose pane appeared, went or changed status
 //   rooms.changed / tasks.changed   workspaces/rooms.ts save()
 //   plugins.changed   the plugin manager, when a plugin's run state changes
 //   proof.changed     sessions/proof.ts logProof()
@@ -19,7 +20,7 @@ export type BusEvent =
   | { type: "turn.ended"; id: string }
   | { type: "working.changed"; ids: string[] }
   | { type: "approvals.changed"; ids: string[] }
-  | { type: "agents.changed" }
+  | { type: "agents.changed"; ids: string[] }
   | { type: "rooms.changed"; room?: string }
   | { type: "tasks.changed" }
   | { type: "plugins.changed" }

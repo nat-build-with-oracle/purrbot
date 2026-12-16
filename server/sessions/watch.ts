@@ -56,14 +56,27 @@ export function watchSessions(index: SessionIndex, root = join(process.env.CLAUD
   }
 
   // herdr: one look every few seconds while a page listens
-  let last = "";
+  let last: Map<string, string> | null = null;
   let looking = false;
   const look = async () => {
     if (looking || !listening()) return;
     looking = true;
     try {
-      const now = JSON.stringify((await herdrAgentsAsync()).map((a) => [a.pane, a.status, a.sessionId, a.hsession]).sort());
-      if (last && now !== last) emit({ type: "agents.changed" });
+      const now = new Map<string, string>();
+      for (const a of await herdrAgentsAsync()) now.set(`${a.hsession}:${a.pane}`, JSON.stringify([a.status, a.sessionId ?? null]));
+      if (last) {
+        const ids = new Set<string>();
+        let moved = false;
+        for (const k of new Set([...last.keys(), ...now.keys()]))
+          if (last.get(k) !== now.get(k)) {
+            moved = true;
+            for (const v of [last.get(k), now.get(k)]) {
+              const sid = v ? (JSON.parse(v) as [string, string | null])[1] : null;
+              if (sid) ids.add(sid);
+            }
+          }
+        if (moved) emit({ type: "agents.changed", ids: [...ids] });
+      }
       last = now;
     } catch {
     } finally {

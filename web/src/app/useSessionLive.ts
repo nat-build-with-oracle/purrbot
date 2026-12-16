@@ -29,7 +29,7 @@ export function useSessionLive({ sessionId, view, busy, setWriter, hadWriter, se
   useLive(
     LIVE_EVENTS,
     () => void tick(),
-    { enabled: Boolean(sessionId), key: `${sessionId}|${view}|${busy}`, match: (e) => e.type === "agents.changed" || ("ids" in e && e.ids.includes(sessionId!)) || ("id" in e && e.id === sessionId) },
+    { enabled: Boolean(sessionId), key: `${sessionId}|${view}|${busy}`, match: (e) => ("ids" in e && e.ids.includes(sessionId!)) || ("id" in e && e.id === sessionId) },
   );
   async function tick() {
     if (!sessionId) return;
