@@ -7,7 +7,7 @@ import type { HistoryMessage } from "../../../server/models/sessions";
 import type { TurnRequest, TurnEvent, UploadedFile } from "../../../server/models/chat";
 import type { PluginLibrary as PluginLibrarySchema, PluginField as PluginFieldSchema, PluginActionDef, PluginStatus as PluginStatusSchema } from "../../../server/models/plugins";
 
-export type { Session as SessionInfo, Block, HistoryMessage, Writer, KeepView } from "../../../server/models/sessions";
+export type { Session as SessionInfo, SessionTableRow, SessionTableSnapshot, Block, HistoryMessage, Writer, KeepView } from "../../../server/models/sessions";
 export type { TurnEvent, TurnBlock } from "../../../server/models/chat";
 export type { UploadedFile as Attachment } from "../../../server/models/chat";
 export type { Config, Provider, Prefs, AuthOptions, ModelOption, EngineView } from "../../../server/models/config";
@@ -32,8 +32,31 @@ export type Sleep = "adhoc" | "short" | "longrun";
 const currentWorkspace = () => localStorage.getItem("purrbot-workspace") ?? undefined;
 
 export const listSessions = (limit = 200) => ok(api.api.sessions.get({ query: { limit } }));
+// the Sessions page: every session with whose it is and its project / folder (server/sessions/table.ts)
+// refresh: wait for a fresh read; without it the server answers from its snapshot at once (refreshing: true when stale)
+export const listSessionTable = (refresh = false) => ok(api.api.sessions.table.get({ query: refresh ? { refresh: "1" } : {} }));
 
-export const loadSession = (id: string) => ok(api.api.sessions({ id }).get());
+// The last transcripts this page loaded, so a chat opens at once from what is here and the fresh load replaces it
+// (Nat 2026-12-16). In memory only, a few sessions; the Sessions page warms it when a row is pointed at.
+const HISTORY_KEPT = 24;
+const historyCache = new Map<string, HistoryMessage[]>();
+const keepHistory = (id: string, msgs: HistoryMessage[]) => {
+  historyCache.delete(id);
+  historyCache.set(id, msgs);
+  if (historyCache.size > HISTORY_KEPT) historyCache.delete(historyCache.keys().next().value!);
+  return msgs;
+};
+export const cachedHistory = (id: string): HistoryMessage[] | undefined => historyCache.get(id);
+export const loadSession = (id: string) => ok(api.api.sessions({ id }).get()).then((m) => keepHistory(id, m));
+// a row pointed at: load it once in the background so a click opens it at once
+const prefetching = new Set<string>();
+export const prefetchSession = (id: string) => {
+  if (historyCache.has(id) || prefetching.has(id)) return;
+  prefetching.add(id);
+  void loadSession(id)
+    .catch(() => {})
+    .finally(() => prefetching.delete(id));
+};
 // the live mirror's load: null when the transcript has not changed since this page's last load (server answers 304).
 // Stays fetch: Eden has no way to send If-None-Match per call and read the etag back. Typed with the server's model.
 const seenVersion = new Map<string, string>();

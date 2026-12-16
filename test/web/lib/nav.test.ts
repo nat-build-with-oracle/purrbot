@@ -29,7 +29,7 @@ describe("one menu for every surface", () => {
   });
 
   test("every page a person opens by name is in the palette", () => {
-    const pages = ["new", "chats", "herdr", "office", "bots", "newbot", "team", "rooms", "tasks", "workspaces", "data", "proof", "plugins", "pair", "settings"];
+    const pages = ["new", "chats", "sessions", "herdr", "office", "bots", "newbot", "team", "rooms", "tasks", "workspaces", "data", "proof", "plugins", "pair", "settings"];
     for (const page of pages) expect({ page, inPalette: PALETTE.some((id) => isOn(id, page)) }).toEqual({ page, inPalette: true });
   });
 

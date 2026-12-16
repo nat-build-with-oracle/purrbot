@@ -1001,7 +1001,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   // direct: the turn runs here (server/lite/turn.ts), the same TurnEvent lines a server streams
   const events =
     local === "direct"
-      ? directTurn({ folder: cwd, session: pick.sessionId, prompt: body.prompt, model: body.model, permissionMode: (body as { permissionMode?: string }).permissionMode, engine: localEngine?.id }, signal)
+      ? directTurn({ folder: cwd, session: pick.sessionId, prompt: body.prompt, model: body.model, permissionMode: (body as { permissionMode?: string }).permissionMode, engine: localEngine?.id, origin: body.origin, via: "direct" }, signal)
       : quietStop(purrAt(base).turn(body as TurnRequest, { signal }));
   for await (const e of events as AsyncIterable<Record<string, any>>) {
     if (e.type === "init" && typeof e.cwd === "string") ranIn = e.cwd;

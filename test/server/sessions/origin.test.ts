@@ -65,3 +65,11 @@ test("the models carry the new fields (the response model strips undeclared keys
   expect(Value.Check(Session, { ...row, origin: "robot" })).toBe(false);
   expect(Value.Check(TurnRequest, { prompt: "hi", origin: "human", via: "web" })).toBe(true);
 });
+
+test("by (who ran it) is kept from the first note only", () => {
+  process.env.PURRBOT_DATA_DIR = dir;
+  const E = "55555555-2222-3333-4444-555555555555";
+  noteOrigin(E, "human", "web", 1000, "nat");
+  noteOrigin(E, "agent", "cli", 2000, "someone-else");
+  expect(readOrigins()[E]).toEqual({ origin: "human", via: "web", at: 1000, by: "nat", human: 1000, agent: 2000 });
+});

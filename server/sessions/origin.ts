@@ -17,7 +17,9 @@ import { dataDir } from "../core/datadir";
 export type Origin = "human" | "agent";
 // owner + where (cwd, ws, bot): set once, by the first turn a person runs in a new session (roles.ts reads them back
 // when that person continues it, instead of what the client sends)
-export type OriginEntry = { origin: Origin; via?: string; at: number; human?: number; agent?: number; owner?: string; where?: { cwd: string; ws?: string; bot?: string } };
+// by: who ran the first turn (2026-12-16, the Sessions page): a signed-in person's login (admins too), a tailnet login,
+// or "local" / "pair" for this computer and a paired phone. Set once with the origin; older entries have none.
+export type OriginEntry = { origin: Origin; via?: string; at: number; human?: number; agent?: number; owner?: string; by?: string; where?: { cwd: string; ws?: string; bot?: string } };
 
 const file = () => dataDir("origins.json");
 // read once per file version (the sessions list asks for every row on each poll)
@@ -45,12 +47,14 @@ export const originOf = (x: unknown): Origin => (x === "human" ? "human" : "agen
 const VIA = /^[a-z0-9][a-z0-9:_-]{0,39}$/;
 
 // one turn (or one send) into a session: the first one fixes its origin, every one moves its last-spoke time
-export function noteOrigin(id: string, origin: Origin, via?: string | null, now = Date.now()): OriginEntry | null {
+// `by` (who ran it, see OriginEntry) is kept only when the entry is new
+export function noteOrigin(id: string, origin: Origin, via?: string | null, now = Date.now(), by?: string | null): OriginEntry | null {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
   const all = { ...readOrigins() };
   const prev = all[id];
   const v = via && VIA.test(via) ? via : undefined;
-  const e: OriginEntry = prev ? { ...prev } : { origin, at: now, ...(v ? { via: v } : {}) };
+  const b = by && by.length <= 200 ? by : undefined;
+  const e: OriginEntry = prev ? { ...prev } : { origin, at: now, ...(v ? { via: v } : {}), ...(b ? { by: b } : {}) };
   e[origin] = now;
   all[id] = e;
   try {

@@ -17,6 +17,41 @@ describe("/api/sessions", () => {
     expect(r.body).toEqual([{ sessionId: ID, summary: "Fix the login page", lastModified: 1765445400000, cwd: "/home/you/Code/demo-app", engine: "omp" }]);
   });
 
+  test("GET table: the index's rows with who, project, folder and engine; then from the snapshot; meta by id from it", async () => {
+    const { noteOrigin, noteOwner } = await import("../../../server/sessions/origin");
+    const B = "22222222-2222-3333-4444-555555555555";
+    const C = "33333333-2222-3333-4444-555555555555";
+    noteOrigin(ID, "human", "web", 1000, "local");
+    noteOrigin(B, "agent", "cli", 1000, "local");
+    noteOwner(C, "mai");
+    let asked: unknown;
+    const rows = [
+      { sessionId: ID, summary: "Fix the login page", customTitle: "Login", lastModified: 3, createdAt: 1, cwd: "/home/you/Code/demo-app/wt/login-fix-x", gitBranch: "login-fix" },
+      { sessionId: B, summary: "Tidy", lastModified: 2, cwd: "/home/you/Code/demo-app", engine: "omp" },
+      { sessionId: C, summary: "Hello", lastModified: 1, cwd: "/home/you/Code/bots/alpha/.purrbot-users/mai" },
+    ];
+    let calls = 0;
+    const h = await harness((purr) => sessionRoutes(purr), { sessions: async (q: unknown) => ((asked = q), calls++, rows) });
+    const r = await h.call("GET", "/api/sessions/table?refresh=1");
+    expect(r.status).toBe(200);
+    expect(asked).toEqual({ limit: 1000 });
+    const body = r.body as { builtAt: number; refreshing: boolean; rows: unknown[] };
+    expect(typeof body.builtAt).toBe("number");
+    expect(body.refreshing).toBe(false);
+    expect(body.rows).toEqual([
+      { sessionId: ID, title: "Login", who: "you", whoKind: "human", via: "web", project: "/home/you/Code/demo-app", projectName: "demo-app", folder: "wt/login-fix-x", cwd: rows[0].cwd, engine: "claude", branch: "login-fix", createdAt: 1, lastModified: 3 },
+      { sessionId: B, title: "Tidy", who: "agent · cli", whoKind: "agent", via: "cli", project: "/home/you/Code/demo-app", projectName: "demo-app", folder: "(root)", cwd: rows[1].cwd, engine: "omp", lastModified: 2 },
+      { sessionId: C, title: "Hello", who: "mai", whoKind: "owner", project: "/home/you/Code/bots/alpha", projectName: "alpha", folder: ".purrbot-users/mai", cwd: rows[2].cwd, engine: "claude", lastModified: 1 },
+    ]);
+    // the next read is the snapshot: no new list, the limit cuts it
+    const again = await h.call("GET", "/api/sessions/table?limit=1");
+    expect(calls).toBe(1);
+    expect((again.body as { rows: { sessionId: string }[] }).rows.map((x) => x.sessionId)).toEqual([ID]);
+    // meta: the SDK knows no such session here (an empty CLAUDE_CONFIG_DIR), so the index's row answers
+    expect((await h.call("GET", `/api/sessions/${B}/meta`)).body).toEqual({ cwd: "/home/you/Code/demo-app", title: "Tidy" });
+    expect((await h.call("GET", "/api/sessions/99999999-2222-3333-4444-555555555555/meta")).status).toBe(404);
+  });
+
   test("GET list: a limit that is not a number is 422", async () => {
     const h = await harness((purr) => sessionRoutes(purr), { sessions: async () => [] });
     const r = await h.call("GET", "/api/sessions?limit=lots");

@@ -673,7 +673,8 @@ async function turn(req: Request, body: TurnRequest) {
               dlog("turn.proof", m.session_id, pr);
               logProof({ ...pr, session: m.session_id, cwd, ...(home.sub ? { asked } : {}) });
             }
-            noteOrigin(m.session_id, originOf(body.origin), body.via);
+            // who ran a NEW session (origin.ts by): a person's login, the tailnet login, or local / pair for this computer
+            noteOrigin(m.session_id, originOf(body.origin), body.via, Date.now(), body.sessionId ? null : person ? (person.how === "local" || person.how === "pair" ? person.how : person.login) : "local");
             // a person's new chat is theirs (roles.ts): only they and the admins see it
             if (!body.sessionId && person?.user) noteOwner(m.session_id, person.login, { cwd, ws: body.workspace ?? undefined, bot: wsBot?.id });
             if (recall?.hits.length) saveRecall(m.session_id, typeof body.prompt === "string" ? body.prompt : "", recall);

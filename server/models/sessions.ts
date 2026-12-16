@@ -32,6 +32,40 @@ export const Session = t.Object(
 );
 export type Session = UnwrapSchema<typeof Session>;
 
+// One row of GET /api/sessions/table (sessions/table.ts): a session, whose it is, and which project / folder it ran in.
+export const SessionTableRow = t.Object(
+  {
+    sessionId: t.String({ examples: ["11111111-2222-3333-4444-555555555555"] }),
+    title: t.String({ description: "custom title, else the summary, else the first prompt", examples: ["Fix the login page"] }),
+    who: t.String({ description: 'the owner\'s login, the person who started it, "you" (this computer / an admin), "agent · <via>", or "-" (no record)', examples: ["you"] }),
+    whoKind: t.Union([t.Literal("owner"), t.Literal("human"), t.Literal("agent"), t.Literal("unknown")], { description: "what `who` is", examples: ["human"] }),
+    via: t.Optional(t.String({ description: "the way the first turn came in: web, cli, sdk, discord, direct, lite ...", examples: ["cli"] })),
+    project: t.String({ description: "the repo root: the folder cut before /wt/, /.claude/worktrees/ or /.purrbot-users/; empty when the row has no folder", examples: ["/home/you/Code/demo-app"] }),
+    projectName: t.String({ description: "the project's last path part", examples: ["demo-app"] }),
+    folder: t.String({ description: '"wt/<x>", ".claude/worktrees/<x>", ".purrbot-users/<login>", or "(root)"', examples: ["wt/login-fix"] }),
+    cwd: t.Nullable(t.String({ description: "the session's folder as listed" })),
+    engine: t.String({ description: "claude, omp, or an engine plugin's id", examples: ["claude"] }),
+    branch: t.Optional(t.String({ description: "git branch when the session started" })),
+    createdAt: t.Optional(t.Number({ description: "ms since epoch" })),
+    lastModified: t.Number({ description: "ms since epoch: last used" }),
+  },
+  { description: "One row of the Sessions page." },
+);
+export type SessionTableRow = UnwrapSchema<typeof SessionTableRow>;
+// GET /api/sessions/table: the rows and when they were built (sessions/table-cache.ts keeps it, answers from it at once)
+export const SessionTableSnapshot = t.Object(
+  {
+    builtAt: t.Number({ description: "ms since epoch: when these rows were read" }),
+    buildMs: t.Optional(t.Number({ description: "ms that read took" })),
+    refreshing: t.Optional(t.Boolean({ description: "true: the rows are older than 30 s and a rebuild runs now; ask again with refresh=1 to wait for it" })),
+    rows: t.Array(SessionTableRow),
+  },
+  { description: "The Sessions page's table, newest first." },
+);
+export type SessionTableSnapshot = UnwrapSchema<typeof SessionTableSnapshot>;
+// the who part of a row (sessions/table.ts sessionWho)
+export type SessionWho = Pick<SessionTableRow, "who" | "whoKind" | "via">;
+
 // One drawable block of a message (app.ts blocks()). One loose object, not a union: every kind's fields optional.
 export const Block = t.Object(
   {
@@ -210,6 +244,8 @@ export const SessionStatus = t.Object(
 
 export const sessionModels = {
   Session,
+  SessionTableRow,
+  SessionTableSnapshot,
   Block,
   HistoryMessage,
   Writer,

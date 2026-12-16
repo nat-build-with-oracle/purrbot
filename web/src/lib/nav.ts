@@ -19,13 +19,14 @@ import {
   Smartphone,
   SquarePen,
   Sun,
+  Table2,
   Users,
   Bot,
 } from "lucide-react";
 import type { Route } from "./lib";
 import { t } from "./i18n";
 
-export type NavId = "home" | "new" | "live" | "office" | "bots" | "newbot" | "team" | "rooms" | "tasks" | "workspaces" | "data" | "pair" | "settings" | "proof" | "plugins" | "today" | "chats";
+export type NavId = "home" | "sessions" | "new" | "live" | "office" | "bots" | "newbot" | "team" | "rooms" | "tasks" | "workspaces" | "data" | "pair" | "settings" | "proof" | "plugins" | "today" | "chats";
 
 export type NavItem = {
   label: string;
@@ -39,7 +40,9 @@ export type NavItem = {
 
 export const NAV: Record<NavId, NavItem> = {
   // Home (CalmHome on a desktop): what needs you and your own chats; Chats (#/chats) is the full list behind it
-  home: { label: t("Chats"), route: "/", Icon: MessageCircle, on: ["", "chats", "s"] },
+  home: { label: t("Chats"), route: "/", Icon: MessageCircle, on: ["", "chats", "s", "sessions"] },
+  // every session, whose it is and which project / folder (Nat 2026-12-16)
+  sessions: { label: t("Sessions"), route: "/sessions", Icon: Table2, on: ["sessions"] },
   new: { label: t("New chat"), route: "/new", Icon: SquarePen, hint: "⇧⌘O", on: ["new"] },
   // Live: the Live board, the Office and Team are three views of one page (tabs, GROUPS below)
   live: { label: t("Live"), route: "/herdr", Icon: Activity, on: ["herdr", "office", "team"] },
@@ -75,6 +78,8 @@ export const SIDEBAR_FOOTER: NavId[] = ["settings"];
 export const PHONE_TABS: NavId[] = ["today", "chats", "live", "bots"];
 // Pages shown as tabs of one page: the row that is current for all of them, and each tab's name
 export const GROUPS: { of: NavId; tabs: { id: NavId; label: string }[] }[] = [
+  // the full chat list and the Sessions table (whose, which project / folder) are two views of Chats; Home stays tab-less
+  { of: "home", tabs: [{ id: "chats", label: NAV.chats.label }, { id: "sessions", label: NAV.sessions.label }] },
   { of: "live", tabs: [{ id: "live", label: t("Board") }, { id: "office", label: NAV.office.label }, { id: "team", label: NAV.team.label }] },
   { of: "workspaces", tabs: [{ id: "workspaces", label: NAV.workspaces.label }, { id: "rooms", label: NAV.rooms.label }, { id: "tasks", label: NAV.tasks.label }] },
   {
@@ -92,7 +97,7 @@ export const GROUPS: { of: NavId; tabs: { id: NavId; label: string }[] }[] = [
 export const tabSegment = (id: NavId) => NAV[id].route.replace(/^\//, "").split(/[/?]/)[0];
 export const groupOf = (segment: string) => GROUPS.find((g) => g.tabs.some((x) => tabSegment(x.id) === segment));
 // The command palette's "Go to" group: every page a person may want by name.
-export const PALETTE: NavId[] = ["new", "chats", "live", "office", "bots", "newbot", "team", "rooms", "tasks", "workspaces", "data", "proof", "plugins", "pair", "settings"];
+export const PALETTE: NavId[] = ["new", "chats", "sessions", "live", "office", "bots", "newbot", "team", "rooms", "tasks", "workspaces", "data", "proof", "plugins", "pair", "settings"];
 
 // "#/rooms/abc?x=1" -> "rooms"; "#/" -> ""; "#/s/<id>" -> "s"
 export const segmentOfHash = (hash: string): string => hash.replace(/^#\/?/, "").split(/[/?]/)[0];
