@@ -90,8 +90,8 @@ export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
       setListError((e as Error).message);
     }
   }, []);
-  // the sidebar's list: again when a transcript is written or a turn ends anywhere on the machine (bus), at most every 10 s
-  useLive(LIST_EVENTS, () => void refreshList(), { gapMs: 10_000 });
+  // the sidebar's list: again when a transcript is written or a turn ends anywhere on the machine (bus), at most every 30 s
+  useLive(LIST_EVENTS, () => void refreshList(), { gapMs: 30_000 });
   const refreshInfo = useCallback(async () => {
     try {
       setInfo(await (await fetch("/api/info")).json());
