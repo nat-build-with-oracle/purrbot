@@ -21,3 +21,20 @@ describe("which bot a folder belongs to", () => {
     expect(oracleSegment("/opt/Code/gitlab.com/sila-build-with-oracle/oracle-voice-bot")).toBeUndefined();
   });
 });
+
+describe("byWorktree: removed worktrees (folder gone)", () => {
+  const row = (id: string, cwd: string, lastModified: number, gone?: true) => ({ sessionId: id, summary: id, lastModified, cwd, ...(gone ? { gone } : {}) });
+  test("a worktree whose sessions all lost their folder is marked gone and sorted after the live ones", async () => {
+    const { byWorktree } = await import("../../../web/src/lib/bots");
+    const groups = byWorktree([
+      row("a", "/r/purrbot", 5),
+      row("b", "/r/purrbot/wt/old-x", 9, true),
+      row("c", "/r/purrbot/wt/live-y", 3),
+    ]);
+    expect(groups.map((g) => [g.worktree, g.gone])).toEqual([
+      [null, false],
+      ["live-y", false],
+      ["old-x", true],
+    ]);
+  });
+});

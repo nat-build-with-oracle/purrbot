@@ -6,6 +6,7 @@
 //   GET  /api/peers             -> the other purrbots on the tailnet (tailnet.ts; the hosted Connect page)
 //   WS   /api/term?session=&cwd= -> Terminal view: `claude --resume <id>` in a PTY (terminals.ts)
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
+import { withGone } from "./sessions/folder-gone";
 import { logProof, turnProof } from "./sessions/proof";
 import { noteOrigin, noteOwner, originFields, originOf } from "./sessions/origin";
 import { registerSessionIndex, SessionIndex } from "./sessions/index";
@@ -209,7 +210,7 @@ async function sessions(q: { limit?: number; dir?: string } = {}) {
   return traced("sessions(index)", {}, async () => {
     const snap = await sessionIndex.list();
     // who started each one is read now (origins.json is cached by mtime), so it is never older than the rows
-    return snap.rows.slice(0, q.limit ?? 50).map((r) => ({ ...r, ...originFields(r.sessionId) }));
+    return snap.rows.slice(0, q.limit ?? 50).map((r) => withGone({ ...r, ...originFields(r.sessionId) }));
   });
 }
 async function sessionsInner(q: { limit?: number; dir?: string }) {
@@ -229,7 +230,7 @@ async function sessionsInner(q: { limit?: number; dir?: string }) {
   return [...list, ...omp, ...plugins]
     .sort((a, b) => b.lastModified - a.lastModified)
     .slice(0, limit)
-    .map((r) => ({ ...r, ...originFields(r.sessionId) }));
+    .map((r) => withGone({ ...r, ...originFields(r.sessionId) }));
 }
 
 // The chat page mirrors a session a herdr pane writes every 2.5 s, and each load parsed the whole transcript again: a

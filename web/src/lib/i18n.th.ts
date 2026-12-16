@@ -1184,6 +1184,7 @@ export const TH: Record<string, string> = {
   "working": "ทำงานอยู่",
   "workspace": "workspace",
   "worktree": "worktree",
+  "worktree · removed": "worktree · ลบแล้ว",
   "wt @worktree": "wt @worktree",
   "yesterday": "เมื่อวาน",
   "you: @answer": "คุณ: @answer",
