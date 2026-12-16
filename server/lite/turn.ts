@@ -22,6 +22,7 @@ import { realCwd } from "../sessions/session-home";
 import { noteOrigin, originOf, type Origin } from "../sessions/origin";
 import type { DirectArgvPlan, DirectEngine, DirectHolder, DirectPermission, DirectSession } from "./engines";
 import { directEngine, directEngines } from "./engines";
+import { TurnClock } from "../sessions/timings";
 
 /** what one direct turn is asked to do */
 export type DirectRequest = {
@@ -39,7 +40,10 @@ export type DirectRequest = {
   origin?: Origin | null;
   /** the way it came in, kept with the origin: "direct" (the CLI, in process) when not said, "lite" for purrbot-lite */
   via?: string | null;
-};
+} & DirectStamps;
+
+/** what a direct turn's timings (#146) are told about the message: its trace, when it was queued, who sent it */
+export type DirectStamps = { trace?: string | null; queuedAt?: number | null; from?: string | null; via?: string | null };
 
 /** a direct turn, checked and ready to run */
 export interface DirectPlan extends DirectArgvPlan {
@@ -132,7 +136,25 @@ export function directEnv(): Record<string, string> {
 }
 
 /** run a planned turn: the engine's output as TurnEvents. An engine that exits before its result ends with an error */
-export async function* runDirect(plan: DirectPlan, signal?: AbortSignal): AsyncGenerator<TurnEvent> {
+export async function* runDirect(plan: DirectPlan, signal?: AbortSignal, stamps: DirectStamps = {}): AsyncGenerator<TurnEvent> {
+  // its start and end rows go in proof-log like a server turn's, marked direct (#146)
+  const clock = new TurnClock({ trace: stamps.trace, engine: plan.engine.id, engineName: plan.engine.label, cwd: plan.cwd, queuedAt: stamps.queuedAt, from: stamps.from, via: stamps.via ?? "direct", origin: plan.origin, login: "local", direct: true });
+  let failed = false;
+  try {
+    for await (const e of runDirectRaw(plan, signal)) {
+      const out = e.type === "init" ? { ...e, trace: clock.trace } : e;
+      clock.see(out);
+      yield out;
+    }
+  } catch (e) {
+    failed = true;
+    throw e;
+  } finally {
+    clock.end({ stopped: Boolean(signal?.aborted), failed });
+  }
+}
+
+async function* runDirectRaw(plan: DirectPlan, signal?: AbortSignal): AsyncGenerator<TurnEvent> {
   const p = Bun.spawn(plan.argv, { cwd: plan.cwd, env: directEnv(), stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   const parse = plan.engine.parse(plan);
   const stop = () => {
@@ -219,5 +241,5 @@ export async function* directTurn(req: DirectRequest, signal?: AbortSignal): Asy
     }
     throw e;
   }
-  yield* runDirect(plan, signal);
+  yield* runDirect(plan, signal, req);
 }

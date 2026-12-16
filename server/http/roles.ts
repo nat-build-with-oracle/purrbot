@@ -138,6 +138,7 @@ export const ROUTES: Record<string, Rule> = {
   "GET /api/proof": A("every turn's credentials and engine"),
   "GET /api/proof/started": A("folders"),
   "POST /api/proof/run": A("runs a script"),
+  "GET /api/timings": U("my sessions' turns only (#146)", { filter: onlyOwn("session") }),
   "POST /api/github": A("reads any folder's git remote"),
   // ── sessions ──
   // the whole list is read and cut to the user's own, then to the limit they asked for

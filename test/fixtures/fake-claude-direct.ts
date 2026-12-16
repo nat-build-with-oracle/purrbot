@@ -49,4 +49,5 @@ for (const part of [reply.slice(0, 10), reply.slice(10)]) out({ type: "stream_ev
 const msg = { type: "assistant", message: { role: "assistant", model: "fake-direct", content: [{ type: "text", text: reply }] } };
 tx(msg);
 out({ ...msg, session_id: id, parent_tool_use_id: null });
-out({ type: "result", subtype: "success", is_error: false, session_id: id, duration_ms: 1, result: reply, num_turns: 1, total_cost_usd: 0, usage: {} });
+// what a real result carries for timings (#146): api time, cost, tokens
+out({ type: "result", subtype: "success", is_error: false, session_id: id, duration_ms: 1, duration_api_ms: 1, result: reply, num_turns: 1, total_cost_usd: 0.0012, usage: { input_tokens: 7, output_tokens: 3, cache_read_input_tokens: 100, cache_creation_input_tokens: 20 } });

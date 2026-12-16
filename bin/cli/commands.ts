@@ -623,6 +623,24 @@ export const COMMANDS: Command[] = [
     examples: ["purrbot data", "purrbot data export ~/purrbot-backup.json"],
   },
 
+  {
+    name: "timings",
+    group: "Data",
+    summary: "how long each message waited, woke and worked, and what it cost; p50 / p90 per oracle",
+    usage: ["timings [--oracle <name>] [--since <1d|6h|30m|date>] [--limit <n>] [--local] [--json]"],
+    flags: {
+      oracle: f("value", "only folders whose name holds this", "<name>"),
+      since: f("value", "only turns that ended since: 30m, 6h, 1d, 2w, or a date (default 1d)", "<when>"),
+      limit: f("value", "newest turns to list (default 30; the p50 / p90 use every turn since)", "<n>"),
+      local: f("bool", "read this machine's proof log directly (no server: direct turns, purrbot-lite)"),
+    },
+    notes: [
+      "Every turn leaves an end row in the proof log (#146): wait = start - queued (the caller's queue, e.g. Oracle Chat), wake = first output - start, work = end - first output. A trace id joins the hops of one message.",
+      "Only turns since the timings came in are listed; older rows have no end.",
+    ],
+    examples: ["purrbot timings", "purrbot timings --oracle lisa --since 1w", "purrbot timings --json"],
+  },
+
   // ── Server
   {
     name: "engines",

@@ -2146,6 +2146,47 @@ if (cmd === "doctor") {
   if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) usage(`"${id}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
   const r = (cmd === "summon" ? await purr.sessions.summon(id, { show: !!flags.show, hsession: typeof flags.hsession === "string" ? flags.hsession : undefined }) : await purr.sessions.release(id)) as Record<string, string>;
   out(r, () => console.log(cmd === "summon" ? `${r.summoned === "already" ? "already open" : "opened"} in herdr ${r.hsession} ${r.pane}` : r.released === "closed" ? `closed herdr ${r.hsession} ${r.pane}` : (r.note ?? r.released)));
+} else if (cmd === "timings") {
+  // every hop of a message, timed (#146): the server's GET /api/timings, or this machine's proof log with --local
+  const tm = await import("../server/sessions/timings");
+  const sinceArg = typeof flags.since === "string" ? flags.since : "1d";
+  const rel = sinceArg.match(/^(\d+(?:\.\d+)?)\s*(m|h|d|w)$/);
+  const UNIT = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+  const since = rel ? Date.now() - Number(rel[1]) * UNIT[rel[2] as keyof typeof UNIT] : Date.parse(sinceArg);
+  if (!Number.isFinite(since)) usage(`--since ${sinceArg}: 30m, 6h, 1d, 2w or a date`);
+  const oracle = typeof flags.oracle === "string" ? flags.oracle : undefined;
+  const limit = Number(flags.limit ?? 30) || 30;
+  const all = flags.local ? tm.readTimings({ since, oracle }) : await purr.timings({ since, ...(oracle ? { oracle } : {}), limit: 5000 });
+  const stats = tm.timingStats(all);
+  const s = (ms: number | null) => (ms === null ? "-" : ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`);
+  const usd = (x: number | null) => (x === null ? "-" : x ? `$${x.toFixed(4)}` : "$0");
+  const pp = (p: import("../server/sessions/timings").Percentiles) => `${s(p.p50)} / ${s(p.p90)}`;
+  out({ since, turns: all.slice(0, limit), oracles: stats }, () => {
+    if (!all.length) return none(`no timed turns since ${new Date(since).toLocaleString()}`, "a turn run on this version leaves one (#146)");
+    const shown = all.slice(0, limit);
+    printTable(
+      shown.map((t) => [
+        new Date(t.endedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
+        t.oracle,
+        t.from ?? "-",
+        `${t.engine}${t.direct ? " (direct)" : ""}`,
+        s(t.waitMs),
+        s(t.wakeMs),
+        s(t.workMs),
+        s(t.totalMs),
+        usd(t.costUsd),
+        t.ok ? P.green("ok") : P.red(t.error ?? "failed"),
+        P.dim(t.trace),
+      ]),
+      { head: ["ended", "oracle", "from", "engine", "wait", "wake", "work", "total", "cost", "", "trace"], align: ["left", "left", "left", "left", "right", "right", "right", "right", "right"] },
+    );
+    if (all.length > shown.length) console.log(P.dim(`… ${all.length - shown.length} more (--limit)`));
+    console.log();
+    printTable(
+      stats.map((o) => [o.oracle, String(o.turns), o.failed ? P.red(String(o.failed)) : "0", pp(o.wait), pp(o.wake), pp(o.work), pp(o.total), usd(o.costUsd)]),
+      { head: ["oracle", "turns", "failed", "wait p50/p90", "wake p50/p90", "work p50/p90", "total p50/p90", "cost"], align: ["left", "right", "right", "right", "right", "right", "right", "right"] },
+    );
+  });
 } else if (cmd === "skeletons") {
   // skeletons (Nat 2026-12-10: "can you make a cli to close these skeletons?"): the herdr spaces sleep left with no
   // agent, each pane with what it runs; --close closes them (bin/cli/skeletons.ts). herdr on this machine, no server.

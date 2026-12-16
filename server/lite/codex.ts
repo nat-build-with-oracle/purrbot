@@ -28,6 +28,7 @@ import type { TurnBlock, TurnEvent } from "../models/chat";
 import { gitRoot, realCwd } from "../sessions/session-home";
 import type { DirectArgvPlan, DirectCommand, DirectEngine, DirectHolder, DirectParser, DirectSession } from "./engines";
 import { availability, herdrPanesOf } from "./engine-kit";
+import { tokensOf } from "../sessions/timings";
 
 /** the codex binary: PURRBOT_CODEX, else `codex` on PATH */
 export const codexBin = () => process.env.PURRBOT_CODEX || Bun.which("codex") || null;
@@ -244,7 +245,8 @@ function parser(plan: DirectArgvPlan): DirectParser {
       }
       if (e.type === "turn.completed") {
         done = true;
-        return [{ type: "result", subtype: "success", isError: false, sessionId: session, ms: Date.now() - started, turns: Math.max(turns, 1), costUsd: 0 }];
+        const tokens = tokensOf(e.usage);
+        return [{ type: "result", subtype: "success", isError: false, sessionId: session, ms: Date.now() - started, turns: Math.max(turns, 1), costUsd: 0, ...(tokens ? { tokens } : {}) }];
       }
       if (e.type === "turn.failed" || e.type === "error") {
         const message = e.error?.message ?? e.message ?? "codex: the turn failed";

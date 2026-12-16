@@ -50,7 +50,7 @@ export function liteHandler(version: string): (req: Request) => Promise<Response
       const stream = new ReadableStream<Uint8Array>({
         async start(ctl) {
           try {
-            for await (const e of runDirect(plan, abort.signal)) ctl.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+            for await (const e of runDirect(plan, abort.signal, { trace: body.trace, queuedAt: body.queuedAt, from: body.from, via: body.via ?? "lite" })) ctl.enqueue(enc.encode(JSON.stringify(e) + "\n"));
           } catch (err) {
             ctl.enqueue(enc.encode(JSON.stringify({ type: "error", message: String((err as Error)?.message ?? err) }) + "\n"));
           } finally {
