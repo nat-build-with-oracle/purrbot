@@ -3,6 +3,7 @@
 // provider and the pass entry (its NAME) its key came from, and the model the backend answered with. Never a secret
 // value. scripts/prove-engine.ts is the same check from outside.
 import { providerById } from "../workspaces/config";
+import { emit } from "../core/bus";
 const ENGINE_NAME: Record<string, string> = { pool: "Claude Agent SDK · query() (warm pool)", oneshot: "Claude Agent SDK · query() (one-shot)", cli: "claude -p" };
 const CREDS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"];
 // A credential value this long or longer is looked for in a proof record and never written (turnProof). A shorter one
@@ -93,6 +94,7 @@ const proofLog = () => dataDir("proof-log.jsonl");
 export function logProof(p: ReturnType<typeof turnProof> & { session: string; cwd: string; asked?: string; trace?: string }) {
   try {
     appendFileSync(proofLog(), JSON.stringify({ at: Date.now(), ...p }) + "\n");
+    emit({ type: "proof.changed", ids: [p.session] });
   } catch {}
 }
 // The sessions started for a folder they did not run in (#68): a subfolder's new session runs at the repo root

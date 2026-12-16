@@ -1,6 +1,8 @@
 // Adding a member to the charter (Classic and newer-look forms), Classic's member card, and the agents in the
 // team's herdr session that are not members yet.
 import { useEffect, useState } from "react";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { Crown, GitCommitHorizontal, MessagesSquare, Moon, Power, SquareTerminal, UserPlus } from "lucide-react";
 import { BotAvatar, useTint } from "../components/identity";
 import { WhereLine } from "../components/ui";
@@ -236,12 +238,14 @@ export function MemberCard({ b, l, busy, act, chat }: {
 // มันน่าจะจอยกันได้"). They are shown here, so the session and the charter join up: add one to the charter, or leave it.
 export type MAgent = { pane: string; cwd: string; status?: string | null; session?: string | null };
 export type Machine = import("../../../server/models/plugins").PluginMachine;
+const EVENTS: BusEventType[] = ["agents.changed"];
 export function AlsoHere({ session, memberDirs, onAdd }: { session: string | null; memberDirs: string[]; onAdd: (p: Prefill) => void }) {
   const [rows, setRows] = useState<{ machine: string; a: MAgent }[]>([]);
-  useEffect(() => {
-    if (!session) return;
-    const load = () =>
-      fetch("/api/machines")
+  // other machines' panes: no bus reaches them, so this one keeps a slow look (60 s) plus this machine's agents.changed
+  useLive(
+    EVENTS,
+    () =>
+      void       fetch("/api/machines")
         .then((r) => (r.ok ? r.json() : []))
         .then((ms: Machine[]) => {
           const seen = new Set<string>();
@@ -250,7 +254,7 @@ export function AlsoHere({ session, memberDirs, onAdd }: { session: string | nul
             const label = m.label;
             // "white-laris-co" is white's laris-co session; "white__m5-laris-co" is m5's seen through white: skip relays
             if (label.includes("__") || !label.endsWith(`-${session}`)) continue;
-            const machine = label.slice(0, -(session.length + 1));
+            const machine = label.slice(0, -((session ?? "").length + 1));
             for (const a of m.agents ?? []) {
               const k = `${machine}:${a.pane}`;
               if (seen.has(k) || memberDirs.some((d) => a.cwd === d || a.cwd.startsWith(`${d}/`))) continue;
@@ -260,11 +264,9 @@ export function AlsoHere({ session, memberDirs, onAdd }: { session: string | nul
           }
           setRows(out);
         })
-        .catch(() => {});
-    load();
-    const timer = setInterval(load, 15000);
-    return () => clearInterval(timer);
-  }, [session, memberDirs.join("|")]);
+        .catch(() => {}),
+    { enabled: Boolean(session), key: `${session}|${memberDirs.join("|")}` },
+  );
   if (!session || !rows.length) return null;
   return (
     <div className="mt-8">

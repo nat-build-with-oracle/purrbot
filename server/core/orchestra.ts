@@ -1,7 +1,9 @@
 // Orchestra: a bot has one main session (the host) and many worktree sessions. `sync` gathers every worktree's
 // state in one shot (branch, git, who is writing, its last answer) and hands it to main as one message, the way
 // herdr's ⌘L (herdr-wtcast) reaches the whole repo. Nat 2026-11-28: "1 call cli to sync one shot to center main".
-import { getSessionMessages, listSessions, type SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
+import { theSessionIndex } from "../sessions/index";
+import type { Session } from "../models/sessions";
 import { existsSync, realpathSync } from "node:fs";
 import { machineName } from "./env";
 import { getWorkspace, sessionTag, botForPath, type WsBot } from "../workspaces/workspaces";
@@ -27,7 +29,7 @@ const git = (cwd: string, args: string[]) => {
   const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", timeout: 5000 });
   return r.exitCode === 0 ? r.stdout.toString().trim() : null;
 };
-const titleOf = (s: SDKSessionInfo) => (s.customTitle || s.summary || s.firstPrompt || s.sessionId.slice(0, 8)).replace(/\s+/g, " ").slice(0, 80);
+const titleOf = (s: Pick<Session, "customTitle" | "summary" | "firstPrompt" | "sessionId">) => (s.customTitle || s.summary || s.firstPrompt || s.sessionId.slice(0, 8)).replace(/\s+/g, " ").slice(0, 80);
 
 function gitInfo(cwd: string): TreeNode["git"] {
   if (!existsSync(cwd)) return null;
@@ -64,7 +66,7 @@ export function findBot(wsId: string, ref: string): WsBot | null {
 export async function botTree(wsId: string, bot: WsBot, writerOf: (id: string) => Writer) {
   const home = real(bot.cwd);
   const tag = sessionTag(wsId, bot.id);
-  const all = await listSessions({ limit: 3000 });
+  const all = (await theSessionIndex().list()).rows;
   const mine = all.filter((s) => s.tag === tag || (s.cwd && botForPath(s.cwd, wsId)?.bot.id === bot.id));
   // the repo's own worktree list, so a worktree outside the repo folder (~/.herdr/worktrees/...) still counts
   const wt = new Map<string, string | null>();
@@ -74,7 +76,7 @@ export async function botTree(wsId: string, bot: WsBot, writerOf: (id: string) =
     if (line.startsWith("worktree ")) wt.set((cur = real(line.slice(9))), null);
     else if (line.startsWith("branch ") && cur) wt.set(cur, line.slice(7).replace("refs/heads/", ""));
   }
-  const byCwd = new Map<string, SDKSessionInfo[]>();
+  const byCwd = new Map<string, Session[]>();
   for (const s of mine) {
     const c = real(s.cwd ?? home);
     byCwd.set(c, [...(byCwd.get(c) ?? []), s]);
@@ -282,7 +284,7 @@ export async function deliverToSession(session: string, text: string, deps: Sync
     await new Promise((r) => setTimeout(r, 3000));
   }
   if (deps.writerOf(session)) return deps.sendLive(session, text);
-  const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === session);
+  const info = await theSessionIndex().get(session);
   if (!info) return false;
   await deps.turn({ sessionId: session, cwd: info.cwd ?? "", prompt: text });
   return true;

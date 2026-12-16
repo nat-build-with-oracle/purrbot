@@ -1,13 +1,15 @@
 // Sessions: the list, one session's history, and what can be done to one (rename, fork, file, summon into herdr,
 // release, keep, status). Server state comes in as `purr` (server.ts), everything else from its own module.
 import { Elysia, t } from "elysia";
-import { forkSession, listSessions, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
+import { forkSession, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { dlog, traced } from "../core/debug";
 import { herdrEnv, machineName, paneResume } from "../core/env";
 import { herdrAgents, herdrAgentsAsync, herdrArgs, herdrSessions, runInHerdr, showInWezterm, spaceLabel } from "../herdr/herdr";
 import { keepOf, setKeep, SLEEPS, type Sleep } from "../sessions/keep";
 import { commonModels } from "../models/common";
-import { HistoryMessage, Session, sessionModels, Writer } from "../models/sessions";
+import { HistoryMessage, Session, SessionTableSnapshot, sessionModels, Writer } from "../models/sessions";
+import { sessionTable } from "../sessions/table";
+import { sessionIndexOf } from "../sessions/index";
 import { ompSessionFile } from "../engines/omp";
 import { readProofs } from "../sessions/proof";
 import { copyOrigin, noteOrigin, originOf } from "../sessions/origin";
@@ -43,6 +45,23 @@ export const sessionRoutes = (purr: Purr) =>
         description: "Claude Code and omp sessions, newest first, cut to limit. Without dir, the list across all folders leaves out the automated probe sessions. The sidebar, the CLI and the iOS app call it.",
       },
     }, ({ purr, query }) => purr.sessions(query))
+    // The Sessions page (sessions/table.ts): every session with whose it is and which project / folder it ran in
+    .get("/table", {
+      query: t.Object({
+        limit: t.Optional(t.Number({ description: "rows at most (default 1000, the most the snapshot holds)", examples: [1000] })),
+        refresh: t.Optional(t.Union([t.Literal("1"), t.Literal("true")], { description: "1: wait for a fresh read instead of the snapshot", examples: ["1"] })),
+      }),
+      response: { 200: SessionTableSnapshot },
+      detail: {
+        summary: "List sessions as a table",
+        description:
+          "The same list as GET /api/sessions across all folders (probe sessions left out), newest first, each row with who (owner, the person who started it, you, agent · via, or - when purrbot has no record), the project (repo root, cut before /wt/), the folder inside it and the engine. Answered at once from the session index's last snapshot (memory, else <data dir>/sessions-index.json); one older than 30 s is rebuilt in the background (refreshing: true), refresh=1 waits for a rebuild. The web's Sessions page calls it.",
+      },
+    }, async ({ purr, query }) => {
+      // the index's snapshot (sessions/index.ts); who is read from origins.json now, so it is never older than the rows
+      const snap = await sessionIndexOf(purr).list({ refresh: Boolean(query.refresh) });
+      return { builtAt: snap.builtAt, buildMs: snap.buildMs, refreshing: snap.refreshing, rows: sessionTable(snap.rows.slice(0, Math.max(1, query.limit ?? 1000))) };
+    })
     // 200 is a plain array with the etag header set; an unchanged transcript is a 304 Response (no body, etag header),
     // which Elysia's response map cannot express, so it stays a Response
     .get("/:id", {
@@ -79,8 +98,9 @@ export const sessionRoutes = (purr: Purr) =>
       ...id,
       response: { 200: "SessionMeta", 404: "ErrorBody" },
       detail: { summary: "Get a session's folder and title", description: "One small lookup by id (the bell names a session too new for the page's list)." },
-    }, async ({ params, status }) => {
-      const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === params.id);
+    }, async ({ purr, params, status }) => {
+      // the index's fresh lookup by id (sessions/index.ts): ~2 ms, where scanning the whole list took ~2 s
+      const info = await sessionIndexOf(purr).get(params.id);
       return info ? { cwd: info.cwd ?? "", title: info.customTitle || info.summary || info.firstPrompt || "" } : status(404, { error: "no such session" });
     })
     .get("/:id/writer", {
@@ -137,7 +157,7 @@ export const sessionRoutes = (purr: Purr) =>
       const b = body;
       const r = await purr.wakeSession(id, { hsession: b.hsession, show: b.show });
       if (!r.ok) return r.status === 403 ? status(403, { error: r.error }) : r.status === 404 ? status(404, { error: r.error }) : r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });
-      const cwd = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
+      const cwd = (await sessionIndexOf(purr).get(id))?.cwd ?? undefined;
       setKeep(id, { sleep: "longrun", cwd, hsession: r.hsession, pane: r.pane, state: r.summoned === "already" ? "awake" : "waking", note: `awake in herdr ${r.hsession} ${r.pane}`, at: new Date().toISOString(), tries: [], ...(typeof b.quietMin === "number" ? { quietMin: b.quietMin || undefined } : {}) });
       const { ok: _ok, ...rest } = r;
       return { ...rest, sessionId: id, sleep: "longrun" };
@@ -166,7 +186,7 @@ export const sessionRoutes = (purr: Purr) =>
       if (b.target && !b.target.startsWith(`${here}:`))
         return status(409, { error: `another machine (${b.target}): the session's transcript must travel there first. Not built in purrbot yet; for now ask that machine's agent or use the herdr board's fork.` });
       if (tSession) b.hsession = tSession;
-      const info = (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id);
+      const info = await sessionIndexOf(purr).get(id);
       if (!info?.cwd) return status(404, { error: "no such session" });
       const theirs = scratchRefusal(info.cwd);
       if (theirs) return status(403, { error: theirs });
@@ -204,7 +224,7 @@ export const sessionRoutes = (purr: Purr) =>
     }, async ({ purr, params: { id }, body, status }) => {
       if (noFork(id)) return status(409, { error: noFork(id)! });
       const b = body;
-      const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === id);
+      const info = await sessionIndexOf(purr).get(id);
       if (!info) return status(404, { error: "no such session" });
       try {
         const r = await forkSession(id, { ...(info.cwd ? { dir: info.cwd } : {}), ...(b.title ? { title: b.title.slice(0, 120) } : {}) });
@@ -227,7 +247,7 @@ export const sessionRoutes = (purr: Purr) =>
     }, async ({ purr, params: { id }, body, status }) => {
       const b = body;
       if (purr.sessionWriter(id)) return status(409, { error: "this session is running somewhere; file it when it is idle" });
-      const info = (await listSessions({ limit: 2000 })).find((x) => x.sessionId === id);
+      const info = await sessionIndexOf(purr).get(id);
       const hit = info?.cwd ? botForPath(info.cwd, b.workspace && b.workspace !== "local" ? b.workspace : undefined) : null;
       if (!hit) return status(404, { error: "no team workspace has this oracle as a bot" });
       await tagSession(id, sessionTag(hit.workspace, hit.bot.id));
@@ -274,7 +294,7 @@ export const sessionRoutes = (purr: Purr) =>
     }, async ({ purr, params: { id }, body, status }) => {
       const b = body;
       if (b.sleep != null && !SLEEPS.includes(b.sleep as Sleep)) return status(400, { error: `sleep must be one of ${SLEEPS.join(", ")}, or null` });
-      const cwd = b.cwd || keepOf(id)?.cwd || (await listSessions({ limit: 3000 })).find((x) => x.sessionId === id)?.cwd;
+      const cwd = b.cwd || keepOf(id)?.cwd || ((await sessionIndexOf(purr).get(id))?.cwd ?? undefined);
       if (b.sleep === "longrun") {
         const r = await purr.wakeSession(id, { hsession: b.hsession, show: false });
         if (!r.ok) return r.status === 404 ? status(404, { error: r.error }) : r.status === 409 ? status(409, { error: r.error }) : status(500, { error: r.error });

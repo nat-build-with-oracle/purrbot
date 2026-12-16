@@ -1,6 +1,6 @@
 // Loading a session's transcript: on a route change (or a reset for a new one), and back from the terminal.
 import { useCallback, useEffect } from "react";
-import { loadSession } from "../lib/api";
+import { cachedHistory, loadSession } from "../lib/api";
 import { type Route, type View } from "../lib/lib";
 import { t } from "../lib/i18n";
 import { fromHistory, lastModel } from "../lib/transcript";
@@ -15,7 +15,12 @@ type Deps = Pick<AppState, "setLoading" | "setItems" | "setModel" | "abort" | "s
 
 export function useRouteHistory({ setLoading, setItems, setModel, abort, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo }: Deps) {
   const loadHistory = useCallback(async (id: string) => {
-    setLoading(true);
+    // what this page already has of it is shown at once; the load below replaces it with the latest
+    const cached = cachedHistory(id);
+    if (cached) {
+      setItems(fromHistory(cached));
+      setModel(lastModel(cached));
+    } else setLoading(true);
     try {
       const msgs = await loadSession(id);
       setItems(fromHistory(msgs));

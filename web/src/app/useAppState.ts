@@ -1,6 +1,8 @@
 // App's core state: the view, the session list and transcript, prefs, theme, the sidebar drawer, debug; and the
 // effects that keep them in step with the hash, the theme and the server.
 import { PHONE_Q } from "../mobile/useSize";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { type AuthOptions, type HerdrAgent, type ModelOption, type Prefs, type SessionInfo, type Writer, getPrefs, listSessions } from "../lib/api";
 import { DARK_BY_DEFAULT } from "../lib/look";
@@ -8,6 +10,8 @@ import { type Info, type Route, type View } from "../lib/lib";
 import { type Item } from "../lib/transcript";
 import { readRoute, viewOf } from "./routing";
 import { useCallbackStable } from "./helpers";
+
+const LIST_EVENTS: BusEventType[] = ["sessions.changed", "turn.ended"];
 
 export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
   const [view, setView] = useState<View>(viewOf);
@@ -86,6 +90,8 @@ export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
       setListError((e as Error).message);
     }
   }, []);
+  // the sidebar's list: again when a transcript is written or a turn ends anywhere on the machine (bus), at most every 30 s
+  useLive(LIST_EVENTS, () => void refreshList(), { gapMs: 30_000 });
   const refreshInfo = useCallback(async () => {
     try {
       setInfo(await (await fetch("/api/info")).json());
@@ -94,7 +100,7 @@ export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
     }
   }, []);
   useEffect(() => {
-    refreshList();
+    // (the list's first load is useLive's above)
     refreshInfo();
     getPrefs()
       .then((p) => setPrefs({ ...p, model: p.model ?? {}, args: p.args ?? {}, pinnedFolders: [...new Set(p.pinnedFolders)] }))

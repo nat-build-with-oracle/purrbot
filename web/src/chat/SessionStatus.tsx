@@ -1,5 +1,7 @@
 // The status line under the composer: what really runs this session now.
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { ChevronUp, ShieldOff } from "lucide-react";
 import { t } from "../lib/i18n";
 import { DOT, TONE } from "../lib/lib";
@@ -11,18 +13,24 @@ import { modelName, paneFacts, paneTone } from "./statusFacts";
 type SessionStatusData =
   | { kind: "pane"; hsession: string; pane: string; status: string; lines: string[] }
   | { kind: "turn"; engine: string | null; dest: string | null; model: string | null; creds: string[]; ctx?: number | null };
+const EVENTS: BusEventType[] = ["sessions.changed", "agents.changed", "turn.ended"];
+
 export function SessionStatus({ id }: { id: string }) {
   const [st, setSt] = useState<SessionStatusData | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = () => fetch(`/api/sessions/${id}/status`).then((r) => (r.ok ? r.json() : null)).then((d) => alive && setSt(d)).catch(() => {});
-    load();
-    const timer = setInterval(load, 5000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [id]);
+  const shown = useRef(id);
+  shown.current = id;
+  // again when this session's transcript is written, a pane moves or a turn ends (bus), on focus and a slow safety poll
+  useLive(
+    EVENTS,
+    () => {
+      const want = id;
+      void fetch(`/api/sessions/${want}/status`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => shown.current === want && setSt(d))
+        .catch(() => {});
+    },
+    { key: id, match: (e) => ("ids" in e && e.ids.includes(id)) || ("id" in e && e.id === id) },
+  );
   if (!st) return null;
   return <ClassicStatus st={st} id={id} />;
 }

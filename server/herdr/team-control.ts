@@ -8,7 +8,7 @@ import { status } from "elysia";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { listSessions } from "@anthropic-ai/claude-agent-sdk";
+import { theSessionIndex } from "../sessions/index";
 import { dlog } from "../core/debug";
 import { herdrEnv, paneAuthPrefix } from "../core/env";
 import { ensureHerdrSession, herdrAgents, herdrAgentsAsync, herdrArgs, herdrSessions, herdrWaiting, isFresh, paneIn, runInHerdr, runInPane } from "./herdr";
@@ -109,7 +109,7 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
     if (launch) {
       // RESUME=1 (laris-team .discord/launch.sh) and RESUME_ID=<newest conversation> (discord/launch.sh scripts
       // resume only with an id: without it pigment would have started a fresh conversation, white's agent 2026-11-29)
-      const rid = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
+      const rid = (await theSessionIndex().listDir(b.cwd, { limit: 1 }).catch(() => []))[0]?.sessionId;
       const ran = runInHerdr(hs, b.cwd, b.name, `RESUME=1${rid ? ` RESUME_ID=${rid}` : ""} '${launch}'`);
       dlog("team.wake", null, { bot: b.id, via: "launch.sh", ...ran });
       return { ...l, did: `woke with its launch script (Discord bot key) in ${hs}`, pane: ran.pane };
@@ -118,7 +118,7 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
     // key and the bot key are read by pass on this machine, inside the pane; purrbot never sees them. A sleep card
     // carries neither: thor woken from its card came up with no account key and Discord failed (2026-11-29).
     if (b.discord && b.tokenRef) {
-      const rid = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
+      const rid = (await theSessionIndex().listDir(b.cwd, { limit: 1 }).catch(() => []))[0]?.sessionId;
       const q = (x: string) => `'${x.replace(/'/g, "'\\''")}'`;
       const env = [
         ...(b.token ? [`CLAUDE_CODE_OAUTH_TOKEN="$(pass show ${q(`claude/token-${b.token}`)} | head -1)"`] : []),
@@ -135,12 +135,12 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
     const cardSid = row?.trim().split(/\s+/)[2] ?? "";
     // a card is usable only if its session has a transcript here: a session that never had a turn was never
     // saved, and `claude --resume` then fails ("No conversation found", found in the charter test 2026-11-29)
-    const known = (await listSessions({ dir: b.cwd, limit: 50 }).catch(() => [])).some((x) => x.sessionId.startsWith(cardSid));
+    const known = (await theSessionIndex().listDir(b.cwd, { limit: 50 }).catch(() => [])).some((x) => x.sessionId.startsWith(cardSid));
     // a folder with its own credentials (prefs / Settings: a provider or a token) resumes the card's session through
     // runInHerdr, so the pane gets those credentials; herdr-sleep wake would start it with the herdr server's env
     const prefix = paneAuthPrefix(b.cwd, b.token);
     if (row && cardSid && known && prefix) {
-      const sid = (await listSessions({ dir: b.cwd, limit: 50 }).catch(() => [])).find((x) => x.sessionId.startsWith(cardSid))?.sessionId ?? cardSid;
+      const sid = (await theSessionIndex().listDir(b.cwd, { limit: 50 }).catch(() => [])).find((x) => x.sessionId.startsWith(cardSid))?.sessionId ?? cardSid;
       const skip = purr.folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
       const ran = runInHerdr(hs, b.cwd, b.name, `${prefix}${purr.claude() ?? "claude"} --resume ${sid}${purr.paneModel(b.cwd, sid, b.token)}${skip}`);
       dlog("team.wake", null, { bot: b.id, via: "card+credentials", resume: sid, ...ran });
@@ -151,7 +151,7 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
       dlog("team.wake", null, { bot: b.id, via: "herdr-sleep", rc: r.exitCode });
       return { ...l, did: r.exitCode === 0 ? `woke from its sleep card in ${hs}` : `herdr-sleep wake failed: ${r.stderr.toString().trim().slice(0, 160)}` };
     }
-    const newest = (await listSessions({ dir: b.cwd, limit: 1 }).catch(() => []))[0]?.sessionId;
+    const newest = (await theSessionIndex().listDir(b.cwd, { limit: 1 }).catch(() => []))[0]?.sessionId;
     const skip = purr.folderSkips(b.cwd) ? " --dangerously-skip-permissions" : "";
     const cmd = `${paneAuthPrefix(b.cwd, b.token)}${purr.claude() ?? "claude"}${newest ? ` --resume ${newest}` : ""}${purr.paneModel(b.cwd, newest ?? null, b.token)}${skip}`;
     const ran = reuse ? runInPane(hs, reuse, cmd) : runInHerdr(hs, b.cwd, b.name, cmd);
