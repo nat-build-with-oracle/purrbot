@@ -4,7 +4,7 @@
 // temp folder, and PURRBOT_URL never names the live server: no transcript, pane or setting of this machine is read
 // or written.
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync, appendFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -115,6 +115,9 @@ test("a folder with no session starts one, and the next ask continues it (the .j
   const a = JSON.parse((await purr(["ask", dir, "Remember the word: kiwi", "--direct", "--json"])).out);
   expect(a.how).toBe("new session");
   expect(a.reply).toContain("resumed no");
+  // the new session is recorded as an agent's, run direct on this computer (origins.json, the Sessions page's who)
+  const origins = JSON.parse(readFileSync(join(home, "data", "origins.json"), "utf8"));
+  expect(origins[a.session]).toMatchObject({ origin: "agent", via: "direct", by: "local" });
   const b = JSON.parse((await purr(["ask", dir, "what word?", "--direct", "--json"])).out);
   expect(b.session).toBe(a.session);
   expect(b.reply).toContain("earlier Remember the word: kiwi");

@@ -7,6 +7,7 @@
 import { hostname } from "node:os";
 import type { TurnRequest } from "../models/chat";
 import { DirectRefused, planDirect, runDirect } from "./turn";
+import { originOf } from "../sessions/origin";
 import { directEngineViews, type DirectEngineView } from "./engines";
 
 /** what GET /api/info answers on purrbot-lite */
@@ -37,7 +38,7 @@ export function liteHandler(version: string): (req: Request) => Promise<Response
       if (session && busy.has(session)) return json({ error: `session ${session} is answering another lite turn`, writer: { by: "lite" } }, 409);
       let plan;
       try {
-        plan = await planDirect({ folder: body.cwd.replace(/^~(?=\/|$)/, process.env.HOME ?? "~"), session, prompt: body.prompt ?? "", model: body.model && body.model !== "default" ? body.model : null, permissionMode: body.permissionMode, engine: body.engine });
+        plan = await planDirect({ folder: body.cwd.replace(/^~(?=\/|$)/, process.env.HOME ?? "~"), session, prompt: body.prompt ?? "", model: body.model && body.model !== "default" ? body.model : null, permissionMode: body.permissionMode, engine: body.engine, origin: originOf(body.origin), via: "lite" });
       } catch (e) {
         if (!(e instanceof DirectRefused)) throw e;
         if (e.kind === "pane") return json({ error: e.message, writer: { by: e.holder?.by ?? "herdr", pane: e.holder?.pane ?? null, hsession: e.holder?.hsession ?? null } }, 409);

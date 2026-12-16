@@ -19,6 +19,7 @@ import type { HerdrAgent } from "../herdr/herdr";
 import { herdrAgentsAsync } from "../herdr/herdr";
 import { baseEnv } from "../core/env";
 import { realCwd } from "../sessions/session-home";
+import { noteOrigin, originOf, type Origin } from "../sessions/origin";
 import type { DirectArgvPlan, DirectEngine, DirectHolder, DirectPermission, DirectSession } from "./engines";
 import { directEngine, directEngines } from "./engines";
 
@@ -34,6 +35,10 @@ export type DirectRequest = {
   permissionMode?: string | null;
   /** claude (none), codex, thclaws, or an alias (cli, pool ...) */
   engine?: string | null;
+  /** who is typing, kept in origins.json for a new session (sessions/origin.ts): agent when not said */
+  origin?: Origin | null;
+  /** the way it came in, kept with the origin: "direct" (the CLI, in process) when not said, "lite" for purrbot-lite */
+  via?: string | null;
 };
 
 /** a direct turn, checked and ready to run */
@@ -45,6 +50,9 @@ export interface DirectPlan extends DirectArgvPlan {
   output: "lines" | "chunks";
   /** the folder's .envrc is used (direnv exec) */
   direnv: boolean;
+  /** recorded with the session in origins.json when the engine says its id (runDirect) */
+  origin: Origin;
+  via: string;
 }
 
 /** why a direct turn was not started */
@@ -115,7 +123,7 @@ export async function planDirect(req: DirectRequest, panes?: HerdrAgent[]): Prom
   const base: DirectArgvPlan = { bin, cwd, session, prompt, model: req.model ?? null, permissionMode };
   const cmd = engine.argv(base);
   const direnv = existsSync(join(cwd, ".envrc")) && Boolean(Bun.which("direnv"));
-  return { ...base, engine, argv: [...(direnv ? ["direnv", "exec", cwd] : []), ...cmd.argv], stdin: cmd.stdin, output: cmd.output, direnv };
+  return { ...base, engine, argv: [...(direnv ? ["direnv", "exec", cwd] : []), ...cmd.argv], stdin: cmd.stdin, output: cmd.output, direnv, origin: originOf(req.origin), via: req.via || "direct" };
 }
 
 /** the env a direct turn runs with: the caller's, without what ties a process to a terminal or a Claude Code session */
@@ -174,13 +182,13 @@ export async function* runDirect(plan: DirectPlan, signal?: AbortSignal): AsyncG
   });
   try {
     while (true) {
-      while (queue.length) yield queue.shift()!;
+      while (queue.length) yield noted(plan, queue.shift()!);
       if (finished) break;
       await new Promise<void>((r) => (wake = r));
       wake = null;
     }
     await all;
-    while (queue.length) yield queue.shift()!;
+    while (queue.length) yield noted(plan, queue.shift()!);
     read = true;
   } finally {
     signal?.removeEventListener("abort", stop);
@@ -190,6 +198,13 @@ export async function* runDirect(plan: DirectPlan, signal?: AbortSignal): AsyncG
   const code = await p.exited;
   if (signal?.aborted) return;
   yield* parse.end(code, tail);
+}
+
+// the engine said which session it writes: who and how go in origins.json, as the full server does for its turns, so the
+// Sessions page knows a direct turn's session too. `by` only for a new one (noteOrigin keeps an entry's first values).
+function noted(plan: DirectPlan, e: TurnEvent): TurnEvent {
+  if (e.type === "init" && e.sessionId) noteOrigin(e.sessionId, plan.origin, plan.via, Date.now(), plan.session ? null : "local");
+  return e;
 }
 
 /** plan and run in one call; a refusal comes back as one error event */
