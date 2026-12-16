@@ -4,6 +4,7 @@
 // from (client address), what (method + path), the body's fields with secrets masked and long text cut, status, ms.
 // Nothing is ever rewritten or deleted here; GET /api/audit reads the newest lines back.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "fs";
+import { emit } from "../core/bus";
 import { dataDir } from "../core/datadir";
 import { tailnetTrusted } from "./pair";
 
@@ -53,6 +54,7 @@ export function audit(line: Record<string, unknown>) {
   try {
     mkdirSync(dataDir(), { recursive: true });
     appendFileSync(auditFile(), JSON.stringify({ at: new Date().toISOString(), ...line }) + "\n", { mode: 0o600 });
+    emit({ type: "audit.changed" });
   } catch {}
 }
 

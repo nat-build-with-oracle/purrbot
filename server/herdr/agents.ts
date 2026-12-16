@@ -5,7 +5,8 @@
 // Live state comes from herdr (panes) and `claude agents --json --all` (background sessions). The transcript's age
 // says whether a "working" agent still moves. The Agent SDK adds titles and tells interactive sessions from
 // programmatic ones (includeProgrammatic:false); it has no live state of its own.
-import { getSessionInfo, listSessions } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
+import { theSessionIndex } from "../sessions/index";
 import { existsSync, readdirSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { herdrEnv } from "../core/env";
@@ -220,7 +221,7 @@ export async function listAgents(q: AgentsQuery = {}): Promise<AgentsResponse> {
     await Promise.all(
       dirs.map(async (dir) => {
         try {
-          const human = new Set((await listSessions({ dir, limit: 200, includeProgrammatic: false })).map((s) => s.sessionId));
+          const human = new Set((await theSessionIndex().listDir(dir, { limit: 200, includeProgrammatic: false })).map((s) => s.sessionId));
           for (const r of headless) if (r.cwd === dir) r.programmatic = !human.has(r.sessionId);
         } catch {}
       }),

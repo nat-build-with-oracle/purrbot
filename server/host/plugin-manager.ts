@@ -31,6 +31,7 @@
 // plugin.json itself, its types and the one reader of it (readManifest), is plugin-manifest.ts.
 // Not to be mixed up with plugins.ts: that one calls maw plugins (CLI handlers) on demand, through GET/POST /api/plugins.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { emit } from "../core/bus";
 import { join, resolve } from "node:path";
 import { readConfig, setPluginConfig, type PluginConfig } from "../workspaces/config";
 import { dataDir } from "../core/datadir";
@@ -163,6 +164,7 @@ function note(run: Run, line: string) {
   if (!l) return;
   run.log.push(l);
   if (run.log.length > LOG_LINES) run.log.splice(0, run.log.length - LOG_LINES);
+  emit({ type: "plugins.changed" });
 }
 
 function onLine(run: Run, line: string) {
@@ -172,7 +174,7 @@ function onLine(run: Run, line: string) {
     if (v && typeof v === "object" && typeof v.type === "string") m = v;
   } catch {}
   if (!m) return note(run, line);
-  if (m.type === "status") run.status = cleanStatus(m);
+  if (m.type === "status") (run.status = cleanStatus(m)), emit({ type: "plugins.changed" });
   else if (m.type === "log") note(run, String(m.line ?? ""));
   else if (m.type === "result") {
     const done = run.pending.get(Number(m.id));
@@ -233,6 +235,7 @@ function start(p: Found, settings: Record<string, string>, key: string) {
     : undefined;
   const run: Run = { proc, signin: p.signin, engine, status: { state: "starting" }, log: [], since: Date.now(), key, stopping: false, pending: new Map(), done: Promise.resolve() };
   runs.set(p.id, run);
+  emit({ type: "plugins.changed" });
   after.delete(p.id);
   void lines(proc.stdout as ReadableStream<Uint8Array>, (l) => onLine(run, l));
   void lines(proc.stderr as ReadableStream<Uint8Array>, (l) => note(run, l));
@@ -241,6 +244,7 @@ function start(p: Found, settings: Record<string, string>, key: string) {
 
 function exited(p: Found, run: Run, code: number) {
   if (runs.get(p.id) === run) runs.delete(p.id);
+  emit({ type: "plugins.changed" });
   for (const done of run.pending.values()) done({ ok: false, message: "the plugin stopped", error: "the plugin stopped" });
   run.pending.clear();
   if (run.stopping) return void after.set(p.id, { status: { state: "off" }, log: run.log });

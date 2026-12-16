@@ -2,7 +2,9 @@
 // One picker, three answers: ad hoc (wakes for each message), short (stays warm a few minutes after each answer), long
 // run (awake in herdr; purrbot wakes it again after a restart; optionally falls asleep after quiet hours). The server
 // keeps the choice (keep.ts), so a phone, the CLI and Discord see the same one.
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { Loader2, Moon, Sun, Timer, TriangleAlert } from "lucide-react";
 import { type KeepView, type Sleep, getKeep, setKeepApi } from "../lib/api";
 import { t } from "../lib/i18n";
@@ -11,22 +13,24 @@ import { Picker } from "../components/ui";
 // keyed by string: KeepView.sleep / fallback come from the server as plain strings (adhoc, short, longrun)
 const NAME: Record<string, string> = { adhoc: t("Ad hoc"), short: t("Short"), longrun: t("Long run") };
 
+const EVENTS: BusEventType[] = ["agents.changed", "sessions.changed"];
+
 export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string; cwd: string | null; buttonClass?: string }) {
   const [k, setK] = useState<KeepView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  useEffect(() => {
-    let stop = false;
-    const tick = () =>
-      getKeep(sessionId, cwd)
-        .then((v) => !stop && setK(v))
+  const shown = useRef(sessionId);
+  shown.current = sessionId;
+  // again when this session's pane moves or its transcript is written (bus), on focus and a slow safety poll
+  useLive(
+    EVENTS,
+    () => {
+      const want = sessionId;
+      void getKeep(want, cwd)
+        .then((v) => shown.current === want && setK(v))
         .catch(() => {});
-    tick();
-    const timer = setInterval(tick, 4000);
-    return () => {
-      stop = true;
-      clearInterval(timer);
-    };
-  }, [sessionId, cwd]);
+    },
+    { key: `${sessionId}|${cwd}`, match: (e) => ("ids" in e && e.ids.includes(sessionId)) },
+  );
   if (!k) return null;
   const quiet = k.keep?.sleep === "longrun" ? k.keep.quietMin : undefined;
   const value = k.sleep === "longrun" && quiet ? `longrun:${quiet}` : k.sleep;

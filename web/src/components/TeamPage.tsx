@@ -8,6 +8,8 @@
 // then the charter and the audit log as two panels; the Claude look a serif heading, three cards a row on a short band,
 // and the charter and the audit log behind two quiet links at the foot.
 import { NeedsWorkspace } from "../workspace/NeedsWorkspace";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { useCallback, useEffect, useState } from "react";
 import { useWorkspace } from "./workspace";
 import { type Live, type Prefill } from "../team/shared";
@@ -15,6 +17,8 @@ import { SiteTeam } from "../team/SiteTeam";
 import { t } from "../lib/i18n";
 
 export { CharterFiles } from "../team/Charter";
+
+const EVENTS: BusEventType[] = ["agents.changed", "working.changed"];
 
 export function TeamPage() {
   const { id: wsId, ws, reload: reloadWs } = useWorkspace();
@@ -27,11 +31,8 @@ export function TeamPage() {
     const r = await fetch(`/api/workspaces/${wsId}/live`);
     if (r.ok) setLive(Object.fromEntries(((await r.json()) as Live[]).map((x) => [x.bot, x])));
   }, [wsId, ws]);
-  useEffect(() => {
-    void load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
-  }, [load]);
+  // fetched again when the server's bus says it changed (lib/data.ts useLive), on focus, and on a slow safety poll
+  useLive(EVENTS, () => void load(), { key: wsId });
   const act = async (what: string, path: string) => {
     setBusy(what);
     setNote(null);

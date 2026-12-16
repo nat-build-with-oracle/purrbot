@@ -7,6 +7,8 @@
 //   #/s/<id>      one of my chats
 //   #/account     password, API tokens, passkeys, language, theme
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { ArrowLeft, Moon, Plus, Send, Square, Sun, UserRound } from "lucide-react";
 import { t } from "../lib/i18n";
 import { getWorkspace, getWorkspaces, listSessions, loadSession, runTurn, stopTurn, type SessionInfo, type TurnEvent, type WsBot } from "../lib/api";
@@ -49,6 +51,8 @@ function useBots() {
   return bots;
 }
 
+const CHAT_EVENTS: BusEventType[] = ["sessions.changed", "turn.ended"];
+
 export function UserApp({ me }: { me: Me }) {
   const [where, setWhere] = useState<Where>(readWhere);
   const [chats, setChats] = useState<SessionInfo[] | null>(null);
@@ -61,11 +65,8 @@ export function UserApp({ me }: { me: Me }) {
     return () => removeEventListener("hashchange", on);
   }, []);
   const refresh = useCallback(() => void listSessions(100).then(setChats).catch(() => setChats([])), []);
-  useEffect(() => {
-    refresh();
-    const i = setInterval(refresh, 10_000);
-    return () => clearInterval(i);
-  }, [refresh]);
+  // the person's own chats: again when one of theirs is written (the bus tells a user only about their own), on focus
+  useLive(CHAT_EVENTS, refresh);
   const theme = () => {
     const next = !dark;
     setDark(next);

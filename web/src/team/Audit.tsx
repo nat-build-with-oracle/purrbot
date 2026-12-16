@@ -1,21 +1,17 @@
 // The audit log: Classic's list and the newer looks' "Recent actions" panel.
-import { useEffect, useState } from "react";
+import { useData } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { type WsBot } from "../lib/api";
 import { LOOK } from "../lib/look";
 import { t } from "../lib/i18n";
 
 // the audit log (Nat 2026-11-29: "we should have audit log all actions"): who did what, newest first
 export type AuditRow = { at: string; who: string; from?: string | null; action: string; status?: number; ms?: number; machine?: string };
+const EVENTS: BusEventType[] = ["audit.changed"];
 export function useAudit(on = true) {
-  const [rows, setRows] = useState<AuditRow[]>([]);
-  useEffect(() => {
-    if (!on) return;
-    const load = () => fetch("/api/audit?limit=30").then((r) => (r.ok ? r.json() : [])).then(setRows).catch(() => {});
-    load();
-    const timer = setInterval(load, 10000);
-    return () => clearInterval(timer);
-  }, [on]);
-  return rows;
+  // a new audit line is told on the bus (http/audit.ts); on focus and a slow safety poll too (lib/data.ts useData)
+  const { data } = useData<AuditRow[]>("audit:30", () => fetch("/api/audit?limit=30").then((r) => (r.ok ? r.json() : [])), { on: EVENTS, enabled: on });
+  return data ?? [];
 }
 export function AuditList() {
   const rows = useAudit();

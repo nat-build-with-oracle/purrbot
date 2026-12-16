@@ -145,6 +145,8 @@ export const ROUTES: Record<string, Rule> = {
     guard: ({ query }) => void ((query.__want = Number(query.limit ?? 50) || 50), (query.limit = 5000)),
     filter: (v, who, c) => (Array.isArray(v) ? (onlyOwn("sessionId")(v, who) as unknown[]).slice(0, Number(c.query.__want) || 50) : v),
   }),
+  // the bus (routes/events.ts): the stream cuts every event to the person's own sessions itself
+  "GET /api/events": U("hears about my own sessions only (cut in the stream)"),
   // the Sessions page: the snapshot's rows cut to the user's own, then to the limit they asked for
   "GET /api/sessions/table": U("my sessions only, with project and folder", {
     guard: ({ query }) => void ((query.__want = Number(query.limit ?? 1000) || 1000), delete query.limit),

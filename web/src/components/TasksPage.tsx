@@ -4,6 +4,8 @@
 // do" and "Run now"), then the four columns. A failed card shows its error and "Run again"; an opened card shows what
 // the bot said and the rest of the actions.
 import { NeedsWorkspace } from "../workspace/NeedsWorkspace";
+import { useLive } from "../lib/data";
+import type { BusEventType } from "../lib/bus";
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, Play, Plus, RotateCw } from "lucide-react";
 import type { Workspace, WsBot } from "../lib/api";
@@ -22,6 +24,8 @@ const COLS: { key: Task["status"]; label: string }[] = [
   { key: "failed", label: t("Failed") },
 ];
 
+const EVENTS: BusEventType[] = ["tasks.changed"];
+
 export function TasksPage() {
   const { id: wsId, ws } = useWorkspace();
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -31,11 +35,8 @@ export function TasksPage() {
     const r = await fetch(`/api/tasks?workspace=${encodeURIComponent(wsId)}`);
     if (r.ok) setTasks(await r.json());
   }, [wsId]);
-  useEffect(() => {
-    void load();
-    const timer = setInterval(load, 3000);
-    return () => clearInterval(timer);
-  }, [load]);
+  // fetched again when the server's bus says it changed (lib/data.ts useLive), on focus, and on a slow safety poll
+  useLive(EVENTS, () => void load(), { key: wsId });
   const call = async (path: string, method: string, body?: unknown) => {
     setError(null);
     const r = await fetch(path, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });

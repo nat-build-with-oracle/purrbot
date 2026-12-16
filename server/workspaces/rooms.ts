@@ -9,6 +9,7 @@
 //
 // Everything is plain JSON under ~/.config/purrbot (rooms/<id>.json, tasks.json): your data, readable and portable.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { emit } from "../core/bus";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { dataDir } from "../core/datadir";
@@ -55,6 +56,8 @@ const save = (file: string, data: unknown) => {
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(file + ".tmp", JSON.stringify(data, null, 2));
   renameSync(file + ".tmp", file);
+  // the pages that show rooms and tasks fetch again (core/bus.ts)
+  emit(file === tasksFile() ? { type: "tasks.changed" } : { type: "rooms.changed", room: (data as { id?: string })?.id });
 };
 const roomFile = (rid: string) => join(roomsDir(), `${rid.replace(/[^\w-]/g, "")}.json`);
 const botsOf = (ws: string) => getWorkspace(ws)?.bots ?? [];
