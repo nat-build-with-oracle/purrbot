@@ -7,7 +7,7 @@ import type { HistoryMessage } from "../../../server/models/sessions";
 import type { TurnRequest, TurnEvent, UploadedFile } from "../../../server/models/chat";
 import type { PluginLibrary as PluginLibrarySchema, PluginField as PluginFieldSchema, PluginActionDef, PluginStatus as PluginStatusSchema } from "../../../server/models/plugins";
 
-export type { Session as SessionInfo, Block, HistoryMessage, Writer, KeepView } from "../../../server/models/sessions";
+export type { Session as SessionInfo, SessionTableRow, Block, HistoryMessage, Writer, KeepView } from "../../../server/models/sessions";
 export type { TurnEvent, TurnBlock } from "../../../server/models/chat";
 export type { UploadedFile as Attachment } from "../../../server/models/chat";
 export type { Config, Provider, Prefs, AuthOptions, ModelOption, EngineView } from "../../../server/models/config";
@@ -32,6 +32,8 @@ export type Sleep = "adhoc" | "short" | "longrun";
 const currentWorkspace = () => localStorage.getItem("purrbot-workspace") ?? undefined;
 
 export const listSessions = (limit = 200) => ok(api.api.sessions.get({ query: { limit } }));
+// the Sessions page: every session with whose it is and its project / folder (server/sessions/table.ts)
+export const listSessionTable = (limit = 1000) => ok(api.api.sessions.table.get({ query: { limit } }));
 
 export const loadSession = (id: string) => ok(api.api.sessions({ id }).get());
 // the live mirror's load: null when the transcript has not changed since this page's last load (server answers 304).

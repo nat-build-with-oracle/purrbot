@@ -14,6 +14,7 @@ import { BotPage } from "../components/BotPage";
 import { Composer, Transcript, SessionStatus } from "../components/Chat";
 import { SettingsPage } from "../components/SettingsPage";
 import { ProofPage } from "../components/ProofPage";
+import { SessionsPage } from "../sessions/SessionsPage";
 import { NewBotPage } from "../components/NewBot";
 import { TeamPage } from "../components/TeamPage";
 import { HerdrPage } from "../components/HerdrPage";
@@ -120,6 +121,8 @@ export function AppRoutes(p: Props) {
         <SettingsPage dark={dark} setDark={setDark} />
       ) : route.page === "proof" ? (
         <ProofPage />
+      ) : route.page === "sessions" ? (
+        <SessionsPage />
       ) : route.page === "workspaces" ? (
         <WorkspacesPage />
       ) : route.page === "team" ? (
