@@ -17,6 +17,32 @@ describe("/api/sessions", () => {
     expect(r.body).toEqual([{ sessionId: ID, summary: "Fix the login page", lastModified: 1765445400000, cwd: "/home/you/Code/demo-app", engine: "omp" }]);
   });
 
+  test("GET table: rows from purr.sessions with who, project, folder and engine; limit capped at 5000", async () => {
+    const { noteOrigin, noteOwner } = await import("../../../server/sessions/origin");
+    const B = "22222222-2222-3333-4444-555555555555";
+    const C = "33333333-2222-3333-4444-555555555555";
+    noteOrigin(ID, "human", "web", 1000, "local");
+    noteOrigin(B, "agent", "cli", 1000, "local");
+    noteOwner(C, "mai");
+    let asked: unknown;
+    const rows = [
+      { sessionId: ID, summary: "Fix the login page", customTitle: "Login", lastModified: 3, createdAt: 1, cwd: "/home/you/Code/demo-app/wt/login-fix-x", gitBranch: "login-fix" },
+      { sessionId: B, summary: "Tidy", lastModified: 2, cwd: "/home/you/Code/demo-app", engine: "omp" },
+      { sessionId: C, summary: "Hello", lastModified: 1, cwd: "/home/you/Code/bots/alpha/.purrbot-users/mai" },
+    ];
+    const h = await harness((purr) => sessionRoutes(purr), { sessions: async (q: unknown) => ((asked = q), rows) });
+    const r = await h.call("GET", "/api/sessions/table?limit=99999");
+    expect(r.status).toBe(200);
+    expect(asked).toEqual({ limit: 5000 });
+    expect(r.body).toEqual([
+      { sessionId: ID, title: "Login", who: "you", whoKind: "human", via: "web", project: "/home/you/Code/demo-app", projectName: "demo-app", folder: "wt/login-fix-x", cwd: rows[0].cwd, engine: "claude", branch: "login-fix", createdAt: 1, lastModified: 3 },
+      { sessionId: B, title: "Tidy", who: "agent · cli", whoKind: "agent", via: "cli", project: "/home/you/Code/demo-app", projectName: "demo-app", folder: "(root)", cwd: rows[1].cwd, engine: "omp", lastModified: 2 },
+      { sessionId: C, title: "Hello", who: "mai", whoKind: "owner", project: "/home/you/Code/bots/alpha", projectName: "alpha", folder: ".purrbot-users/mai", cwd: rows[2].cwd, engine: "claude", lastModified: 1 },
+    ]);
+    await h.call("GET", "/api/sessions/table");
+    expect(asked).toEqual({ limit: 1000 });
+  });
+
   test("GET list: a limit that is not a number is 422", async () => {
     const h = await harness((purr) => sessionRoutes(purr), { sessions: async () => [] });
     const r = await h.call("GET", "/api/sessions?limit=lots");

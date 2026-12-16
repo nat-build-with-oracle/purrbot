@@ -7,7 +7,8 @@ import { herdrEnv, machineName, paneResume } from "../core/env";
 import { herdrAgents, herdrAgentsAsync, herdrArgs, herdrSessions, runInHerdr, showInWezterm, spaceLabel } from "../herdr/herdr";
 import { keepOf, setKeep, SLEEPS, type Sleep } from "../sessions/keep";
 import { commonModels } from "../models/common";
-import { HistoryMessage, Session, sessionModels, Writer } from "../models/sessions";
+import { HistoryMessage, Session, SessionTableRow, sessionModels, Writer } from "../models/sessions";
+import { sessionTable } from "../sessions/table";
 import { ompSessionFile } from "../engines/omp";
 import { readProofs } from "../sessions/proof";
 import { copyOrigin, noteOrigin, originOf } from "../sessions/origin";
@@ -43,6 +44,18 @@ export const sessionRoutes = (purr: Purr) =>
         description: "Claude Code and omp sessions, newest first, cut to limit. Without dir, the list across all folders leaves out the automated probe sessions. The sidebar, the CLI and the iOS app call it.",
       },
     }, ({ purr, query }) => purr.sessions(query))
+    // The Sessions page (sessions/table.ts): every session with whose it is and which project / folder it ran in
+    .get("/table", {
+      query: t.Object({
+        limit: t.Optional(t.Number({ description: "rows at most (default 1000, at most 5000)", examples: [1000] })),
+      }),
+      response: { 200: t.Array(SessionTableRow) },
+      detail: {
+        summary: "List sessions as a table",
+        description:
+          "The same list as GET /api/sessions across all folders (probe sessions left out), newest first, each row with who (owner, the person who started it, you, agent · via, or - when purrbot has no record), the project (repo root, cut before /wt/), the folder inside it and the engine. The web's Sessions page calls it.",
+      },
+    }, async ({ purr, query }) => sessionTable(await purr.sessions({ limit: Math.min(Math.max(1, query.limit ?? 1000), 5000) })))
     // 200 is a plain array with the etag header set; an unchanged transcript is a 304 Response (no body, etag header),
     // which Elysia's response map cannot express, so it stays a Response
     .get("/:id", {

@@ -343,6 +343,18 @@ describe("a user's sessions", () => {
     expect(owners[maiSession]).toBe("mai");
     expect(owners[benSession]).toBe("ben");
   });
+  test("the Sessions table: a user's own rows only, with who = their login; the admin sees both", async () => {
+    const m = await s.call("GET", "/api/sessions/table", undefined, mai);
+    expect(m.status).toBe(200);
+    expect(m.body.map((x: { sessionId: string }) => x.sessionId)).toContain(maiSession);
+    expect(m.body.map((x: { sessionId: string }) => x.sessionId)).not.toContain(benSession);
+    expect(m.body.every((x: { who: string; whoKind: string; folder: string }) => x.who === "mai" && x.whoKind === "owner" && x.folder === ".purrbot-users/mai")).toBe(true);
+    expect((await s.call("GET", "/api/sessions/table?limit=1", undefined, mai)).body).toHaveLength(1);
+    const all = await s.call("GET", "/api/sessions/table");
+    const who = Object.fromEntries(all.body.map((x: { sessionId: string; who: string }) => [x.sessionId, x.who]));
+    expect(who[maiSession]).toBe("mai");
+    expect(who[benSession]).toBe("ben");
+  });
   test("reads and continues their own", async () => {
     expect((await s.call("GET", `/api/sessions/${maiSession}`, undefined, mai)).status).toBe(200);
     expect((await turn(mai, { sessionId: maiSession, prompt: "again" })).status).toBe(200);
