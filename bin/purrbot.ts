@@ -2129,7 +2129,9 @@ if (cmd === "doctor") {
     const sleep = cmd === "wake" ? "longrun" : cmd === "sleep" ? (flags.short ? "short" : "adhoc") : pos[2] === "default" ? null : pos[2];
     if (cmd === "keep" && sleep !== null && !["adhoc", "short", "longrun"].includes(String(sleep)))
       usage(sleep === undefined ? "keep <session-id> needs a choice: adhoc, short, longrun or default" : `"${sleep}" is not a Sleep choice: adhoc, short, longrun or default`);
-    const r: KeepView = await purr.sessions.keep(id, { sleep: sleep as Sleep | null, ...(flags.quiet ? { quietMin: Number(flags.quiet) } : {}) });
+    // --hsession: where a long run wakes (Nat 2026-12-17: "we bring all to laris bcoz purrbot!"); else its repo's, else the first
+    const hs = cmd !== "sleep" && sleep === "longrun" && typeof flags.hsession === "string" && flags.hsession ? { hsession: flags.hsession } : {};
+    const r: KeepView = await purr.sessions.keep(id, { sleep: sleep as Sleep | null, ...(flags.quiet ? { quietMin: Number(flags.quiet) } : {}), ...hs });
     out(r, () =>
       console.log(
         r.sleep === "longrun"
