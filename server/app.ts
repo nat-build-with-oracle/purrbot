@@ -258,10 +258,14 @@ function findTranscript(id: string): string | null {
 type Loaded = { version: string; out: Promise<unknown[]> };
 const loaded = new Map<string, Loaded>(); // newest version per session only
 const HISTORY_KEEP = 8; // sessions kept; the oldest goes first
-async function parsedHistory(id: string): Promise<{ version: string | null; out: unknown[] }> {
+/** a transcript's version, size + mtime (null: no transcript file) */
+function transcriptVersion(id: string): string | null {
   const f = findTranscript(id);
   const st = f ? statSync(f, { throwIfNoEntry: false }) : undefined;
-  const version = st ? `${st.size}-${Math.floor(st.mtimeMs)}` : null;
+  return st ? `${st.size}-${Math.floor(st.mtimeMs)}` : null;
+}
+async function parsedHistory(id: string): Promise<{ version: string | null; out: unknown[] }> {
+  const version = transcriptVersion(id);
   const hit = version ? loaded.get(id) : undefined;
   if (hit && hit.version === version) return { version, out: await hit.out };
   const out = traced("sdk.getSessionMessages()", { id }, () => getSessionMessages(id)).then((messages) =>
@@ -281,8 +285,13 @@ async function parsedHistory(id: string): Promise<{ version: string | null; out:
 async function history(id: string, ifNoneMatch?: string | null): Promise<{ etag: string | null; notModified: boolean; messages: unknown[] }> {
   const om = ompHistory(id) ?? engineHistory(id);
   if (om) return { etag: null, notModified: false, messages: om.map((m) => ({ role: m.type, uuid: m.uuid, model: m.message.model, blocks: blocks(m.message) })) };
-  const { version, out } = await parsedHistory(id);
+  // 304 before any parse: the version is the file's size + mtime, so an unchanged transcript is answered from a stat.
+  // Only HISTORY_KEEP parses stay in memory; Oracle Chat asks for 18 sessions at once, so a check that parsed first
+  // re-read every transcript on every page load (a 513 MB one took 3 s; the list took 3-6 s, m5 2026-12-18).
   const recallVersion = loadRecall(id).length;
+  const before = transcriptVersion(id);
+  if (before && ifNoneMatch === `"${before}-r${recallVersion}"`) return { etag: ifNoneMatch, notModified: true, messages: [] };
+  const { version, out } = await parsedHistory(id);
   const etag = version ? `"${version}-r${recallVersion}"` : null;
   if (etag && ifNoneMatch === etag) return { etag, notModified: true, messages: [] };
   return { etag, notModified: false, messages: historyBody(id, out) };
