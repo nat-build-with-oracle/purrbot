@@ -31,3 +31,16 @@ Example, 2026-12-12, "where are engine names hard-coded?":
   `claude mcp add --scope local serena -- serena start-mcp-server --context=claude-code --project-from-cwd`
 - **No Serena tools in your session** (it started before Serena was registered, or this machine has none): run `/mcp`
   to reconnect, or search with rg alone and say so.
+
+## Git flow: commit, push, PR, merge, pull, tell (Nat, 2026-12-21)
+
+Agents in this repo finish their own work end to end; older "never merge, wait for Nat" lines are obsolete.
+
+1. Commit on a branch (or a `wt/` worktree), push, open a PR (`Closes #n` when there is an issue).
+2. Checks green: merge it yourself (`gh pr merge <n> --squash --delete-branch`).
+3. Pull main in the main checkout, tear down the worktree.
+4. Tell the others who share the repo or depend on it (the lead pane, the oracle that asked).
+
+Never any force operation: no `git push -f` / `--force` / `--force-with-lease`, no `git reset --hard` on shared
+branches, no `branch -D` / `clean -f` / `checkout -f` on work that is not yours, no `--admin` merge over red checks.
+Only your own PRs. Deploying, restarting live servers and posting outside still need Nat's go.
