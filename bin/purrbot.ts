@@ -21,6 +21,7 @@ import { pairQrText, servedBase } from "../server/http/pair";
 import { Purr, PurrError } from "../sdk";
 import type { KeepView, LiveAgent, ProofRow, Sleep, TurnRequest, Workspace, WorkspaceBot as WsBot } from "../sdk";
 import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../server/sessions/session-home";
+import { neverAnswered } from "../server/sessions/answered";
 import { parseArgs } from "./cli/args";
 import { sidebarLines } from "./cli/sidebar";
 import { inPlaceArgv, planFocus, sleepLog, type SleepCard } from "./cli/focus";
@@ -740,12 +741,16 @@ async function pickSession(t: Target): Promise<Pick> {
     const started = new Set(r.sessions ?? []);
     return all.filter((x) => ours(x.cwd) || (atRoot(x.cwd) && started.has(x.sessionId)));
   };
+  // a session whose every turn failed (a usage limit, not logged in: only Claude Code's error lines) is no conversation
+  // to carry on (#155). Only a transcript on this machine is read; a peer's sessions are kept as they are
+  const answered = (x: { sessionId: string; cwd?: string | null }) =>
+    Boolean(bot?.machine) || ![x.cwd ?? cwd, ...(root ? [root] : [])].some((d) => neverAnswered(claudeFile(d, x.sessionId)));
   // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
   let sessionId = typeof flags.session === "string" ? flags.session : undefined;
   let how = sessionId ? "resume (--session)" : "new session";
   if (flags.resume && !sessionId) {
     const all = await purr.sessions.list({ limit: 500 });
-    sessionId = (await mine(all)).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
+    sessionId = (await mine(all)).filter(answered).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
     if (!sessionId) die(`no session yet in ${cwd}: drop --resume to start one`);
     how = "resume newest (--resume)";
   }
@@ -761,7 +766,7 @@ async function pickSession(t: Target): Promise<Pick> {
     if (!sessionId && !bot?.machine) {
       const live = new Set((await open()).map((a) => a.sessionId));
       const all = await purr.sessions.list({ limit: 500 });
-      const newest = (await mine(all)).filter((x) => !live.has(x.sessionId)).sort((a, b) => b.lastModified - a.lastModified)[0];
+      const newest = (await mine(all)).filter((x) => !live.has(x.sessionId) && answered(x)).sort((a, b) => b.lastModified - a.lastModified)[0];
       if (newest) {
         sessionId = newest.sessionId;
         how = "resume newest session in folder";
@@ -1114,6 +1119,9 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     const checked = base === BASE ? whereOf(cwd) : { machine: bot?.machine ?? "?", folder: cwd, worktree: "?", branch: "?" };
     r.where = { checked, reported: parseWhere(r.reply) };
   }
+  // a failed turn in a session with no answer at all, and a usage limit on the server's login (#155)
+  const empty = Boolean(trail?.dead && r.file && neverAnswered(ranIn && r.session ? transcriptFile(ranIn, r.session) : r.file));
+  const limited = Boolean(trail?.dead && /^429\b/.test(trail.lastError ?? "") && !flags.auth && !flags.zai && !bot?.token && !local);
   if (print === "text" && r.subtype) {
     const w = r.where?.checked;
     if (w) note(`\n· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} session=${r.session}`);
@@ -1124,7 +1132,13 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
         // ran: cli | api.anthropic.com (Claude, default) | claude-opus-5-5 | ANTHROPIC_AUTH_TOKEN, and "provider zai2"
         // after the model when the turn ran as a provider
         (r.ran ? `\n· ran: ${[r.ran.engine, r.ran.dest, r.ran.model, r.ran.provider ? `provider ${r.ran.provider}` : "", r.ran.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
-        `\n· session ${r.session}\n· file ${r.file.replace(homedir(), "~")}\n· continue: purrbot ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}${local && localEngine && localEngine.id !== "claude" ? ` --engine ${localEngine.id}` : ""}\n`,
+        `\n· session ${r.session}\n· file ${r.file.replace(homedir(), "~")}\n` +
+        // a session that never got an answer is skipped when an ask picks the newest one (#155): no continue line for it
+        (empty
+          ? `· ${PE.red("this session never got an answer: a plain ask will not resume it")}\n`
+          : `· continue: purrbot ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}${local && localEngine && localEngine.id !== "claude" ? ` --engine ${localEngine.id}` : ""}\n`) +
+        // the server's own Claude login is at its limit, while the folder's login may not be (#155)
+        (limited ? `· the server's login hit a usage limit: try again on the folder's own login with --auth folder\n` : ""),
     );
   }
   return r;
