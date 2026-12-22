@@ -9,8 +9,9 @@ const WINDOW = 4 * 1024 * 1024;
 const ASSISTANT = /"type":\s*"assistant"/;
 
 /**
- * true: an assistant line that is no error line · false: the whole file read, only error lines (or none) ·
- * null: no such file (another machine, another engine), or the window ended first: the caller keeps the session
+ * true: an assistant line that is no error line · false: the whole file read, Claude Code's error lines and no answer ·
+ * null: no such file (another machine), no assistant line at all (a turn still running, another engine's file), or
+ * the window ended first: the caller keeps the session
  */
 export function hasAnswer(file: string): boolean | null {
   let fd: number;
@@ -31,6 +32,7 @@ export function hasAnswer(file: string): boolean | null {
   const lines = buf.subarray(0, n).toString("utf8").split("\n");
   const whole = n < WINDOW;
   if (!whole) lines.pop(); // the window cut this line
+  let failed = false;
   for (const l of lines) {
     if (!ASSISTANT.test(l)) continue;
     let o: { type?: string; isApiErrorMessage?: boolean; error?: unknown };
@@ -39,9 +41,11 @@ export function hasAnswer(file: string): boolean | null {
     } catch {
       continue;
     }
-    if (o.type === "assistant" && o.isApiErrorMessage !== true && typeof o.error !== "string") return true;
+    if (o.type !== "assistant") continue;
+    if (o.isApiErrorMessage === true || typeof o.error === "string") failed = true;
+    else return true;
   }
-  return whole ? false : null;
+  return whole && failed ? false : null;
 }
 
 /** a session to skip when picking the newest one: its transcript is here and holds no answer */

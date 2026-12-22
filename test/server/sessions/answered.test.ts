@@ -25,8 +25,12 @@ describe("hasAnswer (#155)", () => {
     expect(hasAnswer(f)).toBe(false);
     expect(neverAnswered(f)).toBe(true);
   });
-  test("a prompt and no reply at all: never answered", () => {
-    expect(hasAnswer(file("silent", [prompt]))).toBe(false);
+  test("a prompt and no reply yet (a turn still running, a fake in a test): kept", () => {
+    expect(hasAnswer(file("silent", [prompt]))).toBeNull();
+    expect(neverAnswered(file("silent2", [prompt]))).toBe(false);
+  });
+  test("another engine's file (no Claude lines at all): kept", () => {
+    expect(neverAnswered(file("rollout", [{ type: "session_meta" }, { type: "response_item" }]))).toBe(false);
   });
   test("an error first, a real reply later: answered", () => {
     expect(hasAnswer(file("later", [prompt, limit, prompt, reply]))).toBe(true);
