@@ -12,6 +12,7 @@
 // Two writers on one transcript split a session, so a session someone holds (a herdr pane) is refused (talk types into
 // that pane when the server is up). The folder's own credentials come from its .envrc (direnv exec), else the caller's
 // env, without what ties a process to a terminal or a Claude Code session (core/env.ts baseEnv).
+import { neverAnswered } from "../sessions/answered";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { TurnEvent } from "../models/chat";
@@ -92,7 +93,8 @@ export const folderSessions = (folder: string, engine: DirectEngine): DirectSess
 
 /** the newest session of a folder that nobody holds, or undefined */
 export async function newestSession(folder: string, engine: DirectEngine, panes: HerdrAgent[]): Promise<DirectSession | undefined> {
-  for (const s of engine.sessions(folder)) if (!(await engine.heldBy(s.sessionId, panes))) return s;
+  // a session whose every turn failed (only Claude Code error lines) is no conversation to carry on (#155)
+  for (const s of engine.sessions(folder)) if (!neverAnswered(s.file) && !(await engine.heldBy(s.sessionId, panes))) return s;
   return undefined;
 }
 
