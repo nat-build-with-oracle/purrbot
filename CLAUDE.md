@@ -44,3 +44,32 @@ Agents in this repo finish their own work end to end; older "never merge, wait f
 Never any force operation: no `git push -f` / `--force` / `--force-with-lease`, no `git reset --hard` on shared
 branches, no `branch -D` / `clean -f` / `checkout -f` on work that is not yours, no `--admin` merge over red checks.
 Only your own PRs. Deploying, restarting live servers and posting outside still need Nat's go.
+
+## Fearless and trinity: prove the way back, retire in three steps (Nat, 2026-12-23)
+
+Two skills (`/fearless`, `/trinity`) for this repo.
+
+**Fearless: fear is a missing fact.** Before a step you are hesitant about (a delete, a deploy, a migration):
+
+1. Write the step as one exact command.
+2. Count what could be lost: `git status --porcelain | wc -l`, `git log --branches --not --remotes --oneline | wc -l`,
+   `git ls-remote origin <branch>`, `du -sh <target>`. Do not guess at it.
+3. Prove the way back for each item with a command you ran this session: a path alone is not proof, and a backup counts
+   only if you read a file out of it today.
+4. Fix the one item you cannot prove (push the branch, make a copy, write the row), then do the step.
+5. If something still stops you, it is a real limit, not fear (someone else's work, Nat's decision): say so in one line
+   and hand it over.
+
+Keep doubt: every claim comes with the command that produced it. Never write "it should be fine".
+
+**Trinity: arise, stand, cease (เกิดขึ้น · ตั้งอยู่ · ดับไป).** Keeping everything is not enough: an old copy left in
+the live path with nothing naming its successor gets read as current. Retiring a branch, worktree, route, plugin,
+script or data file takes three steps, all in the same change:
+
+1. **Stop it:** nothing live points at it any more (`rg -n '<thing>'` finds no live reference).
+2. **Keep a record:** move it to a tombstone (`~/.tombstones/purrbot/`, never `rm` the only copy) and print the path and
+   the restore command. Something that can be rebuilt (a merged branch, a build output) may simply go; its row says so.
+3. **Name the successor:** what does its job now, or `nothing` and why.
+
+Then append one row to `docs/RETIRED.md` (when · what · stopped · restore with · succeeded by · why). Append only;
+replace an old row with a new row, never edit it. No force operation, no history rewrite.
