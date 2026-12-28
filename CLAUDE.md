@@ -45,6 +45,16 @@ Never any force operation: no `git push -f` / `--force` / `--force-with-lease`, 
 branches, no `branch -D` / `clean -f` / `checkout -f` on work that is not yours, no `--admin` merge over red checks.
 Only your own PRs. Deploying, restarting live servers and posting outside still need Nat's go.
 
+## Addresses: tailnet names, not localhost (Nat, 2026-12-28)
+
+Links, configs, docs and messages use the tailnet name (MagicDNS), `https://<machine>.<tailnet>.ts.net:<port>`, never `localhost`
+or `127.0.0.1`: people open them from other machines, where `localhost` is a different computer. If there is no tailnet name, use
+the LAN IP, but not in this repo: it is public, so no real machine names or IPs here.
+
+The server itself stays bound to `127.0.0.1`, behind `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`; never bind
+`0.0.0.0` instead. `curl` the tailnet address before you give it to anybody. Older `localhost` defaults in the code change when
+that code is touched, with a test.
+
 ## Fearless and trinity: prove the way back, retire in three steps (Nat, 2026-12-23)
 
 Two skills (`/fearless`, `/trinity`) for this repo.
