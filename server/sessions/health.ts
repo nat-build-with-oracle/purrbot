@@ -2,7 +2,7 @@
 // ชั่วโมง ... มีอะไรที่มันทำให้ค้าง เราจะตรวจได้จาก code เราใช่ไหม", then "ควรส่ง proof มา"). Each check says ok / warn /
 // bad and carries its proof: the line it was decided on and where that line was read (the transcript, the pane's
 // screen, herdr). Pure: the route reads the files and the pane, this only reads text.
-import { parseAsk } from "../herdr/ask-menu";
+import { askAt } from "../herdr/ask-menu";
 
 export type HealthLevel = "ok" | "warn" | "bad";
 export type HealthKey = "quota" | "login" | "model" | "menu" | "context" | "stalled" | "update";
@@ -101,7 +101,7 @@ export function checkHealth(i: HealthInput): HealthCheck[] {
     out.push({ key: "model", level: "bad", text: short(said, 120), vars: { error: error.error ?? "" }, from: "transcript", proof: errProof, at: error.timestamp });
 
   // a pane stopped at a menu: herdr says blocked, the screen holds numbered choices
-  const menu = i.screen ? parseAsk(i.screen) : null;
+  const menu = i.screen && i.agent ? askAt(i.agent.status, i.screen) : null;
   if (i.agent && (i.agent.status === "blocked" || menu)) {
     const q = menu?.question.join(" ") || "a prompt";
     out.push({ key: "menu", level: "bad", text: `waits at: ${short(q, 100)}`, vars: { question: q }, from: "screen", proof: `herdr ${i.agent.pane} agent_status: ${i.agent.status}${menu ? ` · ${menu.options.length} choices` : ""}` });

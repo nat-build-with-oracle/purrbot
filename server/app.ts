@@ -89,7 +89,8 @@ function gitWhere(cwd: string) {
 }
 import { botForPath, getWorkspace, longRunMembers, memberIn, sessionTag } from "./workspaces/workspaces";
 import { readPrefs } from "./workspaces/prefs";
-import { lastLine, sessionMessages } from "./sessions/transcript-tail";
+import { lastLine } from "./sessions/last-line";
+import { sessionMessages } from "./sessions/transcript-tail";
 import { contentFor } from "./sessions/uploads";
 import { tokensOf, TurnClock } from "./sessions/timings";
 import { endAll, type TermSocketData, termHandlers, termRunning, termType } from "./herdr/terminals";
@@ -944,8 +945,14 @@ function sessionWriter(id: string): { by: "chat" | "terminal" | "herdr"; pane?: 
   return w ? { by: "herdr", pane: w.pane, hsession: w.hsession } : null;
 }
 
+// herdr refuses to type a message into a pane it calls blocked, but not into a question with boxes (herdr.ts paneStatus):
+// there "please add 2 more tests" became the answer in the line for words of one's own, and the next message sent it
+// (tried 2026-12-29, herdr 0.9.5)
+const waitsAtMenu = (pane: string, hsession?: string) =>
+  herdrAgents().some((a) => a.pane === pane && (a.hsession || "default") === (hsession || "default") && a.status === "blocked");
+
 // Text from the Chat view for a session that a terminal or a herdr pane already runs: type it there.
-// ok false carries the status the route answers with (409 no live writer, 502 herdr refused).
+// ok false carries the status the route answers with (409 no live writer or a question first, 502 herdr refused).
 async function sendToLive(id: string, text: string): Promise<{ ok: true; sent: boolean; to: string } | { ok: false; status: 409 | 502; error: string }> {
   const w = sessionWriter(id);
   if (!w || w.by === "chat") return { ok: false, status: 409, error: w ? "a chat turn is running" : "not live" };
@@ -953,6 +960,7 @@ async function sendToLive(id: string, text: string): Promise<{ ok: true; sent: b
     dlog("term.type", id, { text: text.slice(0, 500) });
     return { ok: true, sent: termType(id, text), to: "terminal" };
   }
+  if (waitsAtMenu(w.pane!, w.hsession)) return { ok: false, status: 409, error: "it waits at a question in its pane: answer that first" };
   dlog("herdr.prompt", id, { pane: w.pane, text: text.slice(0, 500) });
   const r = Bun.spawnSync(["herdr", ...herdrArgs(w.hsession ?? ""), "agent", "prompt", w.pane!, text], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
   if (r.exitCode !== 0) return { ok: false, status: 502, error: `herdr agent prompt failed: ${r.stderr.toString().trim().slice(0, 200)}` };
@@ -1042,6 +1050,7 @@ function keepView(id: string, cwd?: string) {
 const syncDeps: SyncDeps = {
   writerOf: (id) => sessionWriter(id),
   herdrPrompt: (to, text) => {
+    if (waitsAtMenu(to.pane, to.hsession)) return false;
     const r = Bun.spawnSync(["herdr", ...herdrArgs(to.hsession ?? ""), "agent", "prompt", to.pane, text.slice(0, 12000)], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
     dlog("herdr.reply", null, { pane: to.pane, hsession: to.hsession, ok: r.exitCode === 0 });
     return r.exitCode === 0;

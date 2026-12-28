@@ -189,6 +189,7 @@ const AskOption = t.Object({
   label: t.String({ examples: ["Switch automatically"] }),
   sub: t.Optional(t.String({ description: "the grey line under it" })),
   text: t.Optional(t.Boolean({ description: "a \"Type something else\" choice: it takes words" })),
+  on: t.Optional(t.Boolean({ description: "a question with several answers: whether this box is ticked. All its options have it, no others do" })),
 });
 export const SessionAsk = t.Object(
   {
@@ -196,13 +197,15 @@ export const SessionAsk = t.Object(
     hsession: t.Optional(t.String()),
     ask: t.Nullable(
       t.Object({
-        question: t.Array(t.String(), { description: "the menu's heading and question lines" }),
+        question: t.Array(t.String(), { description: "the menu's heading and question lines: the same while its clock runs and its boxes are ticked" }),
         options: t.Array(AskOption),
-        cursor: t.Number({ description: "the option the cursor is on" }),
+        cursor: t.Number({ description: "the option the cursor is on; one more than the last: the line that sends the boxes" }),
+        sends: t.Optional(t.Boolean({ description: "a question with several answers: answer it with `several`" })),
+        left: t.Optional(t.Number({ description: "seconds until Claude Code answers it with a no by itself", examples: [112] })),
       }),
     ),
   },
-  { description: "the Claude Code menu a session's herdr pane waits at (model switch, permission, trust); ask null: none" },
+  { description: "the Claude Code menu a session's herdr pane waits at (model switch, permission, a question of the model); ask null: none" },
 );
 const HealthCheck = t.Object({
   key: t.String({ description: "quota, login, model, menu, context, stalled, update", examples: ["quota"] }),
@@ -219,13 +222,13 @@ export const SessionHealth = t.Object(
     checks: t.Array(HealthCheck),
     pane: t.Optional(t.String({ description: "the herdr pane that holds the session" })),
     hsession: t.Optional(t.String()),
-    status: t.Optional(t.String({ description: "herdr's agent_status for that pane" })),
+    status: t.Optional(t.String({ description: "herdr's agent_status for that pane; blocked also while a question with boxes stands there" })),
     screen: t.Optional(t.Array(t.String(), { description: "the pane's last screen lines (lines=N), when a pane holds it" })),
     at: t.String({ description: "when the checks ran (ISO)" }),
   },
   { description: "why a session may not answer: each check with its proof (Oracle Chat Paper S41)" },
 );
-export const SessionAsked = t.Object({ did: t.String({ examples: ["choose 2", "cancel"] }), label: t.Optional(t.String()), pane: t.String() });
+export const SessionAsked = t.Object({ did: t.String({ examples: ["choose 2", "choose 1, 3", "cancel"] }), label: t.Optional(t.String()), pane: t.String() });
 export const SessionStatus = t.Object(
   {
     kind: t.String({ description: "pane (a herdr pane holds it) or turn (the last turn's proof)", examples: ["turn"] }),

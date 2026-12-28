@@ -4,7 +4,7 @@ import { Elysia, t } from "elysia";
 import { forkSession, renameSession, tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { dlog, traced } from "../core/debug";
 import { herdrEnv, machineName, paneResume } from "../core/env";
-import { herdrAgents, herdrAgentsAsync, herdrArgs, herdrSessions, runInHerdr, showInWezterm, spaceLabel } from "../herdr/herdr";
+import { bareScreen, herdrAgents, herdrAgentsAsync, herdrArgs, herdrSessions, runInHerdr, showInWezterm, spaceLabel } from "../herdr/herdr";
 import { keepOf, setKeep, SLEEPS, type Sleep } from "../sessions/keep";
 import { commonModels } from "../models/common";
 import { HistoryMessage, Session, SessionTableSnapshot, sessionModels, Writer } from "../models/sessions";
@@ -19,7 +19,8 @@ import { macros, UUID } from "./macros";
 import { scratchRefusal } from "../engines/user-sandbox";
 import type { Purr } from "../app";
 import { engineSessionOf } from "../engines/engine-sessions";
-import { keysFor, parseAsk } from "../herdr/ask-menu";
+import { answerAsk, AskRefused, type AskPane } from "../herdr/ask-answer";
+import { askAt, type AskMenu } from "../herdr/ask-menu";
 import { checkHealth, screenTail, worstOf } from "../sessions/health";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 
@@ -117,7 +118,7 @@ export const sessionRoutes = (purr: Purr) =>
         via: t.Optional(t.String({ description: "the client, for the record", examples: ["web"] })),
       }),
       response: { 200: "SessionSent", 400: "ErrorBody", 409: "ErrorBody", 502: "ErrorBody" },
-      detail: { summary: "Type text into a live session", description: "For a session a Terminal view or a herdr pane runs: the text is typed there. 409 when nothing live holds it or a chat turn runs." },
+      detail: { summary: "Type text into a live session", description: "For a session a Terminal view or a herdr pane runs: the text is typed there. 409 when nothing live holds it, a chat turn runs, or its pane waits at a menu (`/ask`)." },
     }, async ({ purr, params, body, status }) => {
       const text = (body.text ?? "").trim();
       if (!text) return status(400, { error: "empty" });
@@ -368,12 +369,14 @@ export const sessionRoutes = (purr: Purr) =>
         at: new Date().toISOString(),
       };
     })
-    // A pane stopped at a Claude Code menu (model switch, permission, trust): the menu, so a chat can show it (Paper S35)
+    // A pane stopped at a Claude Code menu (model switch, permission, a question of the model): the menu, so a chat can
+    // show it (Paper S35)
     .get("/:id/ask", {
       ...id,
       response: { 200: "SessionAsk" },
-      detail: { summary: "Show the menu a session's pane waits at", description: "The herdr pane that holds the session, when it is blocked at a menu: its question and choices. ask: null when nothing waits." },
+      detail: { summary: "Show the menu a session's pane waits at", description: "The herdr pane that holds the session, when it waits at a menu: its question and choices. ask: null when nothing waits." },
     }, async ({ params: { id } }) => {
+      await answering.get(id); // the menu half answered is nobody's business
       const at = await askOf(id);
       return at ? { pane: at.pane, hsession: at.hsession, ask: at.menu } : { ask: null };
     })
@@ -381,33 +384,41 @@ export const sessionRoutes = (purr: Purr) =>
       ...id,
       parse: "strict",
       body: t.Object({
-        choose: t.Optional(t.Number({ description: "the option's number as the menu shows it", examples: [2] })),
-        text: t.Optional(t.String({ description: "words for a \"Type something else\" choice, typed after it is picked" })),
+        choose: t.Optional(t.Number({ description: "the option's number as the menu shows it. On a question with several answers this one alone is ticked and sent", examples: [2] })),
+        several: t.Optional(t.Array(t.Number(), { minItems: 1, description: "a question with several answers (its options have `on`): the numbers of all boxes that shall be ticked when it is sent, and of no others", examples: [[1, 3]] })),
+        text: t.Optional(t.String({ description: "words for the choice that takes them (`text`: \"Type something else\")" })),
         cancel: t.Optional(t.Boolean({ description: "true: press Esc instead" })),
       }),
       response: { 200: "SessionAsked", 400: "ErrorBody", 409: "ErrorBody" },
-      detail: { summary: "Answer the menu a session's pane waits at", description: "Moves the cursor to the choice and presses Enter (or Esc). 409 when the pane no longer waits at a menu, or the choice is not on it." },
+      detail: { summary: "Answer the menu a session's pane waits at", description: "Moves the cursor to the choice, sees it there, and presses Enter (or Esc). Several answers: ticks and unticks the boxes, types the words, sees all of it on the screen, and sends it. 400 when the answer does not fit the menu, 409 when the pane no longer waits at it or another answer is on its way: nothing is sent then." },
     }, async ({ params: { id }, body, status }) => {
-      const at = await askOf(id);
-      if (!at) return status(409, { error: "the pane is not waiting at a menu (anymore)" });
-      const key = (keys: string[]) => Bun.spawnSync(["herdr", ...herdrArgs(at.hsession), "pane", "send-keys", at.pane, ...keys], { env: herdrEnv(), timeout: 4000 });
-      if (body.cancel) {
-        key(["esc"]);
-        dlog("session.ask", id, { pane: at.pane, did: "esc" });
-        return { did: "cancel", pane: at.pane };
+      if (answering.has(id)) return status(409, { error: "another answer to this menu is on its way" });
+      const mine = Promise.withResolvers<void>();
+      answering.set(id, mine.promise);
+      try {
+        const at = await askOf(id);
+        if (!at) return status(409, { error: "the pane is not waiting at a menu (anymore)" });
+        const pane = keyboard(at.hsession, at.pane);
+        if (body.cancel) {
+          await pane.press(["esc"]);
+          dlog("session.ask", id, { pane: at.pane, did: "esc" });
+          return { did: "cancel", pane: at.pane };
+        }
+        const picks = await answerAsk(pane, at.menu, body);
+        const did = `choose ${picks.join(", ")}`;
+        dlog("session.ask", id, { pane: at.pane, did });
+        return { did, label: picks.map((n) => at.menu.options[n - 1]!.label).join(", "), pane: at.pane };
+      } catch (e) {
+        if (e instanceof AskRefused) return status(e.status, { error: e.message });
+        throw e;
+      } finally {
+        answering.delete(id);
+        mine.resolve();
       }
-      const opt = at.menu.options.find((o) => o.n === body.choose);
-      if (!opt) return status(400, { error: `no choice ${body.choose ?? "(none)"} on this menu` });
-      key(keysFor(at.menu, opt.n));
-      const words = body.text?.trim();
-      if (opt.text && words) {
-        Bun.spawnSync(["herdr", ...herdrArgs(at.hsession), "pane", "send-text", at.pane, words], { env: herdrEnv(), timeout: 4000 });
-        key(["Enter"]);
-      }
-      dlog("session.ask", id, { pane: at.pane, did: `choose ${opt.n}` });
-      return { did: `choose ${opt.n}`, label: opt.label, pane: at.pane };
     })
 
+/** the sessions whose menu is being answered: one answer at a time, or the second one would be for the next question */
+const answering = new Map<string, Promise<void>>();
 
 /** a pane's visible screen, ANSI codes removed; null when it cannot be read */
 async function paneScreen(hsession: string, pane: string): Promise<string | null> {
@@ -415,17 +426,29 @@ async function paneScreen(hsession: string, pane: string): Promise<string | null
   const rt = setTimeout(() => rp.kill(), 4000);
   const out = await new Response(rp.stdout).text();
   clearTimeout(rt);
-  return (await rp.exited) === 0 ? out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "") : null;
+  return (await rp.exited) === 0 ? bareScreen(out) : null;
 }
 
 /** the menu the pane holding a session waits at, read off its screen; null when no pane holds it or it waits at none */
-async function askOf(id: string) {
+async function askOf(id: string): Promise<{ pane: string; hsession: string; menu: AskMenu } | null> {
   const live = (await herdrAgentsAsync()).find((a) => a.sessionId === id);
-  if (!live || live.status !== "blocked") return null;
-  const rp = Bun.spawn(["herdr", ...herdrArgs(live.hsession), "pane", "read", live.pane, "--source", "visible"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });
-  const rt = setTimeout(() => rp.kill(), 4000);
-  const out = await new Response(rp.stdout).text();
-  clearTimeout(rt);
-  const menu = parseAsk(out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""));
-  return menu ? { pane: live.pane, hsession: live.hsession, menu } : null;
+  const screen = live ? await paneScreen(live.hsession, live.pane) : null;
+  const menu = live && screen !== null ? askAt(live.status, screen) : null;
+  return live && menu ? { pane: live.pane, hsession: live.hsession, menu } : null;
+}
+
+/** a pane to answer in */
+function keyboard(hsession: string, pane: string): AskPane {
+  const tell = async (...args: string[]) => {
+    const p = Bun.spawn(["herdr", ...herdrArgs(hsession), "pane", ...args], { env: herdrEnv(), stdout: "ignore", stderr: "ignore" });
+    const t = setTimeout(() => p.kill(), 4000);
+    const code = await p.exited;
+    clearTimeout(t);
+    if (code !== 0) throw new AskRefused(409, "herdr did not reach the pane");
+  };
+  return {
+    screen: async () => (await paneScreen(hsession, pane)) ?? "",
+    press: (keys) => tell("send-keys", pane, ...keys),
+    type: (words) => tell("send-text", pane, words),
+  };
 }

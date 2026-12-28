@@ -10,7 +10,7 @@ import { theSessionIndex } from "../sessions/index";
 import { existsSync, readdirSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { herdrEnv } from "../core/env";
-import { herdrArgs, herdrSessions } from "./herdr";
+import { herdrArgs, herdrSessions, paneStatus, type HerdrAgentRaw } from "./herdr";
 import { claudeFile, projectsDir } from "../sessions/session-home";
 
 export type AgentKind = "pane" | "background" | "headless";
@@ -119,7 +119,6 @@ function firstCwd(file: string): string {
   return "";
 }
 
-type HerdrAgentRaw = { agent?: string; agent_status?: string; pane_id: string; cwd?: string; name?: string; agent_session?: { kind?: string; value?: string } };
 type BackgroundRaw = { id?: string; kind?: string; state?: string; sessionId?: string; cwd?: string; name?: string };
 
 export async function listAgents(q: AgentsQuery = {}): Promise<AgentsResponse> {
@@ -137,7 +136,7 @@ export async function listAgents(q: AgentsQuery = {}): Promise<AgentsResponse> {
       const agent = a.agent ?? "?";
       const sessionId = a.agent_session?.kind === "id" ? (a.agent_session.value ?? "") : "";
       const ageMin = sessionId && agent === "claude" && a.cwd ? ageOf(claudeFile(a.cwd, sessionId), now) : null;
-      const row: AgentRow = { kind: "pane", agent, status: a.agent_status ?? "unknown", flag: "", ageMin, sessionId, hsession: hs, pane: a.pane_id, name: a.name, cwd: a.cwd };
+      const row: AgentRow = { kind: "pane", agent, status: agent === "claude" ? paneStatus(hs, a) : (a.agent_status ?? "unknown"), flag: "", ageMin, sessionId, hsession: hs, pane: a.pane_id, name: a.name, cwd: a.cwd };
       row.flag = flagFor({ ...row, stalledMin: q.stalledMin, staleHours: q.staleHours });
       // `agent list` has no restore_error: ask `pane get`, only for rows already stale or with no transcript
       if (row.flag === "stale" || (agent === "claude" && ageMin === null)) {

@@ -7,6 +7,8 @@ const PANE = { description: 'herdr pane id "w<id>:p<id>", unique only inside its
 const SID = { description: "Claude Code session id", examples: ["11111111-2222-3333-4444-555555555555"] };
 const HSESSION = { description: 'the herdr session ("default", or a named one)', examples: ["alpha"] };
 const STATUS = { description: "herdr agent_status: idle, working, blocked, done, ...; unknown when herdr gave none", examples: ["idle"] };
+/** a live session's status: herdr's word, but for a question with boxes, which herdr calls done */
+const LIVE_STATUS = { ...STATUS, description: `${STATUS.description}. blocked also while a question with several answers waits there` };
 
 // ── GET /api/herdr ──
 export const HerdrAgent = t.Object(
@@ -14,7 +16,7 @@ export const HerdrAgent = t.Object(
     sessionId: t.String(SID),
     pane: t.String(PANE),
     hsession: t.String(HSESSION),
-    status: t.String(STATUS),
+    status: t.String(LIVE_STATUS),
     title: t.String({ description: "terminal title, \"\" when none" }),
     name: t.Optional(t.Nullable(t.String({ description: "herdr agent name" }))),
     cwd: t.Optional(t.Nullable(t.String({ examples: ["/home/you/Code/demo-app"] }))),

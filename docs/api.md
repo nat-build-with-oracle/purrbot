@@ -133,6 +133,8 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | GET | /api/sessions/:id | | messages |
 | POST | /api/sessions/:id/file | `{workspace}` | files the session under its team bot (tag) |
 | POST | /api/sessions/:id/fork | `{title?}` | copies the session to a new id (same tag); works while the original is locked |
+| GET | /api/sessions/:id/ask | | the menu its herdr pane waits at, or `ask: null`: `{pane, hsession, ask: {question, options: [{n, label, sub?, text?, on?}], cursor, sends?, left?}}`. `on` on every option: a question with several answers, and whether the box is ticked. `left`: seconds until Claude Code says no by itself (admins) |
+| POST | /api/sessions/:id/ask | `{choose, text?}`, `{several, text?}` or `{cancel}` | presses the answer into the pane. `several`: the numbers of all boxes that shall be ticked when it is sent. 400: it does not fit the menu; 409: the pane asks something else, or another answer is on its way. Nothing is sent then (admins) |
 | GET | /api/orchestra/tree?ws=&bot= | | main + worktree sessions: branch, git, writer, last words; `report` text |
 | POST | /api/orchestra/send | `{ws, bot, to: main\|all\|<session>, text}` | ⌘J: idle sessions get a one-shot turn, live ones are typed into |
 | POST | /api/orchestra/sync | `{ws, bot, ask?, minutes?}` | ask every worktree, collect, hand to main; poll /api/orchestra/sync/:id |

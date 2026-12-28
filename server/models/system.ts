@@ -95,7 +95,7 @@ export const SystemOmpWarm = t.Object({ key: t.String(), busy: t.Boolean(), sess
 export const SessionState = t.Object(
   {
     session: t.String(SID),
-    state: t.Union([t.Literal("need"), t.Literal("work"), t.Literal("idle")], { description: "need = an approval waits or herdr says blocked; work = a turn runs or herdr says working" }),
+    state: t.Union([t.Literal("need"), t.Literal("work"), t.Literal("idle")], { description: "need = an approval waits or its pane stands at a menu; work = a turn runs or herdr says working" }),
     title: t.Optional(t.String()),
     bot: t.Optional(t.String({ description: "the bot's name from its folder" })),
     cwd: t.Optional(t.String()),

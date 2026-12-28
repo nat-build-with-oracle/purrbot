@@ -5,6 +5,9 @@ import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { scratchRefusal } from "../engines/user-sandbox";
 import { dlog, traced } from "../core/debug";
 import { herdrEnv, machineName } from "../core/env";
+import { questionOpen } from "../sessions/open-question";
+import { claudeFile } from "../sessions/session-home";
+import { askAt } from "./ask-menu";
 
 export type HerdrAgent = { sessionId: string; pane: string; hsession: string; status: string; title: string; name?: string; cwd?: string; workspace?: string; branch?: string };
 
@@ -65,6 +68,25 @@ export function paneIn(hs: string, cwd: string): string | null {
 
 export const herdrArgs = (hsession: string) => (hsession && hsession !== "default" ? ["--session", hsession] : []);
 
+/** a pane's text without its colours */
+export const bareScreen = (s: string) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+
+/** one agent of `herdr agent list`, as far as purrbot reads it */
+export type HerdrAgentRaw = { agent?: string; agent_status?: string; pane_id: string; cwd?: string; name?: string; terminal_title_stripped?: string; agent_session?: { kind?: string; value?: string } };
+
+/**
+ * What a pane with a Claude Code session is doing: herdr's word, but for one case. While a question of the model's stands
+ * there with the cursor on a box, or on the line for words of one's own, herdr (0.9.5) says "done" or "idle". That pane
+ * waits for a person like at any other menu, so it is "blocked": every list says so, and nothing types a message into
+ * the question. The transcript tells which panes to look at, so hardly any is read.
+ */
+export function paneStatus(hs: string, a: HerdrAgentRaw): string {
+  const status = a.agent_status ?? "unknown";
+  if (status === "blocked" || !a.cwd || !a.agent_session?.value || !questionOpen(claudeFile(a.cwd, a.agent_session.value))) return status;
+  const r = Bun.spawnSync(["herdr", ...herdrArgs(hs), "pane", "read", a.pane_id, "--source", "visible"], { env: herdrEnv(), stdout: "pipe", stderr: "ignore", timeout: 4000 });
+  return askAt(status, bareScreen(r.stdout.toString())) ? "blocked" : status;
+}
+
 // a pane was just closed or opened by purrbot: the 3 s cache must not answer from before it (a release followed by a
 // resume was refused as "live in herdr", two writers, for up to 3 s)
 export function invalidateHerdrCache() {
@@ -91,7 +113,7 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
           waiting.push({ sessionId: "", pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd });
         if (a.agent !== "claude" || a.agent_session?.kind !== "id") continue;
         const w = wsName.get(String(a.pane_id).split(":")[0]);
-        agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace: w?.label, branch: w?.branch });
+        agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: paneStatus(hs, a), title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace: w?.label, branch: w?.branch });
       }
     } catch {
       /* that herdr session did not answer */
@@ -129,7 +151,7 @@ export async function herdrAgentsAsync(): Promise<HerdrAgent[]> {
             waiting.push({ sessionId: "", pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd });
           if (a.agent !== "claude" || a.agent_session?.kind !== "id") continue;
           const w = wsName.get(String(a.pane_id).split(":")[0]);
-          agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace: w?.label, branch: w?.branch });
+          agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: paneStatus(hs, a), title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace: w?.label, branch: w?.branch });
         }
       } catch {}
     }),

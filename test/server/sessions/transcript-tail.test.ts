@@ -5,7 +5,8 @@ import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, statSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
-import { lastLine, sessionMessages, tailEntries } from "../../../server/sessions/transcript-tail";
+import { lastLine } from "../../../server/sessions/last-line";
+import { sessionMessages, tailEntries } from "../../../server/sessions/transcript-tail";
 
 setDefaultTimeout(20_000);
 const dir = mkdtempSync(join(tmpdir(), "purr-tail-"));

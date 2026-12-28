@@ -1,6 +1,6 @@
 // Rooms and tasks behind the real shell (harness.ts). The rooms module reads its paths through dataDir() at call
 // time, so the workspace and rooms written here land in the harness's throwaway PURRBOT_DATA_DIR. No bot turn runs:
-// purr.botTurn is not given (a room post with no member bots, and tasks never run).
+// purr.botTurn only notes what it was given.
 import { beforeAll, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,8 +8,9 @@ import { harness } from "./harness";
 import { roomRoutes } from "../../../server/routes/rooms";
 
 let h: Awaited<ReturnType<typeof harness>>;
+const prompts: string[] = [];
 beforeAll(async () => {
-  h = await harness((purr) => roomRoutes(purr));
+  h = await harness((purr) => roomRoutes(purr), { botTurn: async (_ws: string, _bot: unknown, prompt: string) => (prompts.push(prompt), { text: "ok", sessionId: "s1" }) });
   const dir = join(process.env.PURRBOT_DATA_DIR!, "workspaces");
   mkdirSync(dir, { recursive: true });
   const ws = { id: "demo-team", name: "Demo team", kind: "team", source: { type: "fleet", path: "/home/you/Code/demo-app/team.yaml" }, importedAt: "2026-12-11T00:00:00.000Z", teams: [{ name: "demo" }], bots: [{ id: "alpha", name: "Alpha", cwd: "/home/you/Code/alpha-oracle" }] };
@@ -88,4 +89,17 @@ test("export is a download", async () => {
   expect(r.headers.get("content-disposition")).toContain("attachment");
   // the data dir is shared by every route test file of one run: other files may have added workspaces
   expect((r.body as { workspaces: { id: string }[] }).workspaces.map((w) => w.id)).toContain("demo-team");
+});
+
+// oc-next's apps (Maus, Grok, Open) know the session of a task or a room by these words alone, to keep it out of the
+// bot's own chat (native/Sources/OracleCore/Wire.swift): change them there first
+test("the first words a task and a room give their session", async () => {
+  prompts.length = 0;
+  const task = (await h.call("POST", "/api/tasks", { workspace: "demo-team", bot: "alpha", title: "Write the notes", by: "beta", run: true })).body as { id: string };
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toStartWith(`Task from beta (purrbot task ${task.id}): Write the notes`);
+  const room = (await h.call("POST", "/api/rooms", { workspace: "demo-team", members: ["alpha"], name: "Release room" })).body as { id: string };
+  expect((await h.call("POST", `/api/rooms/${room.id}/messages`, { text: "@Alpha hello" })).status).toBe(200);
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toStartWith('You are Alpha in the purrbot room "Release room".');
 });
